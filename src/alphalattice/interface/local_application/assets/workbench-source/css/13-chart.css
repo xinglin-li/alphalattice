@@ -187,6 +187,7 @@ a.bar-row { text-decoration: none; }
 .plot-said { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 var(--space-3); }
 .plot-said:not(:empty), .plot-names, .plot-beside { margin-top: var(--space-2); }
 .plot-names { display: none; flex-wrap: wrap; justify-content: center; gap: 0 var(--space-3); }
+.is-legend .plot-names { display: flex; overflow-wrap: anywhere; }
 .plot-said b { font-weight: var(--weight-strong); }
 .plot-said b.gain { color: var(--rise); }
 .plot-said b.loss { color: var(--fall); }

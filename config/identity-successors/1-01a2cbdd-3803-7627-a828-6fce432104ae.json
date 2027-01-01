@@ -1,0 +1,13 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.strategy_file_daily",
+   "predecessor": "blake3:fea5066a399a111c4fd6e78a12082122b171a8ee7847e8bdb609bd7ecdae3d24",
+   "successor": "blake3:a96abd665dac7208aaa06b22b5c4fea3354076d720efca928a7df2add453979b",
+   "change": "A CSV that holds your account's statement or your own returns can be read and compared by name",
+   "reason": "The daily run of a strategy file imports the chance test, which now also reads a curve by weeks or months; the development release replays ALL EQUAL."
+  }
+ ]
+}

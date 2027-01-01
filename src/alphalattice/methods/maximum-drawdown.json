@@ -27,19 +27,30 @@
   "zh": "区间内从高点到其后低点的最大跌幅。"
  },
  "how": {
-  "en": "Divide each day’s value by the highest value reached so far and subtract one. Take the lowest result.",
-  "zh": "用每天的价值除以截至当天的最高值，再减一。取各日结果中的最小值。"
+  "en": "Each day's value is set against the highest value so far. The largest of these falls is the maximum drawdown.",
+  "zh": "把每天的价值与截至当天的最高值比较，其中最大的跌幅就是最大回撤。"
  },
  "formulas": [
+  {
+   "gives": {
+    "en": "Drawdown on a day",
+    "zh": "每日回撤"
+   },
+   "tex": "V_0 = 1, \\qquad V_t = V_{t-1} (1 + r_t), \\qquad M_t = \\max_{0 \\le u \\le t} V_u, \\qquad D_t = 1 - \\frac{V_t}{M_t}",
+   "where": {
+    "en": "$r_t$ is the simple return on day $t$ and $V_t$ the value of one dollar put in at the start. $M_t$ is the highest value up to that day, the start included, and $D_t$ the fall from it.",
+    "zh": "$r_t$ 为第 $t$ 日的简单收益率，$V_t$ 为期初投入一元在第 $t$ 日的价值。$M_t$ 为截至当天的最高值，期初也计算在内。$D_t$ 为相对最高值的跌幅。"
+   }
+  },
   {
    "gives": {
     "en": "Maximum drawdown",
     "zh": "最大回撤"
    },
-   "tex": "\\min_t \\left( \\frac{V_t}{\\max_{s \\le t} V_s} - 1 \\right)",
+   "tex": "D_{\\max} = \\max_{0 \\le t \\le n} D_t",
    "where": {
-    "en": "Vₜ is the value on day t of one dollar invested at the start.",
-    "zh": "Vₜ 为期初投入一元在第 t 日的价值。"
+    "en": "$D_{{\\max}}$ is the largest fall in (1) over $n$ days. Pages show it with a minus sign, since it is a loss.",
+    "zh": "$D_{{\\max}}$ 为 $n$ 个交易日中按 (1) 计算的最大跌幅。它表示亏损，页面上会加负号。"
    }
   }
  ],

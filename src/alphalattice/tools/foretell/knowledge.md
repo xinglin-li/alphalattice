@@ -13,9 +13,11 @@ It answers:
 - Where might Apple trade tomorrow?
 - How much could Nvidia move over the next month?
 - Were the ranges you gave me last month right?
+- What range might the price stay in over the coming week?
 - 苹果明天大概什么价位？
 - 英伟达下个月会波动多大？
 - 你上个月说的波动，估得准吗？
+- 未来一周价格大致会落在什么区间？
 <!-- /use -->
 
 ## What its answer means
@@ -33,6 +35,8 @@ The way of working it out is named under `method`, and kept with each range, so 
 The money traded is the same running average over the log of each day's amount.
 
 Measured on the 470 companies of today's list over ten years, in spans that do not overlap, a range said to hold 80% of the time held 79% of the days, 79% of the weeks and 79% of the months.
+
+**A file of your own** stands where a name does: `prices.csv`, or `prices.csv:close` for one column and `prices.csv:NVDA` for one symbol, a CSV or a Parquet with a column of days. 自己的 CSV 或 Parquet 文件可直接写在名称的位置。 Its close, what an account was worth or what each row returned is read, and `own_file` says which column, in what unit, how far apart its rows stand and what was left out. It needs a row a day. Its range counts from the file's own last day, and nothing of it is kept, so it is never marked later.
 
 ## When it deceives
 

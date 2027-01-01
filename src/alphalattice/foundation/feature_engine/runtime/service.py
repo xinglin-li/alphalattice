@@ -67,16 +67,13 @@ from alphalattice.foundation.feature_engine.inputs.contracts import Materialized
 from alphalattice.foundation.feature_engine.inputs.quality import (
     qualify_materialized_features,
 )
+from alphalattice.foundation.feature_engine.panels import availability as panel_availability
 from alphalattice.foundation.feature_engine.panels.artifacts import (
     PanelArtifactCompositionOwner,
     PanelColumnExtension,
     PanelCompositionBinding,
     PanelCompositionSession,
     manifest_partition_origins,
-)
-from alphalattice.foundation.feature_engine.panels.availability import PanelAvailabilityRepository
-from alphalattice.foundation.feature_engine.panels.feature_closure_coordinator import (
-    feature_row_identities,
 )
 from alphalattice.foundation.feature_engine.panels.late_members import (
     EVERY_FACTOR,
@@ -85,6 +82,7 @@ from alphalattice.foundation.feature_engine.panels.late_members import (
 )
 from alphalattice.foundation.feature_engine.panels.materialization_identity import (
     align_feature_source_sessions,
+    feature_row_identities,
     feature_source_values_hash,
 )
 from alphalattice.foundation.feature_engine.producers import cross_section
@@ -110,7 +108,6 @@ from alphalattice.foundation.feature_engine.producers.factors.formula import (
     FORMULA_POINT_IN_TIME_FIELDS,
 )
 from alphalattice.foundation.feature_engine.producers.factors.registry import FeatureKernelRegistry
-from alphalattice.foundation.feature_engine.producers.ineligibility import FeatureIneligibilityStore
 from alphalattice.foundation.feature_engine.producers.preprocessing.contracts import (
     PanelClipObservationRecord,
     PanelClippingEvidence,
@@ -129,15 +126,10 @@ from alphalattice.foundation.feature_engine.producers.reference_data import (
     SectorTransportPolicy,
 )
 from alphalattice.foundation.feature_engine.publication.persistence import (
-    ColdFeatureWrites,
-    FeatureMaterializationPersistence,
     group_complete,
 )
 from alphalattice.foundation.feature_engine.publication.sector_map_activation import (
     SectorRevisionMapActivationCoordinator,
-)
-from alphalattice.foundation.feature_engine.publication.snapshots import (
-    reconcile_feature_panel_lifecycles,
 )
 from alphalattice.foundation.feature_engine.runtime.factor_invalidation import (
     compile_listing_plan,
@@ -145,6 +137,7 @@ from alphalattice.foundation.feature_engine.runtime.factor_invalidation import (
     restrict_plan_to_sessions,
     targets_by_session,
 )
+from alphalattice.foundation.feature_engine.storage.carried_values import same
 from alphalattice.foundation.feature_engine.storage.contracts import (
     FeatureMaterializationWrite,
     FeatureRowIdentity,
@@ -152,11 +145,20 @@ from alphalattice.foundation.feature_engine.storage.contracts import (
     SectorReferenceState,
 )
 from alphalattice.foundation.feature_engine.storage.repositories import (
-    FeaturePersistenceTimingSink,
     FeatureSourceInputs,
     FeatureStateRepository,
     PanelStateRepository,
     projected_feature_rows,
+)
+from alphalattice.foundation.feature_engine.storage.value_digests import (
+    ACTIONS,
+    REFERENCE_BAR,
+    LookBacks,
+    ReadAs,
+    partial_digest,
+    row_digests,
+    source_rows,
+    windows,
 )
 from alphalattice.foundation.market_data_ops.sources.manifest import (
     ManifestListing,
@@ -165,8 +167,10 @@ from alphalattice.foundation.market_data_ops.sources.manifest import (
 from alphalattice.foundation.market_data_ops.sources.price_integrity import TradingSessionAuthority
 from alphalattice.foundation.market_data_ops.sources.providers import MarketDataProvider
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
-from alphalattice.foundation.market_data_ops.storage.world_reads import MarketSourceWritePoint
-from alphalattice.kernel import storage
+from alphalattice.foundation.market_data_ops.storage.world_reads import (
+    MarketSourceWritePoint,
+    cutoff,
+)
 from alphalattice.kernel.clock import observation_time
 from alphalattice.kernel.execution import ExecutionStopped, ThreadWork, execution_port
 from alphalattice.kernel.resources import (
@@ -181,7 +185,7 @@ if TYPE_CHECKING:
     import pandas as pd
     import pyarrow as pa
 
-_PANEL_CONNECTION_SESSION_BUDGET = 630
+_PANEL_BLOCK_SESSION_BUDGET = 630
 _FAILURE_TRACEBACK_MAX_FRAMES = 16
 # The sufficient development preparation has 17 candidates and two years of history.
 PREPARATION_HOST_LISTINGS = 17
@@ -213,6 +217,9 @@ _WORKER_KERNELS: dict[str, FeatureKernelRegistry] = {}
 _WORKER_CUTOFF_SETS: BoundedMemo[tuple[tuple[str, ...], str], tuple[str, str]] = BoundedMemo()
 """A kept worker's derived cutoff sets, by factor axis: a set belongs to a session, so every
 listing offers the same ones and the worker derives each once."""
+_WORKER_REFERENCES: BoundedMemo[ReadAs, LookBacks] = BoundedMemo()
+"""A kept worker's folds of the market reference's source, by how a build reads it: its listings
+share their look-backs, so the worker folds each once."""
 
 
 def feature_source_frame(
@@ -241,23 +248,30 @@ def _preserve_unaffected_feature_values(
     target_factors: dict[date, tuple[str, ...]],
     existing: pa.Table,
     catalog: FeatureCatalog,
+    digests: list[str],
 ) -> None:
-    """Merge the stored factor values and cutoffs the writer read for this listing."""
+    """Merge the stored factor values and cutoffs the writer read for this listing, and name each
+    merged row in `digests` by the row it keeps values of."""
     if not existing.num_rows:
         return
+    standing = existing["input_digest"].to_numpy(zero_copy_only=False)
     existing_by_session = {
         str(session): index
         for index, session in enumerate(existing["session_date"].to_numpy(zero_copy_only=False))
     }
     cutoff_column = existing["input_cutoffs_json"].to_numpy(zero_copy_only=False)
     retained = []
-    for row_index in rows.index:
+    for position, row_index in enumerate(rows.index):
         session = cast(date, rows.at[row_index, "session_date"])
         existing_index = existing_by_session.get(str(session))
         if existing_index is None:
             continue
         selected = set(target_factors[session])
         retained.append((row_index, existing_index, selected))
+        if not selected.issuperset(catalog.factor_ids):
+            digests[position] = partial_digest(
+                digests[position], standing[existing_index], selected
+            )
         current_cutoffs = json.loads(str(rows.at[row_index, "input_cutoffs_json"]))
         prior_cutoffs = json.loads(str(cutoff_column[existing_index]))
         for factor_id in catalog.factor_ids:
@@ -290,6 +304,7 @@ def materialize_listing_rows(
     market_bars: pd.DataFrame,
     sessions: tuple[date, ...],
     preserved_rows: tuple[dict[date, tuple[str, ...]], pa.Table] | None,
+    read_as: ReadAs,
     cancelled: Callable[[], bool],
     kernel_source_proofs: SourceSyntaxProofs | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame, tuple[FeatureRowIdentity, ...], str]:
@@ -297,8 +312,9 @@ def materialize_listing_rows(
 
     The writer sends the projected inputs and its digest, including any stored
     factors that remain unchanged. This call assembles the final rows and computes
-    their identities once. The shipped kernels are rebuilt in the worker and checked
-    against the capability the build installed unless the build sends its own registry.
+    their identities once, the digest of what each was worked out from included. The
+    shipped kernels are rebuilt in the worker and checked against the capability the
+    build installed unless the build sends its own registry.
     """
     registry = kernel_registry
     if registry is None:
@@ -317,17 +333,49 @@ def materialize_listing_rows(
             sessions=sessions,
         )
     rows = block.values
+    with span("hash", "row_digests"):
+        digests = _input_digests(
+            catalog, projected_bars, market_bars, list(rows["session_date"]), read_as
+        )
     if preserved_rows is not None:
         target_factors, existing = preserved_rows
-        _preserve_unaffected_feature_values(rows, target_factors, existing, catalog)
+        _preserve_unaffected_feature_values(rows, target_factors, existing, catalog, digests)
     with span("hash", "row_identities"):
         identities = feature_row_identities(
             rows,
             catalog_hash=catalog.binding.catalog_hash,
             factor_ids=tuple(catalog.factor_ids),
             cutoff_sets=_WORKER_CUTOFF_SETS,
+            input_digests=digests,
         )
     return rows, block.ineligibility, identities, stock_input_hash
+
+
+def _input_digests(
+    catalog: FeatureCatalog,
+    projected_bars: pd.DataFrame,
+    market_bars: pd.DataFrame,
+    sessions: list[date],
+    read_as: ReadAs,
+) -> list[str]:
+    """The digest of what each session's row of a listing is worked out from."""
+    shared = read_as._replace(basis=read_as.reference_basis)  # the listing's own says nothing here
+    reference = _WORKER_REFERENCES.get(shared)
+    if reference is None:
+        reference = _WORKER_REFERENCES[shared] = LookBacks(
+            source_rows(
+                market_bars,
+                basis=read_as.reference_basis,
+                provider_series=read_as.provider_series,
+                bar=REFERENCE_BAR,
+            )
+        )
+    stock = source_rows(
+        projected_bars, basis=read_as.basis, provider_series=read_as.provider_series
+    )
+    return row_digests(
+        catalog.binding.catalog_hash, stock, reference, sessions, warmup=read_as.warmup
+    )
 
 
 _PANEL_CHUNK = f"{__name__}:materialize_panel_chunk"
@@ -336,8 +384,9 @@ _PANEL_CHUNK = f"{__name__}:materialize_panel_chunk"
 
 def configure_worker_memos(*, capacity: int | None = None) -> None:
     """Set the worker owner's cutoff/materializer memo capacity; values rebuild on misses."""
-    global _WORKER_CUTOFF_SETS
+    global _WORKER_CUTOFF_SETS, _WORKER_REFERENCES
     _WORKER_CUTOFF_SETS = BoundedMemo(capacity=capacity)
+    _WORKER_REFERENCES = BoundedMemo(capacity=capacity)
     cross_section.configure_panel_worker_memo(capacity=capacity)
 
 
@@ -386,7 +435,8 @@ class _ListingPlan(NamedTuple):
     input_start: date
 
 
-_PreparedFeatureRows = list[tuple[date, str | None]]
+_PreparedFeatureRows = dict[date, str]
+"""The digest of each row a listing holds of a part, by session."""
 
 
 class _HeldInputs(NamedTuple):
@@ -397,31 +447,25 @@ class _HeldInputs(NamedTuple):
     verified: dict[str, set[date]]
 
 
-class _CommittedSourceWindow(NamedTuple):
-    listing_id: str
-    catalog_hash: str
-    window: FeatureSourceWindow
-    first: date
-    last: date
-
-
 _SectorAnswers = tuple[tuple[Mapping[str, object], ...], tuple[Mapping[str, object], ...]]
 
 
 @dataclass
 class _WrittenBaseInputs:
-    """The first pass's committed receipts and the Market inputs they read."""
+    """The rows the first pass wrote, by their digests, and the Market inputs they read."""
 
     point: MarketSourceWritePoint
     request: FeatureBuildRequest
     spy: MarketReference
     market_frame: pd.DataFrame
-    market_hashes: dict[date, str]
-    receipts: dict[str, _CommittedSourceWindow]
+    market_hash: str
+    rows: dict[tuple[str, str], _PreparedFeatureRows]
     profiles: dict[str, tuple[str, str]]
     calendars: dict[str, tuple[date, ...]]
 
 
+_LOADED_GROUPS = 64
+"""How many groups of listings a first load writes before their files are merged."""
 _SET_READ_LISTINGS = 25
 """How many listings' inputs one set read holds: a chunk is read when the read-ahead reaches it,
 so a cold or entrant day holds 25 listings' history, not the universe's. Speed only."""
@@ -444,7 +488,6 @@ class FeatureFoundationService:
     provider: MarketDataProvider
     mutation_gate: WorkspaceMutationGate
     panel_artifacts: PanelArtifactCompositionOwner
-    feature_persistence: FeatureMaterializationPersistence
     sector_activation: SectorRevisionMapActivationCoordinator
     sector_transport_policy: SectorTransportPolicy = field(
         default_factory=lambda: SectorTransportPolicy(max_workers=worker_width(2))
@@ -460,7 +503,6 @@ class FeatureFoundationService:
     """
 
     kernel_registry: FeatureKernelRegistry | None = None
-    persistence_timing_sink: FeaturePersistenceTimingSink | None = None
     """Where the persistence layer reports how long each of its stages took.
 
     The persistence layer has carried this seam for some time and no caller ever
@@ -493,7 +535,6 @@ class FeatureFoundationService:
         self.layer = FeatureCatalogLayer.over(self.catalog)
         self.base = BaseFeatureMaterializer(self.catalog, kernel_registry=self.kernel_registry)
         self.panel = SectorNeutralPanelMaterializer(self.catalog)
-        self.ineligibility = FeatureIneligibilityStore(self.feature_state)
         self._bounded_warmup_sessions = max(
             item.lookback_sessions + item.formula_skip_sessions + 2
             for item in self.catalog.maintenance_contracts
@@ -540,6 +581,7 @@ class FeatureFoundationService:
         import pandas as pd  # lazy: pandas loads where it is used, not at the Host's start
 
         now = observed_at or observation_time()
+        began_us = cutoff(now)
         written, self._written_base = self._written_base, None
         if now.tzinfo is None:
             raise ValueError("feature build observed_at must be timezone-aware")
@@ -568,13 +610,13 @@ class FeatureFoundationService:
         )
         self.market_data.bootstrap(self.manifest)
         self.feature_state.ensure_current_storage()
-        reconcile_feature_panel_lifecycles(
-            panel_state=self.panel_state,
-            resolver=self.panel_artifacts.resolver,
-            mutation_gate=self.mutation_gate,
-            observed_at=now,
+        # Feature's one rule of when a Panel is stale, so that a publication that failed leaves no
+        # snapshot to be read which no Panel in use names.
+        self.mutation_gate.run(
+            self.panel_state.supersede_unbound_feature_panel_snapshots, observed_at=now
         )
-        reference = self.feature_state.market_reference("SPY")
+        spy = MarketReference.of(self.manifest)
+        reference = self.feature_state.market_reference(spy.reference_id)
         if reference is None or str(reference["revision_hash"]) != request.spy_revision:
             return FeatureBuildOutcome(
                 FeatureBuildStatus.BLOCKED,
@@ -583,7 +625,6 @@ class FeatureFoundationService:
                 {},
                 failure_code="feature.spy_reference_not_ready",
             )
-        spy = MarketReference.spy(self.manifest)
         profile_id = self.manifest.profile.market_profile_id
         point = (
             MarketSourceWritePoint.capture(self.market_data.database, profile_id)
@@ -597,7 +638,7 @@ class FeatureFoundationService:
         )
         if written is not None and changes is not None:
             market_frame = written.market_frame
-            market_input_hashes = written.market_hashes
+            market_input_hash = written.market_hash
         else:
             written = None
             try:
@@ -615,14 +656,13 @@ class FeatureFoundationService:
                     failure_code="feature.spy_projection_unavailable",
                 )
             market_frame = pd.DataFrame(market_payload)
-            market_input_hashes = {
-                request.as_of_session: feature_source_values_hash(
-                    market_frame, ("session_date", "provider_adjusted_close")
-                )
-            }
+            market_input_hash = feature_source_values_hash(
+                market_frame, ("session_date", "provider_adjusted_close")
+            )
+        read_as = self._read_as(market_frame)
         receipts: list[str] = []
-        written_windows: dict[str, _CommittedSourceWindow] = {}
-        # A batch is sealed by one part's closure, so each part batches its own writes.
+        written_rows: dict[tuple[str, str], _PreparedFeatureRows] = {}
+        # A group is one commit of the lake, so each part groups its own writes.
         pending_writes: dict[str, list[FeatureMaterializationWrite]] = {
             catalog_hash: [] for catalog_hash in self.layer.part_hashes
         }
@@ -790,9 +830,7 @@ class FeatureFoundationService:
                 self.mutation_gate.hold(),
                 self.feature_state.feature_build_connection() as base_connection,
                 ExitStack() as listing_calls,
-                ExitStack() as cold_scope,
             ):
-                cold_writes = ColdFeatureWrites(base_connection, cold_scope)
                 calls = listing_calls.enter_context(
                     child_calls(
                         _LISTING_ROWS,
@@ -802,70 +840,36 @@ class FeatureFoundationService:
                         in_host=in_host,
                     )
                 )
-                self.feature_persistence.reconcile_pending(
-                    self.catalog.binding.catalog_hash,
-                    connection=base_connection,
-                )
                 # A part that holds no row yet (an activation's new column, or first use's base
                 # part) has no stored row a build could reuse, so its listings skip the read of
-                # their verified rows; and a part that holds none under its genesis head is
-                # loaded whole, its rows written as computed with no per-key transition, its head
-                # attesting their digest once the stage has written them all. An interrupted
-                # load is discarded at the next build's reconciliation and built again.
+                # the rows they hold. A build that stopped left the groups it had written, and
+                # the next one finds them by their digests.
                 parts_holding_rows = frozenset(
-                    part.binding.catalog_hash
-                    for part in self.layer.parts
-                    if part.binding.catalog_hash in part_invalidations
-                    and self.feature_state.feature_sessions(
-                        listing_ids=axis_ids,
-                        catalog_hash=part.binding.catalog_hash,
-                        start=request.history_start,
-                        end=request.as_of_session,
-                        _connection=base_connection,
+                    part_hash
+                    for part_hash in part_invalidations
+                    if self.feature_state.values.held(
+                        part_hash, axis_ids, (request.history_start, request.as_of_session)
                     )
                 )
-                first_loads = self.feature_persistence.begin_first_loads(
-                    tuple(
-                        part.binding.catalog_hash
-                        for part in self.layer.parts
-                        if part.binding.catalog_hash in part_invalidations
-                        and part.binding.catalog_hash not in parts_holding_rows
-                    ),
-                    idempotency_key=request.request_hash,
-                    observed_at=now,
-                    connection=base_connection,
-                )
+                first_loads = frozenset(part_invalidations) - parts_holding_rows
+                loaded: Counter[str] = Counter()
 
                 def flush_feature_writes(catalog_hash: str) -> None:
                     writes = pending_writes[catalog_hash]
                     if not writes:
                         return
-                    with (
-                        span("write", "feature_rows"),
-                        cold_writes.batch(
-                            retain=catalog_hash in first_loads
-                            and not process_metrics.resident_memory_pressure()
-                        ),
-                    ):
-                        batch_receipts = self.feature_persistence.persist_batch(
-                            tuple(writes),
-                            connection=base_connection,
-                            timing_sink=self.persistence_timing_sink,
+                    with span("write", "feature_rows"):
+                        receipts.extend(
+                            self.feature_state.values.persist(tuple(writes), began_us=began_us)
                         )
-                    receipts.extend(batch_receipts)
+                    loaded[catalog_hash] += 1
+                    if catalog_hash in first_loads and not loaded[catalog_hash] % _LOADED_GROUPS:
+                        with span("write", "feature_finalize"):
+                            self.feature_state.values.settle((catalog_hash,), loading=True)
                     if point is not None:
-                        ordered = sorted(
-                            writes, key=lambda write: (write.listing_id, write.idempotency_key)
-                        )
-                        for write, receipt in zip(ordered, batch_receipts, strict=True):
-                            if write.source_window is None or not write.row_identities:
-                                continue
-                            written_windows[receipt] = _CommittedSourceWindow(
-                                write.listing_id,
-                                catalog_hash,
-                                write.source_window,
-                                min(row.session_date for row in write.row_identities),
-                                max(row.session_date for row in write.row_identities),
+                        for write in writes:
+                            written_rows.setdefault((write.listing_id, catalog_hash), {}).update(
+                                (row.session_date, row.input_digest) for row in write.row_identities
                             )
                     writes.clear()
 
@@ -974,7 +978,7 @@ class FeatureFoundationService:
                                 parts_holding_rows=parts_holding_rows,
                                 through=request.as_of_session,
                                 connection=base_connection,
-                                written_receipts=written.receipts if written is not None else {},
+                                written_rows=written.rows if written is not None else {},
                                 unchanged=unchanged,
                             )
                         for work, plan in chunk:
@@ -1000,6 +1004,8 @@ class FeatureFoundationService:
                     """Read one listing's inputs and hand each part's computation to a worker."""
                     listing = work.listing
                     calendar, planned, input_start = plan
+                    basis = scope_manifests[listing.listing_id].profile.daily_price_basis
+                    own = read_as._replace(basis=basis)
                     try:
                         if held.verified and all(
                             targets.keys() <= held.verified.get(part.binding.catalog_hash, set())
@@ -1025,30 +1031,20 @@ class FeatureFoundationService:
                             if part.binding.catalog_hash not in parts_holding_rows:
                                 remaining.append((part, listing_plan, target_factors))
                                 continue
-                            prepared = held.rows[part.binding.catalog_hash]
                             reused = held.verified.get(part.binding.catalog_hash, set())
-                            if reused:
-                                prepared = [
-                                    (day, identity)
-                                    for day, identity in prepared
-                                    if day not in reused
-                                ]
+                            prepared = {
+                                day: digest
+                                for day, digest in held.rows[part.binding.catalog_hash].items()
+                                if day not in reused
+                            }
                             if prepared:
                                 if verified_frame is None:
                                     verified_frame = feature_source_frame(
                                         sources[input_start],
                                         sessions=self._source_sessions(calendar, input_start),
                                     )
-                                reused = reused | self._verified_source_sessions(
-                                    listing_id=listing.listing_id,
-                                    catalog_hash=part.binding.catalog_hash,
-                                    prepared=prepared,
-                                    frame=verified_frame,
-                                    market_frame=market_frame,
-                                    calendar=calendar,
-                                    request=request,
-                                    connection=base_connection,
-                                    market_input_hashes=market_input_hashes,
+                                reused = reused | self._current_sessions(
+                                    part, prepared, verified_frame, market_frame, own
                                 )
                             target_factors = {
                                 day: factors
@@ -1114,7 +1110,7 @@ class FeatureFoundationService:
                                         catalog_hash=part.binding.catalog_hash,
                                         start=selected_sessions[0],
                                         end=selected_sessions[-1],
-                                        _connection=base_connection,
+                                        cutoffs=True,
                                     )
                                 preserved_rows = (target_factors, existing)
                             calls.make(
@@ -1127,13 +1123,14 @@ class FeatureFoundationService:
                                     "stock_input_hash": stock_input_hash,
                                     "sessions": selected_sessions,
                                     "preserved_rows": preserved_rows,
+                                    "read_as": own,
                                 },
                                 # The same for every listing: each worker receives them once.
                                 shared={
                                     **kernel_proof_argument,
                                     "catalog": (f"catalog:{part.binding.catalog_hash}", part),
                                     "market_bars": (
-                                        f"market:{market_input_hashes[request.as_of_session]}",
+                                        f"market:{read_as.reference}",
                                         market_frame,
                                     ),
                                 },
@@ -1182,7 +1179,7 @@ class FeatureFoundationService:
                             input_start=part_work.input_start,
                             input_end=request.as_of_session,
                             stock_input_hash=stock_input_hash,
-                            market_input_hash=market_input_hashes[request.as_of_session],
+                            market_input_hash=market_input_hash,
                         )
                         identity_by_session = {
                             identity.session_date: identity for identity in identities
@@ -1205,7 +1202,6 @@ class FeatureFoundationService:
                                     rows=range_rows,
                                     ineligibility=range_ineligibility,
                                     factor_ids=scoped_factors,
-                                    rows_are_canonical=True,
                                     source_window=source_window,
                                     raw_input_hash=part_work.raw_hash,
                                     action_set_hash_value=part_work.action_hash,
@@ -1220,8 +1216,6 @@ class FeatureFoundationService:
                                             scoped_factors,
                                         ]
                                     ),
-                                    revision_reason="factor_session_delta",
-                                    observed_at=now,
                                     row_identities=tuple(
                                         identity_by_session[session]
                                         for session in range_rows["session_date"]
@@ -1245,26 +1239,19 @@ class FeatureFoundationService:
                     completed_listing_count = work.index
                     if workers == 1:
                         read_ahead()
-                # Final writes and closed-year seals need only the Host connection.
+                # The final writes need no worker.
                 listing_calls.close()
                 if not in_host:
                     stop_task_workers()
                 for catalog_hash in pending_writes:
                     flush_feature_writes(catalog_hash)
                 with span("write", "feature_finalize"):
-                    cold_writes.commit()
-                    self.feature_persistence.complete_first_loads(
-                        first_loads, connection=base_connection
-                    )
-                    self.feature_persistence.assert_ready(self.catalog.binding.catalog_hash)
-                    # Every part now holds the axis; rows of a catalog outside the layer (one a
-                    # rotation replaced, a deactivated column) answer for nothing.
-                    self.feature_state.retire_rows_outside_layer(_connection=base_connection)
-                    # The closed years' seals, once each: a year the build closed, or one a
-                    # correction reopened, so tomorrow's proofs read only the open year.
-                    self.feature_state.seal_closed_feature_years(
-                        self.catalog.binding.catalog_hash, _connection=base_connection
-                    )
+                    values = self.feature_state.values
+                    if first_loads:  # its groups stand one beside another until they are merged
+                        values.settle(sorted(first_loads))
+                    # Every part now holds the axis; one a rotation replaced, or a factor a person
+                    # took back, answers for nothing.
+                    values.end_outside(tuple(item.listing_id for item in axis_listings))
                 self._publish_progress(
                     operation_id=request.request_hash,
                     stage_id="base_feature_materialization",
@@ -1354,14 +1341,14 @@ class FeatureFoundationService:
         base_elapsed = time.perf_counter() - base_started
         # Sector qualification can return a refusal after the base writer committed.
         # Its successor may still carry the committed base proof across that decision.
-        if point is not None and written_windows:
+        if point is not None and written_rows:
             self._written_base = _WrittenBaseInputs(
                 point,
                 request,
                 spy,
                 market_frame,
-                market_input_hashes,
-                written_windows,
+                market_input_hash,
+                written_rows,
                 {
                     listing_id: (
                         manifest.profile.calendar_id,
@@ -1372,6 +1359,10 @@ class FeatureFoundationService:
                 calendars,
             )
 
+        if not compose_panel and not refresh_sector and spy.manifest is self.manifest:
+            return self._base_build_outcome(
+                request, len(receipts), in_host=in_host, workers=workers
+            )
         if sector is None or should_refresh_sector:
             if sector_future is None:
                 return FeatureBuildOutcome(
@@ -1412,16 +1403,8 @@ class FeatureFoundationService:
         if sector is None:
             raise AssertionError("completed sector refresh did not activate a revision")
         if not compose_panel:
-            return FeatureBuildOutcome(
-                FeatureBuildStatus.COMPLETED,
-                request.request_hash,
-                None,
-                {
-                    "materialized_listings": len(receipts),
-                    "panel": "not_composed",
-                    "base_feature_workers": 0 if in_host else workers,
-                },
-                build_stage=self._durable_build_stage(),
+            return self._base_build_outcome(
+                request, len(receipts), in_host=in_host, workers=workers
             )
         sector_revision = sector.sector_revision
         if (
@@ -1451,7 +1434,7 @@ class FeatureFoundationService:
                 build_stage=self._durable_build_stage(),
             )
         try:
-            source_state_before = self.panel_state.panel_source_state_hash(
+            source_state_before = self.feature_state.panel_source_state_hash(
                 listing_ids=active_listing_ids,
                 catalog_hash=self.catalog.binding.catalog_hash,
                 as_of_session=request.as_of_session,
@@ -1552,24 +1535,16 @@ class FeatureFoundationService:
                 else None
             ),
         )
-        if composition.base_extended:
-            assert held_columns is not None
-            # The base's cells, recorded under this catalog with the batches that
-            # computed them; the reuse below judges them as any held cell.
-            with (
-                self.panel_state.panel_write_connection() as carry_connection,
-                self.mutation_gate.hold(),
-                storage.transaction(carry_connection),
-            ):
-                PanelAvailabilityRepository().carry(
-                    carry_connection,
-                    cross_section_by_session=composition.cross_section_by_session(),
-                    from_catalog_hash=held_columns.binding.catalog_hash,
-                    to_catalog_hash=self.catalog.binding.catalog_hash,
-                    policy_hash=panel_binding.policy_hash,
-                    factor_ids=held_columns.factor_ids,
-                    observed_at=now,
-                )
+        # What stands of the Panel's sessions, read once: the base's cells, those a catalog this
+        # one only adds columns to measured among them.
+        catalogs = (self.catalog.binding.catalog_hash, *composition.lending_catalogs())
+        held_availability = self.panel_state.panel_availability_rows(
+            cross_sections=composition.all_cross_sections(),
+            catalogs=catalogs,
+            policy_hash=panel_binding.policy_hash,
+            start=request.history_start,
+            end=request.as_of_session,
+        )
         # A compatible base (same rule, catalog, policy and factor axis; the
         # manifest, sector map and SPY revision may differ) lets the plan
         # stay sparse: only cells a source delta reaches, or sessions whose
@@ -1586,6 +1561,7 @@ class FeatureFoundationService:
             base_manifest=base_manifest,
             calendar=panel_calendar,
             request=request,
+            availability=held_availability,
         )
         # A listing's base delta reaches the Panel on the sessions it is a
         # member of and no other: an entrant's whole-history Formula values
@@ -1613,9 +1589,8 @@ class FeatureFoundationService:
             row_identity_basis=composition.binding.row_identity_basis,
         )
         panel_targets = targets_by_session(panel_plan, panel_calendar)
-        availability_repository = PanelAvailabilityRepository()
+        measured_availability: list[pa.Table] = []
         cross_section_by_session = composition.cross_section_by_session()
-        cross_sections = composition.all_cross_sections()
         panel_started = time.perf_counter()
         panel_receipts: list[str] = []
         clip_records: dict[str, PanelClipObservationRecord] = {}
@@ -1646,7 +1621,7 @@ class FeatureFoundationService:
             else {}
         )
         axis_listing_ids_hash = listing_set_digest(axis_listing_ids) if panel_groups else None
-        # A connection block's chunks compute in the Host's kept workers while the writer
+        # A block's chunks compute in the Host's kept workers while the writer
         # reads the next chunk's Feature rows; the writer then stages, publishes and
         # records them in chunk order, as it did one by one (W10). A chunk a Sector
         # reclassification falls inside is one call per run of sessions that read one
@@ -1655,111 +1630,96 @@ class FeatureFoundationService:
             _PANEL_CHUNK, workers=workers, preload_models=False, opens=(), in_host=in_host
         ) as panel_calls:
             for factor_ids, grouped_sessions in panel_groups:
-                for connection_start in range(
-                    0, len(grouped_sessions), _PANEL_CONNECTION_SESSION_BUDGET
-                ):
-                    connection_sessions = grouped_sessions[
-                        connection_start : connection_start + _PANEL_CONNECTION_SESSION_BUDGET
+                for block_start in range(0, len(grouped_sessions), _PANEL_BLOCK_SESSION_BUDGET):
+                    block_sessions = grouped_sessions[
+                        block_start : block_start + _PANEL_BLOCK_SESSION_BUDGET
                     ]
                     block = [
                         (chunk, run_sessions, run_sectors)
                         for chunk in (
-                            connection_sessions[start : start + PANEL_SESSION_BATCH_SIZE]
-                            for start in range(
-                                0, len(connection_sessions), PANEL_SESSION_BATCH_SIZE
-                            )
+                            block_sessions[start : start + PANEL_SESSION_BATCH_SIZE]
+                            for start in range(0, len(block_sessions), PANEL_SESSION_BATCH_SIZE)
                         )
                         if chunk
                         for run_sessions, run_sectors in sector_history.runs(chunk)
                     ]
-                    with self.panel_state.panel_write_connection() as panel_connection:
-                        for _chunk, run_sessions, run_sectors in block:
-                            panel_calls.make(
-                                {
-                                    "catalog": self.catalog,
-                                    "implementation_binding_hash": implementation,
-                                    "feature_rows": self.feature_state.feature_rows(
-                                        listing_ids=axis_listing_ids,
-                                        catalog_hash=self.catalog.binding.catalog_hash,
-                                        start=run_sessions[0],
-                                        end=run_sessions[-1],
-                                        factor_ids=factor_ids,
-                                        include_lineage=False,
-                                        _connection=panel_connection,
-                                    ).to_pandas(),
-                                    "active_listing_ids": axis_listing_ids,
-                                    "active_listing_ids_hash": axis_listing_ids_hash,
-                                    "manifest_revision": self.manifest.revision_sha256,
-                                    "sector_revision": sector_revision,
-                                    "sector_by_listing_id": {
-                                        listing_id: run_sectors[listing_id]
-                                        for listing_id in axis_listing_ids
-                                    },
-                                    "spy_revision": request.spy_revision,
-                                    "factor_ids": factor_ids,
-                                    "members_by_session": membership.members_by_session(
-                                        run_sessions
-                                    ),
-                                    "source_exclusions_by_session": (
-                                        {
-                                            session: membership.excluded_sources(session)
-                                            for session in run_sessions
-                                        }
-                                        if membership.source_exclusions
-                                        else None
-                                    ),
-                                },
-                                shared=shared_proofs,
-                            )
-                        for chunk_sessions, run_sessions, _run_sectors in block:
-                            panel = cast(PanelMaterialization, panel_calls.answer())
-                            with span("write", "panel_patch"):
-                                composition.stage_patch(
-                                    rows=panel.rows,
-                                    factor_ids=factor_ids,
-                                    materialization_receipt_hash=panel.receipt_hash,
-                                )
-                            # Measured while transforming, persisted under the
-                            # receipt the rows and availability carry, and before
-                            # the availability is stamped: a receipt without its
-                            # record forces its year to be recomputed next time.
-                            record = clip_observation_record(panel)
-                            clip_records[record.receipt_hash] = record
-                            self.panel_artifacts.resolver.publish_panel_clip_observation(
-                                payload=record.model_dump(mode="json"),
-                                receipt_hash=record.receipt_hash,
-                            )
-                            with (
-                                self.mutation_gate.hold(),
-                                span("write", "panel_availability"),
-                                storage.transaction(panel_connection),
-                            ):
-                                availability_repository.upsert(
-                                    panel_connection,
-                                    cross_section_by_session=cross_section_by_session,
+                    for _chunk, run_sessions, run_sectors in block:
+                        panel_calls.make(
+                            {
+                                "catalog": self.catalog,
+                                "implementation_binding_hash": implementation,
+                                "feature_rows": self.feature_state.feature_rows(
+                                    listing_ids=axis_listing_ids,
                                     catalog_hash=self.catalog.binding.catalog_hash,
-                                    policy_hash=panel.binding.policy_hash,
-                                    availability=panel.availability,
-                                    materialization_receipt_hash=panel.receipt_hash,
-                                    observed_at=now,
-                                )
-                            panel_receipts.append(panel.receipt_hash)
-                            # A chunk counts once, at its last run.
-                            if run_sessions[-1] != chunk_sessions[-1]:
-                                continue
-                            panel_chunk_completed += 1
-                            self._publish_progress(
-                                operation_id=request.request_hash,
-                                stage_id="panel_compute",
-                                completed=panel_chunk_completed,
-                                total=panel_chunk_total,
-                                unit_name="parts",
-                                current_item=(
-                                    f"{chunk_sessions[0].isoformat()}.."
-                                    f"{chunk_sessions[-1].isoformat()}"
+                                    start=run_sessions[0],
+                                    end=run_sessions[-1],
+                                    factor_ids=factor_ids,
+                                ).to_pandas(),
+                                "active_listing_ids": axis_listing_ids,
+                                "active_listing_ids_hash": axis_listing_ids_hash,
+                                "manifest_revision": self.manifest.revision_sha256,
+                                "sector_revision": sector_revision,
+                                "sector_by_listing_id": {
+                                    listing_id: run_sectors[listing_id]
+                                    for listing_id in axis_listing_ids
+                                },
+                                "spy_revision": request.spy_revision,
+                                "factor_ids": factor_ids,
+                                "members_by_session": membership.members_by_session(run_sessions),
+                                "source_exclusions_by_session": (
+                                    {
+                                        session: membership.excluded_sources(session)
+                                        for session in run_sessions
+                                    }
+                                    if membership.source_exclusions
+                                    else None
                                 ),
-                                counters={"panel_receipts": len(panel_receipts)},
+                            },
+                            shared=shared_proofs,
+                        )
+                    for chunk_sessions, run_sessions, _run_sectors in block:
+                        panel = cast(PanelMaterialization, panel_calls.answer())
+                        with span("write", "panel_patch"):
+                            composition.stage_patch(
+                                rows=panel.rows,
+                                factor_ids=factor_ids,
+                                materialization_receipt_hash=panel.receipt_hash,
                             )
+                        # Measured while transforming, persisted under the
+                        # receipt the rows and availability carry, and before
+                        # the availability is stamped: a receipt without its
+                        # record forces its year to be recomputed next time.
+                        record = clip_observation_record(panel)
+                        clip_records[record.receipt_hash] = record
+                        self.panel_artifacts.resolver.publish_panel_clip_observation(
+                            payload=record.model_dump(mode="json"),
+                            receipt_hash=record.receipt_hash,
+                        )
+                        measured_availability.append(
+                            panel_availability.measured(
+                                panel.availability,
+                                cross_section_by_session=cross_section_by_session,
+                                catalog_hash=self.catalog.binding.catalog_hash,
+                                policy_hash=panel.binding.policy_hash,
+                                materialization_receipt_hash=panel.receipt_hash,
+                            )
+                        )
+                        panel_receipts.append(panel.receipt_hash)
+                        # A chunk counts once, at its last run.
+                        if run_sessions[-1] != chunk_sessions[-1]:
+                            continue
+                        panel_chunk_completed += 1
+                        self._publish_progress(
+                            operation_id=request.request_hash,
+                            stage_id="panel_compute",
+                            completed=panel_chunk_completed,
+                            total=panel_chunk_total,
+                            unit_name="parts",
+                            current_item=(
+                                f"{chunk_sessions[0].isoformat()}..{chunk_sessions[-1].isoformat()}"
+                            ),
+                            counters={"panel_receipts": len(panel_receipts)},
+                        )
         self._publish_progress(
             operation_id=request.request_hash,
             stage_id="panel_compute",
@@ -1769,14 +1729,18 @@ class FeatureFoundationService:
             counters={"panel_receipts": len(panel_receipts)},
             status="SUCCEEDED",
         )
-        as_of_availability = self.panel_state.panel_availability_rows(
-            cross_sections=cross_sections,
-            catalog_hash=self.catalog.binding.catalog_hash,
-            policy_hash=self.panel.policy_hash,
-            start=request.as_of_session,
-            end=request.as_of_session,
-        )
         import pyarrow.compute as pc  # lazy: build the as-of factor admission after materialization
+
+        with span("hash", "panel_availability"):
+            fresh_availability = panel_availability.bound(
+                panel_availability.together(measured_availability),
+                catalog_hash=self.catalog.binding.catalog_hash,
+                policy_hash=panel_binding.policy_hash,
+            )
+        all_availability = panel_availability.over(held_availability, fresh_availability)
+        as_of_availability = all_availability.filter(
+            pc.equal(all_availability["session_date"], request.as_of_session)
+        )
 
         # Admission consumes the single as-of record per factor.
         fields = ("session_date", "factor_id", "status", "reason", "small_sector_warning")
@@ -1845,11 +1809,8 @@ class FeatureFoundationService:
             if as_of_availability.num_rows
             else (),
             "base_ineligibility_runs_at_as_of": len(
-                self.ineligibility.find_runs(
-                    listing_ids=active_listing_ids,
-                    factor_ids=self.catalog.factor_ids,
-                    start=request.as_of_session,
-                    end=request.as_of_session,
+                self.feature_state.values.without_values(
+                    active_listing_ids, self.catalog.factor_ids, request.as_of_session
                 )
             ),
         }
@@ -1868,7 +1829,7 @@ class FeatureFoundationService:
                 coverage,
                 failure_code="feature.panel_coverage_not_ready",
             )
-        source_state_after = self.panel_state.panel_source_state_hash(
+        source_state_after = self.feature_state.panel_source_state_hash(
             listing_ids=active_listing_ids,
             catalog_hash=self.catalog.binding.catalog_hash,
             as_of_session=request.as_of_session,
@@ -1882,13 +1843,6 @@ class FeatureFoundationService:
                 coverage,
                 failure_code="feature.panel_source_state_changed",
             )
-        all_availability = self.panel_state.panel_availability_rows(
-            cross_sections=cross_sections,
-            catalog_hash=self.catalog.binding.catalog_hash,
-            policy_hash=panel_binding.policy_hash,
-            start=request.history_start,
-            end=request.as_of_session,
-        )
         clipping_evidence = (
             self._clipping_evidence(
                 all_availability,
@@ -1971,6 +1925,7 @@ class FeatureFoundationService:
             policy_hash=panel_binding.policy_hash,
             panel_binding_hash=panel_binding.panel_binding_hash,
             content=content,
+            availability=fresh_availability,
             admission_summary=asdict(admission),
             temporal_risk=asdict(risk),
             source_state_hash=source_state_after,
@@ -2014,6 +1969,21 @@ class FeatureFoundationService:
             # its semantic index are the publisher's and the Gateway's to
             # deliver, and stamping "terminal" here claimed all three on the
             # strength of this method having returned.
+            build_stage=self._durable_build_stage(),
+        )
+
+    def _base_build_outcome(
+        self, request: FeatureBuildRequest, listings: int, *, in_host: bool, workers: int
+    ) -> FeatureBuildOutcome:
+        return FeatureBuildOutcome(
+            FeatureBuildStatus.COMPLETED,
+            request.request_hash,
+            None,
+            {
+                "materialized_listings": listings,
+                "panel": "not_composed",
+                "base_feature_workers": 0 if in_host else workers,
+            },
             build_stage=self._durable_build_stage(),
         )
 
@@ -2107,7 +2077,7 @@ class FeatureFoundationService:
         parts_holding_rows: frozenset[str],
         through: date,
         connection: Any,
-        written_receipts: Mapping[str, _CommittedSourceWindow],
+        written_rows: Mapping[tuple[str, str], _PreparedFeatureRows],
         unchanged: set[str],
     ) -> tuple[
         dict[str, FeatureSourceInputs],
@@ -2132,35 +2102,11 @@ class FeatureFoundationService:
             }
             if not selected:
                 continue
-            held = self._prepared_rows(selected, catalog_hash=part_hash, connection=connection)
+            held = self._held_rows(selected, catalog_hash=part_hash)
             rows.update({(listing, part_hash): value for listing, value in held.items()})
             for listing in unchanged.intersection(held):
-                plan = plans[listing]
-                candidates = {
-                    day: identity
-                    for day, identity in held[listing]
-                    if identity is not None and identity in written_receipts
-                }
-                if not candidates:
-                    continue
-                fitting = set()
-                for identity in set(candidates.values()):
-                    proof = written_receipts[identity]
-                    if (
-                        proof.listing_id == listing
-                        and proof.catalog_hash == part_hash
-                        and plan.input_start <= proof.window.input_start
-                        and self._source_window_fits(proof.window, plan.calendar, through)
-                    ):
-                        fitting.add(identity)
-                proved = set()
-                for day, identity in candidates.items():
-                    if identity not in fitting:
-                        continue
-                    proof = written_receipts[identity]
-                    if not isinstance(day, date) or not proof.first <= day <= proof.last:
-                        raise ValueError("feature.source_verification_row_outside_receipt")
-                    proved.add(day)
+                wrote = written_rows.get((listing, part_hash), {})
+                proved = {day for day, digest in held[listing].items() if wrote.get(day) == digest}
                 if proved:
                     verified.setdefault(listing, {})[part_hash] = proved
         starts = {
@@ -2185,32 +2131,29 @@ class FeatureFoundationService:
         )
         return inputs, rows, verified
 
-    def _prepared_rows(
-        self, selected: Mapping[str, tuple[date, ...]], *, catalog_hash: str, connection: Any
+    def _held_rows(
+        self, selected: Mapping[str, tuple[date, ...]], *, catalog_hash: str
     ) -> dict[str, _PreparedFeatureRows]:
-        """Each listing's stored rows at its selected sessions, as a held part's reuse reads."""
-        prepared = self.feature_state.feature_rows(
+        """The digest of each listing's row at each of its selected sessions that it holds."""
+        held = self.feature_state.feature_rows(
             stream=True,
             listing_ids=tuple(selected),
             catalog_hash=catalog_hash,
             start=min(sessions[0] for sessions in selected.values()),
             end=max(sessions[-1] for sessions in selected.values()),
             include_values=False,
-            include_lineage=False,
-            include_verification=True,
-            _connection=connection,
         )
         wanted = {listing: set(sessions) for listing, sessions in selected.items()}
-        out: dict[str, _PreparedFeatureRows] = {listing: [] for listing in selected}
-        for batch in prepared:
-            for listing, day, receipt in zip(
+        out: dict[str, _PreparedFeatureRows] = {listing: {} for listing in selected}
+        for batch in held:
+            for listing, day, digest in zip(
                 batch["listing_id"].to_numpy(zero_copy_only=False),
                 batch["session_date"].to_numpy(zero_copy_only=False).astype(object),
-                batch["source_verification_receipt_hash"].to_numpy(zero_copy_only=False),
+                batch["input_digest"].to_numpy(zero_copy_only=False),
                 strict=True,
             ):
                 if day in wanted[listing]:
-                    out[listing].append((day, receipt))
+                    out[listing][day] = digest
         return out
 
     def _source_sessions(self, calendar: Sequence[date], start: date) -> tuple[date, ...] | None:
@@ -2220,102 +2163,36 @@ class FeatureFoundationService:
             return None
         return tuple(day for day in calendar if day >= start)
 
-    def _verified_source_sessions(
-        self,
-        *,
-        listing_id: str,
-        catalog_hash: str,
-        prepared: _PreparedFeatureRows,
+    def _read_as(self, market_frame: pd.DataFrame) -> ReadAs:
+        """How a build of this catalog reads the sources its rows are named by: the reference's
+        rows by a hash of all of them a name is made from, and the reference's own price basis,
+        which a listing's own replaces."""
+        basis = MarketReference.spy(self.manifest).manifest.profile.daily_price_basis
+        return ReadAs(
+            basis=basis,
+            reference_basis=basis,
+            provider_series=self.catalog.reads_provider_series,
+            warmup=self._bounded_warmup_sessions,
+            reference=feature_source_values_hash(
+                market_frame, (*REFERENCE_BAR, *ACTIONS, "provider_adjusted_close")
+            ),
+        )
+
+    @staticmethod
+    def _current_sessions(
+        part: FeatureCatalog,
+        held: _PreparedFeatureRows,
         frame: pd.DataFrame,
         market_frame: pd.DataFrame,
-        calendar: Sequence[date],
-        request: FeatureBuildRequest,
-        connection,
-        market_input_hashes: dict[date, str],
+        read_as: ReadAs,
     ) -> set[date]:
-        """Reuse a computed row only under the same verified numerical inputs."""
-        identities = tuple(sorted({receipt for _, receipt in prepared if receipt is not None}))
-        windows = self.feature_state.materialization_source_windows(
-            listing_id=listing_id,
-            catalog_hash=catalog_hash,
-            receipt_hashes=identities,
-            _connection=connection,
-        )
-        verified: set[str] = set()
-        for identity, (window, _start, _end) in windows.items():
-            if self._source_window_verifies(
-                window,
-                frame=frame,
-                market_frame=market_frame,
-                calendar=calendar,
-                as_of_session=request.as_of_session,
-                market_input_hashes=market_input_hashes,
-            ):
-                verified.add(identity)
-        result: set[date] = set()
-        for day, identity in prepared:
-            if identity is None or identity not in verified:
-                continue
-            if not isinstance(day, date) or not windows[identity][1] <= day <= windows[identity][2]:
-                raise ValueError("feature.source_verification_row_outside_receipt")
-            result.add(day)
-        return result
-
-    def _source_window_verifies(
-        self,
-        window: FeatureSourceWindow,
-        *,
-        frame: pd.DataFrame,
-        market_frame: pd.DataFrame,
-        calendar: Sequence[date],
-        as_of_session: date,
-        market_input_hashes: dict[date, str],
-    ) -> bool:
-        """Whether one materialization's recorded inputs are today's inputs.
-
-        The window's stock inputs over ``[input_start, input_end]`` and the
-        market inputs through ``input_end`` are hashed from the current
-        frames and compared with what the materialization recorded; the
-        window must sit on this listing's calendar as the bounded warm-up
-        rule places it, and consume nothing past ``as_of_session``. This is
-        the one rule for reusing a computed row (the build) and for judging a
-        membership from one (the qualification).
-        """
-        if not self._source_window_fits(window, calendar, as_of_session):
-            return False
-        if frame.empty or min(frame["session_date"]) > window.input_start:
-            # Do not expand a cheap bounded correction into a historical
-            # read just to avoid computing it. Membership backfills already
-            # hold the full input prefix and can prove reuse here.
-            return False
-        bounded = frame.loc[
-            (frame.session_date >= window.input_start) & (frame.session_date <= window.input_end)
-        ]
-        market = market_frame.loc[market_frame.session_date <= window.input_end]
-        if window.input_end not in market_input_hashes and not market.empty:
-            market_input_hashes[window.input_end] = feature_source_values_hash(
-                market, ("session_date", "provider_adjusted_close")
-            )
-        return (
-            not bounded.empty
-            and not market.empty
-            and feature_source_values_hash(bounded, _REQUIRED_COLUMNS) == window.stock_input_hash
-            and market_input_hashes.get(window.input_end) == window.market_input_hash
-        )
-
-    def _source_window_fits(
-        self, window: FeatureSourceWindow, calendar: Sequence[date], as_of_session: date
-    ) -> bool:
-        return (
-            window.first_output_session in calendar
-            and window.input_end <= as_of_session
-            and self._bounded_input_start(
-                calendar=tuple(calendar),
-                first_target=window.first_output_session,
-                warmup_sessions=self._bounded_warmup_sessions,
-            )
-            == window.input_start
-        )
+        """The sessions whose held row is the one its sources give now: a row is named by all it
+        was worked out from, so an equal name is an equal row. The one rule for reusing a row (the
+        build) and for judging a membership from one (the qualification)."""
+        sessions = sorted(held)
+        with span("hash", "row_digests"):
+            now = _input_digests(part, frame, market_frame, sessions, read_as)
+        return {day for day, digest in zip(sessions, now, strict=True) if same(held[day], digest)}
 
     def qualify_features(
         self,
@@ -2329,11 +2206,9 @@ class FeatureFoundationService:
         """Read dated computability from existing materialization, without a second calculation.
 
         With ``require_current_source`` an exclusion is answered only from a
-        row whose materialization still applies to the current inputs: the
-        row's source-verification receipt verifies against today's stock and
-        market inputs (``_source_window_verifies``, the build's own reuse
-        rule) and every unavailability reason at the session was recorded by
-        that same materialization. A listing whose exclusion cannot be
+        row that today's stock and market inputs still give
+        (``_current_sessions``, the build's own reuse rule). A listing whose
+        exclusion cannot be
         proved that way is reported pending -- not excluded, not admitted --
         so the caller leaves the judgement to the build that recomputes it.
         Admitted listings need no proof here: the build re-verifies every
@@ -2351,14 +2226,9 @@ class FeatureFoundationService:
             catalog_hash=catalog_hash,
             start=as_of_session,
             end=as_of_session,
-            include_verification=require_current_source,
+            row_hashes=True,
         )
-        runs = self.ineligibility.find_runs(
-            listing_ids=listing_ids,
-            factor_ids=factor_ids,
-            start=as_of_session,
-            end=as_of_session,
-        )
+        runs = self.feature_state.values.without_values(listing_ids, factor_ids, as_of_session)
 
         def judged(selected: pa.Table) -> MaterializedFeatureQualification:
             found = qualify_materialized_features(
@@ -2378,13 +2248,6 @@ class FeatureFoundationService:
 
         import pandas as pd  # lazy: only source verification needs the market frame
 
-        receipts = dict(
-            zip(
-                rows["listing_id"].to_numpy(zero_copy_only=False),
-                rows["source_verification_receipt_hash"].to_numpy(zero_copy_only=False),
-                strict=True,
-            )
-        )
         observed = self.market_data.raw_bar_sessions_by_listing(
             [listing_id for listing_id, _reasons in qualification.exclusions],
             through=as_of_session,
@@ -2393,16 +2256,14 @@ class FeatureFoundationService:
         unproven: list[str] = []
         for listing_id, reasons in qualification.exclusions:
             if market_frame is None:
-                spy = MarketReference.spy(self.manifest)
+                spy = MarketReference.of(self.manifest)
                 payload, _market_raw, _market_actions = self.feature_state.projected_feature_frame(
                     spy.manifest, listing_id=spy.listing_id, through=as_of_session
                 )
                 market_frame = pd.DataFrame(payload)
             if not self._exclusion_source_current(
                 listing_id=listing_id,
-                receipt_hash=receipts[listing_id],
                 missing_factor_ids=tuple(factor for factor, _reason in reasons),
-                runs=runs,
                 as_of_session=as_of_session,
                 observed_at=observed_at,
                 market_frame=market_frame,
@@ -2445,9 +2306,7 @@ class FeatureFoundationService:
         self,
         *,
         listing_id: str,
-        receipt_hash: str | None,
         missing_factor_ids: Sequence[str],
-        runs: pa.Table,
         as_of_session: date,
         observed_at: datetime | None,
         market_frame: pd.DataFrame,
@@ -2456,99 +2315,10 @@ class FeatureFoundationService:
         """Whether a listing's unavailability at ``as_of_session`` is today's, given its observed
         sessions through it (read for every listing judged in one read).
 
-        One bounded read of this listing (its window of source rows), only
-        for a listing about to be excluded; the market frame is the caller's,
-        read once per judgement. A layered catalog's row was verified part by
-        part, so each part holding a missing factor proves its own.
+        One bounded read of this listing (its window of source rows), only for a listing about to
+        be excluded; the market frame is the caller's, read once per judgement. Each part of the
+        catalog that holds a missing factor proves its own row.
         """
-        if not self.layer.layered:
-            return self._exclusion_proved(
-                listing_id=listing_id,
-                catalog_hash=self.catalog.binding.catalog_hash,
-                receipt_hash=receipt_hash,
-                missing_factor_ids=missing_factor_ids,
-                runs=runs,
-                as_of_session=as_of_session,
-                observed_at=observed_at,
-                market_frame=market_frame,
-                observed=observed,
-            )
-        owners = self.layer.factor_parts()
-        for part_hash in sorted({owners[factor_id] for factor_id in missing_factor_ids}):
-            part_rows = self.feature_state.feature_rows(
-                listing_ids=(listing_id,),
-                catalog_hash=part_hash,
-                start=as_of_session,
-                end=as_of_session,
-                include_values=False,
-                include_lineage=False,
-                include_verification=True,
-            )
-            if part_rows.num_rows != 1 or not self._exclusion_proved(
-                listing_id=listing_id,
-                catalog_hash=part_hash,
-                receipt_hash=part_rows["source_verification_receipt_hash"][0].as_py(),
-                missing_factor_ids=tuple(
-                    factor_id for factor_id in missing_factor_ids if owners[factor_id] == part_hash
-                ),
-                runs=runs,
-                as_of_session=as_of_session,
-                observed_at=observed_at,
-                market_frame=market_frame,
-                observed=observed,
-            ):
-                return False
-        return True
-
-    def _exclusion_proved(
-        self,
-        *,
-        listing_id: str,
-        catalog_hash: str,
-        receipt_hash: str | None,
-        missing_factor_ids: Sequence[str],
-        runs: pa.Table,
-        as_of_session: date,
-        observed_at: datetime | None,
-        market_frame: pd.DataFrame,
-        observed: tuple[date, ...],
-    ) -> bool:
-        """Whether the materialization that computed one catalog's row still applies, given the
-        listing's observed sessions through ``as_of_session``."""
-        if receipt_hash is None:
-            return False
-        if runs.num_rows:
-            import pyarrow as pa  # lazy: exclusion verification selects the interval columns
-            import pyarrow.compute as pc  # lazy: only recorded intervals need this filter
-
-            selected = runs.filter(
-                pc.and_(
-                    pc.equal(runs["listing_id"], listing_id),
-                    pc.and_(
-                        pc.is_in(runs["factor_id"], value_set=pa.array(missing_factor_ids)),
-                        pc.and_(
-                            pc.less_equal(runs["first_session"], as_of_session),
-                            pc.greater_equal(runs["last_session"], as_of_session),
-                        ),
-                    ),
-                )
-            )
-            different = pc.not_equal(selected["materialization_receipt_hash"], receipt_hash)
-            if pc.any(pc.fill_null(different, True)).as_py():
-                return False
-        try:
-            windows = self.feature_state.materialization_source_windows(
-                listing_id=listing_id,
-                catalog_hash=catalog_hash,
-                receipt_hashes=(receipt_hash,),
-            )
-        except ValueError as error:
-            if str(error).startswith("feature.source_verification_receipt"):
-                return False
-            raise
-        window, start, end = windows[receipt_hash]
-        if not start <= as_of_session <= end:
-            return False
         if not observed:
             return False
         if observed_at is None and allows_missing_source_rows(self.panel.policy_hash):
@@ -2558,27 +2328,36 @@ class FeatureFoundationService:
         calendar = self._base_session_calendar(
             observed_sessions=observed,
             calendar_id=self.manifest.profile.calendar_id,
-            history_start=min(window.input_start, observed[0]),
+            history_start=observed[0],
             as_of_session=as_of_session,
             observed_at=observed_at if observed_at is not None else observation_time(),
             calendars={},
         )
+        if as_of_session not in calendar:
+            return False
         frame, _raw_hash, _action_hash = self._base_source_frame(
             self.manifest,
             listing_id=listing_id,
             through=as_of_session,
-            start=window.input_start,
+            start=self._bounded_input_start(
+                calendar=calendar,
+                first_target=as_of_session,
+                warmup_sessions=self._bounded_warmup_sessions,
+            ),
             calendar=calendar,
             _connection=None,
         )
-        return self._source_window_verifies(
-            window,
-            frame=frame,
-            market_frame=market_frame,
-            calendar=calendar,
-            as_of_session=as_of_session,
-            market_input_hashes={},
+        read_as = self._read_as(market_frame)._replace(
+            basis=self.manifest.profile.daily_price_basis
         )
+        owners = self.layer.factor_parts()
+        for part_hash in sorted({owners[factor] for factor in missing_factor_ids}):
+            held = self._held_rows({listing_id: (as_of_session,)}, catalog_hash=part_hash)
+            if not held[listing_id] or not self._current_sessions(
+                self.layer.part(part_hash), held[listing_id], frame, market_frame, read_as
+            ):
+                return False
+        return True
 
     def _forced_panel_sessions(
         self,
@@ -2588,6 +2367,7 @@ class FeatureFoundationService:
         base_manifest: dict[str, object] | None,
         calendar: Sequence[date],
         request: FeatureBuildRequest,
+        availability: pa.Table,
     ) -> tuple[date, ...]:
         """Sessions whose Panel rows must be recomputed although no delta reaches them.
 
@@ -2618,16 +2398,9 @@ class FeatureFoundationService:
         known_bindings = {panel_binding.panel_binding_hash}
         if base_manifest is not None:
             known_bindings.update(manifest_partition_origins(base_manifest))
-        rows = self.panel_state.panel_availability_rows(
-            cross_sections=composition.all_cross_sections(),
-            catalog_hash=self.catalog.binding.catalog_hash,
-            policy_hash=panel_binding.policy_hash,
-            start=request.history_start,
-            end=request.as_of_session,
-        )
         cells_by_year: dict[int, int] = {}
         receipts_by_year: dict[int, set[str]] = {}
-        for batch in rows.to_batches():
+        for batch in availability.to_batches():
             for session, factor, binding_hash, receipt in zip(
                 batch.column("session_date").to_numpy(zero_copy_only=False).astype(object),
                 batch.column("factor_id").to_numpy(zero_copy_only=False),
@@ -2759,29 +2532,35 @@ class FeatureFoundationService:
             parent_manifest=self.manifest,
             provider=self.provider,
         ).refresh(as_of_session=as_of_session, observed_at=observed_at)
+        try:
+            name = MarketReference.of(self.manifest).reference_id
+        except ValueError:
+            name = self.manifest.profile.market_profile_id
         return FeatureBuildOutcome(
             FeatureBuildStatus(result.status),
-            canonical_hash(["SPY", as_of_session.isoformat()]),
+            canonical_hash([name, as_of_session.isoformat()]),
             result.revision_hash,
-            {"reference": "SPY"},
+            {"reference": name},
             retry_after_at=result.retry_after_at,
             failure_code=result.failure_code,
         )
 
+    def _holds_axis(self, catalog_hash: str, axis_listings: Sequence[ManifestListing]) -> bool:
+        """Whether every listing of the calculation axis has rows of the catalog: a build writes
+        a listing's whole history in one group, so presence is the unit it advances in, and one
+        listing of 466 is a positive count and nothing else."""
+        expected = {item.listing_id for item in axis_listings}
+        return expected <= self.feature_state.values.held(catalog_hash, sorted(expected))
+
     def _durable_build_stage(self) -> FeatureBuildStage:
         """Report which stage the durable state has actually reached.
 
-        Recovery depends on this and nothing else: a pending closure transition
-        must be reconciled, an incomplete closure has listings left to compute,
-        and a complete closure with no published Panel needs composition alone --
-        never a recomputation of every listing, and never a scratch reset.
-
-        Two things this deliberately does not do. It does not read closure state
-        from the exception ``assert_ready`` happened to raise: the closure owner
-        reports its own disposition, so damaged authority is not announced as a
-        reconcilable transition. And it does not accept a positive row count as a
-        finished closure -- one materialised listing out of the manifest's is a
-        positive count and nothing else.
+        Recovery depends on this and nothing else: rows some listing of the axis
+        lacks are left to compute, and rows every listing has with no published
+        Panel need composition alone -- never a recomputation of every listing,
+        and never a scratch reset. A positive row count is no finished base: one
+        materialised listing out of the manifest's is a positive count and
+        nothing else.
 
         Terminal means the whole terminal contract, because that is the only
         claim worth making: an active snapshot this catalog produced, inputs the
@@ -2795,15 +2574,7 @@ class FeatureFoundationService:
             axis_listings, _scope = self._axis_listings()
         except ValueError:
             return FeatureBuildStage.CLOSURE_AUTHORITY_UNAVAILABLE
-        disposition = self.feature_persistence.closure_disposition(
-            catalog_hash,
-            expected_listing_ids=tuple(item.listing_id for item in axis_listings),
-        )
-        if disposition == "TRANSITION_RECOVERY_PENDING":
-            return FeatureBuildStage.TRANSITION_RECOVERY_PENDING
-        if disposition == "CLOSURE_AUTHORITY_UNAVAILABLE":
-            return FeatureBuildStage.CLOSURE_AUTHORITY_UNAVAILABLE
-        if disposition != "MEMBERSHIP_COMPLETE":
+        if not self._holds_axis(catalog_hash, axis_listings):
             return FeatureBuildStage.BASE_CLOSURE_INCOMPLETE
         snapshot = self.panel_state.feature_panel_snapshot_for_active(
             self.manifest.profile.market_profile_id
@@ -3064,17 +2835,11 @@ class FeatureFoundationService:
         """
         if not self.layer.layered:
             return {self.catalog.binding.catalog_hash: invalidations}
-        expected = tuple(item.listing_id for item in axis_listings)
         planned: dict[str, tuple[FeatureInvalidation, ...]] = {}
         for part in self.layer.parts:
             part_hash = part.binding.catalog_hash
             factors = set(part.factor_ids)
-            complete = (
-                self.feature_persistence.closure_disposition(
-                    part_hash, expected_listing_ids=expected
-                )
-                == "MEMBERSHIP_COMPLETE"
-            )
+            complete = self._holds_axis(part_hash, axis_listings)
             scoped: list[FeatureInvalidation] = []
             for item in invalidations:
                 if item.kind == "catalog_binding_change" and complete:
@@ -3110,20 +2875,8 @@ class FeatureFoundationService:
         warmup_sessions: int,
     ) -> date:
         """Choose a finite prefix that also retains the M-13 month anchor."""
-        if warmup_sessions < 1:
-            raise ValueError("bounded feature warm-up must be positive")
-        try:
-            first_target_position = calendar.index(first_target)
-        except ValueError as exc:
-            raise ValueError("feature target is outside the listing calendar") from exc
-        bounded_position = max(0, first_target_position - warmup_sessions)
-        anchor_month = first_target.year * 12 + first_target.month - 13
-        calendar_anchor_position = next(
-            index
-            for index, session in enumerate(calendar)
-            if session.year * 12 + session.month >= anchor_month
-        )
-        return calendar[min(bounded_position, calendar_anchor_position)]
+        ((start, _),) = windows(calendar, (first_target,), warmup=warmup_sessions)
+        return start
 
     @staticmethod
     def _panel_work_groups(

@@ -13,12 +13,14 @@ import math
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
-from typing import Any
+from pathlib import Path
+from typing import Any, Final
 
 import numpy as np
 import pyarrow as pa
 
 from alphalattice.foundation.market_data_ops.publication.projection import (
+    ADJUSTED_CLOSE_AGREES_BPS,
     ADJUSTED_CLOSE_DIAGNOSTIC_POLICY_HASH,
     FeatureAdmissionBlocked,
     adjusted_ratio_from_columns,
@@ -28,7 +30,8 @@ from alphalattice.foundation.market_data_ops.sources.contracts import (
     ProviderAdjustedClosePoint,
 )
 from alphalattice.foundation.market_data_ops.sources.manifest import UniverseManifest
-from alphalattice.kernel import storage
+
+from . import own_records
 
 PRECISION_KEPT = "adjusted_precision_kept"
 """The largest relative difference from the provider's re-sent closes that a refresh kept."""
@@ -75,6 +78,9 @@ class ActionAuditObservation:
     is no evidence of the series' scale, and is replaced as a new session's is written."""
     settled_actions: Sequence[CorporateActionEvent] = ()
     """The settled session's actions as the store held them: its closes already carry them."""
+    same_day: bool = False
+    """Whether a payment on the day of a split stands where the source's own adjusted close of
+    that day proves it, as in markets where both often fall together; else it is refused."""
 
     @property
     def as_of(self) -> date:
@@ -145,11 +151,12 @@ def receipt_payload(
             adjusted.sessions,
             adjusted.closes,
             daily_price_basis=manifest.profile.daily_price_basis,
+            same_day=item.same_day,
         )
     except FeatureAdmissionBlocked as error:
         error.audit_listing_id = item.listing_id
         raise
-    mismatches = compared[difference_bps > 5.0]
+    mismatches = compared[difference_bps > ADJUSTED_CLOSE_AGREES_BPS]
     return {
         "listing_id": item.listing_id,
         "provider": item.provider,
@@ -328,6 +335,37 @@ def standing(
     return observed, (observed if replaces else prior.overlay(observed)), {}
 
 
+def acted(actions: Iterable[CorporateActionEvent]) -> set[tuple[object, ...]]:
+    """What each corporate action says, whoever observed it."""
+    return {
+        (a.effective_date, a.action_kind, a.cash_amount, a.new_shares_per_old_share)
+        for a in actions
+    }
+
+
+def implied_factors(
+    actions: Iterable[CorporateActionEvent],
+    bars: AdjustedHistory,
+    held: Iterable[CorporateActionEvent] = (),
+) -> dict[date, float]:
+    """Each cash dividend's implied adjustment factor, by its ex-date: one minus its amount (a
+    day's dividends together) over the raw close of the session before it, where held. A day
+    whose ``held`` dividend moved has the factor from the one to the other."""
+    paid: dict[date, float] = {}
+    for action in actions:
+        if action.action_kind == "CASH_DIVIDEND" and action.cash_amount:
+            paid[action.effective_date] = paid.get(action.effective_date, 0.0) + action.cash_amount
+    factors = {}
+    for day, amount in paid.items():
+        at = int(np.searchsorted(bars.sessions, np.datetime64(day, "D")))
+        if at:
+            factors[day] = 1.0 - amount / float(bars.closes[at - 1])
+    for day, carried in (implied_factors(held, bars) if held else {}).items():
+        if carried != factors.get(day):
+            factors[day] = factors.get(day, 1.0) / carried
+    return factors
+
+
 def tail_rescale(
     prior: AdjustedHistory,
     observed: AdjustedHistory,
@@ -336,11 +374,11 @@ def tail_rescale(
 ) -> float | None:
     """The factor a rolling refresh may apply to the whole stored series, or None.
 
-    It is the back-adjustment (`_adjustment`) of one cash dividend dated after the last stored
-    session, the series' only cut, whose factor equals that dividend's implied factor
-    (`implied`: one minus its amount over the raw close before it) within `tolerance`. Every
-    stored close is then that close times the factor, read from the store with no fetch; any
-    other disagreement is no such rescale and keeps its full-history audit.
+    It is the back-adjustment (`_adjustment`) of the cash dividends dated after the last stored
+    session, the series' only cut, whose factor equals theirs together (`implied`: for each,
+    one minus its amount over the raw close before it) within `tolerance`. Every stored close is
+    then that close times the factor, read from the store with no fetch; any other disagreement
+    is no such rescale and keeps its full-history audit.
     """
     common, old_at, new_at = np.intersect1d(
         prior.sessions, observed.sessions, assume_unique=True, return_indices=True
@@ -356,7 +394,8 @@ def tail_rescale(
         return None
     factor = float(form[1][0][2])
     # A row that settled with its own dividend leaves two dates here, one of them stored already.
-    return factor if any(abs(factor / implied[d] - 1.0) <= tolerance for d in after) else None
+    explained = (math.prod(implied[day] for day in after), *(implied[day] for day in after))
+    return factor if any(abs(factor / one - 1.0) <= tolerance for one in explained) else None
 
 
 def rescaled(
@@ -395,54 +434,43 @@ def adjusted_stage(
 
 
 def record_series_revisions(
-    connection: Any, revisions: Sequence[Any], observed_at: datetime
+    connection: Any, database: Path, revisions: Sequence[Any], observed_at: datetime
 ) -> bool:
-    """Append each adjusted-series receipt once and report whether any rows were added."""
-    if not revisions:
+    """Journal each adjusted-series receipt once and report whether any was new."""
+    given = {revision.receipt_hash: revision for revision in revisions}
+    if not given:
         return False
-    columns = list(
-        zip(
-            *(
-                (
-                    revision.receipt_hash,
-                    revision.listing_id,
-                    revision.provider,
-                    revision.prior_series_hash,
-                    revision.next_series_hash,
-                    revision.scope_start,
-                    revision.scope_end,
-                    revision.full_history,
-                    revision.changed_value_count,
-                    json.dumps(
-                        [item.isoformat() for item in revision.changed_return_sessions],
-                        separators=(",", ":"),
-                    ),
-                    revision.session_set_changed,
-                    revision.uniform_rescale,
-                    revision.source_receipt_hash,
-                    observed_at,
-                    json.dumps(revision.disclosed, sort_keys=True) if revision.disclosed else None,
-                )
-                for revision in revisions
-            ),
-            strict=True,
-        )
+    named = "receipt_hash IN (SELECT unnest(?::VARCHAR[]))"
+    with own_records.placed(connection, database, own_records.SERIES, named, [list(given)]) as held:
+        known = connection.execute(f"SELECT receipt_hash FROM {held}").fetchnumpy()["receipt_hash"]
+    new = [given[receipt] for receipt in given.keys() - set(known.tolist())]
+    own_records.record(
+        connection,
+        own_records.SERIES,
+        (
+            {
+                **{name: getattr(revision, name) for name in _SERIES_COLUMNS},
+                "changed_return_sessions_json": json.dumps(
+                    [item.isoformat() for item in revision.changed_return_sessions],
+                    separators=(",", ":"),
+                ),
+                "observed_at": observed_at,
+                "disclosed_json": json.dumps(revision.disclosed, sort_keys=True)
+                if revision.disclosed
+                else None,
+            }
+            for revision in sorted(new, key=lambda one: one.receipt_hash)
+        ),
     )
-    result = storage.first(
-        connection.execute(
-            """
-        INSERT INTO provider_adjusted_series_revision
-        SELECT unnest(?::VARCHAR[]), unnest(?::VARCHAR[]), unnest(?::VARCHAR[]),
-               unnest(?::VARCHAR[]), unnest(?::VARCHAR[]), unnest(?::DATE[]), unnest(?::DATE[]),
-               unnest(?::BOOLEAN[]), unnest(?::BIGINT[]), unnest(?::VARCHAR[]),
-               unnest(?::BOOLEAN[]), unnest(?::BOOLEAN[]), unnest(?::VARCHAR[]),
-               unnest(?::TIMESTAMP[]), unnest(?::VARCHAR[])
-        ON CONFLICT (receipt_hash) DO NOTHING
-        """,
-            [list(column) for column in columns],
-        )
-    )
-    return bool(result[0])
+    return bool(new)
+
+
+_SERIES_COLUMNS: Final = (
+    "receipt_hash", "listing_id", "provider", "prior_series_hash", "next_series_hash",
+    "scope_start", "scope_end", "full_history", "changed_value_count", "session_set_changed",
+    "uniform_rescale", "source_receipt_hash",
+)  # fmt: skip
+"""What a receipt and its row name alike."""
 
 
 def closed_years(digests: Mapping[int, str], scope_end: date) -> dict[int, str]:

@@ -10,9 +10,9 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/cover-en-dark.webp">
-    <img width="100%" src="docs/assets/readme/cover-en-light.webp" alt="On the left, a question in Codex or Claude Code: does buying the past year’s winners beat holding every large US company? On the right, the report in the Workbench: eight versions tested, none passed. The best one beat the list by 8.1 points a year, and its t value stays under the threshold.">
+    <img width="100%" src="docs/assets/readme/cover-en-light.webp" alt="On the left, a question in Codex or Claude Code: does buying the past year’s winners beat holding every large US company? On the right, the report in the Workbench: eight versions tested, none passed. The best one beat the list by 15.7 points a year, and its t value of 2.53 stays just under the threshold of 2.54.">
   </picture>
-  <br><sub>A real study: 8 tests on 2017–2025 prices, with survivorship bias. The question and the answer are the run’s own, shortened; Codex was asked once to go on. An example, not investment advice.</sub>
+  <br><sub>A real study: 8 tests on 2017–2025 prices, with survivorship bias. The question and the answer are edited from the run; Codex was reminded to write its conclusion. An example, not investment advice.</sub>
 </p>
 
 <p align="center">Try enough strategies and one will look good by chance. AlphaLattice checks whether it was skill or luck,<br>and keeps every step on record. Works in Claude Code and Codex.</p>
@@ -24,7 +24,7 @@
   </picture>
 </p>
 
-<p align="center">AlphaLattice stores its data and computes every weight on your computer. Your agent reads the filings.<br>It covers the S&P 500 and Nasdaq-100. You can also ask about US-listed shares and ETFs by ticker. It never trades, and nothing it says is investment advice.</p>
+<p align="center">AlphaLattice stores its data and computes every weight on your computer. Your agent reads the filings.<br>It covers the S&P 500 and Nasdaq-100. You can also ask about shares and ETFs by ticker, in the US and in Hong Kong, mainland China, London and Tokyo. It never trades, and nothing it says is investment advice.</p>
 
 <p align="center"><strong>Strategies judged against luck · Custom factors &amp; models · Cited filings · Recorded dissent · Saved corrections · English &amp; Chinese · Open source</strong></p>
 
@@ -113,19 +113,19 @@ If the user asks you to install or use AlphaLattice, follow these steps in the f
 1. **Download.** You need [uv](https://docs.astral.sh/uv/getting-started/installation/). Run the command below in PowerShell or Bash. Repeat until it ends with `READY`. On macOS and Linux, use `curl` in place of `curl.exe`.
 
 ```text
-curl.exe -fL --retry 5 --retry-all-errors -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.3.1/alphalattice-0.3.3.1-py3-none-any.whl -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.3.1/alphalattice-runtime-requirements.txt -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.3.1/alphalattice-runtime-overrides.txt ; uvx --isolated --managed-python --python 3.14 --from alphalattice==0.3.3.1 --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt python -c "import os; print('READY' if os.path.isfile('alphalattice-0.3.3.1-py3-none-any.whl') else 'RUN IT AGAIN')"
+curl.exe -fL --retry 5 --retry-all-errors -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.4/alphalattice-0.3.4-py3-none-any.whl -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.4/alphalattice-runtime-requirements.txt -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.4/alphalattice-runtime-overrides.txt ; uvx --isolated --managed-python --python 3.14 --from alphalattice==0.3.4 --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt python -c "import os; print('READY' if os.path.isfile('alphalattice-0.3.4-py3-none-any.whl') else 'RUN IT AGAIN')"
 ```
 
 2. **Set up only after `READY`.** Run the command below with `--host codex` or `--host claude-code` for your app. Setup preserves existing settings.
 
 ```text
-uvx --offline --isolated --managed-python --python 3.14 --from alphalattice==0.3.3.1 --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt python -m alphalattice.interface.local_application.native_setup --project . configure --host codex
+uvx --offline --isolated --managed-python --python 3.14 --from alphalattice==0.3.4 --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt python -m alphalattice.interface.local_application.native_setup --project . configure --host codex
 ```
 
 3. **End your turn as soon as you see `LOCAL_DECLARATIONS_VALIDATED`**, regardless of any other steps offered. The guide, specialists and local server load only at session startup. Tell the user to open a new session in the same folder, trust the folder if prompted and paste their request there. Provide the request ready to paste, with their date and in their language. The report uses that language. For example, `Positions for December 22, 2026, reviewed.` or `给我 2026 年 12 月 22 日的持仓，要复核过的。`
 4. In the new session, read the project’s `AGENTS.md` in full and follow it. Pass the user’s request and date through unchanged.
 5. The first use asks the user one question: whether to keep the workspace up to date each day. Pass on their own answer. Never answer for them.
-6. In that session, if a command is refused, run the command shown in the refusal.
+6. In that session, if a command is refused, read what the refusal says. Where it offers a command, run that one.
 7. Never open the AlphaLattice database directly or promise a return.
 
 ## What you can say to it
@@ -172,7 +172,9 @@ You can start with a stock question in an empty folder. Ask your agent “How ha
 Does buying the past year's biggest winners beat holding every large US company? Try eight versions, changing one thing at a time.
 ```
 
-Your agent writes each version as one Python file. AlphaLattice backtests it day by day over past prices, compares it with holding every stock in its universe at equal weight, and says whether its excess return can be told from luck. Every version you test raises the bar. In the 2017–2025 run at the top of this page all eight versions beat the list, and none by enough to rule out luck. Say yes to one that was judged, and it runs on its own trading days with your daily update, its results beside the range its own past leads you to expect.
+Your agent writes each version as one Python file. AlphaLattice backtests it day by day over past prices, compares it with holding every stock in its universe at equal weight, and says whether its excess return can be told from luck. Every version you test raises the bar.
+
+In the 2017–2025 run shown above, seven of the eight versions finished ahead of the equal-weight benchmark after costs, one finished behind, and none passed the significance test. Say yes to one that was judged, and it runs on its own trading days with your daily update, its results beside the range its own past leads you to expect.
 
 Give the agent the versions together. AlphaLattice can generate files from the values you specify or judge files you already wrote. It runs the set as one Task and reports the verdict, try count and date range for each judged version, with reasons for any refused versions. Each file can use the same list or select a supported index, industry, set of tickers or group of the most traded names from data the workspace holds. You can also start from a score column in a saved table. See [strategy files and version sets](docs/public-source/extending.md#a-strategy-of-your-own).
 
@@ -212,7 +214,7 @@ The report opens in the Workbench. You can also save it as one HTML file that op
 | **Watch** | Risks in filings, affected weights and source passages |
 | **Disputed** | Who suggested reducing or avoiding a stock and who replied |
 | **All holdings** | Each weight, the top ten combined, and what is new, increased, reduced or exited |
-| **Not read** | Companies with no new filings and files that couldn’t be read |
+| **Not read** | Companies that filed none of the reports read here, and files or filing lists that couldn’t be read |
 
 ## How it works
 
@@ -225,10 +227,10 @@ The report opens in the Workbench. You can also save it as one HTML file that op
 
 ## How we research, and how we test
 
-- **The more you try, the higher the bar.** Every strategy tried is counted, and the one you pick has to beat the best that luck alone would give among that many.
+- **The more you try, the higher the bar.** Every version tested here is counted, along with those you say you tried elsewhere. The best one has to beat what luck alone would give the best of that many.
 - **Only what was known that day.** Prices stand as of the close of the day a decision is made. A filing counts from the time the SEC accepted it, and each review says how late it read.
 - **Measured against doing nothing.** Each strategy is compared with simply holding the same list, after the same costs.
-- **Overlapping days are not counted twice.** Errors are estimated over blocks of 21 days, so many days do not look like much evidence.
+- **Overlapping days are allowed for.** Errors are estimated over blocks of 21 days, so days that share the same returns do not pass for more evidence than they hold.
 - **"We cannot tell" is an answer.** A result no different from luck says so.
 
 [What is done at each step, and the code that does it](docs/public-source/methods.md)
@@ -239,7 +241,7 @@ The report opens in the Workbench. You can also save it as one HTML file that op
 - **Prices have a cutoff.** Each portfolio states the cutoff and uses no later prices. Reports flag any filings used in the review that came out after the holdings date.
 - **Reviewers work independently at first.** Each submits a view before seeing anyone else’s.
 - **Each method change gets a new ID.** Earlier results retain their original data, method and version.
-- **Coverage gaps are listed.** Reports name companies with no new filings and identify unreadable documents.
+- **Coverage gaps are listed.** Reports name the companies that filed none of the reports read here, and the documents and filing lists that could not be read.
 - **Corrections survive upgrades.** The agent saves them in your own words.
 
 See the [design principles](docs/public-source/design-principles.md) for details.
@@ -279,15 +281,16 @@ In the Claude Code and Codex desktop apps, the Workbench opens in the built-in b
 | **Holdings** and **Rebalance** | Each weight, and what is new, increased, reduced or exited. Open a company for its own history and reasons |
 | **Risks** | The committee’s verdict and the companies to watch, with the filings behind them |
 | **Risk analysis** | Which companies and Sectors carry your holdings’ risk, which move together, and what each past fall would have cost |
-| **Research log** | The conclusion, steps and time of every piece of work. Each opens its report, and you can go through what was done step by step |
+| **Research log** | The conclusion, steps and time of every piece of work. Each opens its report, and you can go through what was done step by step. **Activity** counts what finished each day, how long it took and what stopped |
 | **Evaluation** | The finished research, factor tests and backtests that wait for you. Adopt one, ask for it again or drop it, with a sentence if you like, and your agent is told in your words |
+| **Experience** | What past research taught, one sentence a lesson: whether a later study supported or refuted it, and which study it came from. A second tab holds your standing directions for all research |
 | **Team** | Who does the research and by which instructions: each member and skill, what every version changed and the studies done under it |
-| **Plugins** | Everything AlphaLattice is made of: its tools, strategies, factors, models, data sources and knowledge, with what to ask of each and what it may read, write or reach |
+| **Plugins** | Everything AlphaLattice is made of: its tools, strategies, factors, models, data sources and knowledge, with what to ask of each and what it may read, write or reach. **Usage** counts each tool’s calls and says why some were refused |
 | **Data** | How recent and complete your prices and filings are |
 
 **Settings** holds the daily update, network access, the language and the appearance. Press Ctrl K to find any other page, task or study by name.
 
-Run `alphalattice --workspace <workspace> workbench link` for a fresh link. With no work pending, the background service stops after 15 idle minutes and restarts when needed. You can also [keep it running](docs/public-source/cli.md#background-host-residency).
+Run `alphalattice --workspace "<workspace>" workbench link` for a fresh link. With no work pending, the background service stops after 15 idle minutes and restarts when needed. You can also [keep it running](docs/public-source/cli.md#background-host-residency).
 
 ## Before you start
 
@@ -299,7 +302,7 @@ Run `alphalattice --workspace <workspace> workbench link` for a fresh link. With
 
 ## Time and cost
 
-We measured 0.3.3 on one Windows desktop, with one run per case, beside other work. The last row is 0.3.0’s and was not measured again. Costs use each provider’s published rates.
+The first two rows were measured with 0.3.3, once each, on one Windows desktop beside other work. The last row was measured with 0.3.0 and not again since. Costs use each provider’s published rates.
 
 | Task | Claude Code with Haiku | Codex with GPT-6 Luna |
 | --- | --- | --- |
@@ -312,7 +315,7 @@ The background service has a 10 GB memory budget. See the [release notes](docs/p
 ## What it cannot tell you
 
 - **The built-in strategy is an example.** It illustrates the full workflow without recommending the strategy or proving it profitable.
-- **Survivorship bias inflates historical results.** On the S&P 500 list, studies start from today's companies, which omits those that failed or dropped out earlier, so a result that would have passed there reads Undetermined. On the Nasdaq-100 a strategy file that does not learn is judged on the companies the index held on each day; one that learns reads today's list, and the result says so. Factor and model studies start in an S&P 500 workspace.
+- **Survivorship bias inflates historical results.** On the S&P 500 list, studies start from today's companies, which omits those that failed or dropped out earlier, so a result that would have passed there reads Undetermined. On the Nasdaq-100 a strategy file that does not learn is judged on the companies the index held on each day; one that learns reads today's list, and the result says so. A factor can be tested on any list; training a model needs a workspace that holds the S&P 500.
 - **The S&P 500 list requires about ten years of price history,** because its models learn from it. That excludes newer companies such as Palantir, CrowdStrike and Arm. The Nasdaq-100 list requires two years.
 - **Reviews cover SEC filings only.** They exclude news and cap the number of filings. Files over 20 MB are skipped. The report names the affected companies.
 - **These holdings are for research only.** They are neither investment advice nor orders. AlphaLattice never trades.
@@ -323,17 +326,19 @@ The background service has a 10 GB memory budget. See the [release notes](docs/p
 
 A tracker shows you what your agent did. AlphaLattice gives it the data, checks whether a result is skill or luck, and lets the market grade it.
 
-Try thirty versions and one will look good. A tracker records all thirty and will not tell you that the best one was chance. AlphaLattice counts every try, and the more there are, the higher the bar.
+Try thirty versions and one will look good. A tracker records all thirty and will not tell you that the best one was chance. AlphaLattice counts each version once, when its test first starts, along with those your agent says it compared in scripts. The more there are, the higher the bar. A version is the file, the saved table rows it reads and the list of stocks. A check on made-up days adds none, and a try nobody tells of is not known.
 
 If you are building an agent app of your own and want to see each step it takes, a tracker is the better tool for that.
 
 To see the steps of a finished study in MLflow or another OpenTelemetry receiver, set `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` before starting the Host. See [which fields are exported and how to configure the receiver](docs/public-source/privacy.md#optional-trace-export).
 
-## 0.3.3.1, now
+## 0.3.4, now
 
-**0.3.3.1 is the current release.** Install it with one line, open an empty folder, ask how a share has done, and your agent answers from our figures. It can also ask AlphaLattice about itself: `search_docs` finds the page of these documents that answers. Try up to thirty versions of an idea in one request, on an index, an industry or a list you write, and hold every strategy's trades to limits you set once. See the [0.3.3.1 release notes](docs/public-source/release-notes.md#0331).
+**0.3.4 is the current release.** Ask in a new, empty folder and the answer comes at once. Hand over an account statement and see what the investments made, apart from the money you paid in.
 
-From 0.2.13 or later, follow the [upgrade steps](docs/public-source/upgrading.md#upgrade-to-0331) to keep using your existing data and workspaces. Data from 0.2.10 to 0.2.12 goes [through 0.2.13 first](https://github.com/xinglin-li/alphalattice/blob/v0.3.3/docs/public-source/upgrading.md#upgrade-from-0212). From an earlier version, [start in a new folder](https://github.com/xinglin-li/alphalattice/blob/v0.3.3/docs/public-source/upgrading.md#start-with-fresh-data-on-0210) and use the original version to open the old one.
+A strategy you saw somewhere, as a post, a script, a table of positions or a curve of returns, is tested after trading costs. A second strategy can run beside the first, and a strategy file can name a supported Hong Kong list. Your agent can also quote shares in other markets, read your own database, and use whole tables in its Python scripts. See the [0.3.4 release notes](docs/public-source/release-notes.md#034).
+
+From 0.2.13 or later, follow the [upgrade steps](docs/public-source/upgrading.md#upgrade-to-034) to keep using your existing data and workspaces. Data from 0.2.10 to 0.2.12 goes [through 0.2.13 first](https://github.com/xinglin-li/alphalattice/blob/v0.3.3/docs/public-source/upgrading.md#upgrade-from-0212). From an earlier version, [start in a new folder](https://github.com/xinglin-li/alphalattice/blob/v0.3.3/docs/public-source/upgrading.md#start-with-fresh-data-on-0210) and use the original version to open the old one.
 
 ## Documentation
 
@@ -355,11 +360,11 @@ From 0.2.13 or later, follow the [upgrade steps](docs/public-source/upgrading.md
 
 ## Roadmap
 
-0.3.3.1 is the current release.
+0.3.4 is the current release.
 
 Still to come:
 
-- **More markets.** Hong Kong first, then others.
+- **More markets.** A strategy can already hold a supported Hong Kong list. The rest of the work on Hong Kong comes next, then other markets.
 - **Where a return came from.** The market, the industry or the choice of stocks, and when a strategy stopped working.
 - **Later:** news with your consent and several strategies in one portfolio.
 
@@ -383,4 +388,4 @@ AlphaLattice produces research results. It never issues trading instructions or 
 
 AlphaLattice is licensed under [Apache-2.0](LICENSE). [NOTICE](NOTICE) lists third-party material. Downloaded data and models have [their own terms](docs/public-source/third-party-and-data.md). The software license grants no rights to the data.
 
-Last checked: 2026-12-29 against 0.3.3.1 at develop `1a1e5d1908a8ce9a1dc996c268b393d81b5b76ff`
+Last checked: 2026-12-31 against 0.3.4 at develop `67cadf7ffa3573b6499ac9f213600e7abafdd6fe`

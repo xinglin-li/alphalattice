@@ -15,6 +15,9 @@ from alphalattice.capabilities.data.errors import DataError
 from alphalattice.control.product_host.composition.data_question import (
     QuestionHost,
     bring,
+    factors_here,
+    holdout_query_notice,
+    lay_filings,
     needed,
     refused_in_words,
     said_once,
@@ -26,7 +29,10 @@ from alphalattice.control.product_host.research_authoring.feature_activations im
     workspace_feature_catalog,
 )
 from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.data_layer.calls import record_price_read
 from alphalattice.foundation.data_layer.register_asked import TableAsked, nearest, table_select
+from alphalattice.foundation.data_layer.sql_read import price_days
+from alphalattice.foundation.market_data_ops.runtime.asked_names import one_question
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.kernel.telemetry import resolved_input
 from alphalattice.protocols.plugin_contract.readers import NotHeld
@@ -36,14 +42,16 @@ if TYPE_CHECKING:
     from .operation_route_families import WorkspaceOperationCall
 
 
+@one_question()
 def route(call: WorkspaceOperationCall[QuestionHost]) -> dict[str, Any]:
     """Take the table a request asks for, or say what to change."""
     request, operations = call.request, call.operations
     # One telling serves every read of this take.
-    waits = cache(partial(told, operations, request.experience_statement or ""))
+    waits = cache(partial(told, operations, request.sql or ""))
+    factors = cache(factors_here(operations))
 
     def read(statement: str) -> dict[str, Any]:
-        found = history.read_sql(statement=statement, waits=waits)
+        found = history.read_sql(statement=statement, waits=waits, factors=factors)
         if found is None:
             raise DataError("the history is not open", code="data_layer.history_unavailable")
         return found
@@ -76,7 +84,7 @@ def route(call: WorkspaceOperationCall[QuestionHost]) -> dict[str, Any]:
         return tuple(dict.fromkeys(stand))
 
     asked = TableAsked(
-        statement=request.experience_statement,
+        statement=request.sql,
         names=request.table_names,
         listed=request.table_list,
         fields=request.table_fields,
@@ -95,8 +103,14 @@ def route(call: WorkspaceOperationCall[QuestionHost]) -> dict[str, Any]:
         )
         if chosen.listed is not None:
             resolved_input("table_list", asked.listed, chosen.listed)
+        if chosen.statement == asked.statement:  # a table of prices asks for no past list
+            lay_filings(chosen.statement, call.caller)
         found = history.take_table(
-            statement=chosen.statement, parquet=parquet, waits=waits, requested=chosen.requested
+            statement=chosen.statement,
+            parquet=parquet,
+            waits=waits,
+            factors=factors,
+            requested=chosen.requested,
         )
     except NotHeld as error:
         why = public_failure(error, "data_take.name_unknown")
@@ -108,8 +122,13 @@ def route(call: WorkspaceOperationCall[QuestionHost]) -> dict[str, Any]:
         return body | said_once(uses)
     if found is None:
         return refused("experience.history_unavailable")
+    days = chosen.price_days
     if asked.statement is not None:
-        resolved_input("experience_statement", asked.statement, chosen.statement)
+        resolved_input("sql", asked.statement, chosen.statement)
+        days = price_days(chosen.statement)
+    record_price_read(days)
+    if warning := holdout_query_notice(days, operations, call.caller):
+        found["notes"] = [warning, *found["notes"]]
     path = repr(found["file"])
     opens = (
         f"import duckdb; table = duckdb.from_parquet({path})"

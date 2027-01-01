@@ -74,6 +74,7 @@ def held(monkeypatch):
     monkeypatch.setattr(workbench_data, "FeatureStateRepository", lambda *_, **__: state)
     monkeypatch.setattr(left_out, "market_store", lambda market: market)  # its market stands
     monkeypatch.setattr(workbench_data, "company_names", lambda *_: NAMES)
+    monkeypatch.setattr(workbench_data, "former_names", lambda *_: {})
     state.written = 1
     monkeypatch.setattr(workbench_data.coverage, "written", lambda _: (state.written,))
     acted = {"aaa": SHORT, "bbb": SHORT}

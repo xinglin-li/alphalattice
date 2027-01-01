@@ -29,6 +29,7 @@ from alphalattice.control.data_platform.readiness import (
     source_check_due,
     source_verification_failed,
 )
+from alphalattice.control.workspace_runtime.storage.readiness import WorkspaceReadinessRepository
 from alphalattice.foundation.feature_engine.storage.repositories import (
     FeatureStateRepository,
     PanelStateRepository,
@@ -50,6 +51,7 @@ from alphalattice.foundation.market_data_ops.sources.universe import (
     candidate_manifest_document,
 )
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.foundation.market_data_ops.storage.list_changes import ListChanges
 from alphalattice.foundation.research_foundation.storage.repository import (
     ResearchFoundationStateRepository,
 )
@@ -58,6 +60,7 @@ from alphalattice.kernel.identity import blake3_digest
 from tests._support.identity_fixtures import fixture_digest
 from tests._support.stepped_clocks import stepped_walls, writer_wall
 from tests.workspace_maintenance.local_data_provider import flat_adjusted_close_history
+from tests.workspace_maintenance.registries import market_on_log
 
 _SIMPLE_NAMESPACE = SimpleNamespace
 
@@ -186,7 +189,7 @@ def _bootstrap(symbols: tuple[str, ...], *, observed_at: datetime) -> CurrentUni
 
 
 def _readiness_gate(tmp_path: Path, provider: FixtureProvider):
-    market_data = MarketDataRepository(tmp_path / "workspace")
+    market_data = market_on_log(tmp_path / "workspace")
     gate = WorkspaceReadinessGate(
         market_data=market_data,
         feature_state=FeatureStateRepository(market_data.database, market_data=market_data),
@@ -374,11 +377,11 @@ def test_readiness_gates_initialization_and_activates_only_completed_transitions
     assert feature_rebuild.prior_manifest_revision == old_manifest.revision_sha256
     assert feature_rebuild.next_manifest_revision == new_ready.manifest.revision_sha256
     for name, readings in stepped_walls(changed_at).items():  # "z" wins a tie on its id DESC
-        with writer_wall(tmp_path / name, readings), foundation_state._connect() as connection:
+        with writer_wall(tmp_path / name, readings):
             for at, transition in ((utc_now(), "z"), (utc_now(), "a")):
                 ids = dict(transition_id=name + transition, next_manifest_revision=name)
                 foundation_state.require_rebuild(
-                    connection, **ids, prior_manifest_revision=None, at=at
+                    market_data._changes.workspace_id, **ids, prior_manifest_revision=None, at=at
                 )
         latest = foundation_state.feature_universe_rebuild_for_manifest(name)
         assert latest is not None and latest.transition_id == name + "a"
@@ -859,7 +862,17 @@ def test_feature_recheck_scope_resolves_only_across_the_request_own_raw_transiti
         )
 
 
-def test_activated_source_preserves_existing_unusable_members_but_not_index_leavers(tmp_path):
+class _Stopped(BaseException):
+    """The process ends here."""
+
+
+def _stopped(*_: object, **__: object) -> None:
+    raise _Stopped
+
+
+def test_activated_source_preserves_existing_unusable_members_but_not_index_leavers(
+    tmp_path, monkeypatch
+):
     """Metadata boundary: raw qualification is not a second nominal membership owner."""
     from alphalattice.foundation.market_data_ops.runtime.universe_onboarding import (
         CurrentUniverseOnboardingStatus,
@@ -871,7 +884,7 @@ def test_activated_source_preserves_existing_unusable_members_but_not_index_leav
     from alphalattice.foundation.market_data_ops.sources.membership import UniverseBootstrapRecord
 
     profile = "us-current-index-research"
-    market = MarketDataRepository(tmp_path / "membership")
+    market = market_on_log(tmp_path / "membership")
     original = build_current_index_acquisition_manifest(
         PROFILE, _bootstrap(("AAPL", "MSFT"), observed_at=STARTED_AT)
     )
@@ -923,7 +936,6 @@ def test_activated_source_preserves_existing_unusable_members_but_not_index_leav
         membership_fingerprint=acquisition.membership_fingerprint,
         additions=("LATER", "NEW"),
         removals=("MSFT",),
-        lifecycle="ONBOARDING_IN_PROGRESS",
         approved_at=now,
         created_at=now,
     )
@@ -963,19 +975,36 @@ def test_activated_source_preserves_existing_unusable_members_but_not_index_leav
         membership_fingerprint=acquisition.membership_fingerprint,
         additions=("LATER",),
         removals=(),
-        lifecycle="ONBOARDING_IN_PROGRESS",
         approved_at=retried,
         created_at=retried,
     )
-    market.activate_workspace_manifest(
-        transition_id="candidate-retry",
-        manifest=recovered,
-        membership_fingerprint=acquisition.membership_fingerprint,
-        candidate_manifest_document=candidate_manifest_document(source.source_manifest),
-        checked_at=now,
-        changed_at=retried,
-        within_activation=ResearchFoundationStateRepository.require_rebuild,
-    )
+    foundation = ResearchFoundationStateRepository(market.database)
+    for owner, step, moved in (
+        (WorkspaceReadinessRepository, "feature_building_for_manifest", False),
+        (ListChanges, "came", True),
+    ):
+        with monkeypatch.context() as patched:  # the process ends before the record moves, or after
+            patched.setattr(owner, step, _stopped)
+            with pytest.raises(_Stopped):
+                market.activate_workspace_manifest(
+                    transition_id="candidate-retry",
+                    manifest=recovered,
+                    membership_fingerprint=acquisition.membership_fingerprint,
+                    candidate_manifest_document=candidate_manifest_document(source.source_manifest),
+                    checked_at=now,
+                    changed_at=retried,
+                    within_activation=ResearchFoundationStateRepository.require_rebuild,
+                )
+        retry = market.manifest_transition("candidate-retry")
+        assert retry.lifecycle == ("ACTIVATED" if moved else "ONBOARDING_IN_PROGRESS")
+        assert retry.next_manifest_revision == (recovered.revision_sha256 if moved else None)
+        admitted = market.source_admission_manifest(market_profile_id=profile)
+        assert admitted == (recovered if moved else result.manifest)
+        asked = foundation.feature_universe_rebuild_requirement("candidate-retry")
+        assert (asked.lifecycle, asked.next_manifest_revision) == (
+            "REQUIRED",
+            recovered.revision_sha256,
+        )
     with market._connect() as connection:
         connection.execute(
             "UPDATE workspace_readiness SET active_manifest_id=?, active_manifest_revision=?",
@@ -1230,6 +1259,15 @@ def test_resolved_session_authority_excludes_weekends_and_is_content_addressed()
         start=date(2026, 1, 2), end=date(2026, 1, 16), as_of_timestamp=stamp
     )
     assert narrower.authority_hash != first.authority_hash
+
+    hong_kong = resolve_trading_session_authority(
+        start=date(2024, 9, 5),
+        end=date(2024, 9, 9),
+        as_of_timestamp=stamp,
+        calendar_ids=("XHKG",),
+    )
+    assert hong_kong.sessions == (date(2024, 9, 5), date(2024, 9, 9))
+    assert hong_kong.session_closes[-1] == datetime(2024, 9, 9, 8, tzinfo=UTC)
 
     start, end = date(2026, 1, 3), date(2026, 1, 17)
     boundary = resolve_trading_session_authority(start=start, end=end, as_of_timestamp=stamp)

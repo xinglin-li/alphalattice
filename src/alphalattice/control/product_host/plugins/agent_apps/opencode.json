@@ -1,5 +1,10 @@
 {
   "host_id": "opencode",
+  "first_request": {
+    "version": "2.6.7",
+    "guidance": "project",
+    "tools": "release_boot"
+  },
   "title": "OpenCode",
   "session_variable": "OPENCODE_SESSION_ID",
   "configuration": ".opencode/opencode.json",
@@ -41,5 +46,6 @@
       "type": "local",
       "codemode": false
     }
-  }
+  },
+  "display_message": "workbench.app.opencode"
 }

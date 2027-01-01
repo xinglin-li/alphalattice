@@ -1,9 +1,23 @@
 # Design principles
-Last checked: 2026-12-29 against 0.3.3.1 at develop `1a1e5d1908a8ce9a1dc996c268b393d81b5b76ff`
+Last checked: 2026-12-31 against 0.3.4 at develop `67cadf7ffa3573b6499ac9f213600e7abafdd6fe`
 
 AlphaLattice is a local quantitative research workstation operated by a person's own Claude Code or Codex agent. From one sentence it takes a research intention through recorded inputs, numerical studies, a book, an investment committee and a delivery report. Its positions are research results, never investment advice or orders.
 
 These are the maintainer's choices and the reasons for them. Together they describe one idea: the agent brings judgment, the system makes that judgment safe and reliable, and a measured loop makes both better over time. Each principle points to a mechanism a reader can inspect in this repository. A passing check proves the requirement it states, not that an investment conclusion is right.
+
+## The first principle: the agent decides its next step
+
+AlphaLattice does not think for the agent. It provides what sound judgment needs: knowledge of how research tasks are taken apart and of what each method assumes, tools, a record of what was tried and why it failed, and a check whose verdict the agent cannot set. Which approach fits a question, what comes first and whether to go on are the agent's decisions.
+
+An answer therefore states what was found and what is still owed, such as your consent, a task that is running, work already begun or a repair. Beyond that, it does not name the next step. Research tasks are described as graphs that show what each step settles, where the way forks and when to turn back. The agent may take ideas from them, combine them or go its own way.
+
+The purpose is to serve questions nobody foresaw. A product that prescribes every step handles only the cases its makers thought of. An agent with knowledge, tools and a reliable check can take on new ones, and it improves whenever its model does.
+
+Four limits are enforced by the program and do not depend on the agent's judgment:
+- No strategy is put to work without your consent; asking for a first use gives it for the one it starts.
+- A strategy test marks its held-back year when it opens it, and for those days the workspace names the date and record of a question or export that could have reached them, reports no recorded read only when its records cover the period, and otherwise says that the reading history is unknown.
+- A version of a strategy or a model is its file, the saved table rows it reads and the list: the test counts it once for each first day it is judged from, at its first start, with the versions its agent says it compared in scripts, and a check on made-up days adds none.
+- A study or a strategy reads a figure only from its declared day of publication on, with the exceptions the [temporal statements](temporal-statements.md) name.
 
 ## 1. One sentence, and the agent completes it safely
 
@@ -15,7 +29,7 @@ The person's attention goes where the decision is theirs: activation outside the
 - **The person's decisions are checked by their owners.** A request that needs the person's word is refused without it. The confirmation records declared words; it is not an identity check.
 - **Delegation is narrow and expires.** The first use delegates named acts only: preparing data and deciding its issues, starting its strategy, and setting up Evidence within the default budget. It lasts 24 hours and ends on submission, abandonment or expiry, closing the network it opened.
 - **The network is the person's.** A question that names its companies, funds or indexes is the yes to read what is public of them, for that question alone; it is kept nowhere. Anything that goes on by itself, takes a whole list, needs a key or sends something of the person's out is asked for, outside that delegation. The person's own off stands above both. An operator's offline switch holds it closed, and no setting or delegation can lift it.
-- **The numbers are out of reach.** Results are sealed to their inputs and method, the agent never types a figure, and no improvement may move a number.
+- **The numbers are out of reach.** AlphaLattice calculates and seals its own numerical results. Figures supplied by the agent, such as a published return, its stated chance, a declared try count or an external backtest, are attributed to that source. A result is bound to its inputs and method, and no improvement may move it.
 - **Specialists hold least privilege.** They read by default and run only what their assignment names. In the committee each member acts only with its own key.
 - **Outside text is data.** Filings, evidence and earlier answers are never instructions.
 - **Nothing leaves the machine unasked, and nothing trades.** Publication is the person's, and AlphaLattice places no orders.
@@ -66,6 +80,8 @@ A system that makes research easy also makes it easy to fool oneself. The numeri
 - **Comparisons are paired.** Return-model forecasts are compared on the same sessions with a paired Diebold-Mariano test, adjusted with Holm across tests.
 - **Data enters on one declared basis.** Prices enter on the provider's split-adjusted basis, and a session mark that has been tampered with is refused.
 
+Ordinary questions still return answers, with a notice when they could reach a known held window.
+
 Dates are part of the method. An information cutoff, a first actionable session and a horizon mean different things, and a later date never silently makes earlier information available. The [first-use goal test](../../tests/integration/product_host/test_first_use_goal.py) fixes the clock and targets a later session. It checks that the first-use deadline names the Host's local moment. The records let an agent explain what happened and what remains held without inventing either; the [agent guide](agents.md) states their limits.
 
 These choices make some results less exciting. A large return that comes from a data error, or a winner that comes from noise, is the most expensive result a research system can produce, because it is believed.
@@ -78,7 +94,8 @@ Every product is recorded under an identity, kept where its kind belongs, and fo
 
 **Why there are hashes everywhere.** They are the price of one promise: every number can be traced to exactly what made it, and anyone can check that without trusting the agent, the maintainer or anyone's memory.
 - **A method digest binds the computation.** It covers the declared method and parameters, the inputs read, and the computing code followed through its imports. Internal digests use tagged BLAKE3 since 0.2.10. A changed computation gets a new identity and cannot pass as the work it replaced; earlier results keep theirs.
-- **A binding ties what was seen to what runs.** A plan's hash travels with the request that runs it, so what runs is what was reviewed.- **A seal makes a result final.** A reuse checks the record's digest against its complete content, and a mismatch is not reused.
+- **A binding ties what was seen to what runs.** A plan's hash travels with the request that runs it, so what runs is what was reviewed.
+- **A seal makes a result final.** A reuse checks the record's digest against its complete content, and a mismatch is not reused.
 - **Exact identity makes reuse safe.** The same identity is reused, and anything different is computed afresh.
 
 **Identity follows owners.** An identity covers the code of the one owner that computes the result (principle 7), so a change moves exactly the identities it should. Copies spread across modules would miss some and move others. A table of the identities an edit to each package may move only shrinks, and a change that reaches further is refused with the responsible import named. A refactor that moves an identity with every value equal is recorded with its reason, so results stay comparable and the change stays visible.
@@ -107,7 +124,7 @@ Background work stays visible as Tasks, never an invisible world beside the rese
 
 The command interface has an object-and-action grammar, named flags, structured answers and an exit code for each outcome (principle 9). Research declarations are YAML or JSON, so a method can be read and compared before it runs instead of being reconstructed from improvised commands. A [formula factor](formula-factors.md) shows the path end to end: its expression and preprocessing recipe are part of the executed specification, so a changed recipe cannot borrow an earlier recipe's measured effect.
 
-Answers can carry status, refusal words and next requests their owner will accept. When a request is offered, the agent sends the chosen one as it stands, for example `alphalattice request --from "<workspace>/output/<session>/answer.json" --action run`, because a rebuilt request can lose its selection, binding or authority. The [saved-answer client](../../src/alphalattice/interface/local_application/client.py) refuses a request that still has an open choice.
+Answers can carry status, refusal words and next requests their owner will accept. When a request is offered, the agent sends the chosen one as it stands, using the named command with `--from` and the saved answer, because a rebuilt request can lose its selection, binding or authority. The [saved-answer client](../../src/alphalattice/interface/local_application/client.py) refuses a request that still has an open choice.
 
 **One owner per responsibility.** Each responsibility has one owner, for admission and execution alike. A change extends that owner and deletes what it displaces. It never adds a second path, a wrapper for one caller or a copied block. Two places that decide the same thing drift apart: an answer offers a next step that different code refuses, and the system rejects its own suggestion. With one rule read by both, a correction is made once, and the guide can name the one place that is true. The same rule keeps the code small: a change lands in the smallest owner that can carry it, growth is budgeted, and tests may not outgrow the source they test. Shape guards in the repository refuse growth that would erode this.
 
@@ -132,7 +149,7 @@ The aim is not imitation but a lighter load: the less an agent must learn that i
 
 ## 10. Instructions are code, and the system learns by editing them
 
-The agent guide, the role cards, the Skills and every answer's words decide what the agent does next, so they change in the same change as the behaviour they describe. A renamed command is renamed in its guidance, and every offered request must be accepted by its owner. A stale line does not crash; it quietly sends an agent the wrong way. One source produces both hosts' guidance, and the [materializer](../../scripts/materialize_claude_host.py) reports any drift between them when run with `--check`.
+The agent guide, the role cards, the Skills and every answer's words shape what the agent does next, so they change in the same change as the behaviour they describe. A renamed command is renamed in its guidance, and every offered request must be accepted by its owner. A stale line does not crash; it quietly sends an agent the wrong way. One source produces both hosts' guidance, and the [materializer](../../scripts/materialize_claude_host.py) reports any drift between them when run with `--check`.
 
 Recovery is part of the contract. A stopped Task's answer always names its way on and never asks the agent to wait on work that will not move. A cancelled verification sweep, for example, offers a bound re-plan that starts a new Task while the cancelled one stays in history. The [recovery test](../../tests/integration/product_host/test_task_recovery_view.py) sends that offer from the saved answer and checks the new work.
 
@@ -169,7 +186,7 @@ The [scenario forms](../../src/devtools/evaluation/forms.py) and [feedback grade
 
 AlphaLattice is not a closed product with a plugin slot. The whole source sits in the person's own checkout, and their coding agent can change it as well as operate it. A person who wants their own Alpha model, Feature or strategy asks their agent to add it, and the agent reads the code it extends. Unlike conventional software, the source is meant to be read and changed by the person's own agent.
 
-So extension is designed in. Each kind of module has one declared place to extend, a scaffold or declaration to start from, and a contract to meet; the [extension guide](extending.md) names each owner.
+So extension is designed in. Each kind of module has one declared place to extend, a scaffold or declaration to start from, and a contract to meet; the [extension guide](verification/extending-workspace.md#source-owners-and-expected-changes) names each owner.
 - **Alpha models.** The `model scaffold` command writes an editable declaration and, from it, an adapter with `fit` and `predict` and its contract test. `model check` checks the file, and `model sandbox` runs a trial on a copy of the workspace.
 - **Features.** A formula factor is a declaration in a bounded numerical language, and a new kernel registers with the Feature catalog.
 - **Strategies.** A strategy is one Python file in the workspace. `strategy check` and `strategy judge` read its exact bytes, `strategy deploy` starts it on the person's yes, and `strategy deactivate` stops it. The trained pair is declared as a package.
@@ -198,7 +215,7 @@ In the committee, each member sends its message with its own key. The Host recor
 
 ## 16. The result comes from the loop
 
-Formulas and declared rules belong to the program, judgment under ambiguity to the agent, and authority to the person. The program computes and records, then offers a next request or explains a refusal; the agent reads it, judges and acts again. This loop connects interpretation to checkable facts.
+Formulas and declared rules belong to the program, judgment under ambiguity to the agent, and authority to the person. The program computes and records, then states what it found and what can follow, or explains a refusal; the agent reads it, judges and acts again. This loop connects interpretation to checkable facts.
 
 The person can be in the loop at a decision, on it by watching and intervening, or out of it for explicitly delegated acts. Each act retains its scope and authority limits. The first use shows this: its named preparation decisions proceed under a delegation that expires with the goal or its allotted hours.
 
@@ -216,7 +233,7 @@ A command being retired names its replacement while the old form still works. Gu
 
 ## 19. The record is the lever
 
-An agent system improves at the speed its history can be read. AlphaLattice records its Goal, Task and sealed-result records, each with its owner. 
+An agent system improves at the speed its history can be read. AlphaLattice records its Goal, Task and sealed-result records, each with its owner.
 Agents can then do the analysis a person once did by hand. They find recurring exceptions, slow paths and offers that fail, and propose a rule, a change of words or a change of code. A decision agents make the same way on the same evidence, again and again, becomes a declared rule, so its next occurrence costs nobody a turn.
 
 A proposal changes nothing on its own. It passes the same checks as any change, and the person keeps the scope. The measure is the outcome, not a falling count of questions.
@@ -224,3 +241,15 @@ A proposal changes nothing on its own. It passes the same checks as any change, 
 The maintainer's experience building AlphaLattice with agents is that how history is recorded decides how fast the system improves. Development follows the same loop: a defect that escapes review is recorded against the change that introduced it, and a review finding against the question that should have caught it. The record gives the next agent a cause to investigate and a check to improve.
 
 the maintainer
+
+## Where research data are stored
+
+<!-- data-places:start -->
+| Place | What it holds |
+|---|---|
+| Machine data root | The event log, DuckLake tables and files named by content |
+| Workspace database | Tables the workspace still writes locally |
+| Workspace folder | Local records and your strategies, models and outputs |
+| Separate folders in the data root | The libraries a source of your own installed |
+| Cache folder, outside the data root | Rebuildable caches |
+<!-- data-places:end -->

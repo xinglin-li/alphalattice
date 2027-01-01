@@ -33,6 +33,7 @@ from pathlib import Path
 from stat import S_ISDIR
 from typing import TYPE_CHECKING, Any, Final
 
+from alphalattice.foundation.data_layer import private_store
 from alphalattice.foundation.data_layer.project import UNCONFIRMED_DELETION
 
 if TYPE_CHECKING:
@@ -160,6 +161,18 @@ def missing_workspaces(log: HostLog) -> list[dict[str, Any]]:
     ]
 
 
+def kept_bytes(log: HostLog, workspace_id: str) -> int:
+    """The bytes of the results a workspace holds here outside its folder, those another holds too
+    among them: what a backup of it carries beside the folder's own."""
+    ((held,),) = log.read(
+        "SELECT coalesce(sum(size_bytes), 0) FROM artifact WHERE body_state = 'present'"
+        " AND artifact_id IN (SELECT artifact_id FROM live_ref"
+        " WHERE root_kind = 'workspace' AND root_id = ?)",
+        (workspace_id,),
+    )
+    return int(held)
+
+
 def delete_missing(log: HostLog, offered: dict[str, Any], plan_hash: str) -> bool:
     """Record a missing workspace deleted on the person's word, durably, before anything of it is
     collected. False when it is no longer what the person was `offered` (a row of
@@ -168,18 +181,18 @@ def delete_missing(log: HostLog, offered: dict[str, Any], plan_hash: str) -> boo
     A deletion this plan already recorded stands."""
     workspace_id = offered["workspace_id"]
     with log.unit():
-        if log.read(
+        if not log.read(
             "SELECT 1 FROM workspace w JOIN event e ON e.seq = w.status_seq"
             " WHERE w.workspace_id = ? AND w.status = 'deleted'"
             " AND json_extract(e.attrs, '$.plan_hash') = ?",
             (workspace_id, plan_hash),
         ):
-            return True
-        stands = any(offered.items() >= row.items() for row in missing_workspaces(log))
-        if not stands or folder_present(offered["last_folder"]) is not False:
-            return False
-        record_workspace_status(log, workspace_id, "deleted", plan_hash=plan_hash)
+            stands = any(offered.items() >= row.items() for row in missing_workspaces(log))
+            if not stands or folder_present(offered["last_folder"]) is not False:
+                return False
+            record_workspace_status(log, workspace_id, "deleted", plan_hash=plan_hash)
     log.flush()
+    private_store.forget(log._root, workspace_id)
     return True
 
 
@@ -248,6 +261,7 @@ __all__ = [
     "UNHELD",
     "delete_missing",
     "folder_present",
+    "kept_bytes",
     "missing_workspaces",
     "reconcile_workspaces",
     "record_workspace_status",

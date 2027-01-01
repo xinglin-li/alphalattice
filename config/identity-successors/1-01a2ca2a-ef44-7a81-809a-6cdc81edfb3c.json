@@ -1,0 +1,216 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:7ac5f8092f32d52da9d9a1155ac02bd909af59a049316a2fd80c84305754a16f",
+   "successor": "blake3:237c1a5c64cc274c27a38b26ae49ddb837e63b4a2b31cab735f3c8d675aa688c",
+   "change": "The names a file's days need are asked for the days whose prices are held, and a calendar's span is cut from the one held.",
+   "reason": "The development replay against the version before reads every value equal."
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:eab6a76b2587a332654fa92f436ee88c0d27163c3a848a6fff88c9899503888d",
+   "successor": "blake3:94f35f52075b95db0550a8a0e33d562f1fbaf0883104c3b77a9614f2d2289487",
+   "change": "The names a file's days need are asked for the days whose prices are held, and a calendar's span is cut from the one held.",
+   "reason": "The development replay against the version before reads every value equal."
+  },
+  {
+   "role": "factor_research.review_decision_policy",
+   "predecessor": "blake3:8690cdc813805f03b1cd9aeb4090f208a9dee05b842bbb86c9408acd1c294b21",
+   "successor": "blake3:107366043812dd390537a4e90ab00e2121557915f53485af25c10cc08eaf7657",
+   "change": "The names a file's days need are asked for the days whose prices are held, and a calendar's span is cut from the one held.",
+   "reason": "The development replay against the version before reads every value equal."
+  },
+  {
+   "role": "feature_engine.preprocessing_catalog",
+   "predecessor": "blake3:11fdb0946e213a49bd547306acaf872d9985a3aaa5098053e913b23700b61188",
+   "successor": "blake3:f7ef36d052bb52832ea261701c4c6693c90d4aca5b3d13afbc801bad1a56ffe0",
+   "change": "The names a file's days need are asked for the days whose prices are held, and a calendar's span is cut from the one held.",
+   "reason": "The development replay against the version before reads every value equal."
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.JOINT_PRIMARY_RELATIVE_FACTOR_STD_Z",
+   "predecessor": "blake3:b79bb9496e4c8851a50e4f7aaf9076f60c6f525f91abe92029c9fbd0b27152b0",
+   "successor": "blake3:28b1f2ef6c354953fa47c1e3fe76e0467469b28edf1edde3dd90b4e8d9fd5ad6",
+   "change": "The names a file's days need are asked for the days whose prices are held, and a calendar's span is cut from the one held.",
+   "reason": "The development replay against the version before reads every value equal."
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.JOINT_PRIMARY_STATE_INTERACTION_BLOCK",
+   "predecessor": "blake3:4b8b29ec91fea26258b2657c1689f4fac839be24048139c1914d705ac43bd5e1",
+   "successor": "blake3:4ae5747dc114341b348b947b28708872814067ceeef88a6703ab31f79d120956",
+   "change": "The names a file's days need are asked for the days whose prices are held, and a calendar's span is cut from the one held.",
+   "reason": "The development replay against the version before reads every value equal."
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.ROBUST_SECTOR_NEUTRAL_Z",
+   "predecessor": "blake3:78e235110136e74d78c30d3ae9aae6aac4712793d052346e79b649c421c6b24c",
+   "successor": "blake3:4ed37214ba7d67b3e971cecfbf9e5eae462a04fb3f31e5cf7bd1a9a7cb1bbd80",
+   "change": "The names a file's days need are asked for the days whose prices are held, and a calendar's span is cut from the one held.",
+   "reason": "The development replay against the version before reads every value equal."
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.ROBUST_UNIVERSE_Z",
+   "predecessor": "blake3:575545146ce6207d19bcaaccf539292d31efd079172ba85f380f76fb4d1b339d",
+   "successor": "blake3:d5d7fc769b1b2a5d016c2b3a0b375220cee8462cdaf385d9865335743c5487e2",
+   "change": "The names a file's days need are asked for the days whose prices are held, and a calendar's span is cut from the one held.",
+   "reason": "The development replay against the version before reads every value equal."
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.STATE_INTERACTION_BLOCK",
+   "predecessor": "blake3:f47b2b34df557e45530f9961487330996feb7047fdb2230c4ea94b9feadda121",
+   "successor": "blake3:80d46b8250d6f08658dbf55cdc0de4d1dc4ace3cac75f8851118f7ea3503ccba",
+   "change": "The names a file's days need are asked for the days whose prices are held, and a calendar's span is cut from the one held.",
+   "reason": "The development replay against the version before reads every value equal."
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.TIME_SERIES_ABSOLUTE_STATE_ROBUST",
+   "predecessor": "blake3:5cff109e65f26872f55abe7a93ebe61a78e03f177afc1026a2a32be34bcf20ab",
+   "successor": "blake3:3b2f92a24bc456345526fe20ddb6ad8b6c82fe5d8aae42ab44ca27f094e7c6f0",
+   "change": "The names a file's days need are asked for the days whose prices are held, and a calendar's span is cut from the one held.",
+   "reason": "The development replay against the version before reads every value equal."
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:e5fa15bf3e1599278eed16940f887e15b776372d1ca9eb0f80993acd5805d061",
+   "successor": "blake3:c5a47797ebed7846ee8b8abe8f3170c2150ac134e167d6d68c7ed57c26e08bbc",
+   "change": "The names a file's days need are asked for the days whose prices are held, and a calendar's span is cut from the one held.",
+   "reason": "The development replay against the version before reads every value equal."
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:cfcf1c459e8f771b20d1b326dd6b9505e09097e0a54448f60616f6e1ab4bd95d",
+   "successor": "blake3:47be5dd79e96f026071cb7b0fff6505cad8ae9412d199a5091a0f597346a979e",
+   "change": "The names a file's days need are asked for the days whose prices are held, and a calendar's span is cut from the one held.",
+   "reason": "The development replay against the version before reads every value equal."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:fd48b80814ab28bfd9bc47baa3b109ceac1c92c11129d8d5cac7d88a1d949d38",
+   "successor": "blake3:a92d8b1bd805fcafe5bd0faf2c4f81f650566efb3db3b59f54e92d6190d71611",
+   "change": "The names a file's days need are asked for the days whose prices are held, and a calendar's span is cut from the one held.",
+   "reason": "The development replay against the version before reads every value equal."
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:de991d7ec91b1178f4fe43343f19a65ab3e5d50fa735ed942954c433551c2806",
+   "successor": "blake3:8e784dc8c656ca4f910ddb9bb66dd176a84eb063cabf503d71dccf083600b7e1",
+   "change": "The names a file's days need are asked for the days whose prices are held, and a calendar's span is cut from the one held.",
+   "reason": "The development replay against the version before reads every value equal."
+  },
+  {
+   "role": "product_host.research_feature_materialization",
+   "predecessor": "blake3:cbcb4255949fee5178a718ea8e901aeef86dc1a0b3b174d3eaab5dbf52b573fd",
+   "successor": "blake3:b29af70c0f1203329c9912cc39307a5245dbda07be7c8797e5376b5f1020b9b3",
+   "change": "The names a file's days need are asked for the days whose prices are held, and a calendar's span is cut from the one held.",
+   "reason": "The development replay against the version before reads every value equal."
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:02091331364aa6f3ac9343374f3c7a562ee671edc7595ec2ab3ca5ee1df263a7",
+   "successor": "blake3:dadfa7c7c0baeacc1d764df61e3461af39a8fb9303b67b3179dbe130e6ac4538",
+   "change": "The names a file's days need are asked for the days whose prices are held, and a calendar's span is cut from the one held.",
+   "reason": "The development replay against the version before reads every value equal."
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:684a1a3e9b90beed982e354135ae531b51e216af8041fe8fda0f52a159dcee5e",
+   "successor": "blake3:035c04669ae53166f64540b2d26bd816d3ee6d4fd2575dabb939925461f8dcc0",
+   "change": "The names a file's days need are asked for the days whose prices are held, and a calendar's span is cut from the one held.",
+   "reason": "The development replay against the version before reads every value equal."
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:414007de6444a977097e743c05c416349ddf0d29aba6e4362240280ee8d3e5aa",
+   "successor": "blake3:cd7752a7078db6f69e80f730b0d96f9306d2c6e7679a4b3819d4e213ab6f480f",
+   "change": "The names a file's days need are asked for the days whose prices are held, and a calendar's span is cut from the one held.",
+   "reason": "The development replay against the version before reads every value equal."
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:d31721beb26219d523ba7a81ff905729ee924d58ab110260cbb53461e207589d",
+   "successor": "blake3:447fb619ddf5a897631730ba5bb68f659288660512a13b7383a9553a7291f820",
+   "change": "The names a file's days need are asked for the days whose prices are held, and a calendar's span is cut from the one held.",
+   "reason": "The development replay against the version before reads every value equal."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:2527421c0af68680e52a3a682cf464d57d980666112869979b2f0d577ca5b701",
+   "successor": "blake3:6e31cedfa72fcf8be47aa3cf741fa3c6e53dbdd85d0c9fcf92b6920ed5f39389",
+   "change": "The names a file's days need are asked for the days whose prices are held, and a calendar's span is cut from the one held.",
+   "reason": "The development replay against the version before reads every value equal."
+  },
+  {
+   "role": "product_host.strategy_file_daily",
+   "predecessor": "blake3:683e2060d2e90bddc9a64757f69dfbe01d5505076e88a95cbb2074d9843927f5",
+   "successor": "blake3:9c6011d4fdfd51470bb253ab0095be6c325f21b85f80db82743ada231304da66",
+   "change": "The names a file's days need are asked for the days whose prices are held, and a calendar's span is cut from the one held.",
+   "reason": "The development replay against the version before reads every value equal."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:f9cd90f585e0f5e0accb7daf6b694bef86a31827dedac32d93a77210df1e0096",
+   "successor": "blake3:3dc70b1c32882f949a597b680dff64bdb21d32b2aae744a861aacd1200e89abe",
+   "change": "The names a file's days need are asked for the days whose prices are held, and a calendar's span is cut from the one held.",
+   "reason": "The development replay against the version before reads every value equal."
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:2d94f5cf6bc19a0152881b4e38e65b84d2dba1410419b177a74d6b8f060a607c",
+   "successor": "blake3:f90c8b0b225bea02cfac4000a08cdf2ff82474ba5989663a8de260ff6166aa18",
+   "change": "The names a file's days need are asked for the days whose prices are held, and a calendar's span is cut from the one held.",
+   "reason": "The development replay against the version before reads every value equal."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:08792678ac4fbe43b6cc010fdace67219335fc08389eb2f7df67345617f447cd",
+   "successor": "blake3:284b8befc190fc3f2bc7808b8aa21d13c117dbfe2ed546fd8881a8e4562e6e7e",
+   "change": "The names a file's days need are asked for the days whose prices are held, and a calendar's span is cut from the one held.",
+   "reason": "The development replay against the version before reads every value equal."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:08792678ac4fbe43b6cc010fdace67219335fc08389eb2f7df67345617f447cd",
+   "successor": "blake3:284b8befc190fc3f2bc7808b8aa21d13c117dbfe2ed546fd8881a8e4562e6e7e",
+   "change": "The names a file's days need are asked for the days whose prices are held, and a calendar's span is cut from the one held.",
+   "reason": "The development replay against the version before reads every value equal."
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:b7807c0a37751a38659fb66434d84455ccb2135383917633dbac480b34f7452e",
+   "successor": "blake3:f6325451f4371a1d7782adea736e2c2e893c7444774c2cf0b9b8182896a2b706",
+   "change": "The names a file's days need are asked for the days whose prices are held, and a calendar's span is cut from the one held.",
+   "reason": "The development replay against the version before reads every value equal."
+  },
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:a7b59d8cd0bf224b28bf302e9b729bfed879db2a3516e1eecdc72de7df1f10df",
+   "successor": "blake3:4c0e2871809d98ab9db4ff33b225e687da6e520de0bb9211fc856bb4f9f3b18b",
+   "change": "The names a file's days need are asked for the days whose prices are held, and a calendar's span is cut from the one held.",
+   "reason": "The development replay against the version before reads every value equal."
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:8cd6b908c033fd65ee4fca58df514daad68ae45c5c433c54812b8e7e75594316",
+   "successor": "blake3:55cdae836ec48d853bde8827130a620f57d00f74af480bac1566babd93595123",
+   "change": "The names a file's days need are asked for the days whose prices are held, and a calendar's span is cut from the one held.",
+   "reason": "The development replay against the version before reads every value equal."
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:8d9c747be80bd68450d26d9d88f0b2e466e89af0d10982b6d5065f1576c3e578",
+   "successor": "blake3:e7912aa71671a5121d5020523a36be85b73903436a2ff543c2e6e8768e9d9282",
+   "change": "The names a file's days need are asked for the days whose prices are held, and a calendar's span is cut from the one held.",
+   "reason": "The development replay against the version before reads every value equal."
+  },
+  {
+   "role": "sector_research.development_execution",
+   "predecessor": "blake3:9b17237c450cef0874e8a4f2274f84de8e0c72539f8f12e1bc75d59f536ef5cc",
+   "successor": "blake3:dd2f44802937b9a731d418432171e8ecc1c5b931fec1f64018f7809f497fe269",
+   "change": "The names a file's days need are asked for the days whose prices are held, and a calendar's span is cut from the one held.",
+   "reason": "The development replay against the version before reads every value equal."
+  }
+ ]
+}

@@ -25,9 +25,22 @@
   "zh": "大盘收益率最低的一组交易日内，研究对象的平均收益率。"
  },
  "how": {
-  "en": "Rank sessions by market return from lowest to highest. Take one in {worst} sessions, rounding up, with a minimum of {fewest}. Report the average returns of the asset and the market on those same days.",
-  "zh": "按大盘收益率从低到高选取交易日。每 {worst} 日取一日，向上取整，至少取 {fewest} 日。分别计算研究对象和大盘在这些交易日的平均收益率。"
+  "en": "The asset's return is averaged over the days on which the market did worst, one day in {worst}.",
+  "zh": "取大盘表现最差的交易日，每 {worst} 日取一日，对资产在这些日子的收益率取平均。"
  },
+ "formulas": [
+  {
+   "gives": {
+    "en": "Mean on the market's worst days",
+    "zh": "大盘最差交易日的平均收益率"
+   },
+   "tex": "K = \\max\\left\\{ \\lceil u\\, n \\rceil,\\ K_0 \\right\\}, \\qquad \\bar r_K = \\frac{1}{K} \\sum_{j=1}^{K} r_{(j)}, \\qquad \\widehat{\\mathrm{se}}(\\bar r_K) = \\frac{s_K}{\\sqrt{K}}",
+   "where": {
+    "en": "The $n$ days are put in order by the return of the market, the worst first, and $r_{{(j)}}$ is the return of the asset on day $j$ of that order. $K$ is the number of days taken: the share $u$, one in {worst}, rounded up, and at least $K_0$ = {fewest}. $s_K$ is the sample standard deviation over those days and $\\widehat{{\\mathrm{{se}}}}(\\bar r_K)$ the standard error of the mean.",
+    "zh": "把 $n$ 个交易日按大盘收益率由低到高排列，$r_{{(j)}}$ 为资产在其中第 $j$ 日的收益率。$K$ 为选取的天数，占比 $u$ 为 {worst} 分之一，向上取整，且不少于 $K_0$ = {fewest}。$s_K$ 为这些交易日收益率的样本标准差，$\\widehat{{\\mathrm{{se}}}}(\\bar r_K)$ 为均值的标准误。"
+   }
+  }
+ ],
  "numbers": {
   "worst": "alphalattice.tools.relate.work:WORST",
   "fewest": "alphalattice.tools.relate.work:FEWEST",

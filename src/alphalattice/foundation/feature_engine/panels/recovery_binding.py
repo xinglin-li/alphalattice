@@ -4,17 +4,18 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from datetime import date
+from pathlib import Path
 
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.foundation.data_layer.panel_storage import open_panel_manifest_parts
 from alphalattice.foundation.feature_engine.panels.feature_closure_contracts import (
-    PanelColumnClosureHead,
     PanelRecoveryClosureBinding,
 )
 from alphalattice.foundation.feature_engine.panels.feature_closure_ledger import (
     FeatureClosureLedger,
     identified,
 )
+from alphalattice.foundation.feature_engine.panels.sector_maps import sector_map
 
 
 class PanelRecoveryBindingPublisher:
@@ -37,21 +38,14 @@ class PanelRecoveryBindingPublisher:
         factor_ids: Sequence[str],
         chunks: Sequence[Mapping[str, object]],
         panel_source_state_hash: str,
-        parts: Sequence[str] = (),
     ) -> PanelRecoveryClosureBinding:
         """Seal and verify a Panel's exact closure and sector binding.
 
         Resolve each chunk to derive the session axis, then publish the
-        binding through the ledger and read it back before returning. A
-        layered catalog's rows are its ``parts``', the base first: the
-        binding names each part's closure head.
+        binding through the ledger and read it back before returning. The
+        factor rows it was made of are bound by ``panel_source_state_hash``.
         """
-        closures = tuple(parts) or (catalog_hash,)
-        heads = tuple(self._ledger.require_head(closure) for closure in closures)
-        if any(self._ledger.pending_transition(closure) is not None for closure in closures):
-            raise ValueError("feature_closure.panel_binding_incomplete")
-        head = heads[0]
-        sector_map = self._ledger.sector_map_for_head(head=head, sector_revision=sector_revision)
+        sectors = sector_map(Path(self._resolver.root).parent, sector_revision)
         sessions: set[date] = set()
         for part in open_panel_manifest_parts(self._resolver, chunks):
             session_column = part.rows(["session_date"])["session_date"]
@@ -63,21 +57,11 @@ class PanelRecoveryBindingPublisher:
                 "panel_content_hash": panel_content_hash,
                 "panel_binding_hash": panel_binding_hash,
                 "catalog_hash": catalog_hash,
-                "closure_head_hash": head.head_hash,
-                "closure_transition_cursor": head.transition_cursor,
-                "sector_map_hash": sector_map.map_hash,
+                "sector_map_hash": sectors.map_hash,
                 "listing_ids": tuple(listing_ids),
                 "sessions": tuple(sorted(sessions)),
                 "factor_ids": tuple(factor_ids),
                 "panel_source_state_hash": panel_source_state_hash,
-                "column_closures": tuple(
-                    PanelColumnClosureHead(
-                        catalog_hash=closure,
-                        closure_head_hash=column.head_hash,
-                        closure_transition_cursor=column.transition_cursor,
-                    )
-                    for closure, column in zip(closures[1:], heads[1:], strict=True)
-                ),
             },
             "binding_hash",
         )

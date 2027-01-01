@@ -2,6 +2,20 @@
   "schema": "alphalattice.test-sizes.v1",
   "owner": "devtools.testing",
   "selection_readers": {
+    "tests/structural/test_user_pages.py::test_no_page_a_user_reads_is_worse_than_its_ceiling": {
+      "inputs": [
+        "README.md",
+        "README.zh-CN.md",
+        "docs/public-source/*",
+        "docs/site/*"
+      ]
+    },
+    "tests/structural/test_user_pages.py::test_each_command_is_as_its_page_was_last_read_against": {
+      "inputs": [
+        "docs/site/functions.yml",
+        "src/alphalattice/interface/local_application/*"
+      ]
+    },
     "tests/integration/workspace_runtime/test_content_store.py::test_a_files_digest_is_trusted_until_its_stamp_changes": {
       "inputs": [
         "src/alphalattice/control/workspace_runtime/verified_facts.py",
@@ -360,6 +374,12 @@
       "pattern": "tests/integration/agent_eval/test_data_case_coverage.py*",
       "owner": "tests.agent_eval",
       "size": "medium"
+    },
+    {
+      "pattern": "tests/e2e/local_application/test_tool_lines.py*",
+      "owner": "tests.local_application",
+      "size": "medium",
+      "description": "Replays documented first calls and the recoveries they offer through the CLI and MCP entry points."
     },
     {
       "pattern": "tests/integration/agent_eval/test_read_audit.py*",
@@ -1881,7 +1901,11 @@
     {
       "pattern": "tests/integration/product_host/test_local_web_factor_experiments.py::*",
       "owner": "tests.researcher_methodology_surface",
-      "reason": "The remaining real Factor-publication journeys share the installed cross-sectional redundancy and walk-forward floors; moved readers and declaration checks use the smaller set.",
+      "reason": "Every case reads a study over eight years, as the walk needs 756 training sessions, three 252-session folds and a holdout; twenty names are enough for all but the case that samples a hundred.",
+      "floor": {
+        "file": "src/alphalattice/capabilities/validation/schedule_contracts.py",
+        "line": "minimum_folds: Literal[3] = 3"
+      },
       "admitted": "2026-10-23: the shared session seed timed out in setup at the 60 s Medium limit in a merge-lane gate; returns to Medium with the build-once fixture.",
       "size_contract": "nightly_only"
     },
@@ -1896,6 +1920,18 @@
       "owner": "tests.portfolio_strategy_lab",
       "reason": "Daily automation resumes an installed strategy with an activated book over 521 formations while its published update becomes the next session's parent.",
       "timeout_seconds": 5400,
+      "size_contract": "nightly_only"
+    },
+    {
+      "pattern": "tests/e2e/local_application/test_tool_lines.py::test_first_calls_keep_their_answer_rate*",
+      "owner": "tests.local_application",
+      "reason": "Every registered CLI and MCP example starts in its own project, replaying issued recovery calls through their native process; the matrix is nightly only.",
+      "floor": {
+        "file": "src/alphalattice/interface/local_application/tool_lines.py",
+        "line": "def names() -> set[str]:"
+      },
+      "admitted": "2026-12-31: every registered command and advertised tool is replayed in one nightly table.",
+      "timeout_seconds": 3300,
       "size_contract": "nightly_only"
     },
     {
@@ -1920,7 +1956,11 @@
     {
       "pattern": "tests/integration/product_host/test_local_web_factor_experiments.py::test_completed_alpha_hands_off_to_portfolio_without_refitting*",
       "owner": "tests.researcher_methodology_surface",
-      "reason": "At Factor scale (real_workspace.FACTOR_SCALE), whose walk-forward policy needs about seven years of a 120-listing universe for 756 training, three 252-session folds and a holdout: builds the Alpha prerequisite and executes its Portfolio handoff with refitting forbidden.",
+      "reason": "At eight years of twenty names (golden_variants.FEW_STANDARD), as the walk needs 756 training sessions, three 252-session folds and a holdout: builds the Alpha prerequisite and executes its Portfolio handoff with refitting forbidden.",
+      "floor": {
+        "file": "src/alphalattice/capabilities/validation/schedule_contracts.py",
+        "line": "minimum_folds: Literal[3] = 3"
+      },
       "size_contract": "nightly_only"
     },
     {
@@ -1944,56 +1984,92 @@
     {
       "pattern": "tests/integration/product_host/test_committee.py::test_the_alpha_strength_reads_a_sealed_study_by_its_books_own_task_and_program*",
       "owner": "tests.portfolio_strategy_lab",
-      "reason": "Reads a real completed Alpha study (sampled_alpha_case) through a live Host by its Task and Program; the row's own Host and two reads take 3.25 s, and the shared Factor and Alpha study chain it needs builds in about 98 to 210 s.",
+      "reason": "Reads a real completed Alpha study through a live Host by its Task and Program, whose exploration samples the hundred names an Alpha study ranks in a session; its own reads take seconds, the shared study chain the rest.",
+      "floor": {
+        "file": "src/alphalattice/investment/alpha_research/evaluation/contracts.py",
+        "line": "minimum_cross_section: Literal[100] = 100"
+      },
       "size_contract": "nightly_only",
       "admitted": "2026-12-16: at the commit stage on Windows it measured 215.5 s and 346 MB temp, over the 30 s Medium admission; it joins the other sampled-study cases in the nightly, and the four stand-in rows of the same requirement stay at commit."
     },
     {
       "pattern": "tests/integration/product_host/test_promotion_next_step.py::test_portfolio_promotion_keeps_its_upstream_stop_and_exact_recovery*",
       "owner": "tests.researcher_methodology_surface",
-      "reason": "At Factor scale (real_workspace.FACTOR_SCALE), whose walk-forward policy needs about seven years of a 120-listing universe for 756 training, three 252-session folds and a holdout: publishes a real Portfolio study, promotes its Alpha and verifies blocked upstream recovery.",
+      "reason": "At eight years of 120 names, as its exploration samples the hundred an Alpha study ranks in a session: publishes a real Portfolio study, promotes its Alpha and verifies blocked upstream recovery.",
+      "floor": {
+        "file": "src/alphalattice/investment/alpha_research/evaluation/contracts.py",
+        "line": "minimum_cross_section: Literal[100] = 100"
+      },
       "size_contract": "nightly_only"
     },
     {
       "pattern": "tests/integration/product_host/test_local_web_factor_experiments.py::test_a_formula_factor_is_reviewed_and_a_person_activates_it*",
       "owner": "tests.researcher_methodology_surface",
-      "reason": "At Factor scale (real_workspace.FACTOR_SCALE), whose walk-forward policy needs about seven years of a 120-listing universe for 756 training, three 252-session folds and a holdout: runs the real formula trial, review and recorded activation over the completed Alpha input.",
+      "reason": "At eight years of twenty names (golden_variants.FEW_STANDARD), as the walk needs 756 training sessions, three 252-session folds and a holdout: runs the real formula trial, review and recorded activation over the completed Alpha input.",
+      "floor": {
+        "file": "src/alphalattice/capabilities/validation/schedule_contracts.py",
+        "line": "minimum_folds: Literal[3] = 3"
+      },
       "size_contract": "nightly_only"
     },
     {
       "pattern": "tests/integration/product_host/test_local_web_factor_experiments.py::test_a_portfolio_study_runs_a_catalog_policy_on_a_linked_risk_studys_covariance*",
       "owner": "tests.researcher_methodology_surface",
-      "reason": "At Factor scale (real_workspace.FACTOR_SCALE), whose walk-forward policy needs about seven years of a 120-listing universe for 756 training, three 252-session folds and a holdout: builds the Alpha and Risk prerequisites and publishes a linked covariance Portfolio study.",
+      "reason": "At eight years of twenty names (golden_variants.FEW_STANDARD), as the walk needs 756 training sessions, three 252-session folds and a holdout: builds the Alpha and Risk prerequisites and publishes a linked covariance Portfolio study.",
+      "floor": {
+        "file": "src/alphalattice/capabilities/validation/schedule_contracts.py",
+        "line": "minimum_folds: Literal[3] = 3"
+      },
       "size_contract": "nightly_only"
     },
     {
       "pattern": "tests/integration/product_host/test_local_web_factor_experiments.py::test_foundation_seal_consumption_readback_and_refusals*",
       "owner": "tests.researcher_methodology_surface",
-      "reason": "At Factor scale (real_workspace.FACTOR_SCALE), whose walk-forward policy needs about seven years of a 120-listing universe for 756 training, three 252-session folds and a holdout: runs the real Alpha foundation publication and exercises sealed consumption and tamper refusals.",
+      "reason": "At eight years of twenty names (golden_variants.FEW_STANDARD), as the walk needs 756 training sessions, three 252-session folds and a holdout: runs the real Alpha foundation publication and exercises sealed consumption and tamper refusals.",
+      "floor": {
+        "file": "src/alphalattice/capabilities/validation/schedule_contracts.py",
+        "line": "minimum_folds: Literal[3] = 3"
+      },
       "size_contract": "nightly_only"
     },
     {
       "pattern": "tests/integration/product_host/test_local_web_factor_experiments.py::test_a_formula_reading_the_sector_leaf_is_built_and_tried_but_not_activated*",
       "owner": "tests.researcher_methodology_surface",
-      "reason": "At Factor scale (real_workspace.FACTOR_SCALE), whose walk-forward policy needs about seven years of a 120-listing universe for 756 training, three 252-session folds and a holdout: builds and trials the sector-return formula through the real Feature owner and refuses activation.",
+      "reason": "At eight years of twenty names (golden_variants.FEW_STANDARD), as the walk needs 756 training sessions, three 252-session folds and a holdout: builds and trials the sector-return formula through the real Feature owner and refuses activation.",
+      "floor": {
+        "file": "src/alphalattice/capabilities/validation/schedule_contracts.py",
+        "line": "minimum_folds: Literal[3] = 3"
+      },
       "size_contract": "nightly_only"
     },
     {
       "pattern": "tests/integration/product_host/test_local_web_factor_experiments.py::test_a_portfolio_study_weighs_by_a_linked_risk_studys_volatility*",
       "owner": "tests.researcher_methodology_surface",
-      "reason": "At Factor scale (real_workspace.FACTOR_SCALE), whose walk-forward policy needs about seven years of a 120-listing universe for 756 training, three 252-session folds and a holdout: builds linked Alpha and Risk studies and publishes Portfolio weights from their volatility.",
+      "reason": "At eight years of twenty names (golden_variants.FEW_STANDARD), as the walk needs 756 training sessions, three 252-session folds and a holdout: builds linked Alpha and Risk studies and publishes Portfolio weights from their volatility.",
+      "floor": {
+        "file": "src/alphalattice/capabilities/validation/schedule_contracts.py",
+        "line": "minimum_folds: Literal[3] = 3"
+      },
       "size_contract": "nightly_only"
     },
     {
       "pattern": "tests/integration/product_host/test_local_web_factor_experiments.py::test_a_feature_is_tried_in_one_request_and_reopened_when_asked_again*",
       "owner": "tests.researcher_methodology_surface",
-      "reason": "At Factor scale (real_workspace.FACTOR_SCALE), whose walk-forward policy needs about seven years of a 120-listing universe for 756 training, three 252-session folds and a holdout: runs the real Feature trial, cancellation and exact reopen path over completed Alpha results.",
+      "reason": "At eight years of twenty names (golden_variants.FEW_STANDARD), as the walk needs 756 training sessions, three 252-session folds and a holdout: runs the real Feature trial, cancellation and exact reopen path over completed Alpha results.",
+      "floor": {
+        "file": "src/alphalattice/capabilities/validation/schedule_contracts.py",
+        "line": "minimum_folds: Literal[3] = 3"
+      },
       "size_contract": "nightly_only"
     },
     {
       "pattern": "tests/integration/product_host/test_local_web_factor_experiments.py::test_a_study_stopped_under_the_old_schema_rule_is_refused_by_name_and_planned_again*",
       "owner": "tests.researcher_methodology_surface",
-      "reason": "At Factor scale (real_workspace.FACTOR_SCALE), whose walk-forward policy needs about seven years of a 120-listing universe for 756 training, three 252-session folds and a holdout: runs Alpha to a completed-fold stop and verifies refusal and replanning under the current schema.",
+      "reason": "At eight years of twenty names (golden_variants.FEW_STANDARD), as the walk needs 756 training sessions, three 252-session folds and a holdout: runs Alpha to a completed-fold stop and verifies refusal and replanning under the current schema.",
+      "floor": {
+        "file": "src/alphalattice/capabilities/validation/schedule_contracts.py",
+        "line": "minimum_folds: Literal[3] = 3"
+      },
       "size_contract": "nightly_only"
     },
     {
@@ -2005,19 +2081,31 @@
     {
       "pattern": "tests/integration/product_host/test_local_web_factor_experiments.py::test_alpha_declared_model_runs_reopens_and_reuses_existing_owners*",
       "owner": "tests.researcher_methodology_surface",
-      "reason": "At Factor scale (real_workspace.FACTOR_SCALE), whose walk-forward policy needs about seven years of a 120-listing universe for 756 training, three 252-session folds and a holdout: runs the declared numerical Alpha model and verifies its sealed reopen and owner reuse.",
+      "reason": "At eight years of twenty names (golden_variants.FEW_STANDARD), as the walk needs 756 training sessions, three 252-session folds and a holdout: runs the declared numerical Alpha model and verifies its sealed reopen and owner reuse.",
+      "floor": {
+        "file": "src/alphalattice/capabilities/validation/schedule_contracts.py",
+        "line": "minimum_folds: Literal[3] = 3"
+      },
       "size_contract": "nightly_only"
     },
     {
       "pattern": "tests/integration/product_host/test_local_web_shared_research_context.py::test_competing_previews_expiry_and_restart_keep_every_plan_addressable*",
       "owner": "tests.researcher_methodology_surface",
-      "reason": "This journey publishes a real Factor study to prove preview recovery and reuse; its accepted source must meet the installed redundancy and fold support.",
+      "reason": "Publishes a real Factor study on eight years of twenty names to prove preview recovery and reuse, as the walk needs 756 training sessions, three 252-session folds and a holdout.",
+      "floor": {
+        "file": "src/alphalattice/capabilities/validation/schedule_contracts.py",
+        "line": "minimum_folds: Literal[3] = 3"
+      },
       "size_contract": "nightly_only"
     },
     {
       "pattern": "tests/integration/product_host/test_local_web_factor_experiments.py::test_alpha_process_recovery_keeps_task_and_reuses_sealed_work*",
       "owner": "tests.researcher_methodology_surface",
-      "reason": "At Factor scale (real_workspace.FACTOR_SCALE), whose walk-forward policy needs about seven years of a 120-listing universe for 756 training, three 252-session folds and a holdout: executes Alpha through a stopped scientific boundary and recovers using its sealed completed work.",
+      "reason": "At eight years of twenty names (golden_variants.FEW_STANDARD), as the walk needs 756 training sessions, three 252-session folds and a holdout: executes Alpha through a stopped scientific boundary and recovers using its sealed completed work.",
+      "floor": {
+        "file": "src/alphalattice/capabilities/validation/schedule_contracts.py",
+        "line": "minimum_folds: Literal[3] = 3"
+      },
       "size_contract": "nightly_only"
     },
     {
@@ -2029,13 +2117,21 @@
     {
       "pattern": "tests/integration/product_host/test_local_web_factor_experiments.py::test_alpha_cancel_keeps_complete_children_and_explicit_retry_reuses_them*",
       "owner": "tests.researcher_methodology_surface",
-      "reason": "At Factor scale (real_workspace.FACTOR_SCALE), whose walk-forward policy needs about seven years of a 120-listing universe for 756 training, three 252-session folds and a holdout: setup cold-builds research input and Alpha prerequisites before cancellation until the shared Alpha seed is admitted.",
+      "reason": "At eight years of twenty names (golden_variants.FEW_STANDARD), as the walk needs 756 training sessions, three 252-session folds and a holdout: setup cold-builds research input and Alpha prerequisites before cancellation until the shared Alpha seed is admitted.",
+      "floor": {
+        "file": "src/alphalattice/capabilities/validation/schedule_contracts.py",
+        "line": "minimum_folds: Literal[3] = 3"
+      },
       "size_contract": "nightly_only"
     },
     {
       "pattern": "tests/integration/product_host/test_local_web_factor_experiments.py::test_hard_process_death_recovers_the_same_task_without_reexecuting_complete_evidence*",
       "owner": "tests.researcher_methodology_surface",
-      "reason": "At Factor scale (real_workspace.FACTOR_SCALE), whose walk-forward policy needs about seven years of a 120-listing universe for 756 training, three 252-session folds and a holdout: cold setup builds real Factor inputs before process-death recovery; retain this bound until the shared Factor input seed is available.",
+      "reason": "At eight years of twenty names (golden_variants.FEW_STANDARD), as the walk needs 756 training sessions, three 252-session folds and a holdout: cold setup builds real Factor inputs before process-death recovery; retain this bound until the shared Factor input seed is available.",
+      "floor": {
+        "file": "src/alphalattice/capabilities/validation/schedule_contracts.py",
+        "line": "minimum_folds: Literal[3] = 3"
+      },
       "size_contract": "nightly_only"
     },
     {
@@ -2208,14 +2304,22 @@
     {
       "pattern": "tests/integration/product_host/test_local_web_factor_experiments.py::test_a_portfolio_draft_offers_only_risk_choices_its_reader_admits*",
       "owner": "tests.researcher_methodology_surface",
-      "reason": "At Factor scale (real_workspace.FACTOR_SCALE), whose walk-forward policy needs about seven years of a 120-listing universe for 756 training, three 252-session folds and a holdout: historical maximum 310.792 s, over the 60 s Medium limit; returns to Medium when a candidate or nightly measurement shows it under 60 s.",
+      "reason": "At eight years of twenty names (golden_variants.FEW_STANDARD), as the walk needs 756 training sessions, three 252-session folds and a holdout: under 10 s each on the built input, it stays with its file until that input is built before the lane.",
+      "floor": {
+        "file": "src/alphalattice/capabilities/validation/schedule_contracts.py",
+        "line": "minimum_folds: Literal[3] = 3"
+      },
       "admitted": "2026-10-22: historical maximum over the Medium limit; returns to Medium when measured under 60 s",
       "size_contract": "nightly_only"
     },
     {
       "pattern": "tests/integration/product_host/test_local_web_factor_experiments.py::test_the_portfolio_draft_offers_the_weight_rules_risk_studies_and_policies*",
       "owner": "tests.researcher_methodology_surface",
-      "reason": "At Factor scale (real_workspace.FACTOR_SCALE), whose walk-forward policy needs about seven years of a 120-listing universe for 756 training, three 252-session folds and a holdout: historical maximum 148.380 s, over the 60 s Medium limit; returns to Medium when a candidate or nightly measurement shows it under 60 s.",
+      "reason": "At eight years of twenty names (golden_variants.FEW_STANDARD), as the walk needs 756 training sessions, three 252-session folds and a holdout: under 10 s each on the built input, it stays with its file until that input is built before the lane.",
+      "floor": {
+        "file": "src/alphalattice/capabilities/validation/schedule_contracts.py",
+        "line": "minimum_folds: Literal[3] = 3"
+      },
       "admitted": "2026-10-22: historical maximum over the Medium limit; returns to Medium when measured under 60 s",
       "size_contract": "nightly_only"
     },
@@ -2368,6 +2472,11 @@
     }
   ],
   "budget_admissions": [
+    {
+      "budget": "large:tests/e2e/local_application/test_tool_lines.py::test_first_calls_keep_their_answer_rate*",
+      "value": 3300,
+      "admitted": "2026-12-31: one nightly table covers every registered first call in a separate project, including the offered recovery calls."
+    },
     {
       "budget": "large:tests/integration/product_host/data_preparation/test_application.py::*",
       "value": 900,
@@ -3073,7 +3182,11 @@
         "src/alphalattice/foundation/data_layer/project.py",
         "src/alphalattice/foundation/data_layer/root.py",
         "src/alphalattice/protocols/research_authoring/selection.py",
-        "src/devtools/testing/sizes.py"
+        "src/devtools/testing/sizes.py",
+        "src/devtools/architecture/released_stores.py",
+        "config/registries/released-stores.json",
+        "src/alphalattice/control/product_host/publication/goals.py",
+        "src/alphalattice/interface/local_application/operations.py"
       ],
       "reason": "It checks the DDL, observation declarations and their schema readers, so the commit stage selects it for those inputs and the nightly runs it whole.",
       "escape_class": "a schema change that breaks a declared data-model rule",
@@ -3114,13 +3227,6 @@
       "law": "identity",
       "reason": "Compact locators restore their bound identity consistently.",
       "escape_class": "compact locator restores a different identity",
-      "review_date": "2026-12-03"
-    },
-    {
-      "pattern": "tests/structural/test_owner_source_shape.py::test_publication_refuses_rows_from_another_catalog_before_composing*",
-      "law": "identity",
-      "reason": "Publication refuses records belonging to another catalog.",
-      "escape_class": "publication accepts a row from another catalog",
       "review_date": "2026-12-03"
     },
     {
@@ -3418,5 +3524,22 @@
       "reason": "Finds the session-seed module among loaded modules, only to hash seeds a test read in place; a unit copies none."
     }
   ],
-  "data_files": []
+  "data_files": [
+    {
+      "path": "tests/integration/local_application/release/first-request-evidence.json",
+      "reason": "Product-only extracts from the recorded first requests of five apps, with the separate OpenCode boot and DeepSeek Harness patch tool offers."
+    },
+    {
+      "path": "tests/unit/local_application/refused-calls.json",
+      "reason": "The forty-one calls agents wrote that were refused for their form, kept as they were written without the person's words: a call made up inside the test would not hold the faults agents really make."
+    },
+    {
+      "path": "tests/integration/local_application/agents_asked.tsv",
+      "reason": "The 180 sentences agents put to the search while they worked, with what answers each: the ranking is judged by their own words, longer than a line of a test, which no case could make up."
+    },
+    {
+      "path": "tests/integration/local_application/rules_asked.tsv",
+      "reason": "The 199 questions of the rules that left the agent's guide, by a writer who saw no page, with the section or command that tells each: a case built inside the test would ask in the words of its own author."
+    }
+  ]
 }

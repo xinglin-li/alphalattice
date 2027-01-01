@@ -1,5 +1,6 @@
 /* 16-risk — the companies that need care: the reviewer's own words, and one company opened. */
-.risk-said { max-width: var(--risk-said); margin-top: var(--space-1); }
+.risk-said { max-width: var(--risk-said); }
+.page-title + .risk-said { margin-top: var(--space-1); }
 :is(.risk-said, .risk-quote, .risk-one) .verdict-quote > button { margin-left: calc(-1 * var(--space-2) - 1px); }
 /* ---- which companies ---- */
 .risk-share { margin-left: auto; }

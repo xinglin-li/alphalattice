@@ -32,7 +32,7 @@ TEMPLATE_INPUTS = (
 GENERATED = {
     "telemetry_names.py": ROOT
     / "src/alphalattice/capabilities/domain_contracts/telemetry_names.py",
-    "telemetry.md": ROOT / "docs/public-source/telemetry.md",
+    "telemetry.md": ROOT / "docs/public-source/verification/telemetry.md",
 }
 
 

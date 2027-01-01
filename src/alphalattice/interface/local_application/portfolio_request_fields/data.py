@@ -51,8 +51,9 @@ class RequestFields(RequestFieldModel):
     """true: the person's yes to this change covers the index's own later ones too, which the daily
     update then takes by itself, asking only about an unusual one."""
     table_names: str | None = Field(default=None, min_length=1, max_length=8192)
-    """The companies of the table, with commas between: symbols, or names as `data show` spells
-    them (`NVDA, Coca-Cola`)."""
+    """The companies, with commas between: for a table, symbols, or names as `data show` spells
+    them (`NVDA, Coca-Cola`); for a preparation, 30 tickers or more of one other market
+    (`0700.HK`)."""
     table_list: ProductName | None = Field(default=None, min_length=1, max_length=60)
     """The companies of the table by their index list as it is today: SP500, NASDAQ100, DJIA."""
     table_fields: str | None = Field(default=None, min_length=1, max_length=512)

@@ -21,12 +21,13 @@ from typing import Any, Final
 import numpy as np
 from numpy.typing import NDArray
 
-from alphalattice.capabilities.data.calendar import exchange_calendar
+from alphalattice.capabilities.data import market_days
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.control.product_host.composition import strategy_documents
-from alphalattice.control.task_control import strategy_rule
+from alphalattice.control.task_control import handed_positions, strategy_rule
 from alphalattice.control.task_control.authored_file import kept_beside, refusal_words
 from alphalattice.control.task_control.file_exam import write_new
+from alphalattice.control.task_control.file_list import MOST_NAMES, OWN_LIST, read_list, ticker
 from alphalattice.control.task_control.strategy_file import (
     MOST_READ,
     STRATEGY,
@@ -50,6 +51,8 @@ from alphalattice.foundation.feature_engine.runtime.strategy_tables import (
     companies,
     spelled,
 )
+from alphalattice.foundation.market_data_ops.storage.listing_markets import list_market
+from alphalattice.markets import Market
 from alphalattice.protocols.plugin_contract.readers import NotHeld, TableColumn
 
 LET_GO: Final = "strategy.table_let_go"
@@ -98,8 +101,8 @@ def bound_now(root: Path, workspace: str, file: StrategyFile) -> dict[str, str]:
 def new_by_rule(
     workspace: Path, name: str, factors: Mapping[str, str], rule: Rule, *, root: Path, ident: str
 ) -> dict[str, Any]:
-    """`strategy new --from-table`: write the file a rule over a kept table's column is. A row may
-    be as old as the longest the table once went without one, and no older.
+    """`strategy new --from-table --score`: write the file a rule over a kept table's column is. A
+    row may be as old as the longest the table once went without one, and no older.
 
     Returns:
         As `write_new`; or `FAILED`, with why the rule cannot read the column and what to change.
@@ -107,31 +110,80 @@ def new_by_rule(
     Raises:
         ValueError: As `write_new`.
     """
+
+    def text(rows: KeptRows) -> str:
+        within = min(rows.known + _longest_gap(rows, ident) - 1, MOST_READ)
+        return strategy_rule.text(replace(rule, table=rows.name), file=name, within=within)
+
+    return _new_over(workspace, name, factors, rule.table, (rule.score,), text, (root, ident))
+
+
+def new_by_positions(
+    workspace: Path,
+    name: str,
+    factors: Mapping[str, str],
+    table: str,
+    weight: str,
+    *,
+    root: Path,
+    ident: str,
+) -> dict[str, Any]:
+    """`strategy new --from-table --weight`: write the file that holds the shares a kept table
+    gives for each day (`handed_positions`). Its list is every name the table holds.
+
+    Returns:
+        As `new_by_rule`.
+
+    Raises:
+        ValueError: As `write_new`.
+    """
+
+    def text(rows: KeptRows) -> str:
+        held = map(spelled, np.unique(rows.symbols.astype(str)))
+        names = sorted(set(map(ticker, held)))
+        if len(names) > MOST_NAMES:
+            why = f"it holds {len(names)} names, and a file's list has {MOST_NAMES} at most"
+            raise _refused("table_too_many_names", rows.name, why)
+        return handed_positions.text(names, file=name, table=rows.name, weight=weight)
+
+    columns = (weight, handed_positions.GIVEN)
+    return _new_over(workspace, name, factors, table, columns, text, (root, ident))
+
+
+def _new_over(
+    workspace: Path,
+    name: str,
+    factors: Mapping[str, str],
+    table: str,
+    columns: Sequence[str],
+    text: Callable[[KeptRows], str],
+    whose: tuple[Path, str],
+) -> dict[str, Any]:
+    """Write a file over the newest rows of the kept table `whose` workspace has by that name."""
+    root, ident = whose
     try:
         with read_committed_log(root) as con:
-            made = tables.found(con.execute, root, ident, rule.table)
+            made = tables.found(con.execute, root, ident, table)
         if made is None:
-            raise _refused("table_unknown", rule.table, "no table is kept under this name")
-        rows = _rows(made, made.name, (rule.score,))
+            raise _refused("table_unknown", table, "no table is kept under this name")
+        written = text(_rows(made, made.name, columns))
     except StrategyRefused as error:
-        failed = refusal_words(error, "The rule", STRATEGY)
+        failed = refusal_words(error, "The file", STRATEGY)
         return {
             "status": "FAILED",
             "strategy": name,
             "failed": failed,
             "next_action": "CHANGE_THE_RULE",
         }
-    within = min(rows.known + _longest_gap(rows) - 1, MOST_READ)
-    text = strategy_rule.text(replace(rule, table=made.name), file=name, within=within)
-    return write_new(workspace, STRATEGY, name, text, factors)
+    return write_new(workspace, STRATEGY, name, written, factors)
 
 
-def _longest_gap(rows: KeptRows) -> int:
+def _longest_gap(rows: KeptRows, workspace: str) -> int:
     """How many sessions lie at most between a table's one day and its next."""
     days = np.unique(rows.days[rows.scored])
     if len(days) < 2:
         return 1
-    at = np.searchsorted(_sessions([rows], days[-1].item()), days)
+    at = np.searchsorted(_sessions([rows], days[-1].item(), workspace), days)
     return int(np.diff(at).max(initial=1))
 
 
@@ -161,6 +213,18 @@ def entered(workspace: Path, file: StrategyFile) -> dict[str, TableRead]:
     return bound
 
 
+def replaced(file: StrategyFile, contents: Mapping[str, str]) -> str | None:
+    """The first table a file names whose newest rows are not those of `contents`, what a try of it
+    was entered on; None where all are, and for a table that is kept no more, or was kept before
+    what its rows hash to was written down."""
+    log, ident = ledger()
+    for name in file.tables:
+        newest = tables.found(log.read, history.data_root(), ident, name)
+        if newest is not None and newest.content not in {None, contents.get(name)}:
+            return name
+    return None
+
+
 def of_a_try(workspace: Path, file: Any, contents: Mapping[str, str]) -> TableDays | None:
     """What a judge reads of the tables a file names, by the rows its try was entered on; None for
     a file that names none.
@@ -177,7 +241,8 @@ def of_a_try(workspace: Path, file: Any, contents: Mapping[str, str]) -> TableDa
         if made is None or made.body is None:
             raise _as_data(_gone(name))
         held.append(_rows(made, name, file.tables[name]))
-    return _days(log.read, ident, file, held, max(sessions_held(workspace)[1], *map(_last, held)))
+    through = sessions_held(workspace, of=_venue(file))[1]
+    return _days(log.read, ident, file, held, max(through, *map(_last, held)))
 
 
 def keep_for_good(contents: Mapping[str, str]) -> None:
@@ -232,7 +297,8 @@ def of_the_day(
         lacked = said["tables"][name]["without"]
         right = partial(_require_right, file, day, span, judged, lacked, borne)
         now.append(_made_for(operations, judged, columns, (day.isoformat(), known_us), right))
-    return TableDays(now, borne, sessions=_sessions(now, day), within=file.rows_within)
+    sessions = _sessions(now, day, ident, of=_venue(file))
+    return TableDays(now, borne, sessions=sessions, within=file.rows_within)
 
 
 def _require_right(
@@ -256,7 +322,7 @@ def _require_right(
     for held, through in ((was, span[1]), (rows, day)):
         borne[name] = _borne(log.read, ident, held, lacked)
         without |= companies(borne[name], lacked)  # one may have another symbol now, or be new
-        sessions = _sessions([held], through)
+        sessions = _sessions([held], through, ident, of=_venue(file))
         sides.append(TableDays([held], borne, sessions=sessions, within=file.rows_within))
     then, now = sides
     if not now.counts_on(day):
@@ -392,15 +458,24 @@ def _days(
     read: tables.Read, workspace: str, file: StrategyFile, held: Sequence[KeptRows], through: date
 ) -> TableDays:
     borne = {rows.name: _borne(read, workspace, rows) for rows in held}
-    sessions = _sessions(held, through)
+    sessions = _sessions(held, through, workspace, of=_venue(file))
     return TableDays(held, borne, sessions=sessions, within=file.rows_within)
 
 
-def _sessions(held: Sequence[KeptRows], through: date) -> NDArray[np.datetime64]:
-    """The exchange's sessions from the first row of some tables through a day."""
+def _venue(file: StrategyFile) -> Market | None:
+    """The market of the list a file names, where that keeps a calendar of its own."""
+    named = read_list(file.universe)
+    return None if named is None else named.venue
+
+
+def _sessions(
+    held: Sequence[KeptRows], through: date, workspace: str, *, of: Market | None = None
+) -> NDArray[np.datetime64]:
+    """The sessions `of` a market, or of the workspace's own, from the first row of some tables
+    through a day."""
     first = min((rows.days.min().item() for rows in held if len(rows.days)), default=through)
-    found = exchange_calendar("XNYS").sessions_in_range(min(first, through), through)
-    return np.asarray(found, dtype="datetime64[D]")
+    of = of or list_market(workspace, OWN_LIST)
+    return market_days.sessions(of, min(first, through), through)
 
 
 def _last(rows: KeptRows) -> date:
@@ -434,6 +509,7 @@ __all__ = [
     "bound_now",
     "entered",
     "keep_for_good",
+    "new_by_positions",
     "new_by_rule",
     "of_a_try",
     "of_the_day",

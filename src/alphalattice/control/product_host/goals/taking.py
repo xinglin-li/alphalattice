@@ -31,6 +31,7 @@ from alphalattice.control.product_host.composition.task_kinds import (
     STRATEGY_JUDGE_TASK_KIND,
     STRATEGY_SET_TASK_KIND,
 )
+from alphalattice.control.product_host.goals.standing import goals_listed
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.history_entries import began_on
 from alphalattice.interface.local_application import goal_history
@@ -169,10 +170,6 @@ def unnamed(app: GoalRecords, goal: Goal, caller: str) -> dict[str, Any]:
 def offered(app: GoalRecords) -> dict[str, Any]:
     """The works that can be gone on with, the last worked first; with none open, the newest that
     ended and the next steps they left. Binds nothing."""
-    from alphalattice.control.product_host.composition.record_operations import (  # lazy: a list
-        goals_listed,
-    )
-
     if (held := history.opened_log()) is None:
         return refused("experience.history_unavailable")
     listed, name = goals_listed(*held), _names(app)

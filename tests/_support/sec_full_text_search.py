@@ -4,6 +4,7 @@ ones answered on 2026-12-24."""
 from __future__ import annotations
 
 import json
+import re
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -31,6 +32,8 @@ class Filed:
     kind: str = ""
     beside: tuple[tuple[str, str], ...] = ()
     """The filers named before the company, each its CIK and its name."""
+    period_end: date | None = None
+    """The last day of the period it reports on, which the search calls `period_ending`."""
 
     @property
     def accession(self) -> str:
@@ -39,6 +42,11 @@ class Filed:
     @property
     def name(self) -> str:
         return f"d{self.number}{self.kind.lower().replace('-', '').replace('.', '')}.htm"
+
+
+def _words(text: str) -> str:
+    """A text by its words alone, as the search reads one: `full time` finds `full-time`."""
+    return " ".join(re.findall(r"\w+", text.casefold()))
 
 
 class SmallSec:
@@ -51,6 +59,8 @@ class SmallSec:
         """The requests, counted from 1, that get no answer."""
         self.meanwhile: Callable[[], object] | None = None
         """What happens once, while the next request is under way."""
+        self.waits: Callable[[], object] = lambda: None
+        """What happens whenever the client waits: for a request's turn, or to try one again."""
 
     def counts(self) -> dict[str, int]:
         """How many searches, filing headers and filing bodies were asked for."""
@@ -103,12 +113,12 @@ class SmallSec:
     def search(self, url: str) -> dict[str, object]:
         """The page a search address answers, as the SEC writes it."""
         asked = {key: value[0] for key, value in parse_qs(urlsplit(url).query).items()}
-        phrase = asked.get("q", "").strip('"').casefold()
+        phrase = _words(asked.get("q", ""))
         ciks, forms = asked["ciks"].split(","), asked["forms"].split(",")
         found = [
             one
             for one in self.filed
-            if phrase in one.text.casefold()
+            if phrase in _words(one.text)
             and not {one.cik, *dict(one.beside)}.isdisjoint(ciks)
             and one.form.removesuffix("/A") in forms
             and asked["startdt"] <= one.filed_on.isoformat() <= asked["enddt"]
@@ -138,5 +148,6 @@ class SmallSec:
                 "form": one.form,
                 "adsh": one.accession,
                 "file_type": one.kind or one.form,
+                "period_ending": str(one.period_end or "") or None,
             },
         }

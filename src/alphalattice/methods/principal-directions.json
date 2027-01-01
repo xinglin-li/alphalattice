@@ -13,35 +13,34 @@
   "en": [
    "PCA",
    "principal components",
-   "effective number of bets",
-   "independent bets"
+   "effective number of bets"
   ],
   "zh": [
    "主成分",
    "独立方向",
-   "有效方向数",
-   "是不是同一个赌注"
+   "有效方向数"
   ]
  },
  "gives": {
-  "en": "The effective number of independent risk directions in the portfolio.",
-  "zh": "组合承担的有效独立风险方向数。"
+  "en": "The effective number of independent risk directions in the portfolio. For stocks it is usually close to 1, and it is not the number of unrelated holdings.",
+  "zh": "组合承担的有效独立风险方向数。股票组合通常接近 1，它并不等于互不相关的持仓数量。"
  },
  "how": {
-  "en": "Apply principal component analysis to at most {history:,} sessions of daily holding returns. Compute each component’s share of portfolio variance using current weights. Combine components whose eigenvalues reach at least {same:.0%} of the largest in their group. The effective count is the reciprocal of the sum of squared group shares. Report each half of the history separately when enough data are available.",
-  "zh": "用持仓的日收益率做主成分分析，最多取最近 {history:,} 个交易日。按当前持仓权重计算各主成分对组合方差的贡献占比。将特征值不低于组内最大值 {same:.0%} 的主成分合为一个方向。各方向占比平方和的倒数就是有效方向数。样本足够时，另列前后两半样本的结果。"
+  "en": "Principal components split the daily returns of the holdings, over at most {history:,} trading days, into directions that do not move together. Each direction is weighed by its share of the portfolio's variance. The two halves of the history are also given on their own when each is long enough.",
+  "zh": "用主成分分析把持仓最近至多 {history:,} 个交易日的收益率分解为互不相关的方向，再按各方向占组合方差的比例计算。历史足够长时，另行给出前后两半的结果。"
  },
  "formulas": [
   {
    "gives": {
-    "en": "Effective number of risk directions",
-    "zh": "有效风险方向数"
+    "en": "Effective number of directions",
+    "zh": "等效风险方向数"
    },
-   "tex": "N = \\frac{1}{\\sum_k p_k^2}, \\qquad p_k = \\frac{\\lambda_k (v_k^{\\top} w)^2}{w^{\\top} S w}",
+   "tex": "P_g = \\frac{\\sum_{j \\in g} \\lambda_j\\, (v_j^{\\top} w)^2}{w^{\\top} \\hat\\Sigma\\, w}, \\qquad N_{\\mathrm{eff}} = \\frac{1}{\\sum_g P_g^2}",
    "where": {
-    "en": "S is the covariance matrix of daily holding returns. Its eigenvalues are λₖ and its eigenvectors are vₖ. The weights are w, and pₖ is the share of portfolio variance in direction k. Add the shares of components whose eigenvalues are at least {same:.0%} of the largest in their group.",
-    "zh": "S 为持仓日收益率的协方差矩阵，λₖ 和 vₖ 分别为特征值和特征向量。w 为持仓权重，pₖ 为第 k 个方向的组合方差占比。特征值达到同组最大值 {same:.0%} 及以上的主成分合为一个方向，占比相加。"
-   }
+    "en": "$\\hat\\Sigma$ is the sample covariance matrix of daily holding returns, with eigenvalues $\\lambda_j$ and eigenvectors $v_j$, and $w$ holds the weights. Components whose eigenvalues reach {same:.0%} of the largest in their group form one direction $g$. $P_g$ is its share of the portfolio's variance, and $N_{{\\mathrm{{eff}}}}$ the number of equal directions that would be as spread out.",
+    "zh": "$\\hat\\Sigma$ 为持仓日收益率的样本协方差矩阵，$\\lambda_j$ 和 $v_j$ 为其特征值与特征向量，$w$ 为持仓权重。特征值达到同组最大值 {same:.0%} 的主成分合为一个方向 $g$。$P_g$ 为该方向占组合方差的比例，$N_{{\\mathrm{{eff}}}}$ 表示分散程度相当于多少个占比相同的方向。"
+   },
+   "source": "pearson01"
   }
  ],
  "numbers": {
@@ -61,7 +60,7 @@
  ],
  "guide": {
   "distribution": "scikit-learn",
-  "revision": "866c0f51e7560ef0303cbcc5f159df5382ea9e3f",
+  "revision": "6bc0bbcca5e0d30fec68ec4be8363e5a1a787516",
   "path": "doc/modules/decomposition.rst",
   "section": "Exact PCA and probabilistic interpretation",
   "address": "https://scikit-learn.org/stable/modules/decomposition.html#exact-pca-and-probabilistic-interpretation"

@@ -10,6 +10,7 @@ import struct
 import uuid
 from contextlib import closing
 from datetime import UTC, date, datetime
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +20,7 @@ import pytest
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.data_layer import (
     create_data_root,
+    history,
     observation_forms,
     reading,
     store,
@@ -29,7 +31,7 @@ from alphalattice.foundation.data_layer.chain import canonical
 from alphalattice.foundation.data_layer.log import HostLog
 from alphalattice.foundation.data_layer.store import StorePort, as_columns, stage
 from alphalattice.kernel import storage
-from tests._support.declared_tables import BACKWARDS, CHOSEN, RAISED, TIDES, WIDER, changed
+from tests._support.declared_tables import BACKWARDS, CHOSEN, CLOSES, RAISED, TIDES, WIDER, changed
 from tests._support.history_fixtures import open_store_fixture
 
 TEST_SOURCE = "src/alphalattice/foundation/data_layer/world_tables.py"
@@ -199,20 +201,27 @@ def asked(root: Path, *questions: tuple[str, dict[str, Any]]) -> list[tuple[bool
 
 @pytest.mark.proves("data_layer.a_table_is_made_from_its_file_alone")
 def test_a_session_opened_before_the_table_shows_one_value_of_a_row(root: Path) -> None:
-    """A correction leaves one current value in the writer's session and in the reader's that was
-    open before the table was made; each cutoff has the value known by then."""
+    """A correction leaves one current value in every session open before the table was made, the
+    writer's, the reader's and a process's own outside a Host; each cutoff has the value then."""
+    outside = partial(history.catalog_session, root)
     with HostLog.open(root) as log, closing(open_store_fixture(root, log)) as port:
         reader = reading.reading_session(root, log=False, owner=port.session)
-        with closing(reader):
-            assert forms(reader) == []
+        with closing(reader), outside() as before:
+            assert forms(reader) == forms(before) == []
             assert admit(port, "filing_notice", notice("a")).rows == 1
-            assert forms(reader) == forms(port.lake) == [("a", "10-K")]
+            with outside() as first:
+                assert forms(reader) == forms(port.lake) == forms(first) == [("a", "10-K")]
+                kept = history._catalog_surfaces[root]
             admit(port, "filing_notice", notice("a", fetched=21, form="10-K/A"))
-            for session in (reader, port.lake):
-                assert forms(session) == [("a", "10-K/A")]
-                assert forms(session, f"filing_notice_asof({_us(_at(5))})") == [("a", "10-K")]
-                assert forms(session, f"filing_notice_asof({_us(_at(4))})") == []
-                assert len(forms(session, "filing_notice_versions")) == 2
+            with outside() as own:
+                assert history._catalog_surfaces[root] is kept, "a row alone opens nothing anew"
+                for session in (reader, port.lake, own):
+                    assert forms(session) == [("a", "10-K/A")]
+                    assert forms(session, f"filing_notice_asof({_us(_at(5))})") == [("a", "10-K")]
+                    assert forms(session, f"filing_notice_asof({_us(_at(4))})") == []
+                    assert len(forms(session, "filing_notice_versions")) == 2
+            assert before.execute("SELECT 1").fetchone() == (1,), "one still reading is not cut"
+    history._catalog_surfaces.pop(root).close()
 
 
 def _us(moment: datetime) -> int:
@@ -376,6 +385,43 @@ def test_a_row_is_judged_from_the_first_close_that_knew_it_as_it_reads(
     assert done, told
     assert {one["name"] for one in told["columns"] if one["known"] is None} == {"height", "twice"}
     assert seen["rows"] == [[4.0, "2026-03-02"], [6.0, "2026-03-03"]]
+
+
+@pytest.mark.proves("data_layer.a_table_is_made_from_its_file_alone")
+@pytest.mark.parametrize(
+    ("tides", "since", "known"),
+    [
+        (CLOSES, [_at(2, 22), _at(3, 9), None], [["2026-03-04"], ["2026-03-05"], [None]]),
+        ((), [_at(3, 1)], [["2026-03-04"]]),
+    ],
+    indirect=["tides"],
+    ids=["its listing's market", "no listing"],
+)
+def test_a_row_is_known_by_the_sessions_of_its_own_market(
+    root: Path, tides: Any, since: list[Any], known: list[Any]
+) -> None:
+    """A row counts by its own market's closes, whichever other market closes between."""
+    # New York closes on the 2nd and the 4th, Hong Kong on the 3rd and the 5th; the listing the
+    # world does not name is known from its admission
+    listings = [str(uuid.UUID(int=n)) for n in (11, 12)]
+    with HostLog.open(root) as log, closing(open_store_fixture(root, log)) as port:
+        for n, (mic, hour, days) in enumerate((("XNYS", 21, (2, 4)), ("XHKG", 8, (3, 5)))):
+            row = {"market_id": str(uuid.UUID(int=n + 1))}
+            admit(port, "market", row | {"mic": mic, "valid_from": _at(1).date()})
+            admit(port, "listing", row | {"listing_id": listings[n]})
+            closes = [{"session_date": _at(d).date(), "close_utc": _at(d, hour)} for d in days]
+            admit(port, "session", *(row | {"half_day": False} | one for one in closes))
+        day = _at(2).date()
+        of = {"day": day, "height": 4.0, "printed_on": day}
+        brought = [of | {"listing_id": one} for one in (*listings, ISSUER)]
+        if not tides.declared.market_close:
+            brought = [tide(3, 4.0, 3)]
+        admit(port, "tide", *brought, source="HARBOUR")
+        told = "SELECT CASE WHEN known_asof < known_at THEN known_asof END FROM tide_latest"
+        with storage.cursor(port.lake) as cursor:
+            assert [at for (at,) in cursor.execute(f"{told} ORDER BY ALL").fetchall()] == since
+    ((_, seen),) = asked(root, ("sql", {"statement": "SELECT known_day FROM tides ORDER BY ALL"}))
+    assert seen["rows"] == known
 
 
 @pytest.mark.proves("data_layer.a_table_is_made_from_its_file_alone")

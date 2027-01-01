@@ -1,32 +1,31 @@
-# Author a formula factor
-Last checked: 2026-12-29 against 0.3.3.1 at develop `1a1e5d1908a8ce9a1dc996c268b393d81b5b76ff`
+# Write and test a formula factor
 
-Ask for a declared expression on a qualified research input, with explicit preprocessing. The kernel parses and computes it; a plan, build, trial and review show what it means and supports. Activation on **Features** is a separate decision under the [research-agent guide](../../AGENTS.md#what-only-a-person-decides). This page describes the numerical contract.
+Turn a price or volume idea into a factor and check what it adds to a research result. Start with [Add a factor](https://alphalattice.dev/docs/extend/factor/) for a question you can give your agent.
 
-## Formula and preprocessing
+<a id="formula-and-preprocessing"></a>
 
-The controls provide an editable declaration and authoritative `formula_language.operators`. Specify the expression, family, economic skip (`lag_sessions`), literature, tolerances, track and recipe. Planning canonicalizes the expression and derives its fields, window, minimum observations and return convention. A kept factor's tolerances cannot be changed by this path.
+## What can a formula use?
 
-Split-basis leaves are `open`, `high`, `low`, `close`, `volume` and `adjusted_close`. Provider prices and volumes use the current split basis. `adjusted_close` is computed from the stored closes and cash dividends: a day's gross return is `close / (previous close - dividend)`. A workspace made by 0.2.15.2 or earlier keeps the provider's own adjusted close. Price and volume exponents must match and adjusted-close exponent must be zero, preserving scale through later splits and dividends. Ratios and returns can pass; raw price levels or their logarithm fail scale invariance.
+A formula can combine prices and share volume for each listing. Its full lookback, including any lag and the current row, fits within 276 rows of that listing.
 
-`open_pit`, `high_pit`, `low_pit`, `close_pit` and `volume_pit` reconstruct as-traded values re-based to the formula session. Prices use adjustment ratios; volume uses splits. The provider's volume behavior before a fractional price adjustment cannot be verified offline; controls disclose the assumption. These leaves admit levels; mixed expressions retain the split-basis scale rule.
+- With split-adjusted inputs, the formula must keep its value when the share basis changes. Ratios and returns can satisfy this requirement. A raw price level cannot.
+- With inputs reconstructed on the share basis of each session, a formula can use a price level. Read [the price basis](temporal-statements.md#sector-and-price-history) when interpreting the result.
+- A missing input or undefined calculation, such as division by zero, gives a missing value.
 
-The operators include arithmetic, comparisons, logic, `abs`, `log`, `sqrt`, `sign`, `clip`, `min`, `max`, `where`, `lag`, `delta`, `ts_*` statistics and `ewm`. Each time-series window counts a listing's own rows and reads no later row. The derived window and economic skip must fit within 276 rows, including the formula's own row. Missing inputs, division by zero and values outside the domain of `log` or `sqrt` yield missing values. Cross-sectional `rank`, `zscore`, `demean`, `sector_demean` and `winsorize` belong to preprocessing. The grammar admits no Python imports or callables.
+You can standardize the result after calculating the formula. Choose whether to remove differences between sectors, keep them, or compare each listing with its own recent history. The latter two choices are for research.
 
-The declaration must name one of the listed preprocessing recipes.
+<a id="trial-and-review"></a>
 
-| Preprocessing recipe | Treatment | Daily admission |
-| --- | --- | --- |
-| `ROBUST_SECTOR_NEUTRAL_Z` | The recipe applies median and MAD winsorization, equal-Sector demeaning and global robust Z scaling to structural Sector levels. | The recipe is eligible for daily admission if the other checks pass. |
-| `ROBUST_UNIVERSE_Z` | The recipe applies the robust universe transform and retains the Sector component of returns and price moves. | Daily admission is refused. The recipe remains a research overlay. |
-| `TIME_SERIES_ABSOLUTE_STATE_ROBUST` | The recipe standardizes each listing against its trailing year. | Daily admission is refused. The recipe remains a research overlay. |
+## How do I interpret a trial?
 
-Non-formula factors keep installed preprocessing. `sector_return` is the equal-weight Sector log return using each session's classification. Sector-return formulas remain research-only until the daily build carries the Sector child; point-in-time formulas without it can be eligible with an admitted recipe. Market-return and registered-factor leaves are excluded. Read the [temporal limits](temporal-statements.md).
+Compare the factor against a completed model study built from reviewed factor results, or against a portfolio based on that study. Start from the same research input so the comparison can speak to the effect of the new formula.
 
-## Trial and review
+Check the calculation, the number of observations available and whether the comparison reached a conclusion.
 
-The build creates an exact input overlay; preprocessed values stay in local research artifacts. A trial requires a compatible completed Alpha study handed off from Factor evidence on the same input, or a Portfolio built on that Alpha. A bare Factor study needs curation and handoff first. The trial runs screening, curation, baseline Alpha at its existing scale and any declared Portfolio policy, reusing exact completed work and retaining its Tasks.
+<a id="daily-use"></a>
 
-Read standing across comparison, execution, contract, evidence and activation. `COMPLETED` does not activate; `NOT_COMPARED` claims no change, and screening refusal supports no downstream improvement claim. The review covers the declaration and recipe, independent golden checks, tolerances, identity bindings, coverage, missing share, trials and search counts by workspace and goal.
+## When is a formula included in the daily update?
 
-Daily activation eligibility requires a passed contract, a completed trial and an admitted recipe. Neither a completed comparison nor a positive effect is required. Inspect the review's daily admission and activation standing before deciding. Activation records the packet, methodology and trial. The next data update rebuilds the daily Panel without changing kernel identity. Deactivation removes the active entry, while sealed Panels and studies retain their definitions and values.
+The formula is eligible once its calculation checks pass, a trial completes, and its inputs and preprocessing are accepted for daily use. Among the options above, the sector-neutral treatment can qualify. Eligibility and a measured improvement are separate findings.
+
+Review the result in **Features** and decide whether to enable the formula. A completed trial by itself leaves the daily calculation unchanged.

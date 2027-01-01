@@ -23,7 +23,7 @@ SAID = {
         "en": [f"{command} {n}?" for n in (1, 2, 3)],
         "zh": [f"{command} {n}" for n in (4, 5, 6)],
     }
-    for command in ("review request", "review dossier", "evidence run", "review show")
+    for command in ("bundle prepare", "review dossier", "evidence run", "evidence show")
 }
 
 
@@ -31,9 +31,9 @@ SAID = {
 @pytest.mark.parametrize(
     ("commands", "asked"),
     [
-        (1, ["review request 1?", "review request 2?", "review request 3?"]),
-        (2, ["review request 1?", "review dossier 1?", "review request 2?"]),
-        (4, ["review request 1?", "review dossier 1?", "evidence run 1?"]),
+        (1, ["bundle prepare 1?", "bundle prepare 2?", "bundle prepare 3?"]),
+        (2, ["bundle prepare 1?", "review dossier 1?", "bundle prepare 2?"]),
+        (4, ["bundle prepare 1?", "review dossier 1?", "evidence run 1?"]),
     ],
     ids=["one command", "two commands", "more than three"],
 )

@@ -1,8 +1,24 @@
 """Required and permitted fields for each local research operation."""
 
+from typing import Any
+
 from .tool_table import REQUIREMENTS
 
 STRATEGY_JUDGE_ENTRY_FIELDS = ("strategy_idea", "strategy_label", "strategy_chance")
+
+
+def judge_file_name(fields: dict[str, Any]) -> dict[str, Any]:
+    """Read one unambiguous spelling of the authored file before the field contract."""
+    alternatives = {"plugin_name", "strategy_name"} & fields.keys()
+    if "strategy_file" in fields or len(alternatives) != 1:
+        return fields
+    (alias,) = alternatives
+    if not isinstance(fields[alias], str):
+        return fields
+    own = fields.copy()
+    own["strategy_file"] = own.pop(alias)
+    return own
+
 
 data_issue_fields = frozenset(
     {
@@ -59,16 +75,16 @@ requirements = {
         frozenset({"goal_hash", "goal_reference_id"}),
         frozenset({"goal_hash", "goal_reference_id"}),
     ),
-    **{
-        op: (
-            frozenset({field, "change_reason"}),
-            frozenset({"goal_id", "goal_hash", field, "change_reason"}),
-        )
-        for op, field in (
-            ("GOAL_ATTACH", "goal_reference"),
-            ("GOAL_NOTE", "goal_statement"),
-        )
-    },
+    "GOAL_ATTACH": (
+        frozenset({"goal_reference", "change_reason"}),
+        frozenset({"goal_id", "goal_hash", "goal_reference", "change_reason"}),
+    ),
+    "GOAL_NOTE": (
+        frozenset({"goal_statement", "change_reason"}),
+        frozenset(
+            {"goal_id", "goal_hash", "goal_statement", "change_reason", "person_confirmation"}
+        ),
+    ),
     "GOAL_CONTINUE": (
         frozenset({"goal_hash", "task_id"}),
         frozenset({"goal_hash", "task_id", "research_input_id", "input_binding_hash"}),
@@ -161,13 +177,13 @@ requirements = {
         frozenset({"experience_statement"}),
     ),
     "DATA_SHOW": (frozenset(), frozenset()),
-    "DATA_ASK": (frozenset({"experience_statement"}),) * 2,
+    "DATA_ASK": (frozenset({"sql"}),) * 2,
     "DATA_FETCH": (frozenset({"companies"}),) * 2,
     "DATA_TAKE": (
         frozenset(),
         frozenset(
             {
-                "experience_statement",
+                "sql",
                 "table_names",
                 "table_list",
                 "table_fields",
@@ -290,6 +306,7 @@ requirements = {
             }
         ),
     ),
+    "WORKSPACE_PREPARE_PLAN": (frozenset(), frozenset({"table_names"})),
     "WORKSPACE_PREPARE_READBACK": (frozenset(), frozenset({"task_id"})),
     "PREPARATION_PREVIEW": (frozenset(), frozenset({"task_id"})),
     "WORKSPACE_PREPARE_CONFIRM": (
@@ -374,7 +391,7 @@ requirements = {
         frozenset({"experiment_plan_hash"}),
         frozenset({"experiment_plan_hash"}),
     ),
-    "RESEARCH_STRATEGY_READBACK": (frozenset({"task_id"}), frozenset({"task_id"})),
+    "RESEARCH_STRATEGY_READBACK": (frozenset(), frozenset({"task_id", "strategy_package_id"})),
     "RESEARCH_STRATEGY_INSTALL": (frozenset({"task_id"}), frozenset({"task_id"})),
     "MODEL_TRAINING_INPUT_PREPARE": (
         frozenset({"experiment_plan_hash"}),
@@ -474,7 +491,7 @@ requirements = {
     # A Task, or a strategy's latest update, never another strategy's.
     "RESEARCH_UPDATE_READBACK": (
         frozenset(),
-        frozenset({"task_id", "strategy_package_id"}),
+        frozenset({"task_id", "strategy_package_id", "update_publication_hash"}),
     ),
     # The client's own commands, operations like any other (OP1).
     "OPERATION_LIST": (frozenset(), frozenset({"strategy_package_id", "schema_operation"})),
@@ -538,7 +555,15 @@ requirements = {
     "STRATEGY_ACTIVATE_RUN": (frozenset({"task_id"}), frozenset({"task_id", "bundle_directory"})),
     "STRATEGY_DEPLOY": (
         frozenset({"strategy_name"}),
-        frozenset({"strategy_name", "strategy_replaced", "strategy_beside", "bundle_directory"}),
+        frozenset(
+            {
+                "strategy_name",
+                "strategy_replaced",
+                "strategy_beside",
+                "strategy_off_schedule",
+                "bundle_directory",
+            }
+        ),
     ),
     "STRATEGY_DAYS": (frozenset({"first_day", "last_day"}),) * 2,
     "STRATEGY_JUDGE": (
@@ -552,13 +577,15 @@ requirements = {
                 "changed_from",
                 "strategy_change",
                 "strategy_considered",
+                "strategy_claim",
                 "tried_in_scripts",
+                "another_comparison",
                 "search_overrun_reason",
                 "person_sentence",
             }
         ),
     ),
-    "STRATEGY_DEACTIVATE": (frozenset(), frozenset({"strategy_package_id"})),
+    "STRATEGY_DEACTIVATE": (frozenset(), frozenset({"strategy_package_id", "change_reason"})),
     "STRATEGY_REPRODUCE": (frozenset({"strategy_trial"}),) * 2,
     "STRATEGY_WATCH": (frozenset(), frozenset({"strategy_package_id"})),
     "STRATEGY_LIMITS": (frozenset(), frozenset()),
@@ -588,7 +615,7 @@ requirements = {
     # A Task, or a strategy's latest update, never another strategy's.
     "PORTFOLIO_UPDATE_READBACK": (
         frozenset(),
-        frozenset({"task_id", "strategy_package_id"}),
+        frozenset({"task_id", "strategy_package_id", "update_publication_hash"}),
     ),
     "STRATEGY_CALIBRATION_PLAN": (
         frozenset({"strategy_package_id", "score_snapshot_hash"}),
@@ -704,7 +731,11 @@ requirements = {
     ),
     # The workspace's retained documents, every issuer's, a page at a time (A6).
     "EVIDENCE_DOCUMENTS": (frozenset(), frozenset({"documents_page"})),
-    "EVIDENCE_SEARCH": (frozenset({"filing_question"}),) * 2,
+    # One company's own filings, or the question of a list (`ALTERNATIVES`).
+    "EVIDENCE_SEARCH": (
+        frozenset(),
+        frozenset({"companies", "filing_phrases", "filing_years", "filing_question"}),
+    ),
     "EVIDENCE_QUOTE": (frozenset({"filing_search_id", "filing_quotes"}),) * 2,
     # A packet is one preparation's, or one unit's of a coverage run;
     # the unit rides with the Task id, and the answer names it back.
@@ -822,7 +853,7 @@ requirements = {
     # name one retained Task. An answer names only the bundle's directory;
     # the Host holds its assignment and exact permitted references.
     "AGENT_BUNDLE_PREPARE": (
-        frozenset({"agent_role", "bundle_directory"}),
+        frozenset({"agent_role"}),
         frozenset(
             {
                 "agent_role",

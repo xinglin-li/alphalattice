@@ -23,11 +23,9 @@ from alphalattice.control.product_host.composition.company_name_display import (
 )
 from alphalattice.control.product_host.composition.local_web_query import _optional
 from alphalattice.control.product_host.composition.plain_refusals import refused
-from alphalattice.control.product_host.composition.portfolio_result_context import (
-    installed_authority,
-)
 from alphalattice.control.product_host.composition.strategy_calibration import RESULT_CATEGORY
 from alphalattice.control.product_host.composition.strategy_scorecards import kept_line
+from alphalattice.control.product_host.strategies.strategy_sources import installed_authority
 from alphalattice.control.task_control.contracts import TaskLifecycle
 from alphalattice.control.task_control.model_file import MODEL
 from alphalattice.control.workspace_runtime.verified_facts import verified_file_digest
@@ -389,8 +387,8 @@ def _used(operations: _PortfolioOperationsCore) -> dict[str, _Use]:
         }
         for artifact in (own[package],) if package in own else manifest.strategy_artifacts:
             expected = blake3_from_filename(Path(artifact.relative_path).stem)
-            opened = installed_authority(workspace, manifest, expected)
-            if opened is None:
+            opened = expected and installed_authority(workspace, manifest, expected)
+            if not opened:
                 continue
             store, authority = PortfolioResearchArtifactStore(opened[0]), opened[1]
             for component in authority.components:

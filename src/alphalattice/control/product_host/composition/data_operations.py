@@ -8,7 +8,9 @@ from alphalattice.control.product_host.composition.plain_refusals import explain
 from alphalattice.control.product_host.maintenance.data_update import (
     DATA_UPDATE_TASK_KIND,
     WorkspaceDataUpdateCommand,
+    list_question,
 )
+from alphalattice.control.task_control.contracts import TaskLifecycle
 from alphalattice.interface.local_application.failure_codes import located_failure
 
 if TYPE_CHECKING:
@@ -126,7 +128,10 @@ def _data_confirm(
         "status": "APPROVED",
         "task_id": str(admitted.task_id),
         "lifecycle": admitted.lifecycle,
-        "next_action": "RESEARCH_UPDATE_RUN" if resume else "DATA_UPDATE_RUN",
+        # The yes admits the Task and starts nothing: until its run is sent, no wait ends.
+        "next_action": "RESUME_APPROVED_WORK"
+        if resume or admitted.lifecycle == TaskLifecycle.QUEUED.value
+        else None,
         "next_requests": resume
         or {"run": {"operation": "DATA_UPDATE_RUN", "update_plan_hash": request.update_plan_hash}},
     }
@@ -149,14 +154,18 @@ def _offers(
 ) -> dict[str, object]:
     """A plan's answer with the person's other yes beside the one it asks for: to this change of
     the index and to its later ones, while a daily update runs on that list with no such yes."""
-    asks = cast(dict[str, Any], planned.get("next_requests") or {}).get("confirm")
+    asks = cast(dict[str, Any], planned.get("next_templates") or {}).get("confirm")
     if asks is None:
         return planned
     automation = _daily_update_of(operations, asks["update_plan_hash"])
     if automation is None or automation.index_yes() is not None:
         return planned
     later = {**asks, "later_index_changes": True}
-    return {**planned, "next_requests": {"confirm": asks, "confirm_and_later": later}}
+    return {
+        **planned,
+        "detail": list_question(cast(dict[str, Any], planned["change"]), later=True),
+        "next_templates": {"confirm": asks, "confirm_and_later": later},
+    }
 
 
 def _data_update(
@@ -257,8 +266,11 @@ def _data_update(
             "status": "REFUSED",
             **located_failure(error, "workspace_data_update.refused"),
         }
-        if update_refusal["failure_code"] == "workspace_data_update.plan_required":
-            # A plan past its hour or never kept here: plan the update again.
+        if update_refusal["failure_code"] in {
+            "workspace_data_update.plan_required",
+            "workspace_data_update.stale_plan",
+        }:
+            # A missing or displaced plan needs a fresh plan.
             update_refusal["next_requests"] = {"replan": {"operation": "DATA_UPDATE_PLAN"}}
         return update_refusal
 

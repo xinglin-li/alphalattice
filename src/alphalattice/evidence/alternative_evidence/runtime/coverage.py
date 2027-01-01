@@ -45,7 +45,7 @@ from ..contracts import (
     seal_contract,
     validate_contract_identity,
 )
-from ..sources.contracts import SecFilingSelectionPlan
+from ..sources.contracts import SecFilingSelectionPlan, SecUnreadReports
 
 _HASH = BLAKE3_PATTERN
 
@@ -96,8 +96,7 @@ def coverage_units(
     source_counts: Mapping[str, int] | None = None,
     document_capacity: int = ADMITTED_DOCUMENT_CAPACITY,
     weight_rank: Mapping[str, int] | None = None,
-    nothing_filed: frozenset[str] = frozenset(),
-    carried: frozenset[str] = frozenset(),
+    unpacked: Collection[str] = frozenset(),
 ) -> tuple[tuple[str, ...], ...]:
     """Pack the issuers into units, in the order they run.
 
@@ -105,9 +104,8 @@ def coverage_units(
     before packing) and `weight_rank` the units are packed under
     `UNIT_PACKING_RULES_ID`: the issuers heaviest first, each joining the open
     unit while it stays within the issuer limit and the document capacity, and
-    `nothing_filed` -- issuers whose filing index at the cutoff holds nothing
-    in the window -- and `carried` -- issuers whose every filing in the window
-    an earlier analysis read -- not packed at all. The units run in the order they were
+    the `unpacked` -- issuers with nothing new to read (`LogicalSourceCounts.unpacked`) --
+    in no unit at all. The units run in the order they were
     packed, so the heaviest holdings are read first and the lightest last;
     inside a unit the issuers keep the order the scope gives.
     Without counts a book that fits the issuer limit is one request and a
@@ -132,7 +130,7 @@ def coverage_units(
     if weight_rank is None:
         raise ValueError("alternative_evidence.coverage_weight_rank_missing")
     missing = [entity for entity in ordered_entity_ids if entity not in source_counts]
-    if missing or not (nothing_filed | carried) <= set(ordered_entity_ids):
+    if missing or not set(unpacked) <= set(ordered_entity_ids):
         raise ValueError(
             "alternative_evidence.coverage_source_counts_missing:" + ",".join(sorted(missing))
         )
@@ -146,11 +144,7 @@ def coverage_units(
             "alternative_evidence.coverage_issuer_exceeds_unit_capacity:" + ",".join(sorted(over))
         )
     heaviest_first = sorted(
-        (
-            entity
-            for entity in ordered_entity_ids
-            if entity not in nothing_filed and entity not in carried
-        ),
+        (entity for entity in ordered_entity_ids if entity not in unpacked),
         key=lambda entity: (weight_rank.get(entity, 1 << 30), entity),
     )
     units = []
@@ -177,7 +171,8 @@ class LogicalSourceCounts:
 
     Before any unit is packed, the record holds the logical source count:
     what remains to read, together with the
-    basis of each, the issuers that filed nothing in the window, the issuers
+    basis of each, the issuers that filed nothing in the window, what each filed on
+    forms with no reading here (`unread`; None where no index was read), the issuers
     whose every filing in it an earlier analysis read (`carried`), and those
     earlier readings, by issuer and filing.
     """
@@ -185,8 +180,15 @@ class LogicalSourceCounts:
     counts: dict[str, int]
     basis: dict[str, str]
     nothing_filed: frozenset[str] = frozenset()
+    unread: tuple[SecUnreadReports, ...] | None = None
     carried: frozenset[str] = frozenset()
     read_filings: tuple[AlternativeEvidenceReadFiling, ...] = field(default=())
+
+    @property
+    def unpacked(self) -> frozenset[str]:
+        """The issuers with nothing new to read, named by a run beside its units."""
+        unread = {one.entity_id for one in self.unread or () if not self.counts[one.entity_id]}
+        return self.nothing_filed | self.carried | unread
 
 
 class AlternativeEvidenceCoverageIntent(AlternativeEvidenceContract):
@@ -300,7 +302,7 @@ class AlternativeEvidenceCoverageRun(AlternativeEvidenceContract):
     admit_model_review: bool
     units: tuple[AlternativeEvidenceCoverageUnit, ...] = Field(max_length=RUN_UNIT_LIMIT)
     """In execution order; the ids name membership (`coverage_unit_ids`). None
-    when every holding is carried or filed nothing: nothing is left to read,
+    when no holding has anything new to read here: nothing is left to read,
     and the run is sealed without a Task."""
     packing_rules_id: str | None = Field(
         default=None, max_length=80, exclude_if=lambda value: value is None
@@ -321,6 +323,14 @@ class AlternativeEvidenceCoverageRun(AlternativeEvidenceContract):
     window, sorted: not packed, and reported as nothing filed -- never as no
     risk. Absent from the identity when empty, so every earlier run keeps its
     hash."""
+    unread: tuple[SecUnreadReports, ...] | None = Field(
+        default=None, max_length=512, exclude_if=lambda value: value is None
+    )
+    """What the issuers filed in the window on forms with no reading here, sorted by issuer, with
+    the newest report's day and address. One with nothing else in it is not packed, and reported
+    as not reviewed (`unread_alone`); beside what was read of the others it is told. None, and
+    absent from the identity, where they were not counted: over a recorded library, or in a run
+    sealed before they were."""
     carried: tuple[str, ...] = Field(
         default=(), max_length=512, exclude_if=lambda value: value == ()
     )
@@ -350,10 +360,17 @@ class AlternativeEvidenceCoverageRun(AlternativeEvidenceContract):
             raise ValueError("alternative_evidence.coverage_units_overlap")
         if (self.packing_rules_id is None) != (self.source_counts == ()):
             raise ValueError("alternative_evidence.coverage_packing_invalid")
-        unpacked = (*self.nothing_filed, *self.carried)
-        for named in (self.nothing_filed, self.carried):
+        filed_unread = tuple(one.entity_id for one in self.unread or ())
+        unpacked = (
+            *self.nothing_filed,
+            *(one.entity_id for one in self.unread_alone),
+            *self.carried,
+        )
+        for named in (self.nothing_filed, filed_unread, self.carried):
             if list(named) != sorted(set(named)):
                 raise ValueError("alternative_evidence.coverage_packing_invalid")
+        if set(filed_unread) & set(self.nothing_filed):
+            raise ValueError("alternative_evidence.coverage_packing_invalid")
         if len(unpacked) != len(set(unpacked)) or set(unpacked) & set(entities):
             raise ValueError("alternative_evidence.coverage_packing_invalid")
         if not self.units and not unpacked:
@@ -400,9 +417,27 @@ class AlternativeEvidenceCoverageRun(AlternativeEvidenceContract):
         return tuple(entity for unit in self.units for entity in unit.ordered_entity_ids)
 
     @property
+    def unpacked(self) -> frozenset[str]:
+        """The issuers in no unit: carried, filed nothing, or filed only what is not read here."""
+        alone = (one.entity_id for one in self.unread_alone)
+        return frozenset((*self.carried, *self.nothing_filed, *alone))
+
+    @property
+    def unread_alone(self) -> tuple[SecUnreadReports, ...]:
+        """The reports not read here of the issuers with nothing else in the window."""
+        read = {*self.carried, *self.ordered_entity_ids}
+        return tuple(one for one in self.unread or () if one.entity_id not in read)
+
+    @property
+    def unread_beside(self) -> tuple[SecUnreadReports, ...]:
+        """The reports not read here of the issuers of which something else is read."""
+        read = {*self.carried, *self.ordered_entity_ids}
+        return tuple(one for one in self.unread or () if one.entity_id in read)
+
+    @property
     def covered_entity_ids(self) -> frozenset[str]:
-        """Every issuer the run accounts for: packed, carried or filed nothing."""
-        return frozenset((*self.ordered_entity_ids, *self.carried, *self.nothing_filed))
+        """Every issuer the run accounts for, packed or not."""
+        return self.unpacked.union(self.ordered_entity_ids)
 
     def unit(self, unit_id: str) -> AlternativeEvidenceCoverageUnit:
         """Return a unit by ID, raising ``KeyError`` when it is absent."""
@@ -428,7 +463,7 @@ class UnitSourcesShort(ValueError):
     """A unit whose issuers hold too few source documents for the installed floor.
 
     Its code names the coverage the unit reached, the count the floor needed and, when any
-    were left out of the share, the issuers that filed nothing. The issuers without a
+    were left out of the share, the issuers that filed nothing to read here. The issuers without a
     source ride beside the code, on `uncovered`, and the unit's sealed failure keeps them: an
     entity id may be 32 characters and a recorded code is cut at 120.
     """
@@ -440,15 +475,15 @@ class UnitSourcesShort(ValueError):
 
         Args:
             held: The counted issuers holding a source document.
-            issuers: The counted issuers: the unit's, less those that filed nothing.
+            issuers: The counted issuers: the unit's, less those that filed nothing to read.
             needed: The fewest issuers holding a source that the floor admits.
             uncovered: The counted issuers without one, in the unit's order.
-            quiet: The issuers left out of the share because they filed nothing.
+            quiet: The issuers left out of the share because they filed nothing to read.
         """
         super().__init__(
             "alternative_evidence.minimum_entity_coverage_not_met:"
             f"{held} of {issuers} issuers hold a source, {needed} needed"
-            + (f", {quiet} filed nothing" if quiet else "")
+            + (f", {quiet} filed nothing to read" if quiet else "")
         )
         self.held, self.issuers, self.needed, self.quiet = held, issuers, needed, quiet
         self.uncovered = uncovered
@@ -459,13 +494,15 @@ def index_quiet(
     *,
     evidence_as_of: datetime,
     window_days: int,
-) -> frozenset[str]:
-    """The issuers an index read at this cutoff found filing nothing in the window.
+) -> dict[str, SecFilingSelectionPlan]:
+    """The issuers an index read at this cutoff found filing nothing to read in the window, each
+    with its plan, which says whether it filed nothing at all (`nothing_filed`) or what it filed
+    on forms with no reading here (`unread_reports`).
 
     What `sources_short` leaves out of a share, wherever the floor is judged: an issuer is
     quiet only by a plan of its own filing index read at exactly this cutoff under this
-    window that selected and deferred nothing (`SecFilingSelectionPlan.nothing_filed`'s
-    NOTHING_FILED). An index read at another cutoff, a failed read or none is no such plan,
+    window that selected and deferred nothing (`SecFilingSelectionPlan.nothing_to_read`).
+    An index read at another cutoff, a failed read or none is no such plan,
     and that issuer counts against the floor.
 
     Args:
@@ -476,16 +513,14 @@ def index_quiet(
     Returns:
         The quiet issuers among the plans' issuers.
     """
-    return frozenset(
-        entity
+    return {
+        entity: plan
         for entity, held in plans.items()
-        if any(
-            plan.evidence_as_of == evidence_as_of
-            and plan.event_window_days == window_days
-            and plan.nothing_filed
-            for plan in held
-        )
-    )
+        for plan in sorted(held, key=lambda one: one.unread is not None)  # one that counted wins
+        if plan.evidence_as_of == evidence_as_of
+        and plan.event_window_days == window_days
+        and plan.nothing_to_read
+    }
 
 
 def sources_short(

@@ -21,13 +21,20 @@ SRC = Path(__file__).parents[2] / "src"
 TABLED: Final = {
     "alphalattice.control.product_host.composition.roads": ("_EVENTS",),
     "alphalattice.foundation.data_layer.directions": ("_DEFINITIONS",),
-    "alphalattice.foundation.data_layer.history_file_sets": ("SET_ENTERED", "SET_ENDED"),
+    "alphalattice.foundation.data_layer.history_file_sets": (
+        "SET_ENTERED",
+        "SET_ENDED",
+        "SET_SAID",
+    ),
     "alphalattice.foundation.data_layer.history_startup": ("STEPS", "FACTS"),
     "alphalattice.foundation.data_layer.history_work_facts": ("_DEFINITIONS",),
+    "alphalattice.foundation.data_layer.list_updates": (),  # of a table of `Forms`, read by itself
     "alphalattice.foundation.data_layer.log": (),  # a later version of a kind that is registered
     "alphalattice.foundation.data_layer.scripts": ("_DEFINITIONS",),
     "alphalattice.foundation.data_layer.upgrade": ("PROGRESS", "INPUT_FACTS"),
     "alphalattice.foundation.data_layer.work_words": ("_DEFINITIONS",),
+    "alphalattice.foundation.market_data_ops.storage.price_basis": ("BASIS",),
+    "alphalattice.foundation.market_data_ops.storage.sector_readings": ("_FORMS",),
     "alphalattice.foundation.market_data_ops.storage.world": ("UNIVERSE_EVENTS",),
 }
 """The modules that register by a variable the kinds of a table of theirs, or a few they name."""
@@ -61,10 +68,13 @@ def _dotted(table: dict[str, Any]) -> list[str]:
 def _registered(path: Path) -> Iterator[str]:
     """The kinds a module registers itself; one it names by a variable is one of its table's."""
     source = path.read_text(encoding="utf-8")
-    if "event_type" not in source:
+    if "event_type" not in source and "Final[Forms]" not in source:
         return
     module = ".".join(path.relative_to(SRC).with_suffix("").parts)
     nodes = list(ast.walk(ast.parse(source)))
+    for one in nodes:  # a table its module tells its events by
+        if isinstance(one, ast.AnnAssign) and ast.unparse(one.annotation) == "Final[Forms]":
+            yield from getattr(import_module(module), ast.unparse(one.target))
     local = {
         ast.unparse(one.targets[0]): one.value.value
         for one in nodes

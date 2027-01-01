@@ -30,9 +30,33 @@
   "zh": "单日大跌的频率和表现最差月份的收益率。"
  },
  "how": {
-  "en": "Count daily returns at or below {fall:.0%}. Rank complete months by return. Report the lowest monthly return and the average of the worst months, taking one in {months} and rounding the count up.",
-  "zh": "统计日收益率不高于 {fall:.0%} 的天数。将完整月份按收益率从低到高排序，报告最低月收益率和最差一组月份的平均收益率。入选月数按每 {months} 个月取一个计算，向上取整。"
+  "en": "The days that returned {fall:.0%} or less are counted. The whole months are ranked by return, and the worst of them averaged.",
+  "zh": "统计日收益率不高于 {fall:.0%} 的天数。再把完整月份按收益率排序，对最差的几个月取平均。"
  },
+ "formulas": [
+  {
+   "gives": {
+    "en": "Days of a large fall",
+    "zh": "单日大跌"
+   },
+   "tex": "N = \\sum_{t=1}^{n} \\mathbf{1}\\{ r_t \\le -u \\}, \\qquad \\hat p = \\frac{N}{n}, \\qquad \\widehat{\\mathrm{se}}(\\hat p) = \\sqrt{\\frac{\\hat p\\,(1 - \\hat p)}{n}}",
+   "where": {
+    "en": "$r_t$ is the simple return on day $t$, out of $n$ days, and $N$ counts the days on which it was $-u$ = {fall:.0%} or lower. $\\hat p$ is their share, and $\\widehat{{\\mathrm{{se}}}}(\\hat p)$ its standard error if the days are independent. Large falls come close together, so the true error is larger.",
+    "zh": "$r_t$ 为 $n$ 个交易日中第 $t$ 日的简单收益率，$N$ 为收益率不高于 $-u$ = {fall:.0%} 的天数。$\\hat p$ 为其占比，$\\widehat{{\\mathrm{{se}}}}(\\hat p)$ 为各日相互独立时的标准误。大跌往往集中出现，因此实际误差更大。"
+   }
+  },
+  {
+   "gives": {
+    "en": "Mean of the worst months",
+    "zh": "最差月份的均值"
+   },
+   "tex": "\\bar R = \\frac{1}{K} \\sum_{j=1}^{K} R_{(j)}, \\qquad K = \\left\\lceil \\frac{M}{G} \\right\\rceil",
+   "where": {
+    "en": "$R_{{(1)}} \\le \\dots \\le R_{{(M)}}$ are the returns of the $M$ whole months, from the worst up. $\\bar R$ is the mean of the worst $K$, one in $G$ = {months}, rounded up. $R_{{(1)}}$ is the worst month itself.",
+    "zh": "$R_{{(1)}} \\le \\dots \\le R_{{(M)}}$ 为 $M$ 个完整月份的收益率，由低到高排列。每 $G$ = {months} 个月取一个，向上取整得到 $K$，$\\bar R$ 为最差的 $K$ 个月的均值。$R_{{(1)}}$ 就是最差月份的收益率。"
+   }
+  }
+ ],
  "numbers": {
   "fall": "alphalattice.tools.look.work:FALL",
   "months": "alphalattice.tools.look.work:MONTHS"

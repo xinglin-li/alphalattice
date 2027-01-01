@@ -3,22 +3,25 @@
 "columns_also": {"ticker": "symbol", "tickers": "symbol", "date": "day", "trade_date": "day", "session_date": "day", "adj_close": "close", "adjusted_close": "close", "price": "close", "return": "total_return", "returns": "total_return", "daily_return": "total_return", "index": "list", "index_name": "list", "valid_from": "since", "valid_to": "until", "from": "since", "to": "until", "filed": "public_day", "filed_at": "public_day", "filing_date": "public_day", "form_type": "form", "company": "name", "company_name": "name", "industry": "sector"},
 "market": {
  "price": {
-  "line": "One row a share a trading day: its prices in today's shares and its return with dividends.",
+  "line": "One row per listing and completed market day. `total_return` is that one day's return. Prices and `dividend` are in the quote unit that `currency` and `quote_scale` name, `volume` in shares.",
   "columns": {
    "symbol": "The symbol the share trades under today, or last did, for all its days. Where another company has it now, the earlier one is named by it and its number, as SGEN.US8125781026.",
    "sector": "The company's sector today, or the last one held of a company that left; empty for a fund, and where none was held.",
    "day": "The trading day.",
    "open": "The first price of the day, in today's shares.",
-   "high": "The highest price of the day, in today's shares.",
+   "high": "The highest price of the day, in today's shares. Of a currency it is indicative, as `low` is.",
    "low": "The lowest price of the day, in today's shares.",
-   "close": "The last price of the day, in today's shares: splits are taken out, dividends are not.",
+   "close": "The day's last price, adjusted for splits and never for dividends.",
    "volume": "The shares traded that day, in today's shares.",
-   "dividend": "Cash paid after the previous priced day through this day, in today's shares; 0 without a payment.",
-   "total_return": "Return from the previous priced day through this day, with splits and dividends, as a fraction: 0.01 is 1%. Empty on a share's first priced day.",
+   "dividend": "Cash paid a share after the previous priced day through this day, in the unit of `close` and today's shares; 0 without a payment.",
+   "total_return": "That day's return, dividends in, as a fraction: 0.01 is 1%. For a span, multiply (1 + it) over the days. It runs from the previous priced day, splits in. Empty on the first priced day and for quote-only listings.",
    "since": "The share's previous priced day. Compare it with previous_session(symbol, day) to exclude gaps in trading sessions.",
-   "close_as_traded": "What a share cost at that day's close, before the splits since: NVIDIA on 2018-06-29 reads 236.90 here and 5.92 in `close`. Ask a price level, such as under 5 dollars, with this one. It stands on the splits held here; a missing one would leave it too low."
+   "close_as_traded": "What a share cost at that day's close, in the unit of `close`, before the splits since: NVIDIA on 2018-06-29 reads 236.90 here and 5.92 in `close`. Empty for indicative rates, vendor chains and days before a reported split whose effect on the price is disputed.",
+   "currency": "The currency the source named for the listing's prices.",
+   "quote_scale": "Multiply a quoted price by this value to get its amount in the named currency. London pence have a scale of 0.01 GBP.",
+   "price_basis": "The source basis of the daily price, including indicative rates and vendor chains."
   },
-  "marks": {"day": "day", "hides": {"sector": ["industry_today"], "open": ["shares_today"], "high": ["shares_today"], "low": ["shares_today"], "close": ["shares_today"], "volume": ["shares_today"], "dividend": ["shares_today"]}},
+  "marks": {"day": "day", "hides": {"sector": ["industry_today"], "open": ["shares_today"], "high": ["shares_today"], "low": ["shares_today"], "close": ["shares_today"], "volume": ["shares_today"], "dividend": ["shares_today"]}, "shares": {"open": 1, "high": 1, "low": 1, "close": 1, "dividend": 1, "volume": -1}, "own": ["symbol"]},
   "days": ["day", "day"],
   "also": ["prices", "bar", "bars", "raw_bar", "raw_bar_latest", "raw_bar_versions", "raw_bar_asof", "daily_bar", "ohlcv", "stock_price", "stock_prices", "quote", "quotes", "returns", "corporate_action", "corporate_action_asof", "corporate_action_versions", "dividends", "splits"],
   "asks": [
@@ -48,17 +51,34 @@
   ]
  },
  "member": {
-  "line": "One row a company a stay in an index list. The lists are known from the day `since` names: a past day's list is not here, and a company that left before it cannot be seen.",
+  "line": "One row per security in an index list. The Nasdaq-100 of a past day, from 2019-06-30 on, is a fund's own filings: name the day, or several with day IN, and `data take` writes them to one file. Use day BETWEEN two dates with `change` for who joined or left. Other lists are available from their first observation in this store.",
   "columns": {
    "list": "The list: SP500, NASDAQ100 or DJIA.",
-   "symbol": "The company, by its symbol today.",
-   "since": "The day this copy first saw it in the list, not the day it joined.",
-   "until": "The day it was gone from the list; empty while it is in it."
+   "symbol": "The company, by its symbol today; for a past day, by that of the last report that has it. An answer says which had another.",
+   "since": "The first observed day for an index row. A dated observation uses its earlier filing day.",
+   "until": "For a store roster, the first day it was observed gone. For a dated change, the later filing day.",
+   "name": "The name the fund filed, for a past day. Today's names are in `company`.",
+   "day": "The requested day for a dated answer, or the later schedule day for an observed change.",
+   "change": "Joined or left between the two cited schedules, in a dated span.",
+   "basis": "A dated answer is observed: what a fund that follows the index held on the day, in place of the index's list, which was public then. Use known, with a day or several, for the last filing public by each close: a rule that uses the filed shares or values needs it.",
+   "filed_on": "For a dated QQQ result, the reporting date of the schedule that supplied the position's shares and value.",
+   "public_on": "The day that schedule was published, about two months after filed_on.",
+   "filed_shares": "Shares reported on filed_on for a dated QQQ result.",
+   "filed_value_usd": "The fund's reported USD value for the position on filed_on.",
+   "filed_usd_per_share": "The fund's filed value divided by its filed shares on filed_on, rounded to eight decimal places. It is as traded that day: a split between two days is not taken out."
   },
   "marks": {"day": "since", "unsaid": ["until"]},
   "days": ["since", "since"],
   "also": ["members", "membership", "universe", "universes", "universe_member", "universe_member_asof", "universe_member_versions", "index_member", "constituents", "lists"],
   "asks": [
+   ["Who was in the Nasdaq-100 in March 2021?", "SELECT symbol, name FROM member WHERE list = 'NASDAQ100' AND day = DATE '2021-03-15' ORDER BY symbol"],
+   ["Who was in the Nasdaq-100 in June 2020?", "SELECT symbol, name FROM member WHERE list = 'NASDAQ100' AND day = DATE '2020-06-30' ORDER BY symbol"],
+   ["2020 年 6 月纳斯达克 100 有哪些公司", "SELECT symbol, name FROM member WHERE list = 'NASDAQ100' AND day = DATE '2020-06-30' ORDER BY symbol"],
+   ["What was the Nasdaq-100 at each of several quarter ends?", "SELECT day, symbol, name, filed_shares, filed_value_usd, filed_usd_per_share, filed_on, public_on FROM member WHERE list = 'NASDAQ100' AND day IN ('2020-06-30', '2020-09-30', '2020-12-31') ORDER BY day, symbol"],
+   ["Which Nasdaq-100 members may a backtest hold at each of several quarter ends?", "SELECT day, symbol, name, filed_usd_per_share, filed_on FROM member WHERE list = 'NASDAQ100' AND day IN ('2020-06-30', '2020-09-30', '2020-12-31') ORDER BY day, symbol"],
+   ["Which Nasdaq-100 holdings were publicly known on March 15, 2021?", "SELECT symbol, name FROM member WHERE list = 'NASDAQ100' AND day = DATE '2021-03-15' AND basis = 'known' ORDER BY symbol"],
+   ["Who joined or left the Nasdaq-100 between two days?", "SELECT day, symbol, name, change FROM member WHERE list = 'NASDAQ100' AND day BETWEEN DATE '2020-12-01' AND DATE '2021-03-31' ORDER BY day"],
+   ["Which companies have left the S&P 500 since 2019?", "SELECT symbol, until FROM member WHERE list = 'SP500' AND until >= DATE '2019-01-01' ORDER BY until"],
    ["Which companies are in the Dow today?", "SELECT symbol FROM member WHERE list = 'DJIA' AND until IS NULL ORDER BY symbol"],
    ["How many are in each list?", "SELECT list, count(*) AS companies FROM member WHERE until IS NULL GROUP BY list"],
    ["Which Nasdaq-100 companies are not in the S&P 500?", "SELECT symbol FROM member WHERE list = 'NASDAQ100' AND until IS NULL EXCEPT SELECT symbol FROM member WHERE list = 'SP500' AND until IS NULL"]
@@ -91,7 +111,7 @@
    "beside_action": "The same of the day's `split` and `dividend`, each under that name, where the source tells it apart from the price: `beside_action->'dividend'->>'record_date'`.",
    "ended_at": "When a reading omitted a price, split, or dividend it had previously given for this day. Empty if no such omission remains."
   },
-  "marks": {"day": "known_day", "unsaid": ["volume_unit", "split", "dividend", "beside", "beside_action", "corrected", "read_at", "public_at", "ended_at"]},
+  "marks": {"day": "known_day", "unsaid": ["volume_unit", "split", "dividend", "beside", "beside_action", "corrected", "read_at", "public_at", "ended_at"], "shares": {"open": 1, "high": 1, "low": 1, "close": 1, "dividend": 1, "volume": -1}, "own": ["symbol", "market", "source"]},
   "days": ["day", "day"],
   "also": ["source_prices", "own_price", "external_price"],
   "asks": [

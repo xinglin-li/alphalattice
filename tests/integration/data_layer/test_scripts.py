@@ -16,6 +16,7 @@ from tests._support.history_fixtures import FILE_ENTRY, open_store_fixture
 
 TEST_SOURCE = "src/alphalattice/foundation/data_layer/scripts.py"
 SESSION = "claude-code:s1"
+AGENT = {"actor": ("agent", "claude")}
 KEY = "sk-ant-" + "api03-" + "Ab3dE5fG7h" * 4
 
 
@@ -47,10 +48,22 @@ def _run(opened: Any, run: str, *calls: str, by: str = "g1", goal: str | None = 
         opened[0].record(telemetry.SPAN_CLI_CALL, ("cli", None), attrs, **more)
 
 
-def _said(log: HostLog, goal: str, session: str = SESSION) -> None:
-    """The agent said how many versions its scripts compared, with a file it entered."""
-    entry = replace(FILE_ENTRY, file=f"blake3:{goal}", scripts=(goal, session, 0))
-    history_file_tries.enter(log, "w1", entry, actor=("agent", "claude"))
+def _said(
+    log: HostLog,
+    file: str,
+    tried: int,
+    *,
+    run: str | None = None,
+    goal: str | None = "g1",
+    costs: int = 5,
+    another: bool = False,
+) -> str:
+    """An agent said with a file, outside its scripts or from a run of one, how many versions they
+    compared. The try it is said with."""
+    said = scripts.Said(goal, SESSION, tried, file, run, another)
+    entry = replace(FILE_ENTRY, file=f"blake3:{file}", label=file, scripts=said)
+    entry = replace(entry, costs={"bps_per_side": costs})
+    return history_file_tries.enter(log, "w1", entry, **AGENT).trial_id
 
 
 @pytest.mark.proves("data_layer.a_script_is_kept_with_its_print_and_settled_once")
@@ -89,34 +102,51 @@ def test_a_run_is_kept_as_long_as_its_goal_and_no_key_with_it(opened, monkeypatc
 )
 def test_prices_a_script_read_are_owed_a_number_until_one_is_said(opened, command, reads):
     """In the goal its calls were made for, else in its session, whatever another workspace, goal
-    or session did or said; and again after the next script. Each number said is counted once."""
+    or session did or said: a number for each run that read some, and again after the next."""
     log, _ = opened
     owed = lambda goal=None, session=SESSION: scripts.unsaid(log.read, "w1", goal, session)
     _run(opened, "early", command, by=SESSION)
     assert (owed(), owed("g1"), owed("g1", "codex:s2")) == (reads, reads, False)
 
     _run(opened, "opens", command, by=SESSION, goal="g1")
-    assert owed("g1", "codex:s2") is reads
-    _said(log, "g1")
-    assert not owed() and not owed("g1") and not owed("g1", "codex:s2")
+    _said(log, "one", 0)
+    assert (owed(), owed("g1", "codex:s2")) == (False, reads), "the later one is still owed its own"
+    _said(log, "one", 0)
+    assert owed("g1", "codex:s2") == reads, "the same said again is of no other comparison"
+    _said(log, "one", 0, another=True)
+    assert not owed("g1") and not owed("g1", "codex:s2")
 
     _run(opened, "late", command)
-    _said(log, "g2")
+    _said(log, "two", 0, goal="g2")
     assert (owed("g1"), owed("g2")) == (reads, False)
     assert not scripts.unsaid(log.read, "w2", "g1", SESSION)
 
-    # said with a file judged before, by its idea or its name alone: the file is counted already,
-    # the versions are not, and the same command given again adds none
-    agent = {"actor": ("agent", "claude")}
-    trial = history_file_tries.enter(log, "w1", FILE_ENTRY, **agent).trial_id
-    judged = {"file": FILE_ENTRY.file, "judge": FILE_ENTRY.judge, "costs": FILE_ENTRY.costs}
-    history_file_tries.start(log, "w1", trial, **judged, **agent)
+    _said(log, "late", 0, run="late")
+    _run(opened, "a", "data ask")
+    _run(opened, "b", "data ask")
     before = history_file_tries.counted(log).files
-    for _ in range(2):
-        entry = replace(FILE_ENTRY, scripts=("g1", SESSION, 40))
-        assert history_file_tries.enter(log, "w1", entry, **agent).trial_id == trial
-    assert not owed("g1") and history_file_tries.counted(log).files - before == 40 * reads
-    _run(opened, "last", command)
-    history_file_tries.join(log, "w1", trial, None, compared=("g1", SESSION, 2), **agent)
-    assert not owed("g1") and history_file_tries.counted(log).files - before == 42 * reads
-    assert history_file_tries.said_in_scripts(log, trial) == (42 if reads else None)
+    first = _said(log, "first", 3, run="a")
+    assert _said(log, "first", 3, run="a") == first != _said(log, "first", 3, run="a", costs=10)
+    assert history_file_tries.counted(log).files == before + 3, "the same number sent again"
+    second = _said(log, "second-inside-it", 3, run="a")
+    assert history_file_tries.counted(log).files == before + 6, "another comparison of that run"
+    assert history_file_tries.said_in_scripts(log, second) == 3
+    assert owed("g1"), "run b still has no count of its own"
+
+    _said(log, "own-comparison", 3, run="b")
+    assert history_file_tries.counted(log).files == before + 9
+    assert not owed("g1")
+
+    def same(goal: str | None) -> bool:
+        of = {"file": "blake3:both", "label": "both", "scripts": None}
+        of["scripts"] = scripts.Said(goal, SESSION, 3, "both")
+        return history_file_tries.enter(log, "w1", replace(FILE_ENTRY, **of), **AGENT).spoken.again
+
+    assert [same(goal) for goal in ("g1", "g2", "g2", "g1", None)] == [
+        False,
+        False,
+        True,
+        True,
+        True,
+    ]
+    assert history_file_tries.counted(log).files == before + 15, "each goal its own number"

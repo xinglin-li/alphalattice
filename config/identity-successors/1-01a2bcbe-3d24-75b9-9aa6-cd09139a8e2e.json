@@ -1,0 +1,20 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:f054d685b48914f2807ca74f08a327d2ba6c14abe190e1e60e4808037f980fdb",
+   "successor": "blake3:d3ad1e7503bc468fe390a582ae6a17dc326262298b07096efe082982b6c4c419",
+   "change": "An older data root comes to a new form by one road, kept behind a backup and switched in one commit",
+   "reason": "0.3.4 moves what a workspace's own database holds into the lake and the log"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:0c7fe9b83f1e250bab80bcf0291a47f22a25de12f3497080937a2cd96c6a5889",
+   "successor": "blake3:988145d70ce236f3ebcc2b9e6f7d4a651f2ea500dd98f7643acc45bdb4215c32",
+   "change": "An older data root comes to a new form by one road, kept behind a backup and switched in one commit",
+   "reason": "0.3.4 moves what a workspace's own database holds into the lake and the log"
+  }
+ ]
+}

@@ -16,7 +16,6 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Final, Literal
-from zoneinfo import ZoneInfo
 
 from alphalattice.capabilities.domain_contracts.page_frame import (
     TITLE_SLOT,
@@ -29,6 +28,7 @@ from alphalattice.interface.local_application.message_catalog import (
     filled,
     language_of,
 )
+from alphalattice.markets import market
 
 Language = Literal["en", "zh"]
 
@@ -44,7 +44,7 @@ FIRST: Final = 3
 CHANGED: Final = 10.0
 """A change under this many basis points of the book is no change a person reads."""
 
-MARKET: Final = ZoneInfo("America/New_York")
+MARKET: Final = market(None).zone
 """The clock a holding day and its open are told by."""
 
 NO_SHARE: Final = "0.00%"
@@ -84,6 +84,7 @@ class Reading:
         put_off: Each company the entry before was to buy and could not (`day_put_off`).
         expired: Whether the review had lapsed when it was published (`review_lapsed`).
         open_passed: Whether the date's entry open had passed when the page was made.
+        strategy: What the date's strategy is called; several at work each have a page of a date.
     """
 
     language: Language = "en"
@@ -102,6 +103,7 @@ class Reading:
     expired_children: frozenset[str] = frozenset()
     carried_findings: Mapping[str, str] = field(default_factory=dict)
     put_off: Sequence[Mapping[str, Any]] = ()
+    strategy: str = ""
 
 
 Move = Literal["opened", "increased", "reduced", "exited", "kept"]
@@ -858,7 +860,7 @@ class _Page:
         return [*told, *self._made_later(), *self._provisional()]
 
     def _head(self) -> str:
-        shown = self.shown
+        shown, called = self.shown, self.reading.strategy
         kept = [self.word("unchanged")] if self.disputes else []
         told = [shown.read_to, *shown.notices] if shown.read_to else shown.notices
         notices = (f'<p class="review-notice">{html.escape(n)}</p>' for n in told)
@@ -867,6 +869,7 @@ class _Page:
             f"{html.escape(shown.verdict)}</h1>"
             + "".join(f'<span class="tag">{t}</span>' for t in kept)
             + "".join(f'<span class="tag late">{html.escape(t)}</span>' for _, t in shown.late)
+            + (f'<span class="of">{html.escape(called)}</span>' if called else "")
             + f"<time>{self.word('day', date=shown.date)}</time>{''.join(notices)}</header>"
         )
 
@@ -1493,10 +1496,11 @@ class _Page:
     def document(self, record: str) -> str:
         language = "zh-CN" if self.reading.language == "zh" else "en"
         index = "".join(self._index(one) for one in self.snapshot.get("index_changes") or ())
+        called = f" · {html.escape(self.reading.strategy)}" if self.reading.strategy else ""
         return (
             f'{document_open_slot(language)}<head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width,initial-scale=1">'
-            f"{TITLE_SLOT}{self.word('title', date=self._date())}</title>"
+            f"{TITLE_SLOT}{self.word('title', date=self._date())}{called}</title>"
             f"<style>{STYLE}</style></head><body><main>"
             + self._head()
             + self._answers()
@@ -1647,7 +1651,9 @@ summary::-webkit-details-marker{display:none}
 /* The answer. */
 header{display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap}
 h1{font-size:18px;line-height:24px;display:flex;align-items:center;gap:8px}
-time{margin-left:auto}
+time,.of{margin-left:auto}
+.of{min-width:0;overflow-wrap:anywhere}
+.of+time{margin-left:0}
 .tag.late,.mixed{color:var(--warning)}
 .helps{color:var(--rise)}
 .hurts{color:var(--fall)}
@@ -1754,7 +1760,7 @@ blockquote{margin:4px 0;padding-left:12px;border-left:2px solid var(--line-stron
  :root{--pad:16px;--card:16px}
  body{padding:8px}
  .two,article{grid-template-columns:minmax(0,1fr)}
- time{margin-left:0}
+ time,.of{margin-left:0}
  .book span{flex-basis:50%}
  .all td{min-width:0}
  thead th:not(:first-child),.all thead th:not(:first-child){min-width:5em}

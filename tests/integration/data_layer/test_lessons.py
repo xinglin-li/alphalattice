@@ -7,6 +7,7 @@ import json
 import time
 from contextlib import closing
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -17,6 +18,7 @@ from alphalattice.foundation.data_layer import (
     history,
     lessons,
     reading,
+    recall,
 )
 from alphalattice.foundation.data_layer.log import HostLog, uuid7
 
@@ -29,8 +31,11 @@ MERGER = {
 }
 
 
-def _goal(log: HostLog, name: str, workspace: str = "w1") -> None:
-    log.record("goal.set", ("goal", name), {"title": name}, workspace=workspace)
+def _goal(log: HostLog, name: str, workspace: str = "w1", **more: object) -> None:
+    """A goal that was opened and came to its end."""
+    log.record("goal.set", ("goal", name), {"title": name} | more, workspace=workspace)
+    ended = {"state": "done", "outcome": "ACHIEVED"}
+    log.record("goal.closed", ("goal", name), ended, workspace=workspace)
 
 
 def _teach(log: HostLog, goal: str, *said: object, workspace: str = "w1") -> list[str]:
@@ -110,6 +115,31 @@ def test_a_finding_that_rests_on_nothing_later_is_refused(log, lesson, found, by
 
     assert refused.value.failure.code == code
     assert log.read("SELECT count(*) FROM event")[0][0] == events[0][0]
+
+
+@pytest.mark.proves("data_layer.a_finding_rests_on_a_later_work_of_another_goal")
+@pytest.mark.parametrize("ends", ["done", "dropped"])
+def test_a_later_lesson_counts_from_the_end_of_the_work_that_taught_it(log, ends):
+    """While the goal behind it is open a finding by its lesson waits for the goal's result, as one
+    by the goal itself does; a dropped goal brings none, and a join set apart is undone."""
+    (first,) = _teach(log, "g1", MERGER)
+    log.record("goal.set", ("goal", "g2"), {"title": "g2"}, workspace="w1")
+    (again,) = _teach(log, "g2", AGAIN)
+
+    early = _find(log, first, "same", f"lesson:{again}")
+    assert _find(log, first, "holds", "goal:g2")["waits_for"] == "result", "its note is no end"
+    before = _shelf(log)
+    log.record("goal.closed", ("goal", "g2"), {"state": ends}, workspace="w1")
+    late = _find(log, first, "holds", f"lesson:{again}")
+
+    counts = ends == "done"
+    assert (early["state"], early["waits_for"]) == ("unverified", "result")
+    assert before == [(AGAIN, "unverified", 1), (FIRST, "unverified", 1)]
+    assert late["waits_for"] == (None if counts else "result")
+    assert (late["state"], late["borne_out"]) == (("verified", 1) if counts else ("unverified", 0))
+    assert _shelf(log) == ([(FIRST, "verified", 2)] if counts else before)
+    apart = _find(log, first, "apart", f"lesson:{again}")
+    assert (apart["under"], len(_shelf(log))) == (None, 2)
 
 
 @pytest.mark.proves("data_layer.an_opening_relies_on_what_was_borne_out")
@@ -240,9 +270,9 @@ def test_the_lessons_of_saved_notes_are_taken_over_once_and_go_with_their_note(l
 
 @pytest.mark.proves("data_layer.a_lesson_goes_from_its_record_to_the_opening")
 def test_a_lesson_is_recorded_weighed_and_opened_by_its_commands(tmp_path, monkeypatch):
-    """The record's answer names at most three earlier lessons, those that share most of what it is
-    about first, and asks which word fits; the word is recorded by one command, and the next brief
-    shows the lesson once, by itself, as it stands then."""
+    """The record's answer names at most three earlier lessons and asks which word fits; one command
+    records it, and the next brief shows the lesson as it stands then. A word from a work not ended,
+    or from a session that is none of its own, changes nothing."""
     from alphalattice.control.product_host.composition import experience_read
     from alphalattice.interface.local_application.answers import (
         ExperienceAboutAnswer,
@@ -265,8 +295,8 @@ def test_a_lesson_is_recorded_weighed_and_opened_by_its_commands(tmp_path, monke
         )
         return ExperienceRecordAnswer.model_validate(experience_read.record_experience(review, "A"))
 
-    def weigh(**asked: str) -> dict:
-        return experience_read.weigh_lesson(SimpleNamespace(**asked), "A")
+    def weigh(own: bool = True, **asked: str) -> dict:
+        return experience_read.weigh_lesson(SimpleNamespace(**asked), "A", lambda _goal: own)
 
     def correct(lesson: str, about: list[dict]) -> ExperienceAboutAnswer:
         asked = SimpleNamespace(lesson_id=lesson, lesson_about=about)
@@ -282,6 +312,14 @@ def test_a_lesson_is_recorded_weighed_and_opened_by_its_commands(tmp_path, monke
     history.open_history("w1", "one", folder, tmp_path / "data")
     try:
         said = [MERGER | {"lesson": f"{n} was said."} for n in range(4)]
+        ask = SimpleNamespace(experience_query=FIRST, experience_workspace=None)
+        ask.experience_known_at = ask.experience_limit = None
+        with monkeypatch.context() as patch:  # a pack that cannot be read is not reached
+            patch.setattr(recall, "recall", Mock(side_effect=AssertionError("a search began")))
+            untried = experience_read.recall_experience(ask)
+            ask.experience_query = " "
+            blank = experience_read.recall_experience(ask)
+            ask.experience_query = FIRST
         first = record("g1", MERGER | both, *said)
         second = record("g2", MERGER | both | {"lesson": AGAIN}, "The sun rose.")
         one, unlike = second.lessons
@@ -289,6 +327,7 @@ def test_a_lesson_is_recorded_weighed_and_opened_by_its_commands(tmp_path, monke
         word = {"lesson_id": near["lesson_id"], "lesson_by": f"lesson:{one['lesson_id']}"}
         wrong = correct(one["lesson_id"], [{"kind": "instrument", "name": "WES"}])
         right = correct(one["lesson_id"], both["about"])
+        history.record("goal.closed", ("goal", "g2"), {"state": "done", "outcome": "ACHIEVED"})
         joined = weigh(**word, lesson_found="same", lesson_why="Both wait on it.")
         history.record("goal.set", ("goal", "g3"), {"title": "g3"})
         relied = brief("g2")
@@ -296,11 +335,20 @@ def test_a_lesson_is_recorded_weighed_and_opened_by_its_commands(tmp_path, monke
             query=FIRST, workspace="w1", cutoff_us=time.time_ns() // 1_000, limit=5
         )
         fails = {"lesson_id": near["lesson_id"], "lesson_by": "goal:g3", "lesson_why": "No vote."}
-        broke = weigh(**fails, lesson_found="fails")
+        early = weigh(**fails, lesson_found="fails")
+        foreign = weigh(False, **fails, lesson_found="fails")
+        between = brief("g2")
+        history.record("goal.closed", ("goal", "g3"), {"state": "done", "outcome": "ACHIEVED"})
         after = brief("g2")
+        elsewhere = weigh(False, **fails, lesson_found="holds")
+        ask.experience_known_at = "2020-01-01T00:00:00+00:00"
+        before = experience_read.recall_experience(ask)
     finally:
         history.close_history()
-
+    assert (untried["hits"], untried["vector_half"]) == ([], None), "no model is asked for"
+    assert blank["failure_code"] == "experience.recall_query_invalid"
+    assert before["detail"] == untried["detail"], "as known then"
+    assert str(untried["detail"]).startswith("Nothing that was tried is kept here")
     assert first.detail is None and "experience weigh" in str(second.detail)
     assert (near["lesson"], near["state"]) == (FIRST, "unverified")
     assert [e["lesson"] for e in one["earlier"][1:]] == ["3 was said.", "2 was said."]
@@ -314,9 +362,85 @@ def test_a_lesson_is_recorded_weighed_and_opened_by_its_commands(tmp_path, monke
         ("The sun rose.", "unverified"),
     ]
     assert all(one["lessons"] == [] for one in relied["experiences"]), "each is shown once"
-    assert broke["state"] == "broken" and len(after["lessons"]) == 1
+    assert (early["state"], early["counted"]) == ("verified", False) and "ended" in early["detail"]
+    assert "session" in foreign["detail"] and between["lessons"] == relied["lessons"]
+    assert len(after["lessons"]) == 1, "it counts once its work has ended, with nothing said again"
+    assert (elsewhere["state"], elsewhere["counted"]) == ("broken", False)
     assert recalled is not None
     told = [one for hit in recalled["hits"] for one in hit["lessons"]]
     about = [{"kind": "instrument", "name": "TPL"}, {"kind": "filing", "name": "8-K"}]
     assert {"lesson": FIRST, "state": "verified", "about": about} in told, "with its subject"
     assert {"lesson": "The sun rose.", "state": "unverified", "about": []} in told
+
+
+def _shelf(log: HostLog, **asked: object) -> list[tuple[str, str, int]]:
+    page, _ = lessons.learned(log, "w1", **asked)
+    return [(row["said"], row["state"], row["same"]) for row in page.rows]
+
+
+@pytest.mark.proves("data_layer.a_person_reads_what_was_learned_and_how_it_stands")
+def test_every_lesson_stands_once_with_its_state_and_what_came_of_it(log):
+    """Borne out first, then the newest; the broken wait behind their state, the joined are one row
+    until they are set apart. An agent's own lesson, one of a work no person reads or about a
+    command, is in no row and no number, and neither is what such a work found of another."""
+    nothing, none = lessons.learned(log, "w1")
+    assert nothing[1:] == (dict.fromkeys((*lessons.STATES, "lessons"), 0), [], [], [], None)
+    assert none is None
+    merger, dip = _teach(log, "g1", MERGER, "Buy every dip.")
+    _goal(log, "g2", handed=["g1"])
+    (again,) = _teach(log, "g2", AGAIN)
+    _find(log, merger, "same", f"lesson:{again}")
+    _find(log, dip, "fails", "goal:g2")
+    _goal(log, "g3", handed=["g1"])
+    _teach(log, "g3", "Mind costs.")
+    _find(log, merger, "holds", "goal:g3")
+    _goal(log, "g4")
+    field = {"lesson": "Write a field as a list.", "about": [{"kind": "command", "name": "judge"}]}
+    water, asks = _teach(log, "g4", "Its water sales grow.", field)
+    _find(log, merger, "same", f"lesson:{asks}")
+    _goal(log, "g5")
+    (unread,) = _teach(log, "g5", "Its sales of water grow.")
+    _find(log, water, "same", f"lesson:{unread}")
+
+    def seen(work: str) -> bool:
+        return work not in {"g3", "g5"}
+
+    page, one = lessons.learned(log, "w1", seen=seen, opened=again)
+
+    assert _shelf(log, seen=seen) == [
+        (FIRST, "verified", 2),
+        ("Its water sales grow.", "unverified", 1),
+    ]
+    assert _shelf(log, states=["broken"]) == [("Buy every dip.", "broken", 1)]
+    assert lessons.for_a_person(log, [FIRST, field["lesson"]]) == [FIRST]
+    assert page.counts == {"verified": 1, "unverified": 1, "broken": 1, "lessons": 3}
+    assert (page.works, page.handed) == (["g4", "g2", "g1"], ["g2"])
+    assert (one["said"], one["work"], one["same"], one["borne_out"]) == (FIRST, "g1", 2, 1)
+    assert [(x["found"], x["work"], x["lesson"]) for x in one["found"]] == [("same", "g2", AGAIN)]
+    assert [x["work"] for x in one["handed"]] == ["g2"]
+
+    _find(log, merger, "apart", f"lesson:{again}")
+    now = _shelf(log, seen=seen)
+    assert (FIRST, "unverified", 1) in now and (AGAIN, "unverified", 1) in now
+    assert lessons.learned(log, "w1", seen=seen, opened=again, until=page.until) == (page, one)
+
+
+@pytest.mark.proves("data_layer.a_person_reads_what_was_learned_and_how_it_stands")
+def test_a_page_of_lessons_goes_on_where_it_ended_though_new_ones_came(log):
+    """The next page is of the log as the first one read it, and a lesson nobody taught is refused
+    by name."""
+    _teach(log, "g1", *(f"Lesson {n}." for n in range(5)))
+    first, _ = lessons.learned(log, "w1", limit=2)
+    _goal(log, "g2")
+    _teach(log, "g2", "A newer one.")
+    until, begin = lessons.place(first.after)
+    second, _ = lessons.learned(log, "w1", limit=2, until=until, begin=begin)
+    until, begin = lessons.place(second.after)
+    last, _ = lessons.learned(log, "w1", limit=2, until=until, begin=begin)
+
+    read = [row["said"] for page in (first, second, last) for row in page.rows]
+    assert read == [f"Lesson {n}." for n in (4, 3, 2, 1, 0)]
+    assert (second.counts["lessons"], last.after) == (5, None)
+    with pytest.raises(DataError) as refused:
+        lessons.learned(log, "w1", opened="none")
+    assert refused.value.failure.code == "experience.lesson_unknown"

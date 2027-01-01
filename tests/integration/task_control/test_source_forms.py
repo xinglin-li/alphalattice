@@ -3,23 +3,34 @@
 from __future__ import annotations
 
 import json
+import sqlite3
+import subprocess
+import time
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from urllib.parse import parse_qs
+from uuid import uuid4
 
+import duckdb
+import psutil
 import pytest
 
 from alphalattice.control.product_host.composition import agent_tables
 from alphalattice.control.product_host.plugins.registry import VerifiedPlugin, workspace_plugin
-from alphalattice.control.task_control import plugin_child, source_rows
+from alphalattice.control.task_control import database_child, plugin_child, source_rows
+from alphalattice.control.task_control.plugin_staging import StagingRefused
+from alphalattice.control.task_control.scratch import reclaim_task_scratch
+from alphalattice.control.task_control.source_authoring import record, recorded, replayed
 from alphalattice.control.task_control.source_run import Answered, OwnFile
 from alphalattice.foundation.data_layer import history, kept_files
+from alphalattice.protocols.plugin_contract import database_source
 from alphalattice.protocols.plugin_contract.data_source import DataSource
+from tests._support.process_end import process_end
 from tests.integration.task_control.test_source_authoring import _InProcess
 
 TEST_SOURCE = "src/alphalattice/control/task_control/source_forms.py"
@@ -464,3 +475,303 @@ def test_a_releases_moment_written_in_two_zones_is_one_moment_told_twice(
     answer = host(_series(tmp_path, told, unit="percent", public_on="field"), "RATE")
     assert [(one["why"], one["rows"]) for one in answer["refused"]] == [("key_twice", 2)]
     assert _ask("SELECT value, replaced_at FROM source_value")["rows"] == [[5.5, None]]
+
+
+@pytest.mark.proves("task_control.database_source_read_and_offline_replay")
+@pytest.mark.parametrize(
+    ("case", "query", "expected"),
+    [
+        (
+            "normal",
+            "SELECT name, CAST(observed_at AS DATE) AS day, value FROM source.main.rates "
+            "WHERE name = ANY($names)",
+            None,
+        ),
+        (
+            "whole",
+            "SELECT name, CAST(observed_at AS DATE) AS day, value FROM source.main.rates",
+            None,
+        ),
+        (
+            "zoned",
+            "SELECT name, observed_at AS day, value FROM source.main.rates "
+            "WHERE name = ANY($names) ORDER BY value",
+            None,
+        ),
+        (
+            "session_zone",
+            "SELECT name, CAST(CAST(observed_at AS TIMESTAMPTZ) AS DATE) AS day, value "
+            "FROM source.main.rates WHERE name = ANY($names) "
+            "AND CAST(CAST(observed_at AS TIMESTAMPTZ) AS DATE) = $first_day",
+            None,
+        ),
+        (
+            "declared",
+            "SELECT name, CAST(observed_at AS DATE) AS day, value, note FROM source.main.rates "
+            "WHERE name = ANY($names) ORDER BY value",
+            None,
+        ),
+        ("statement", "DELETE FROM source.main.rates", "statement"),
+        ("surface", "SELECT * FROM memory.main.rates WHERE name = ANY($names)", "surface"),
+        ("unbound", "SELECT * FROM source.main.rates", "whole"),
+        ("parameter", "SELECT * FROM source.main.rates WHERE name = $symbol", "parameters"),
+        ("table", "SELECT * FROM source.main.absent WHERE name = ANY($names)", "table"),
+        (
+            "column",
+            "SELECT name, observed_at AS day FROM source.main.rates WHERE name = ANY($names)",
+            "column",
+        ),
+        (
+            "naive",
+            "SELECT name, observed_at AS day, value FROM source.main.rates "
+            "WHERE name = ANY($names)",
+            "naive",
+        ),
+        (
+            "limit",
+            "SELECT name, CAST(observed_at AS DATE) AS day, value FROM source.main.rates "
+            "WHERE name = ANY($names)",
+            "limit",
+        ),
+        ("wal", "SELECT * FROM source.main.rates WHERE name = ANY($names)", "snapshot"),
+        ("missing", "SELECT * FROM source.main.rates WHERE name = ANY($names)", "file"),
+        ("too_large", "", "copy_limit"),
+        (
+            "bytes",
+            "SELECT name, CAST(observed_at AS DATE) AS day, value, note AS unit "
+            "FROM source.main.rates WHERE name = ANY($names)",
+            "limit",
+        ),
+    ],
+)
+def test_a_database_source_reads_its_snapshot_and_replays_offline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str, query: str, expected: str | None
+) -> None:
+    """All live reads use real SQLite and the trusted child. Replays have no file or network."""
+    path = tmp_path / "rates.sqlite"
+    if case != "missing":
+        with closing(sqlite3.connect(path)) as db:
+            if case == "wal":
+                db.execute("PRAGMA journal_mode=wal")
+            db.execute("CREATE TABLE rates (name TEXT, observed_at TEXT, value REAL, note TEXT)")
+            db.executemany(
+                "INSERT INTO rates VALUES (?, ?, ?, ?)",
+                [
+                    (
+                        "RATE",
+                        "2026-08-04T02:30:00+00:00"
+                        if case in {"zoned", "session_zone"}
+                        else "2026-08-03T10:30:00",
+                        3.25,
+                        "x" * 1050,
+                    ),
+                    (
+                        "RATE",
+                        "2026-08-04T17:30:00+00:00"
+                        if case in {"zoned", "session_zone"}
+                        else "2026-08-04T10:30:00",
+                        3.5,
+                        "",
+                    ),
+                    ("ELSE", "2026-08-04T10:30:00", 4.0, ""),
+                ],
+            )
+            if case == "limit":
+                db.execute("INSERT INTO rates SELECT * FROM rates WHERE name = 'RATE'")
+            db.commit()
+            if case == "wal":
+                # A live side file is refused without the scanner opening the original.
+                (path.with_name(f"{path.name}-wal")).touch(exist_ok=True)
+    if case == "wal":
+        path.with_name(f"{path.name}-wal").touch(exist_ok=True)
+    original = {file.name: file.read_bytes() for file in tmp_path.iterdir() if file.is_file()}
+    if case == "too_large":
+        monkeypatch.setattr(database_child, "MAX_COPY", path.stat().st_size - 1)
+        target = tmp_path / "copy.sqlite"
+        with pytest.raises(database_child.Refused, match="copy_limit"):
+            database_child._sqlite_copy(str(path), target)
+        assert not target.exists()
+        assert path.read_bytes() == original[path.name]
+        return
+    source = {
+        "serves": "series",
+        "names": "codes",
+        "public_on": 1,
+        "may_change": "versions",
+        **({"zone": "America/New_York"} if case in {"zoned", "session_zone"} else {}),
+        "database": {
+            "engine": "sqlite",
+            "file": str(path),
+            "select": query,
+            "whole": case == "whole",
+        },
+        "limits": {
+            "rows": 1 if case == "limit" else 10,
+            "bytes": 1024 if case == "bytes" else 4096,
+        },
+    }
+    code = f"from {database_source.__name__} import fetch\n"
+    verified = _plugin(tmp_path, "rates", code, **source)
+    asked = {"names": ["RATE"], **ASKED}
+    if expected is not None:
+        with pytest.raises(StagingRefused) as stopped:
+            record(tmp_path, verified, asked, allowed=lambda: False)
+        assert stopped.value.code == f"task_control.source_database_{expected}"
+        if case == "limit":
+            assert "2 rows received" in stopped.value.next_step
+        if case == "bytes":
+            assert "column unit" in stopped.value.next_step
+        if case == "missing":
+            assert "rates" in stopped.value.next_step
+            assert str(path) not in stopped.value.next_step
+            assert path.name not in stopped.value.next_step
+        assert not (tmp_path / "plugins" / "rates" / "recorded.json").exists()
+    else:
+        live = record(tmp_path, verified, asked, allowed=lambda: False)
+        days = 1 if case == "session_zone" else 2
+        assert live.table.column("value").to_pylist() == [3.25, 3.5][:days]
+        assert [str(day) for day in live.table.column("day").to_pylist()] == [
+            "2026-08-03",
+            "2026-08-04",
+        ][:days]
+        assert live.run.requests == 1
+        saved = recorded(tmp_path, verified)
+        if case == "declared":
+            assert all(set(row) == {"name", "day", "value"} for row in json.loads(saved[0]["body"]))
+        path.unlink()
+        replay = replayed(verified, saved)(asked, None)
+        assert replay.table.equals(live.table)
+    assert {file.name: file.read_bytes() for file in tmp_path.iterdir() if file.is_file()} == (
+        original if expected is not None else {}
+    )
+
+
+_TEXT_CREDENTIAL = 'test"\\/\x1f\u00e9'
+
+
+@pytest.mark.proves("task_control.database_source_read_and_offline_replay")
+@pytest.mark.parametrize(
+    ("credential", "value", "column", "undeclared", "refused"),
+    [
+        pytest.param(_TEXT_CREDENTIAL, _TEXT_CREDENTIAL, "unit", "", True, id="cell"),
+        pytest.param(
+            _TEXT_CREDENTIAL, f"before {_TEXT_CREDENTIAL} after", "unit", "", True, id="within-text"
+        ),
+        pytest.param(_TEXT_CREDENTIAL, "safe", _TEXT_CREDENTIAL, "", True, id="selected-name"),
+        pytest.param("31520260803", 31520260803, "unit", "", True, id="number"),
+        pytest.param(_TEXT_CREDENTIAL, "safe", "unit", _TEXT_CREDENTIAL, False, id="undeclared"),
+    ],
+)
+def test_database_projection_compares_declared_credential_values(
+    tmp_path: Path, credential: str, value: str | int, column: str, undeclared: str, refused: bool
+) -> None:
+    """Read a real DuckDB projection to test its value and name checks across JSON encodings."""
+    source = DataSource(
+        serves="series",
+        names="codes",
+        may_change="versions",
+        public_on=1,
+        columns={"unit": column},
+        database={
+            "engine": "sqlite",
+            "file": str(tmp_path / "rates.sqlite"),
+            "select": "SELECT * FROM source.main.rates",
+            "whole": True,
+        },
+    )
+    name = '"' + column.replace('"', '""') + '"'
+    with duckdb.connect() as connection:
+        connection.execute("SET VARIABLE source_result_password = ?", [credential])
+        relation = connection.sql(
+            f"SELECT 'RATE' AS name, DATE '2026-08-03' AS day, 3.25 AS value, "
+            f"? AS {name}, ? AS extra",
+            params=[value, undeclared],
+        )
+        if column == credential:
+            with pytest.raises(database_child.Refused, match="secret_result"):
+                database_child._projection(relation, source, None, 2, credential)
+            return
+        with database_child._projection(relation, source, None, 2, credential).to_arrow_reader(
+            2
+        ) as reader:
+            batch = reader.read_next_batch()
+        assert batch.column(2)[0].as_py() is refused
+        assert "extra" not in json.loads(batch.column(0)[0].as_py())
+
+
+DATABASE_HOST = """
+import sys
+from datetime import date
+from pathlib import Path
+from uuid import uuid4
+from alphalattice.control.task_control.database_run import DatabaseRead
+from alphalattice.control.task_control.scratch import own_task_scratch
+from alphalattice.protocols.plugin_contract.data_source import ASKS_DATABASE, Ask, DataSource
+
+workspace, told = Path(sys.argv[1]), sys.argv[2]
+ask = Ask(names=("RATE",), first_day=date(2026, 8, 3), last_day=date(2026, 8, 4))
+with own_task_scratch(workspace, uuid4(), str(uuid4())):
+    with DatabaseRead(DataSource.model_validate_json(told), ask, workspace, lambda: False,
+                      None).ask(ASKS_DATABASE):
+        raise RuntimeError("the blocked read finished")
+"""
+
+
+@pytest.mark.proves("task_control.database_source_read_and_offline_replay")
+def test_a_blocked_database_reader_and_its_scratch_end_with_the_host(tmp_path: Path) -> None:
+    path = tmp_path / "rates.sqlite"
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("CREATE TABLE rates (value INTEGER)")
+        db.executemany("INSERT INTO rates VALUES (?)", ((value,) for value in range(8192)))
+        db.commit()
+    source = DataSource(
+        serves="series",
+        names="codes",
+        public_on=1,
+        may_change="versions",
+        database={
+            "engine": "sqlite",
+            "file": str(path),
+            "whole": True,
+            "select": (
+                "SELECT 'RATE' AS name, CAST('2026-08-03' AS DATE) AS day, "
+                "sum((a.value + b.value + c.value) % 63) AS value FROM source.main.rates AS a "
+                "CROSS JOIN source.main.rates AS b CROSS JOIN source.main.rates AS c"
+            ),
+        },
+    )
+    interpreter = plugin_child.child_command(database_child.__name__)[:-2]
+    host = subprocess.Popen(
+        [*interpreter, "-c", DATABASE_HOST, str(tmp_path), source.model_dump_json()],
+        stdin=subprocess.DEVNULL,
+        env=plugin_child.child_environment(tmp_path, 1),
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    reader = None
+    try:
+        try:
+            ending = time.monotonic() + 10
+            while time.monotonic() < ending and not list(tmp_path.glob("staging/**/source.sqlite")):
+                assert host.poll() is None
+                time.sleep(0.025)
+            [snapshot] = tmp_path.glob("staging/**/source.sqlite")
+            [reader] = [
+                child
+                for child in psutil.Process(host.pid).children(recursive=True)
+                if database_child.__name__ in child.cmdline()
+            ]
+        finally:
+            host.kill()
+            host.wait(timeout=10)
+        with process_end(reader.pid) as ended:
+            ending = time.monotonic() + 3
+            while not ended() and time.monotonic() < ending:
+                time.sleep(0.025)
+            assert ended()
+        reclaimed = reclaim_task_scratch(tmp_path, str(uuid4()))
+        assert len(reclaimed["removed"]) == 1
+        assert not snapshot.exists()
+    finally:
+        if reader is not None and reader.is_running() and reader.status() != psutil.STATUS_ZOMBIE:
+            reader.kill()
+            reader.wait(timeout=10)

@@ -231,7 +231,7 @@ def test_the_direction_is_refused_and_each_thing_named_is_told_and_kept():
     told = _foretell(_course(), _course("sector:Energy", kind="SECTOR", price=None, traded=None))
     assert told.deceives[0] == "direction()"
     assert "todays_list()" in told.deceives
-    assert told.sentence.startswith("end(then(held(one_priced(Coca-Cola")
+    assert told.sentence.startswith("end(then(one_priced_off(Coca-Cola")
     assert [one.name for one in told.keeps] == ["KO", "sector:Energy"]
 
 
@@ -306,3 +306,41 @@ def test_ranges_side_by_side_count_from_the_last_close_all_still_trading_have() 
     alone = _foretell(fetched)
     assert alone.subjects[0].figures["low_price"].last == newest
     assert not any(one.startswith("late(") for one in alone.deceives)
+
+
+def _halted(course: Course) -> Course:
+    """The same with no price two sessions before the last."""
+    worth = course.worth.copy()
+    worth[-3] = np.nan
+    return replace(course, worth=worth)
+
+
+def _walk(seed: int, last: float = 1.0, jump: float = 0.0, carried: float = 0.0) -> Course:
+    """A price that walks by luck: its last five days `last` times as large, `jump` on the last but
+    one, and each day carrying on that part of the day before."""
+    made = np.random.default_rng(seed).normal(0.0, 0.01, COUNT - 1)
+    for day in range(1, len(made)):
+        made[day] += carried * made[day - 1]
+    made[-5:] = 0.01 * last * np.array([1.0, -1.0, 1.0, -1.0, 1.0])
+    made[-2] += jump
+    worth = np.exp(np.r_[0.0, np.cumsum(made)])
+    return _course(worth=worth[:, None], price=50.0 * worth)
+
+
+@pytest.mark.proves("tools.a_range_is_told_from_the_days_before_it_alone")
+@pytest.mark.parametrize(
+    ("course", "opens", "says_risen"),
+    [
+        (_walk(3), "end(held(one_priced(", False),
+        (_walk(3, last=3.0), "end(risen(held(one_priced(", True),
+        (_halted(_walk(3, last=3.0)), "end(held(one_priced(", False),
+        (_walk(3, jump=-0.12), "end(held(one_priced(", False),
+        (_walk(3, carried=0.7), "end(one_priced_off(", False),
+    ],
+    ids=["as ever", "five large days", "a day without a price", "one jump", "moves that carry on"],
+)
+def test_the_sentence_says_what_such_ranges_held_and_a_swing_that_rose(course, opens, says_risen):
+    """The 80% is said only where the looking back bears it out."""
+    told = _foretell(course, ahead="week")
+    assert told.sentence.startswith(opens)
+    assert ("risen(" in told.sentence) is says_risen

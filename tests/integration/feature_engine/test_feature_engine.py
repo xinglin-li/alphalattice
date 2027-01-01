@@ -7,7 +7,7 @@ import math
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 from dataclasses import replace
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, timedelta
 from pathlib import Path
 from uuid import uuid4
 
@@ -20,7 +20,6 @@ import pytest
 from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digests
 from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceConflictError
 from alphalattice.capabilities.domain_contracts.host_stop import HostStopping
-from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.observation_runtime.telemetry.progress import WorkProgressUpdate
 from alphalattice.control.task_control.child import (
     ChildCalls,
@@ -29,8 +28,6 @@ from alphalattice.control.task_control.child import (
     warm_child_workers,
 )
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
-from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
-from alphalattice.control.workspace_runtime.reader_threads import connect_duckdb
 from alphalattice.foundation.data_layer.panel_storage import (
     open_panel_manifest_part,
     panel_reachability,
@@ -54,6 +51,13 @@ from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
 from alphalattice.foundation.feature_engine.panels.history import (
     derive_feature_panel_history_eligibility,
 )
+from alphalattice.foundation.feature_engine.panels.logical_identity import (
+    PanelLogicalArtifactStore,
+    PanelLogicalIdentityPublisher,
+)
+from alphalattice.foundation.feature_engine.panels.recovery_binding import (
+    PanelRecoveryBindingPublisher,
+)
 from alphalattice.foundation.feature_engine.producers.base_materializer import (
     BaseFeatureMaterializer,
 )
@@ -68,14 +72,11 @@ from alphalattice.foundation.feature_engine.producers.reference_data import (
     MarketReference,
     MarketReferenceMaintainer,
 )
-from alphalattice.foundation.feature_engine.publication.current_storage import (
-    FeatureRowCatalogAuthorityError,
-    assert_rows_carry_installed_catalog,
-    ensure_feature_current_schema,
-    layered_row_hash,
-)
 from alphalattice.foundation.feature_engine.publication.sector_map_activation import (
     SectorRevisionMapActivationCoordinator,
+)
+from alphalattice.foundation.feature_engine.publication.snapshots import (
+    FeaturePanelSnapshotPublisher,
 )
 from alphalattice.foundation.feature_engine.runtime import service as feature_service
 from alphalattice.foundation.feature_engine.runtime.service import (
@@ -84,6 +85,12 @@ from alphalattice.foundation.feature_engine.runtime.service import (
 from alphalattice.foundation.feature_engine.storage.repositories import (
     FeatureStateRepository,
     PanelStateRepository,
+)
+from alphalattice.foundation.feature_engine.storage.value_store import (
+    EVER,
+    FeatureValueStore,
+    builds_of,
+    receipts_of,
 )
 from alphalattice.foundation.market_data_ops.publication.projection import (
     action_set_hash,
@@ -99,11 +106,15 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
 )
 from alphalattice.kernel.resources import ResourceAmounts, ResourceLease, use_resource_lease
 from tests._support import development_universe, sufficient_universe
+from tests._support.history_fixtures import recording_history as recording_history
 from tests._support.identity_fixtures import fixture_digest
+from tests._support.surfaces_0210 import surface_history
 from tests.feature_engine.panel_workspace import (
     NOW,
     SESSIONS,
     FixtureProvider,
+    PanelWorkspace,
+    availability_rows,
     build_and_publish,
     capture_panel_closure,
     clipping_evidence,
@@ -113,48 +124,85 @@ from tests.feature_engine.panel_workspace import (
     fixture_session_authority,
     insert_fixture_bars,
     new_session_invalidations,
-    open_closure,
     panel_workspace,
     seed_feature_input_fixture,
+    written_by,
 )
 from tests.feature_engine.panel_workspace import (
     panel_machine as panel_machine,
 )
 from tests.workspace_maintenance.audit_workspace import audit_one
+from tests.workspace_maintenance.registries import market_on_log
 
 CASE_ROOT = Path(__file__).resolve().parents[3] / "tests/feature_engine"
 PLAYPEN_ROOT = CASE_ROOT.parents[1]
 
 
-def test_current_feature_storage_preserves_exact_catalog_axis() -> None:
-    connection = duckdb.connect(":memory:")
-    try:
-        factors = ("factor_z", "factor_a", "factor_m")
-        ensure_feature_current_schema(
-            connection,
-            catalog_hash="a" * 64,
-            factor_ids=factors,
-            activated_at=datetime(2026, 8, 14, tzinfo=UTC),
-        )
-        columns = tuple(
-            str(row[1])
-            for row in connection.execute("PRAGMA table_info('feature_daily_current')").fetchall()
-        )
-        binding = connection.execute(
-            "SELECT factor_count, factor_axis_hash FROM feature_catalog_current"
-        ).fetchone()
-    finally:
-        connection.close()
-
-    # The factor columns follow the row's own identity columns in exact
-    # catalog order; columns added after the table existed (the source
-    # verification receipt) come after them.
-    first_factor = columns.index("updated_at") + 1
-    assert columns[first_factor : first_factor + len(factors)] == factors
-    assert binding == (
-        len(factors),
-        canonical_hash({"kind": "FeatureFactorAxis", "factor_ids": factors}),
+def with_catalog(held: PanelWorkspace, manifest, catalog: FeatureCatalog) -> PanelWorkspace:
+    """The workspace once it installed another catalog."""
+    feature_state = FeatureStateRepository(
+        held.market_data.database, market_data=held.market_data, installed_catalog=catalog
     )
+    service = FeatureFoundationService(
+        market_data=held.market_data,
+        feature_state=feature_state,
+        panel_state=held.panel_state,
+        manifest=manifest,
+        provider=held.provider,
+        mutation_gate=held.gate,
+        panel_artifacts=PanelArtifactCompositionOwner(held.resolver),
+        sector_activation=SectorRevisionMapActivationCoordinator(
+            store=feature_state, mutation_gate=held.gate
+        ),
+        session_authority_resolver=fixture_session_authority,
+        installed_catalog=catalog,
+    )
+    publisher = FeaturePanelSnapshotPublisher(
+        feature_state=feature_state,
+        panel_state=held.panel_state,
+        resolver=held.resolver,
+        mutation_gate=held.gate,
+        recovery_binding=PanelRecoveryBindingPublisher(ledger=held.ledger, resolver=held.resolver),
+        logical_identity=PanelLogicalIdentityPublisher(
+            resolver=held.resolver,
+            store=PanelLogicalArtifactStore(PanelClosureArtifactStore(held.resolver)),
+        ),
+        catalog=catalog,
+    )
+    return replace(held, feature_state=feature_state, service=service, publisher=publisher)
+
+
+def lake_rows(workspace: PanelWorkspace, manifest) -> tuple[object, ...]:
+    """Every factor row the workspace reads, with its hash and cutoffs, and what its builds said
+    they read."""
+    listings = tuple(item.listing_id for item in manifest.listings)
+    rows = workspace.feature_state.feature_rows(
+        listing_ids=listings,
+        catalog_hash=workspace.service.catalog.binding.catalog_hash,
+        start=SESSIONS[0],
+        end=SESSIONS[-1],
+        row_hashes=True,
+        cutoffs=True,
+    )
+    assert rows.num_rows
+    told = receipts_of(workspace.feature_state.values.database, listings)
+    said = json.dumps(told.drop_columns(["began_us"]).to_pylist(), default=str, sort_keys=True)
+    return rows.to_pandas().to_json(), said
+
+
+@pytest.fixture
+def own_machine(tmp_path, request):
+    """Give a build a machine of its own, where no other workspace's rows stand to be taken."""
+    held = ExitStack()
+    request.addfinalizer(held.close)
+
+    def machine(name: str) -> None:
+        held.close()
+        folder = tmp_path / name
+        folder.mkdir()
+        held.enter_context(surface_history(folder))
+
+    return machine
 
 
 def test_a_build_after_an_added_column_computes_it_and_carries_every_held_value(
@@ -163,34 +211,15 @@ def test_a_build_after_an_added_column_computes_it_and_carries_every_held_value(
     """Control: Build after added column computes it and carries every held value."""
 
     from alphalattice.foundation.feature_engine.contracts import FeatureInvalidation
-    from alphalattice.foundation.feature_engine.inputs.closure_source import (
-        FeatureClosureSourceRepository,
-    )
     from alphalattice.foundation.feature_engine.panels.closure import PanelClosurePublisher
     from alphalattice.foundation.feature_engine.panels.closure_source import (
         PanelClosureSourceRepository,
-    )
-    from alphalattice.foundation.feature_engine.panels.feature_closure_coordinator import (
-        FeatureLayerClosures,
-    )
-    from alphalattice.foundation.feature_engine.panels.logical_identity import (
-        PanelLogicalArtifactStore,
-        PanelLogicalIdentityPublisher,
-    )
-    from alphalattice.foundation.feature_engine.panels.recovery_binding import (
-        PanelRecoveryBindingPublisher,
     )
     from alphalattice.foundation.feature_engine.panels.rematerialization import (
         ArtifactOnlyPanelRematerializer,
     )
     from alphalattice.foundation.feature_engine.producers.factors.catalog import (
         default_extension_kernel_registry,
-    )
-    from alphalattice.foundation.feature_engine.publication.snapshots import (
-        FeaturePanelSnapshotPublisher,
-    )
-    from alphalattice.foundation.feature_engine.runtime.closure_genesis import (
-        FeatureClosureGenesisService,
     )
 
     manifest = fixture_manifest(listing_count=5)
@@ -218,52 +247,14 @@ def test_a_build_after_an_added_column_computes_it_and_carries_every_held_value(
         catalog_hash=shipped.binding.catalog_hash,
         start=history_start,
         end=as_of,
-        include_lineage=False,
     ).to_pylist()
-    extended, layer, column, spec = extended_formula_layer(shipped)
+    extended, layer, _column, spec = extended_formula_layer(shipped)
     assert layer.base.binding.catalog_hash == shipped.binding.catalog_hash
-    source = FeatureClosureSourceRepository(held.market_data.database.path)
-    genesis = FeatureClosureGenesisService(
-        panel_state=held.panel_state, source=source, ledger=held.ledger
-    ).open_genesis(manifest=manifest, catalog=column)
-    assert genesis.disposition == "GENESIS_READY"
-    feature_state = FeatureStateRepository(
-        held.market_data.database,
-        market_data=held.market_data,
-        installed_catalog=extended,
-    )
-    service = FeatureFoundationService(
-        market_data=held.market_data,
-        feature_state=feature_state,
-        panel_state=held.panel_state,
-        manifest=manifest,
-        provider=held.provider,
-        mutation_gate=held.gate,
-        panel_artifacts=PanelArtifactCompositionOwner(held.resolver),
-        feature_persistence=FeatureLayerClosures(
-            store=feature_state, source=source, ledger=held.ledger, layer=layer
-        ),
-        sector_activation=SectorRevisionMapActivationCoordinator(
-            store=feature_state, mutation_gate=held.gate, ledger=held.ledger
-        ),
-        session_authority_resolver=fixture_session_authority,
-        installed_catalog=extended,
-    )
-    publisher = FeaturePanelSnapshotPublisher(
-        feature_state=feature_state,
-        panel_state=held.panel_state,
-        resolver=held.resolver,
-        mutation_gate=held.gate,
-        recovery_binding=PanelRecoveryBindingPublisher(ledger=held.ledger, resolver=held.resolver),
-        logical_identity=PanelLogicalIdentityPublisher(
-            resolver=held.resolver,
-            store=PanelLogicalArtifactStore(PanelClosureArtifactStore(held.resolver)),
-        ),
-        catalog=extended,
-    )
+    grown = with_catalog(held, manifest, extended)
+    feature_state = grown.feature_state
     with stage_digests():
         _outcome, manifest_two = build_and_publish(
-            replace(held, feature_state=feature_state, service=service, publisher=publisher),
+            grown,
             manifest,
             spy=fixture_digest("a"),
             history_start=history_start,
@@ -281,7 +272,6 @@ def test_a_build_after_an_added_column_computes_it_and_carries_every_held_value(
             catalog_hash=extended.binding.catalog_hash,
             start=history_start,
             end=as_of,
-            include_lineage=False,
         ).to_pylist()
     }
     assert len(after) == len(before)
@@ -312,25 +302,18 @@ def test_a_build_after_an_added_column_computes_it_and_carries_every_held_value(
         )
         np.testing.assert_allclose(stored, expected, rtol=0.0, atol=0.0)
 
-    # The Panel computed the added column alone: every held cell, recorded under the new
-    # catalog, keeps the binding of the build that measured it.
+    # The Panel computed the added column alone. Of every held cell nothing is written again: the
+    # new catalog reads it from the one it only adds to, with the binding that measured it.
     binding_one = str(manifest_one["panel_binding_hash"])
     binding_two = str(manifest_two["panel_binding_hash"])
-    with held.market_data.database.read_transaction() as connection:
-        stamped = {
-            (str(factor_id), str(binding)): int(count)
-            for factor_id, binding, count in connection.execute(
-                "SELECT factor_id, panel_binding_hash, count(*) "
-                "FROM panel_cross_section_availability WHERE catalog_hash = ? GROUP BY 1, 2",
-                [extended.binding.catalog_hash],
-            ).fetchall()
-        }
-    assert {binding for (factor_id, binding) in stamped if factor_id in shipped.factor_ids} == {
-        binding_one
+    assert written_by(held, extended.binding.catalog_hash) == {("formula_reversal_5", binding_two)}
+    read = availability_rows(held, manifest_two, shipped.binding.catalog_hash)
+    read_by = (read[name].to_pylist() for name in ("factor_id", "panel_binding_hash"))
+    assert set(zip(*read_by, strict=True)) == {
+        *((factor_id, binding_one) for factor_id in shipped.factor_ids),
+        ("formula_reversal_5", binding_two),
     }
-    assert {binding for (factor_id, binding) in stamped if factor_id == "formula_reversal_5"} == {
-        binding_two
-    }
+    assert set(read["catalog_hash"].to_pylist()) == {extended.binding.catalog_hash}
     origins = manifest_two["safe_summary"]["lineage"]["partition_origins"]
     assert origins[binding_one]["catalog_hash"] == shipped.binding.catalog_hash
     assert "catalog_hash" not in origins[binding_two]
@@ -340,7 +323,9 @@ def test_a_build_after_an_added_column_computes_it_and_carries_every_held_value(
     capture = PanelClosurePublisher(
         resolver=held.resolver,
         source=PanelClosureSourceRepository(
-            database_path=held.market_data.path, resolver=held.resolver
+            database_path=held.market_data.path,
+            resolver=held.resolver,
+            installed_catalog=extended,
         ),
         store=PanelClosureArtifactStore(held.resolver),
     )
@@ -364,284 +349,40 @@ def test_a_build_after_an_added_column_computes_it_and_carries_every_held_value(
     ]
 
 
-@pytest.mark.proves("feature_engine.a_first_use_loads_its_base_part_once")
-def test_an_interrupted_first_load_is_discarded_and_its_column_built_again(
-    tmp_path, panel_machine, monkeypatch, request
+@pytest.mark.proves("feature_engine.a_stopped_build_is_finished_by_the_next")
+def test_a_build_stopped_after_its_rows_stood_is_finished_by_the_next(
+    tmp_path, panel_machine, monkeypatch
 ) -> None:
-    """Control: first use loads its empty base part once, a first load that writes no row leaves
-    its genesis head clean, and an activation's interrupted first load is discarded and its
-    column built again."""
-
-    from alphalattice.foundation.feature_engine.inputs.closure_source import (
-        FeatureClosureSourceRepository,
-    )
-    from alphalattice.foundation.feature_engine.panels.feature_closure_coordinator import (
-        FeatureLayerClosures,
-    )
-    from alphalattice.foundation.feature_engine.runtime.closure_genesis import (
-        FeatureClosureGenesisService,
-    )
-
+    """The next build works nothing out again and writes no row or choice a second time."""
     manifest = fixture_manifest(listing_count=5)
-    as_of = SESSIONS[281]
-    held = panel_workspace(tmp_path / "held", manifest, end=as_of, spy=fixture_digest("a"))
-    retained = ExitStack()
-    request.addfinalizer(retained.close)
-    retained.enter_context(held.market_data.database.hold())
-    with stage_digests():
-        build_and_publish(
-            held,
-            manifest,
-            spy=fixture_digest("a"),
-            as_of=as_of,
-            observed_at=NOW,
-            refresh_sector=True,
-        )
-    shipped = FeatureCatalog.load()
-    extended, layer, column, _spec = extended_formula_layer(shipped)
-    column_hash = column.binding.catalog_hash
-    source = FeatureClosureSourceRepository(held.market_data.database.path)
-    base = held.ledger.require_head(shipped.binding.catalog_hash)
-    assert base.transition_cursor == 1  # one transition from genesis, to its stored rows' digest
-    assert base.feature_row_hash_digest == source.feature_row_hash_digest(
-        catalog_hash=shipped.binding.catalog_hash
-    )
-    FeatureClosureGenesisService(
-        panel_state=held.panel_state, source=source, ledger=held.ledger
-    ).open_genesis(manifest=manifest, catalog=column)
-    genesis = held.ledger.require_head(column_hash)
-    feature_state = FeatureStateRepository(
-        held.market_data.database,
-        market_data=held.market_data,
-        installed_catalog=extended,
-    )
-    persistence = FeatureLayerClosures(
-        store=feature_state, source=source, ledger=held.ledger, layer=layer
-    )
-    with feature_state.feature_build_connection() as connection:  # a load that writes no row
-        begun = persistence.begin_first_loads(
-            (column_hash,), idempotency_key="empty", observed_at=NOW, connection=connection
-        )
-        persistence.complete_first_loads(begun, connection=connection)
-    assert begun == (column_hash,) and held.ledger.require_head(column_hash) == genesis
-    assert held.ledger.pending_first_load(column_hash) is None
-    service = FeatureFoundationService(
-        market_data=held.market_data,
-        feature_state=feature_state,
-        panel_state=held.panel_state,
-        manifest=manifest,
-        provider=held.provider,
-        mutation_gate=held.gate,
-        panel_artifacts=PanelArtifactCompositionOwner(held.resolver),
-        feature_persistence=persistence,
-        sector_activation=SectorRevisionMapActivationCoordinator(
-            store=feature_state, mutation_gate=held.gate, ledger=held.ledger
-        ),
-        session_authority_resolver=fixture_session_authority,
-        installed_catalog=extended,
-    )
+    as_of = SESSIONS[20]
+    workspace = panel_workspace(tmp_path / "held", manifest, end=as_of, spy=fixture_digest("a"))
     request = FeatureBuildRequest.create(
         manifest_revision=manifest.revision_sha256,
-        catalog=extended.binding,
+        catalog=workspace.service.catalog.binding,
         spy_revision=fixture_digest("a"),
         history_start=SESSIONS[0],
         as_of_session=as_of,
-        invalidations=(
-            FeatureInvalidation("catalog_binding_change", earliest_session=SESSIONS[0]),
-        ),
     )
-    listings = tuple(item.listing_id for item in manifest.listings)
-    catalog_hash = extended.binding.catalog_hash
+    persist = FeatureValueStore.persist
 
-    def column_rows() -> dict[tuple[str, date], str]:
-        rows = feature_state.feature_rows(
-            listing_ids=listings,
-            catalog_hash=column_hash,
-            start=SESSIONS[0],
-            end=as_of,
-        ).to_pylist()
-        return {(row["listing_id"], row["session_date"]): str(row["row_hash"]) for row in rows}
-
-    def interrupted(self, catalog_hashes, *, connection):
-        raise RuntimeError("simulated interruption before the first load completes")
+    def stopped(values, writes, *, began_us):
+        persist(values, writes, began_us=began_us)
+        raise RuntimeError("stopped once its rows stood")
 
     with monkeypatch.context() as patch:
-        patch.setattr(FeatureLayerClosures, "complete_first_loads", interrupted)
-        outcome = service.build(request, observed_at=NOW + timedelta(hours=1), refresh_sector=False)
-    assert outcome.status is FeatureBuildStatus.BLOCKED
-    assert held.ledger.require_head(column_hash) == genesis
-    assert held.ledger.pending_first_load(column_hash) is not None
-    written = column_rows()
-    assert written
-    assert (
-        persistence.closure_disposition(catalog_hash, expected_listing_ids=listings)
-        == "TRANSITION_RECOVERY_PENDING"
+        patch.setattr(FeatureValueStore, "persist", stopped)
+        first = workspace.service.build(request, observed_at=NOW, refresh_sector=False)
+    assert first.status is FeatureBuildStatus.BLOCKED
+    values = workspace.feature_state.values
+    asked = (request.catalog.catalog_hash, tuple(one.listing_id for one in manifest.listings), EVER)
+    wrote, rows = builds_of(values.database), values.listing_rows(*asked)
+    assert len(wrote) == 1 and rows.num_rows == len(manifest.listings) * 21
+    second = workspace.service.build(
+        request, observed_at=NOW + timedelta(hours=1), refresh_sector=False
     )
-    with pytest.raises(ValueError, match=r"feature_closure\.recovery_required"):
-        persistence.assert_ready(catalog_hash)
-
-    discarded: list[int] = []
-    deletion_statements = []
-    discard = FeatureStateRepository.discard_part_rows
-
-    def counted(self, part_hash, *, _connection):
-        connection_type = type(_connection)
-        execute = connection_type.execute
-
-        def observe(connection, sql, *args, **kwargs):
-            if connection is _connection and "feature_daily_current" in sql:
-                deletion_statements.append(sql)
-            return execute(connection, sql, *args, **kwargs)
-
-        with monkeypatch.context() as scope:
-            scope.setattr(connection_type, "execute", observe)
-            discarded.append(discard(self, part_hash, _connection=_connection))
-        return discarded[-1]
-
-    monkeypatch.setattr(FeatureStateRepository, "discard_part_rows", counted)
-    outcome = service.build(request, observed_at=NOW + timedelta(hours=2), refresh_sector=False)
-    assert outcome.status is FeatureBuildStatus.COMPLETED, outcome
-    assert discarded == [len(written)]
-    assert deletion_statements == ["DELETE FROM feature_daily_current WHERE catalog_hash = ?"]
-    assert held.ledger.pending_first_load(column_hash) is None
-    head = held.ledger.require_head(column_hash)
-    assert head.transition_cursor == 1 and head.predecessor_head_hash == genesis.head_hash
-    assert head.feature_row_hash_digest == source.feature_row_hash_digest(catalog_hash=column_hash)
-    assert column_rows() == written
-    assert (
-        persistence.closure_disposition(catalog_hash, expected_listing_ids=listings)
-        == "MEMBERSHIP_COMPLETE"
-    )
-
-
-def test_a_carried_availability_cell_is_recorded_as_an_upsert_records_it(tmp_path) -> None:
-    """requirement: a Panel cell carried to a catalog that only adds columns is recorded
-    under that catalog exactly as an upsert under it records the same cell, with its values,
-    binding, receipt and availability hash; a cell the catalog already holds is kept."""
-
-    from alphalattice.foundation.feature_engine.panels.availability import (
-        PanelAvailabilityRepository,
-    )
-
-    sessions = {"2024-01-02": "c" * 64, "2024-01-03": "d" * 64}
-    cells = [
-        {
-            "session_date": session,
-            "factor_id": factor_id,
-            "universe_size": 12,
-            "computed_count": 11 - index,
-            "coverage": (11 - index) / 12,
-            "sector_counts": {"Energy": 5, "Technology": 6 - index},
-            "winsor_lower": None if index else -2.5,
-            "winsor_upper": None if index else 2.5,
-            "residual_median": 0.125 * index,
-            "residual_mad": 1.0 / 3.0,
-            "status": "available",
-            "reason": None,
-            "panel_binding_hash": "e" * 64,
-            "small_sector_warning": bool(index),
-            "small_sector_names": ("Technology",) if index else (),
-        }
-        for session in sessions
-        for index, factor_id in enumerate(("mom_21", "rev_5"))
-    ]
-    held = {**cells[0], "coverage": 0.5, "panel_binding_hash": "f" * 64}
-
-    def database(name: str) -> duckdb.DuckDBPyConnection:
-        market = MarketDataRepository(tmp_path / name)
-        market.bootstrap(fixture_manifest())
-        return duckdb.connect(str(market.path))
-
-    repository = PanelAvailabilityRepository()
-    carried, direct = database("carried"), database("direct")
-    try:
-        common = {"cross_section_by_session": sessions, "policy_hash": "p" * 64, "observed_at": NOW}
-        repository.upsert(
-            carried,
-            catalog_hash="a" * 64,
-            availability=cells,
-            materialization_receipt_hash="r" * 64,
-            **common,
-        )
-        repository.upsert(
-            carried,
-            catalog_hash="b" * 64,
-            availability=[held],
-            materialization_receipt_hash="s" * 64,
-            **common,
-        )
-        assert (
-            repository.carry(
-                carried,
-                from_catalog_hash="a" * 64,
-                to_catalog_hash="b" * 64,
-                factor_ids=("mom_21", "rev_5"),
-                **common,
-            )
-            == len(cells) - 1
-        )
-        repository.upsert(
-            direct,
-            catalog_hash="b" * 64,
-            availability=cells[1:],
-            materialization_receipt_hash="r" * 64,
-            **common,
-        )
-        repository.upsert(
-            direct,
-            catalog_hash="b" * 64,
-            availability=[held],
-            materialization_receipt_hash="s" * 64,
-            **common,
-        )
-
-        def recorded(connection: duckdb.DuckDBPyConnection) -> list[tuple[object, ...]]:
-            return connection.execute(
-                "SELECT * FROM panel_cross_section_availability WHERE catalog_hash = ? "
-                "ORDER BY ALL",
-                ["b" * 64],
-            ).fetchall()
-
-        assert recorded(carried) == recorded(direct)
-        assert len(recorded(carried)) == len(cells)
-    finally:
-        carried.close()
-        direct.close()
-
-
-def test_a_catalog_that_gains_a_factor_gains_its_column_and_the_earlier_rows_stay_its_own() -> None:
-    """A catalog that gains a factor gains its column and the earlier rows stay its own."""
-
-    connection = duckdb.connect(":memory:")
-    try:
-        ensure_feature_current_schema(
-            connection,
-            catalog_hash="a" * 64,
-            factor_ids=("factor_a", "factor_m"),
-            activated_at=datetime(2026, 8, 14, tzinfo=UTC),
-        )
-        connection.execute(
-            "INSERT INTO feature_input_cutoff_set VALUES ('c', '{}', 2)",
-        )
-        connection.execute(
-            "INSERT INTO feature_daily_current (listing_id, session_date, catalog_hash, "
-            "raw_input_hash, action_set_hash, market_reference_revision, cutoff_set_hash, "
-            "row_hash, updated_at, factor_a, factor_m) VALUES ('L', DATE '2026-08-13', ?, 'r', "
-            "'x', 'm', 'c', 'h', TIMESTAMP '2026-08-14 00:00:00', 1.0, 2.0)",
-            ["a" * 64],
-        )
-        ensure_feature_current_schema(
-            connection,
-            catalog_hash="b" * 64,
-            factor_ids=("factor_a", "factor_m", "formula_reversal_5"),
-            activated_at=datetime(2026, 8, 15, tzinfo=UTC),
-        )
-        row = connection.execute(
-            "SELECT catalog_hash, factor_a, factor_m, formula_reversal_5 FROM feature_daily_runtime"
-        ).fetchone()
-    finally:
-        connection.close()
-    assert row == ("a" * 64, 1.0, 2.0, None)
+    assert second.failure_code == "feature.sector_reference_required", second
+    assert builds_of(values.database) == wrote and values.listing_rows(*asked) == rows
 
 
 def _formula_factor(factor_id: str, formula: str) -> dict[str, object]:
@@ -716,177 +457,6 @@ def test_an_activated_catalog_is_layered_on_the_shipped_one() -> None:
     assert FeatureCatalogLayer.over(narrowed).parts == (narrowed,)
 
 
-@pytest.mark.parametrize(
-    ("base_factor_count", "closed_rows", "column_factor"),
-    [
-        pytest.param(2, 0, "formula_x", id="ordinary"),
-        pytest.param(53, 4096, "formula_x", id="reopened-year"),
-        pytest.param(2, 0, "_part_cutoffs_0", id="alias-collision"),
-    ],
-)
-def test_a_layered_catalog_reads_its_rows_composed_from_its_parts(
-    base_factor_count: int, closed_rows: int, column_factor: str
-) -> None:
-    """A layered catalog reads its rows composed from its parts."""
-
-    base, column, layered = ("blake3:" + digit * 64 for digit in "acb")
-    base_factors = (
-        "factor_a",
-        "factor_m",
-        *(f"factor_n{i:02}" for i in range(base_factor_count - 2)),
-    )
-    factors = (*base_factors, column_factor)
-    connection = connect_duckdb(":memory:", read_only=False)
-    try:
-        connection.execute(
-            "CREATE TABLE feature_daily_current (listing_id VARCHAR NOT NULL, "
-            "session_date DATE NOT NULL, catalog_hash VARCHAR NOT NULL, "
-            "raw_input_hash VARCHAR NOT NULL, action_set_hash VARCHAR NOT NULL, "
-            "market_reference_revision VARCHAR NOT NULL, cutoff_set_hash VARCHAR NOT NULL, "
-            "row_hash VARCHAR NOT NULL, updated_at TIMESTAMP NOT NULL, factor_a DOUBLE, "
-            "factor_m DOUBLE, PRIMARY KEY (listing_id, session_date))"
-        )
-        connection.execute(
-            "INSERT INTO feature_daily_current VALUES ('L', DATE '2026-08-12', ?, 'r', 'x', "
-            "'m', 'cb', 'h0', TIMESTAMP '2026-08-13 00:00:00', 0.5, 0.25)",
-            [base],
-        )
-        ensure_feature_current_schema(
-            connection,
-            catalog_hash=base,
-            factor_ids=base_factors,
-            activated_at=datetime(2026, 8, 14, tzinfo=UTC),
-        )
-        assert connection.execute(
-            "SELECT constraint_column_names FROM duckdb_constraints() "
-            "WHERE table_name = 'feature_daily_current' AND constraint_type = 'PRIMARY KEY'"
-        ).fetchone() == (["listing_id", "session_date", "catalog_hash"],)
-        base_cutoffs = {factor: "2026-08-13" for factor in base_factors}
-        base_cutoffs["factor_m"] = None
-        base_json = json.dumps(base_cutoffs, sort_keys=True, separators=(",", ":"))
-        column_cutoffs = json.dumps({column_factor: "2026-08-12"}, separators=(",", ":"))
-        connection.execute(
-            "INSERT INTO feature_input_cutoff_set VALUES ('cb', ?, ?), ('cx', ?, 1)",
-            [base_json, base_factor_count, column_cutoffs],
-        )
-        connection.execute(
-            "INSERT INTO feature_daily_current (listing_id, session_date, catalog_hash, "
-            "raw_input_hash, action_set_hash, market_reference_revision, cutoff_set_hash, "
-            "row_hash, updated_at, factor_a, factor_m) VALUES ('L', DATE '2026-08-13', ?, 'r', "
-            "'x', 'm', 'cb', 'hb', TIMESTAMP '2026-08-14 00:00:00', 1.0, 2.0)",
-            [base],
-        )
-        try:
-            ensure_feature_current_schema(
-                connection,
-                catalog_hash=layered,
-                factor_ids=factors,
-                activated_at=datetime(2026, 8, 15, tzinfo=UTC),
-                parts=((base, base_factors), (column, (column_factor,))),
-            )
-        except duckdb.BinderException as error:
-            pytest.fail(f"The layered cutoff projection could not bind. {error}")
-        connection.execute(
-            "INSERT INTO feature_daily_current (listing_id, session_date, catalog_hash, "
-            "raw_input_hash, action_set_hash, market_reference_revision, cutoff_set_hash, "
-            f'row_hash, updated_at, "{column_factor}") '
-            "VALUES ('L', DATE '2026-08-13', ?, 'r2', 'x', "
-            "'m', 'cx', 'hx', TIMESTAMP '2026-08-15 00:00:00', 3.0)",
-            [column],
-        )
-        connection.execute(
-            "INSERT INTO feature_daily_current (listing_id, session_date, catalog_hash, "
-            "raw_input_hash, action_set_hash, market_reference_revision, cutoff_set_hash, "
-            f"row_hash, updated_at, factor_a, factor_m, \"{column_factor}\") VALUES ('L', "
-            "DATE '2026-08-13', ?, 'r', 'x', 'm', 'cb', 'whole', "
-            "TIMESTAMP '2026-08-12 00:00:00', 9.0, 9.0, 9.0)",
-            [layered],
-        )
-        composed = connection.execute(
-            f'SELECT session_date, factor_a, factor_m, "{column_factor}", input_cutoffs_json, '
-            "row_hash, updated_at, raw_input_hash, source_verification_receipt_hash "
-            "FROM feature_daily_runtime WHERE catalog_hash = ?",
-            [layered],
-        ).fetchall()
-        assert composed == [
-            (
-                date(2026, 8, 13),
-                1.0,
-                2.0,
-                3.0,
-                json.dumps(
-                    {**base_cutoffs, column_factor: "2026-08-12"},
-                    sort_keys=True,
-                    separators=(",", ":"),
-                ),
-                layered_row_hash(layered, ("hb", "hx")),
-                datetime(2026, 8, 15),
-                "r",
-                None,
-            )
-        ]
-        assert connection.execute(
-            "SELECT catalog_hash, count(*) FROM feature_daily_runtime "
-            "WHERE catalog_hash <> ? GROUP BY 1 ORDER BY 1",
-            [layered],
-        ).fetchall() == [(base, 2), (column, 1)]
-        with pytest.raises(FeatureRowCatalogAuthorityError, match="identity_mismatch"):
-            assert_rows_carry_installed_catalog(
-                connection, catalog_hash=layered, parts=(base, column)
-            )
-        connection.execute("DELETE FROM feature_daily_current WHERE catalog_hash = ?", [layered])
-        assert_rows_carry_installed_catalog(connection, catalog_hash=layered, parts=(base, column))
-        if closed_rows:
-            connection.execute("SET threads = 1")
-            connection.execute("SET memory_limit = '96 MiB'")
-            connection.execute(
-                """
-                INSERT INTO feature_daily_current (
-                    listing_id, session_date, catalog_hash, raw_input_hash, action_set_hash,
-                    market_reference_revision, cutoff_set_hash, row_hash, updated_at
-                )
-                SELECT 'closed-' || n, DATE '2025-12-31', catalog_hash, 'r', 'x', 'm',
-                       cutoff_set_hash, 'h', TIMESTAMP '2026-01-01'
-                FROM range(?) AS generated(n)
-                CROSS JOIN (VALUES (?, 'cb'), (?, 'cx')) AS parts(catalog_hash, cutoff_set_hash)
-                """,
-                [closed_rows, base, column],
-            )
-            try:
-                cutoff_rows = connection.sql(
-                    """
-                    SELECT input_cutoffs_json FROM feature_daily_runtime
-                    WHERE catalog_hash = ?
-                      AND session_date BETWEEN DATE '2025-01-01' AND DATE '2025-12-31'
-                    ORDER BY session_date, listing_id
-                    """,
-                    params=[layered],
-                ).to_arrow_table()
-            except duckdb.OutOfMemoryException as error:
-                pytest.fail(f"The reopened-year cutoff projection exceeded its grant. {error}")
-            assert cutoff_rows.num_rows == closed_rows
-            assert cutoff_rows.column(0).unique().to_pylist() == [composed[0][4]]
-    finally:
-        connection.close()
-
-
-def test_current_feature_storage_rejects_duplicate_axis() -> None:
-    connection = duckdb.connect(":memory:")
-    try:
-        with pytest.raises(
-            ValueError,
-            match="current Feature factor axis must be ordered and unique",
-        ):
-            ensure_feature_current_schema(
-                connection,
-                catalog_hash="a" * 64,
-                factor_ids=("factor_a", "factor_a"),
-                activated_at=datetime(2026, 8, 14, tzinfo=UTC),
-            )
-    finally:
-        connection.close()
-
-
 def test_panel_history_eligibility_exposes_warmup_without_dropping_partial_history() -> None:
     factor_ids = ("factor-a", "factor-b")
     availability = pa.table(
@@ -936,7 +506,7 @@ class RecordingReferenceProvider(FixtureProvider):
 
 def test_spy_reference_uses_bounded_overlap_after_full_anchor(tmp_path: Path) -> None:
     manifest = fixture_manifest()
-    market_data = MarketDataRepository(tmp_path / "workspace")
+    market_data = market_on_log(tmp_path / "workspace")
     feature_state = FeatureStateRepository(market_data.database, market_data=market_data)
     PanelStateRepository(market_data.database, market_data=market_data)
     provider = RecordingReferenceProvider()
@@ -1231,8 +801,8 @@ def test_missing_daily_market_observation_keeps_the_other_members_usable(
     # Historical strict callers still refuse the absent row; the new policy
     # commits the verified raw absence rather than silently dropping its stock.
     with pytest.raises(ValueError, match="missing an active as-of feature row"):
-        workspace.panel_state.panel_source_state_hash(**kwargs)
-    partial_hash = workspace.panel_state.panel_source_state_hash(
+        workspace.feature_state.panel_source_state_hash(**kwargs)
+    partial_hash = workspace.feature_state.panel_source_state_hash(
         **kwargs, allow_missing_market_observations=True
     )
     closure, store = capture_panel_closure(workspace.market_data.path, workspace.resolver)
@@ -1253,7 +823,7 @@ def test_missing_daily_market_observation_keeps_the_other_members_usable(
         observed_at=NOW + timedelta(days=1),
     )
     with pytest.raises(ValueError, match="panel_member_row_not_materialized"):
-        workspace.panel_state.panel_source_state_hash(
+        workspace.feature_state.panel_source_state_hash(
             **kwargs, allow_missing_market_observations=True
         )
     audit_one(
@@ -1278,13 +848,13 @@ def test_missing_daily_market_observation_keeps_the_other_members_usable(
         manifest,
         spy=fixture_digest("b"),
         as_of=today,
-        observed_at=NOW + timedelta(days=1),
+        observed_at=NOW + timedelta(days=1, hours=1),
         invalidations=new_session_invalidations(recovered, today),
         refresh_sector=False,
     )
-    complete_hash = workspace.panel_state.panel_source_state_hash(**kwargs)
+    complete_hash = workspace.feature_state.panel_source_state_hash(**kwargs)
     assert complete_hash != partial_hash
-    assert complete_hash == workspace.panel_state.panel_source_state_hash(
+    assert complete_hash == workspace.feature_state.panel_source_state_hash(
         **kwargs, allow_missing_market_observations=True
     )
     assert complete["safe_summary"]["membership"] == partial["safe_summary"]["membership"]
@@ -1340,7 +910,7 @@ def test_missing_daily_market_observation_keeps_the_other_members_usable(
         manifest,
         spy=fixture_digest("b"),
         as_of=today,
-        observed_at=NOW + timedelta(days=1),
+        observed_at=NOW + timedelta(days=1, hours=2),
         invalidations=(
             FeatureInvalidation(
                 "panel_binding_change", source_receipt_hash=quarantine.quarantine_hash
@@ -1571,33 +1141,14 @@ def test_daily_append_reuses_closed_years_and_keeps_provenance_recovery_and_rete
         chunk["chunk_hash"] for chunk in manifest_two["chunks"]
     ]
 
-    # Residue cleanup rooted at the day-two snapshot keeps the reused years'
-    # availability rows, which were stamped by day one's build.
-    def availability_bindings() -> dict[str, int]:
-        connection = duckdb.connect(str(workspace.market_data.path), read_only=True)
-        try:
-            return {
-                str(row[0]): int(row[1])
-                for row in connection.execute(
-                    "SELECT panel_binding_hash, count(*) "
-                    "FROM panel_cross_section_availability GROUP BY 1"
-                ).fetchall()
-            }
-        finally:
-            connection.close()
-
-    before = availability_bindings()
-    assert set(before) == {binding_one, binding_two}
-    receipt = PanelRetentionResidueOwner(
+    # What was measured stays, whichever build did, once a clean-up has looked at the files.
+    catalog = workspace.service.catalog.binding.catalog_hash
+    before = {binding for _factor, binding in written_by(workspace, catalog)}
+    assert before == {binding_one, binding_two}
+    PanelRetentionResidueOwner(
         workspace=workspace.market_data.workspace, resolver=workspace.resolver
-    ).close(
-        protected_panel_snapshot_hashes=(str(manifest_two["snapshot_hash"]),),
-        cutover_acceptance_marker_hash=fixture_digest("cutover acceptance"),
-        completed_at=NOW + timedelta(days=1, hours=1),
-    )
-    assert availability_bindings() == before
-    assert {item.panel_binding_hash for item in receipt.retained_generations} == set(before)
-    assert receipt.retired_generations == ()
+    ).reconcile_physical_availability()
+    assert {binding for _factor, binding in written_by(workspace, catalog)} == before
     # Reachability counts the shared partitions once; day one's own current-year
     # chunk is the only file the day-two root does not reach.
     reachability = panel_reachability(workspace.resolver, root_manifest_uris=[manifest_two_uri])
@@ -1685,35 +1236,22 @@ def test_daily_append_reuses_closed_years_and_keeps_provenance_recovery_and_rete
     [pytest.param(False, id="shipped"), pytest.param(True, id="injected")],
 )
 def test_feature_materialization_failure_keeps_bounded_diagnostics(
-    tmp_path, monkeypatch, injected_registry: bool
+    tmp_path, monkeypatch, panel_machine, injected_registry: bool
 ) -> None:
     """Keep listing-worker diagnostics and preload models for an injected registry."""
     manifest = fixture_manifest()
-    provider = FixtureProvider(tuple(item.symbol for item in manifest.listings))
-    market_data = MarketDataRepository(tmp_path / "workspace")
-    feature_state = FeatureStateRepository(market_data.database, market_data=market_data)
-    panel_state = PanelStateRepository(market_data.database, market_data=market_data)
-    spy_revision = seed_feature_input_fixture(market_data, feature_state, manifest, provider)
-    resolver = ArtifactResolver(tmp_path / "artifacts")
-    gate = WorkspaceMutationGate()
-    ledger, feature_persistence = open_closure(
-        market_data=market_data,
-        panel_state=panel_state,
-        feature_state=feature_state,
-        resolver=resolver,
-        manifest=manifest,
-    )
+    spy_revision = fixture_digest("feature fixture SPY revision")
+    held = panel_workspace(tmp_path, manifest, end=SESSIONS[-1], spy=spy_revision)
     service = FeatureFoundationService(
-        market_data=market_data,
-        feature_state=feature_state,
-        panel_state=panel_state,
+        market_data=held.market_data,
+        feature_state=held.feature_state,
+        panel_state=held.panel_state,
         manifest=manifest,
-        provider=provider,
-        mutation_gate=gate,
-        panel_artifacts=PanelArtifactCompositionOwner(resolver),
-        feature_persistence=feature_persistence,
+        provider=held.provider,
+        mutation_gate=held.gate,
+        panel_artifacts=PanelArtifactCompositionOwner(held.resolver),
         sector_activation=SectorRevisionMapActivationCoordinator(
-            store=feature_state, mutation_gate=gate, ledger=ledger
+            store=held.feature_state, mutation_gate=held.gate
         ),
         session_authority_resolver=fixture_session_authority,
         kernel_registry=(
@@ -1775,7 +1313,7 @@ def test_feature_materialization_failure_keeps_bounded_diagnostics(
         failure, cleanup = recorded(service.build(request, observed_at=NOW, refresh_sector=False))
     assert failure == expected and cleanup.startswith("task_control.child_stop_deadline:")
 
-    # A closure file the ledger could not place on disk within its retry
+    # A file a publication could not place on disk within its retry
     # bound (the typed conflict the shared replace raises) is named as the
     # retryable publication refusal, not as a materialization defect.
     def blocked_publication(_calls):
@@ -1794,19 +1332,20 @@ def test_feature_materialization_failure_keeps_bounded_diagnostics(
 
 
 def test_a_build_writes_the_same_bytes_whatever_its_workers(
-    tmp_path, monkeypatch, panel_machine
+    tmp_path, monkeypatch, own_machine
 ) -> None:
     """The public builds preserve worker parity and read only the changed source on reuse."""
 
-    written: dict[int, tuple[str, ...]] = {}
+    written: dict[int, tuple[object, ...]] = {}
     for workers in (1, 3):
+        own_machine(f"machine-{workers}")
         manifest = fixture_manifest()
         spy_revision = fixture_digest("feature fixture SPY revision")
         workspace = panel_workspace(
             tmp_path / f"workers-{workers}", manifest, end=SESSIONS[-1], spy=spy_revision
         )
         market_data, feature_state = workspace.market_data, workspace.feature_state
-        ledger, provider = workspace.ledger, workspace.provider
+        provider = workspace.provider
         updates: list[WorkProgressUpdate] = []
         service = workspace.service
         service.progress_sink = updates.append
@@ -1821,7 +1360,6 @@ def test_a_build_writes_the_same_bytes_whatever_its_workers(
         )
         reads = {"sets": 0, "fallbacks": 0}
         source_batches: list[set[str]] = []
-        receipt_listings: set[str] = set()
         corrected = manifest.listings[0]
         raw = provider.fetch_daily(
             (corrected.symbol,), start=request.as_of_session, end=request.as_of_session
@@ -1864,24 +1402,14 @@ def test_a_build_writes_the_same_bytes_whatever_its_workers(
             counts["fallbacks"] += kwargs["listing_id"] in scope
             return read(*args, **kwargs)
 
-        def counted_receipts(
-            *,
-            read=feature_state.materialization_source_windows,
-            listings=receipt_listings,
-            **kwargs,
-        ):
-            listings.add(kwargs["listing_id"])
-            return read(**kwargs)
-
         monkeypatch.setattr(feature_state, "feature_source_inputs_by_listing", counted_set)
         monkeypatch.setattr(feature_state, "feature_source_inputs", counted_single)
-        monkeypatch.setattr(feature_state, "materialization_source_windows", counted_receipts)
         # The 15 candidates fit the source check, but this fixture has more than two years
         # of history. The Feature owner must start the held workers before materialization.
         warmed = []
         stopped = []
         stop_workers = feature_service.stop_task_workers
-        seal_years = feature_state.seal_closed_feature_years
+        settle = FeatureValueStore.settle
         lease = ResourceLease(uuid4(), ResourceAmounts(cpu=4, workers=3))
         with market_data.database.hold(), market_data.writing():
             record_bar(raw["volume"], "before-first-pass")
@@ -1896,13 +1424,13 @@ def test_a_build_writes_the_same_bytes_whatever_its_workers(
                     start()
                     warmed.append(True)
 
-                def stop_before_seal(stop=stop_workers, stopped=stopped):
+                def stop_before_settling(stop=stop_workers, stopped=stopped):
                     stop()
                     stopped.append(True)
 
-                def seal_after_join(*args, seal=seal_years, stopped=stopped, **kwargs):
+                def settle_after_join(values, parts, settle=settle, stopped=stopped):
                     assert stopped == [True]
-                    return seal(*args, **kwargs)
+                    settle(values, parts)
 
                 patch.setattr(feature_service, "warm_task_workers", start_fallback, raising=False)
                 if workers > 1:
@@ -1930,8 +1458,8 @@ def test_a_build_writes_the_same_bytes_whatever_its_workers(
                         return make(calls, arguments, shared=shared)
 
                     patch.setattr(ChildCalls, "make", count_start)
-                patch.setattr(feature_service, "stop_task_workers", stop_before_seal)
-                patch.setattr(feature_state, "seal_closed_feature_years", seal_after_join)
+                patch.setattr(feature_service, "stop_task_workers", stop_before_settling)
+                patch.setattr(FeatureValueStore, "settle", settle_after_join)
                 first = service.build(request, observed_at=NOW, compose_panel=False)
                 assert first.status is FeatureBuildStatus.DEFERRED, first
                 assert first.failure_code == "feature.sector_reference_required"
@@ -1950,26 +1478,9 @@ def test_a_build_writes_the_same_bytes_whatever_its_workers(
                 and update.status == "SUCCEEDED"
             )
             assert finished.counters["workers"] == workers
-            head = ledger.current_head(service.catalog.binding.catalog_hash)
-            assert head is not None
-            with market_data.database.read_transaction() as connection:
-                tables = tuple(
-                    json.dumps(
-                        connection.execute(f"SELECT * FROM {table} ORDER BY ALL").fetchall(),
-                        default=str,
-                    )
-                    for table in (
-                        "feature_daily_current",
-                        "feature_input_cutoff_set",
-                        "feature_materialization_receipt",
-                        "feature_daily_revision",
-                        "feature_ineligibility_run",
-                    )
-                )
-            written[workers] = (head.head_hash, head.feature_row_hash_digest, *tables)
+            written[workers] = lake_rows(workspace, manifest)
             if workers == 1:
                 source_batches.clear()
-                receipt_listings.clear()
                 record_bar(raw["volume"] * 2, "corrected")
 
                 def stop_after_base(update):
@@ -1983,7 +1494,6 @@ def test_a_build_writes_the_same_bytes_whatever_its_workers(
                 with pytest.raises(HostStopping, match="corrected Feature sources read"):
                     service.build(request, observed_at=NOW + timedelta(minutes=1))
                 assert source_batches == [{corrected.listing_id}]
-                assert receipt_listings == {corrected.listing_id}
 
     assert written[1] == written[3]
 
@@ -2023,7 +1533,7 @@ _EVERY_LISTING = [{f"listing-{index:02d}" for index in range(15)}]
     ],
 )
 def test_a_carried_second_pass_writes_what_a_cold_pass_writes(
-    tmp_path, monkeypatch, panel_machine, change, read_again
+    tmp_path, monkeypatch, own_machine, change, read_again
 ) -> None:
     """A carried second pass reads again only what a change moved and writes a cold pass's rows."""
     from alphalattice.foundation.market_data_ops.storage.duckdb import record_scope
@@ -2032,6 +1542,7 @@ def test_a_carried_second_pass_writes_what_a_cold_pass_writes(
     written: dict[bool, tuple[object, ...]] = {}
     read: dict[bool, list[set[str]]] = {True: [], False: []}
     for carried in (True, False):
+        own_machine(f"machine-{carried}")
         candidate = fixture_manifest()
         second = _second_manifest(candidate, change)
         workspace = panel_workspace(
@@ -2079,19 +1590,7 @@ def test_a_carried_second_pass_writes_what_a_cold_pass_writes(
         # Both passes materialize their base rows, stopping only at the Sector reference after.
         assert outcome.status is FeatureBuildStatus.DEFERRED, outcome
         assert outcome.failure_code == "feature.sector_reference_required", outcome
-        with market_data.database.read_transaction() as connection:
-            written[carried] = tuple(
-                json.dumps(
-                    connection.execute(f"SELECT * FROM {table} ORDER BY ALL").fetchall(),
-                    default=str,
-                )
-                for table in (
-                    "feature_daily_current",
-                    "feature_input_cutoff_set",
-                    "feature_materialization_receipt",
-                    "feature_daily_revision",
-                )
-            )
+        written[carried] = lake_rows(workspace, second)
     assert read[True] == read_again
     assert read[False] == [
         {item.listing_id for item in _second_manifest(fixture_manifest(), change).listings}
@@ -2132,13 +1631,7 @@ def test_a_panel_is_the_same_whatever_its_workers(tmp_path, panel_machine) -> No
         semantic_chunks = [
             {key: value for key, value in item.items() if key != "storage"} for item in chunks
         ]
-        connection = duckdb.connect(str(workspace.market_data.path), read_only=True)
-        try:
-            availability = connection.execute(
-                "SELECT * FROM panel_cross_section_availability ORDER BY ALL"
-            ).fetchall()
-        finally:
-            connection.close()
+        availability = availability_rows(workspace, published).to_pylist()
         written[workers] = (
             outcome.receipt_hash,
             published["panel_content_hash"],
@@ -2195,22 +1688,6 @@ def test_panel_fails_closed_below_coverage_and_small_sector(
         assert "active_sector_sample_below_5" in panel.admission.structural_failure_reasons
 
 
-def test_sector_token_budget_defers_without_sleep(tmp_path) -> None:
-    manifest = fixture_manifest()
-    market_data = MarketDataRepository(tmp_path / "workspace")
-    feature_state = FeatureStateRepository(market_data.database, market_data=market_data)
-    PanelStateRepository(market_data.database, market_data=market_data)
-    market_data.bootstrap(manifest)
-    # 20 available at first use, then no token exists at the same controlled timestamp.
-    for _ in range(20):
-        assert feature_state.consume_workspace_tokens(bucket_id="fixture", requested=1, now=NOW)[0]
-    granted, retry_after = feature_state.consume_workspace_tokens(
-        bucket_id="fixture", requested=1, now=NOW
-    )
-    assert not granted
-    assert retry_after == NOW + pd.Timedelta(seconds=2).to_pytimedelta()
-
-
 def test_panel_fails_closed_at_97_point_5_percent_coverage() -> None:
     catalog = FeatureCatalog.load()
     active = tuple(f"l{index:03d}" for index in range(200))
@@ -2241,10 +1718,6 @@ def test_a_stale_panel_is_judged_by_feature_alone_and_its_projection_follows(
 ) -> None:
     """A stale panel is judged by feature alone and its projection follows."""
 
-    from alphalattice.foundation.feature_engine.publication.snapshots import (
-        reconcile_feature_panel_lifecycles,
-    )
-
     manifest = fixture_manifest()
     as_of = SESSIONS[-1]
     workspace = panel_workspace(tmp_path / "stale", manifest, end=as_of, spy=fixture_digest("a"))
@@ -2269,144 +1742,18 @@ def test_a_stale_panel_is_judged_by_feature_alone_and_its_projection_follows(
         return rows[snapshot], (projected["lifecycle"], projected["reason"])
 
     # The binding moved and no snapshot of the new one was published.
-    connection = workspace.market_data._connect()
-    try:
-        connection.execute("DELETE FROM active_feature_panel_binding")
-    finally:
-        connection.close()
+    panels = workspace.panel_state._panels
+    market = manifest.profile.market_profile_id
+    used = panels.in_use(market)
+    assert used is not None
+    moved = {k: v for k, v in used.items() if k not in {"market_profile", "activated_us"}}
+    with panels.telling() as telling:
+        telling.activate(market, moved | {"panel_binding_hash": fixture_digest("moved")}, NOW)
     workspace.market_data.bootstrap(manifest)
     assert lifecycle() == (("ACTIVE", None), ("ACTIVE", None))
 
-    reconcile_feature_panel_lifecycles(
-        panel_state=workspace.panel_state,
-        resolver=workspace.resolver,
-        mutation_gate=workspace.gate,
-        observed_at=NOW,
-    )
+    workspace.panel_state.supersede_unbound_feature_panel_snapshots(observed_at=NOW)
     assert lifecycle() == (("SUPERSEDED", "not_current_active_panel"),) * 2
-
-
-def test_an_activation_holds_the_base_and_retires_rows_outside_its_layer(
-    tmp_path, panel_machine
-) -> None:
-    """Control: Activation holds base and retires rows outside its layer."""
-
-    from alphalattice.foundation.feature_engine.contracts import FeatureInvalidation
-    from alphalattice.foundation.feature_engine.inputs.closure_source import (
-        FeatureClosureSourceRepository,
-    )
-    from alphalattice.foundation.feature_engine.panels.feature_closure_coordinator import (
-        FeatureLayerClosures,
-    )
-    from alphalattice.foundation.feature_engine.panels.logical_identity import (
-        PanelLogicalArtifactStore,
-        PanelLogicalIdentityPublisher,
-    )
-    from alphalattice.foundation.feature_engine.panels.recovery_binding import (
-        PanelRecoveryBindingPublisher,
-    )
-    from alphalattice.foundation.feature_engine.publication.snapshots import (
-        FeaturePanelSnapshotPublisher,
-    )
-    from alphalattice.foundation.feature_engine.runtime.closure_genesis import (
-        FeatureClosureGenesisService,
-    )
-
-    manifest = fixture_manifest(listing_count=5)
-    as_of = SESSIONS[300]
-    held = panel_workspace(tmp_path / "held", manifest, end=as_of, spy=fixture_digest("a"))
-    build_and_publish(
-        held, manifest, spy=fixture_digest("a"), as_of=as_of, observed_at=NOW, refresh_sector=True
-    )
-    shipped = FeatureCatalog.load()
-    connection = duckdb.connect(str(held.market_data.path))
-    try:
-        held_rows = dict(
-            connection.execute(
-                "SELECT listing_id || session_date, row_hash FROM feature_daily_current"
-            ).fetchall()
-        )
-        connection.execute(
-            "INSERT INTO feature_daily_current SELECT * REPLACE ('dropped-listing' AS "
-            "listing_id, ? AS catalog_hash) FROM feature_daily_current WHERE listing_id = ?",
-            ["e" * 64, manifest.listings[0].listing_id],
-        )
-    finally:
-        connection.close()
-    extended, layer, column, _spec = extended_formula_layer(shipped)
-    source = FeatureClosureSourceRepository(held.market_data.database.path)
-    FeatureClosureGenesisService(
-        panel_state=held.panel_state, source=source, ledger=held.ledger
-    ).open_genesis(manifest=manifest, catalog=column)
-    feature_state = FeatureStateRepository(
-        held.market_data.database, market_data=held.market_data, installed_catalog=extended
-    )
-    service = FeatureFoundationService(
-        market_data=held.market_data,
-        feature_state=feature_state,
-        panel_state=held.panel_state,
-        manifest=manifest,
-        provider=held.provider,
-        mutation_gate=held.gate,
-        panel_artifacts=PanelArtifactCompositionOwner(held.resolver),
-        feature_persistence=FeatureLayerClosures(
-            store=feature_state, source=source, ledger=held.ledger, layer=layer
-        ),
-        sector_activation=SectorRevisionMapActivationCoordinator(
-            store=feature_state, mutation_gate=held.gate, ledger=held.ledger
-        ),
-        session_authority_resolver=fixture_session_authority,
-        installed_catalog=extended,
-    )
-    publisher = FeaturePanelSnapshotPublisher(
-        feature_state=feature_state,
-        panel_state=held.panel_state,
-        resolver=held.resolver,
-        mutation_gate=held.gate,
-        recovery_binding=PanelRecoveryBindingPublisher(ledger=held.ledger, resolver=held.resolver),
-        logical_identity=PanelLogicalIdentityPublisher(
-            resolver=held.resolver,
-            store=PanelLogicalArtifactStore(PanelClosureArtifactStore(held.resolver)),
-        ),
-        catalog=extended,
-    )
-    _outcome, published = build_and_publish(
-        replace(held, feature_state=feature_state, service=service, publisher=publisher),
-        manifest,
-        spy=fixture_digest("a"),
-        as_of=as_of,
-        observed_at=NOW + timedelta(hours=1),
-        invalidations=(
-            FeatureInvalidation("catalog_binding_change", earliest_session=SESSIONS[0]),
-        ),
-        refresh_sector=False,
-    )
-    assert published["safe_summary"]["lineage"]["catalog_hash"] == extended.binding.catalog_hash
-    connection = duckdb.connect(str(held.market_data.path), read_only=True)
-    try:
-        assert (
-            dict(
-                connection.execute(
-                    "SELECT listing_id || session_date, row_hash FROM feature_daily_current "
-                    "WHERE catalog_hash = ?",
-                    [shipped.binding.catalog_hash],
-                ).fetchall()
-            )
-            == held_rows
-        )
-        assert dict(
-            connection.execute(
-                "SELECT catalog_hash, count(*) FROM feature_daily_current GROUP BY 1"
-            ).fetchall()
-        ) == {
-            shipped.binding.catalog_hash: len(held_rows),
-            column.binding.catalog_hash: len(held_rows),
-        }
-        assert not connection.execute(
-            "SELECT count(*) FROM feature_daily_current WHERE listing_id = 'dropped-listing'"
-        ).fetchone()[0]
-    finally:
-        connection.close()
 
 
 def _span(chunk: dict[str, object]) -> tuple[int, int]:

@@ -16,6 +16,7 @@ import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
+from .paths import path_spelling, resolved_path
 from .port import FilesPort
 
 __all__ = [
@@ -24,13 +25,16 @@ __all__ = [
     "FilesPort",
     "ReplaceBlocked",
     "fsync_directory",
+    "path_spelling",
     "pause",
     "publish_new",
     "read_replaced",
     "rename_folder",
     "replace_durably",
     "replace_with_retry",
+    "resolved_path",
     "retry_held",
+    "unlink_with_retry",
 ]
 
 QUICK_REPLACE_DELAYS: tuple[float, ...] = (0.01, 0.025, 0.05, 0.1)
@@ -130,6 +134,26 @@ def replace_with_retry(
         os.replace(source, target)
 
     retry_held(replace, Path(target), delays=delays, settled=settled)
+
+
+def unlink_with_retry(path: Path, *, missing_ok: bool = False) -> None:
+    """Unlink a file, waiting only for a Windows sharing violation.
+
+    An exhausted wait raises the operating system's last refusal. The caller
+    decides whether a missing file is acceptable.
+    """
+    if os.name != "nt":
+        path.unlink(missing_ok=missing_ok)
+        return
+    try:
+        retry_held(
+            lambda: path.unlink(missing_ok=missing_ok),
+            path,
+            delays=DURABLE_REPLACE_DELAYS,
+            held=lambda error: getattr(error, "winerror", None) == 32,
+        )
+    except ReplaceBlocked as blocked:
+        raise (blocked.__cause__ or blocked) from None
 
 
 def read_replaced(path: Path) -> str:

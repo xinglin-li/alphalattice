@@ -384,7 +384,7 @@ class ResearchFeatureBuildApplication:
             require_no_pending_cleanup(self.session.workspace)
             registry = self.session.task_control_registry
             for t in registry.tasks():
-                if admission_waits_for(t):
+                if admission_waits_for(registry, t):
                     raise ValueError(
                         f"feature_research.finish_or_recover_existing_task:{t.task_id}"
                     )

@@ -6,7 +6,11 @@ from typing import Any
 
 import pytest
 
-from alphalattice.interface.local_application import cli_contract, strategy_set_report
+from alphalattice.interface.local_application import (
+    cli_contract,
+    request_offers,
+    strategy_set_report,
+)
 from alphalattice.interface.local_application.message_catalog import filled
 
 TEST_SOURCE = "src/alphalattice/interface/local_application/strategy_set_report.py"
@@ -52,6 +56,17 @@ def test_a_set_not_all_judged_says_how_far_it_is(
 
 
 @pytest.mark.proves("local_application.a_sets_words_say_what_came_of_it")
+def test_a_bar_set_again_at_the_end_is_said_with_both_counts() -> None:
+    """The set's own, whatever bar a version of an earlier set stands under."""
+    rows = [row("10", files_counted=1, files_counted_first=2), row("20", files_counted_first=12)]
+    ended, sealed = {"ran": 2, "of": 3}, {"first": 12, "files": 9}
+    of = [*rows, row("30", "never_ran")]
+    said = strategy_set_report.came_to(of, rows, [], None, ended, sealed)
+    assert said[1:] == [words("ended", **ended), words("sealed_again", **sealed)]
+    assert len(strategy_set_report.came_to(of, rows, [], None, ended)) == 2, "its bar stayed"
+
+
+@pytest.mark.proves("local_application.a_sets_words_say_what_came_of_it")
 def test_the_notes_name_the_rows_that_cannot_be_read_alike() -> None:
     """Prices are compared among versions judged on the same days alone."""
     first, second = ({"prices": {"content": content}} for content in "xy")
@@ -94,7 +109,8 @@ def test_a_set_is_offered_as_the_command_that_names_it() -> None:
     asked = {"operation": "STRATEGY_JUDGE", "strategy_file": "calm"}
     asked |= {"strategy_vary": ["names=10,20", "days=weekly"]}
     told = cli_contract.command(asked, prefix=("alphalattice",), quoting="posix")
-    assert told == "alphalattice strategy judge calm --vary names=10,20 --vary days=weekly"
+    line = ["alphalattice", "strategy", "judge", "calm", "--vary", "names=10,20"]
+    assert request_offers.split(told, "posix") == [*line, "--vary", "days=weekly"]
 
 
 @pytest.mark.proves("local_application.a_sets_words_say_what_came_of_it")

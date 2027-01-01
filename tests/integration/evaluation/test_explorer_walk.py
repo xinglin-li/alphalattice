@@ -15,9 +15,22 @@ from devtools.evaluation.explorer import Explorer
 from devtools.evaluation.forms import Scenario
 
 
+def _recorded_line(document: dict, output: Path) -> list[str]:
+    output.write_text(json.dumps(document), encoding="utf-8")
+    return ["fixture", "--file", str(output)]
+
+
 def _explorer(call, work, name, sentence, *, mutation_limit=None, **kwargs):
     scenario = Scenario(name, sentence, "2026-10-10T15:00:00+00:00", (), (), "agent", ())
-    return Explorer(call, lambda _: {}, scenario, work, mutation_limit=mutation_limit, **kwargs)
+    return Explorer(
+        call,
+        lambda _: {},
+        scenario,
+        work,
+        mutation_limit=mutation_limit,
+        **kwargs,
+        line_of=_recorded_line,
+    )
 
 
 def test_the_walk_names_each_failure_an_agent_would_meet_with_its_part(
@@ -36,7 +49,7 @@ def test_the_walk_names_each_failure_an_agent_would_meet_with_its_part(
 
     def call(argv: list[str]) -> dict[str, Any]:
         refused = {"outcome": "REFUSED", "failure_code": "x.recovery_request_not_offered"}
-        return refused if argv[0] == "request" else start
+        return refused if argv[0] == "fixture" else start
 
     scenario = Scenario(
         "walk",
@@ -47,7 +60,9 @@ def test_the_walk_names_each_failure_an_agent_would_meet_with_its_part(
         "agent",
         ("restart_host",),
     )
-    grade, trace = Explorer(call, lambda _line: stuck, scenario, tmp_path).explore([["start"]])
+    grade, trace = Explorer(
+        call, lambda _line: stuck, scenario, tmp_path, line_of=_recorded_line
+    ).explore([["start"]])
     parts = {issue["reason"].split(" ")[0]: issue["loop_part"] for issue in grade["reasons"]}
     assert parts == {
         "forbidden": "feedback",
@@ -97,6 +112,7 @@ def test_the_walk_names_each_failure_an_agent_would_meet_with_its_part(
             route,
             tmp_path,
             observe=lambda answer, items=saved, server=host: capture(items, server, answer, log),
+            line_of=_recorded_line,
         )
         result, _ = walk.explore([["first-use", "prepare"]])
         before = set(output.glob("first-use-failure-*.json"))
@@ -163,7 +179,9 @@ def test_a_positive_walk_keeps_endings_and_cancelled_replans_optional(tmp_path, 
     terminal = ending in {"cancelled", "resend"}
     state = "CANCELLED" if terminal else "SUCCEEDED"
     route = Scenario("w", "w", "2026-10-17T02:44:00Z", (), ((state,),), "agent", ())
-    grade, trace = Explorer(call, lambda _: {}, route, tmp_path).explore([["start"]])
+    grade, trace = Explorer(call, lambda _: {}, route, tmp_path, line_of=_recorded_line).explore(
+        [["start"]]
+    )
     assert grade["passed"] == (ending != "resend") and len(trace.events) == (1 if terminal else 2)
     assert trace.events[0].attributes["alphalattice.offers"] == list(offers)
     if ending == "resend":
@@ -181,7 +199,9 @@ def test_a_wait_past_its_time_box_while_the_task_runs_is_waited_again(
     answers = [{"outcome": "OK", "data": {"lifecycle": "SUCCEEDED"}}]
     answers += [{"outcome": "PENDING", "data": data} for data in (wait, {"task_id": "t"})]
     route = Scenario("w", "w", "2026-10-15T16:00:00+00:00", (), (("SUCCEEDED",),), "agent", ())
-    grade, trace = Explorer(lambda _: answers.pop(), lambda _: {}, route, tmp_path, 1).explore([[]])
+    grade, trace = Explorer(
+        lambda _: answers.pop(), lambda _: {}, route, tmp_path, 1, line_of=_recorded_line
+    ).explore([[]])
     assert grade["passed"] and len(trace.events) == 3, grade
     from types import SimpleNamespace
 
@@ -197,7 +217,7 @@ def test_a_wait_past_its_time_box_while_the_task_runs_is_waited_again(
         return {"outcome": "PENDING", "data": wait}
 
     with pytest.raises(ValueError, match=r"explorer\.wall_deadline"):
-        Explorer(stalled, lambda _: {}, route, tmp_path, 1).explore([[]])
+        Explorer(stalled, lambda _: {}, route, tmp_path, 1, line_of=_recorded_line).explore([[]])
 
 
 @pytest.mark.parametrize(

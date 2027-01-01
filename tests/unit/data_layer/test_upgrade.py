@@ -6,14 +6,22 @@ from unittest.mock import Mock
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.foundation.data_layer.upgrade import Family, UpgradeRunner
+from alphalattice.foundation.data_layer.upgrade import Family, UpgradeRunner, rests_on
 
 TEST_SOURCE = "src/alphalattice/foundation/data_layer/upgrade.py"
 
 
 @pytest.mark.proves("data_layer.upgrade_stops_before_unverified_readers")
 @pytest.mark.parametrize(
-    "case", ["complete", "failed-verify", "missing-backup", "unknown-backup", "unrecorded-backup"]
+    "case",
+    [
+        "complete",
+        "failed-verify",
+        "missing-backup",
+        "unknown-backup",
+        "unrecorded-backup",
+        "named-backup",
+    ],
 )
 def test_upgrade_completes_only_an_equal_family_after_backup_verification(case):
     """Unknown backups do no work; unequal values stop on old, and done steps do not repeat."""
@@ -35,6 +43,10 @@ def test_upgrade_completes_only_an_equal_family_after_backup_verification(case):
     def backup(root, workspaces, recorded):
         if case == "unknown-backup":
             raise OSError("backup unreadable")
+        if case == "named-backup":
+            raise DataError(
+                "The backup log does not verify its chain.", code="data_layer.backup_chain_broken"
+            )
         return {"fixture": "verified backup"} if case != "missing-backup" else {}
 
     runner = UpgradeRunner(
@@ -43,6 +55,7 @@ def test_upgrade_completes_only_an_equal_family_after_backup_verification(case):
         (Path("workspace"),),
         (Family("fixture", step, lambda _: old == new),),
         backup,
+        acknowledged="accepted-plan" if case == "named-backup" else None,
     )
     if case == "complete":
         assert runner.run() is True
@@ -56,9 +69,15 @@ def test_upgrade_completes_only_an_equal_family_after_backup_verification(case):
             {"kind": "completed"},
         ]
     else:
-        with pytest.raises(DataError, match=r"fixture|pre-upgrade backup") as stopped:
+        with pytest.raises(DataError, match=r"fixture|pre-upgrade backup|backup log") as stopped:
             runner.run()
-        assert stopped.value.failure.code == "upgrade.refused"
+        if case == "named-backup":
+            assert stopped.value.failure.code == "data_layer.backup_chain_broken"
+            assert runner.ended_code == stopped.value.failure.code
+            assert runner.ended == stopped.value.failure.message
+            assert [event["kind"] for event in events] == ["accepted", "ended"]
+        else:
+            assert stopped.value.failure.code == "upgrade.refused"
         assert steps == (["fixture"] if case == "failed-verify" else [])
         assert not any(event["kind"] == "family_done" for event in events)
     assert old == [1, 2, 3]
@@ -83,3 +102,18 @@ def test_a_family_declares_its_old_data_by_its_holds_predicate_alone(tmp_path):
     assert family.holds is holds
     assert family.deferred is None
     assert Family("y", step, verify).holds(tmp_path) is False
+
+
+@pytest.mark.proves("data_layer.upgrade_stops_before_unverified_readers")
+def test_a_resumed_upgrade_compares_which_backups_it_rests_on_and_not_how_it_went():
+    """What is not named as compared is told alone: another generation or head is another backup."""
+    row = {"workspace": "w", "workspace_id": "i", "root": "r", "generation": "g"}
+    verified = {"machine": {"generation": "m", "head": {"seq": 1}}, "workspaces": [row]}
+    told = {**verified, "workspaces": [row | {"kept_for_good": False}], "seconds": 3}
+    assert rests_on(told) == rests_on(verified) == verified
+    for field in row:
+        assert rests_on({**verified, "workspaces": [row | {field: "x"}]}) != verified
+    for field in verified["machine"]:
+        machine = {**verified, "machine": verified["machine"] | {field: "x"}}
+        assert rests_on(machine) != verified
+    assert rests_on({**verified, "workspaces": []}) != verified

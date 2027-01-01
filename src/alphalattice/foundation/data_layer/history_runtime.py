@@ -33,9 +33,9 @@ import os
 import secrets
 import sqlite3
 import threading
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from contextlib import ExitStack, contextmanager, nullcontext
-from datetime import UTC, datetime, timedelta
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
+from contextlib import ExitStack, closing, contextmanager, nullcontext
+from datetime import UTC, date, datetime, timedelta
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
@@ -53,10 +53,12 @@ import alphalattice.foundation.data_layer.taken as taken
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts import telemetry_names as telemetry
 from alphalattice.capabilities.domain_contracts.environment import offline
+from alphalattice.foundation.data_layer import factor_view, operation_folder
 from alphalattice.foundation.data_layer.admit import secrets_in
-from alphalattice.foundation.data_layer.asking import STATEMENTS_IDLE, StatementReader
+from alphalattice.foundation.data_layer.asking import STATEMENTS_IDLE, WAIT_SECONDS, StatementReader
 from alphalattice.foundation.data_layer.breakdown import goal_trace as traced_goal
 from alphalattice.foundation.data_layer.breakdown import whole_calls
+from alphalattice.foundation.data_layer.factor_view import Factors
 from alphalattice.foundation.data_layer.log import (
     HostLog,
     _committed_guard,
@@ -93,6 +95,7 @@ from alphalattice.kernel.config import Change, process_override
 from alphalattice.kernel.config import current as process_config
 from alphalattice.kernel.egress import direct_session
 from alphalattice.kernel.execution import Timers, execution_port, interruptible
+from alphalattice.kernel.files import resolved_path
 from alphalattice.kernel.identity import FileDigestTrust, seal_bytes
 
 if TYPE_CHECKING:
@@ -255,8 +258,9 @@ def held(root: Path | None = None) -> HostLog:
             if error.failure.code != "data_layer.host_running":
                 raise
             raise DataError(
-                f"another AlphaLattice Host holds the data root {where}; close it, or start this "
-                f"one with {DATA_ROOT_ENV} set to a folder of its own",
+                "Send the same request once more: where the AlphaLattice Host that holds the data "
+                f"root {where} serves this project, it answers. Where it serves another, set "
+                f"{DATA_ROOT_ENV} to a folder of this project's own",
                 code="data_layer.host_running",
             ) from error
         except (sqlite3.Error, OSError) as error:
@@ -303,7 +307,7 @@ def host_duckdb(root: Path) -> Any | None:
     """The loaded DuckDB instance held by this root's open Host history."""
     with _lock:
         active = _open.get("root")
-        if active is not None and active.resolve() == root.resolve():
+        if active is not None and resolved_path(active) == resolved_path(root):
             return _open.get("duckdb")
         return None
 
@@ -343,6 +347,7 @@ def store() -> StorePort | None:
             _open["store"] = port
     # The collector takes the backup's lock first, so run it outside the log guard.
     port.started["unheld"] = port.collect_unheld()
+    port.started["operations"] = operation_folder.sweep(root, port.log.read)
     return port
 
 
@@ -370,14 +375,13 @@ def catalog_session(
 ) -> Iterator[Any | None]:
     """A catalog cursor with its requested Panel attachment or result receipt frontier."""
     where = catalog_root() if root is None else root.resolve()
-    cursor, identity, frontier = _held_cursor(where)
-    if cursor is None:
-        if verify_attachment or with_receipt_frontier:
-            yield None, None
-        else:
-            yield None
-        return
-    try:
+    with _held_cursor(where) as (cursor, identity, frontier):
+        if cursor is None:
+            if verify_attachment or with_receipt_frontier:
+                yield None, None
+            else:
+                yield None
+            return
         if verify_attachment:
             require_catalog_attachment(where, identity)
         with interruptible(cursor.interrupt):
@@ -389,19 +393,31 @@ def catalog_session(
                 yield cursor
         if verify_attachment:
             require_catalog_attachment(where, identity)
-    finally:
-        cursor.close()
+
+
+def release_catalog_surfaces() -> None:
+    """Let go of the catalogs this process reads outside a Host, once a command is answered: it
+    may be an app's tool server, which would keep the root's files open. One that another command
+    of the process is reading on closes with that read."""
+    with _catalog_lock:
+        surfaces = [*_catalog_surfaces.values()]
+        _catalog_surfaces.clear()
+    for surface in surfaces:
+        surface.retire()
 
 
 def _catalog_surface(root: Path) -> CatalogReader | None:
-    """The process's one current catalog outside a Host, opened under the catalog lock."""
+    """The process's one current catalog outside a Host, opened under the catalog lock, its views
+    bound to the tables that stand now."""
     surface = _catalog_surfaces.get(root)
+    if surface is not None and surface.outgrown():
+        surface.rebind(root)
     if surface is None and (root / "machine" / "catalog.sqlite").is_file():
         identity = FileDigestTrust.identity(root / "machine" / "catalog.sqlite")
         connection = reading_session(root, log=False, owner_lifetime=True)
         if connection is not None:
             for previous in _catalog_surfaces.values():
-                previous.close()
+                previous.retire()
             _catalog_surfaces.clear()
             surface = _catalog_surfaces[root] = CatalogReader(connection, catalog_identity=identity)
     return surface
@@ -413,26 +429,45 @@ def _catalog_held(root: Path) -> Iterator[CatalogReader | None]:
     the log, and a reader of the log may ask for the catalog, so the log reader's lock is first."""
     with _catalog_lock:
         surface = _catalog_surfaces.get(root)
-        if surface is not None:
+        if surface is not None and not surface.outgrown():
             yield surface
             return
     with _committed_guard, _catalog_lock:
         yield _catalog_surface(root)
 
 
+@contextmanager
+def _catalog_borrowed(root: Path) -> Iterator[CatalogReader | None]:
+    """That catalog for one read, which it stays open for whatever else of the process ends."""
+    with _catalog_held(root) as surface:
+        lent = None if surface is None else surface.lend()
+    if lent is None:
+        yield None
+        return
+    try:
+        yield lent
+    finally:
+        lent.give_back()
+
+
+@contextmanager
 def _held_cursor(
     where: Path,
-) -> tuple[Any | None, tuple[object, ...] | None, ResultReceiptFrontier | None]:
+) -> Iterator[tuple[Any | None, tuple[object, ...] | None, ResultReceiptFrontier | None]]:
     """A cursor on the catalog this process holds at `where`: the Host's lake, else this process's
     catalog surface, opened here when none is. With it, the catalog file's identity, taken once
     at the holding's opening, and its result receipts' frontier."""
     port = store() if where == catalog_root() else None
     if port is not None:
-        return storage.cursor(port.lake), port.catalog_identity, port.receipt_frontier
-    with _catalog_held(where) as surface:
+        with closing(storage.cursor(port.lake)) as cursor:
+            yield cursor, port.catalog_identity, port.receipt_frontier
+        return
+    with _catalog_borrowed(where) as surface:
         if surface is None:
-            return None, None, None
-        return surface.cursor(), surface.catalog_identity, surface.receipt_frontier
+            yield None, None, None
+            return
+        with closing(surface.cursor()) as cursor:
+            yield cursor, surface.catalog_identity, surface.receipt_frontier
 
 
 @contextmanager
@@ -441,42 +476,43 @@ def held_catalog(root: Path) -> Iterator[tuple[Any, tuple[object, ...] | None] |
     the catalog file's identity, taken once at the holding's opening; None when there is none.
     A proof that binds the catalog reads its identity and its metadata on this one holding, never
     beside it on a second SQLite library."""
-    cursor, identity, _ = _held_cursor(root.resolve())
-    if cursor is None:
-        yield None
-        return
-    try:
+    with _held_cursor(root.resolve()) as (cursor, identity, _):
+        if cursor is None:
+            yield None
+            return
         with interruptible(cursor.interrupt):
             yield cursor, identity
-    finally:
-        cursor.close()
 
 
-def _catalog_reader(root: Path | None) -> CatalogReader | None:
+@contextmanager
+def _catalog_reader(root: Path | None) -> Iterator[CatalogReader | None]:
+    """The Host's own reader where it holds that root, else this process's catalog, borrowed."""
     with _catalog_lock:
         host_root = _open.get("root") if recording() else None
         where = (root or host_root or data_root()).resolve()
-        if host_root is not None and host_root.resolve() == where:
-            surface = _open.get("catalog_reader")
-            if surface is None and (port := _open.get("store")) is not None:
-                # A catalog made on the first write was absent when the Host opened.
-                surface = _open["catalog_reader"] = CatalogReader(
-                    storage.cursor(port.lake, owner_lifetime=True)
-                )
-            return surface
-    with _catalog_held(where) as surface:
-        return surface
+        hosts = host_root is not None and host_root.resolve() == where
+        surface = _open.get("catalog_reader") if hosts else None
+        if hosts and surface is None and (port := _open.get("store")) is not None:
+            # A catalog made on the first write was absent when the Host opened.
+            surface = _open["catalog_reader"] = CatalogReader(
+                storage.cursor(port.lake, owner_lifetime=True)
+            )
+    if hosts:
+        yield surface
+        return
+    with _catalog_borrowed(where) as borrowed:
+        yield borrowed
 
 
 @contextmanager
 def stream_catalog(query: str, parameters: Sequence[Any], *, root: Path) -> Iterator[Any | None]:
     """Stream a shaped query without opening the Data writer."""
-    surface = _catalog_reader(root)
-    if surface is None:
-        yield None
-        return
-    with surface.stream(query, parameters) as result:
-        yield result
+    with _catalog_reader(root) as surface:
+        if surface is None:
+            yield None
+            return
+        with surface.stream(query, parameters) as result:
+            yield result
 
 
 @contextmanager
@@ -484,22 +520,17 @@ def catalog_projection(
     stage: str, query: str, parameters: Sequence[Any], *, root: Path | None = None
 ) -> Iterator[Any | None]:
     """Read one shaped result on the held catalog. Materialize it inside this context."""
-    surface = _catalog_reader(root)
-    if surface is None:
-        yield None
-    else:
+    with _catalog_reader(root) as surface:
+        if surface is None:
+            yield None
+            return
         with surface.projection(stage, query, parameters) as result:
             yield result
 
 
 def workspace_folder_key(workspace: Path) -> str:
     """Use the ordinary workspace spelling for log identity, including Windows extended paths."""
-    folder = str(workspace.resolve())
-    if folder.startswith("\\\\?\\UNC\\"):
-        return "\\\\" + folder[8:]
-    if folder.startswith("\\\\?\\"):
-        return folder[4:]
-    return folder
+    return str(resolved_path(workspace))
 
 
 def workspace_on_log(
@@ -524,7 +555,13 @@ def workspace_on_log(
                     governance.record_workspace_status(log, str(known[0]), "active")
                 return str(known[0])
             workspace_id = uuid7()
-        subject, place = ("workspace", workspace_id), {"folder": where}
+        subject, place = (
+            ("workspace", workspace_id),
+            {
+                "folder": where,
+                telemetry.PRICE_READ_TRACKED: "1",
+            },
+        )
         status = con.execute(
             f"SELECT w.status, {project.UNCONFIRMED_DELETION} FROM workspace w"
             " WHERE w.workspace_id = ?",
@@ -753,9 +790,9 @@ def _remote_meters(can_export: Callable[[bool], bool] | None) -> Any:
 def own_root(folder: Path) -> Iterator[Path]:
     """Hold `folder` as this process's data root while a copy of a workspace opens, so the copy's
     Tasks go to a log of its own and never the machine's; the root held before comes back after,
-    and the catalog read on `folder` outside a Host closes with the hold, so a folder made again
-    at that path is read afresh. Refused by name (`data_layer.root_held`) while this process's
-    Host records."""
+    and the catalog read on `folder` outside a Host is let go with the hold, so a folder made again
+    at that path is read afresh; it closes with whoever still reads on it. Refused by name
+    (`data_layer.root_held`) while this process's Host records."""
     with ExitStack() as settings:
         with _lifecycle, _opening, _lock:
             if recording():
@@ -799,7 +836,7 @@ def own_root(folder: Path) -> Iterator[Path]:
                 with _catalog_lock:
                     surface = _catalog_surfaces.pop(folder.resolve(), None)
                 if surface is not None:
-                    surface.close()
+                    surface.retire()
             except BaseException as error:
                 if close_failure is None:
                     close_failure = error
@@ -909,7 +946,7 @@ def _result_writer(upgrade_owner: tuple[Any, Path] | None) -> tuple[Any, Path, A
         if log is None or root is None or port is None:
             raise DataError("Host data root is unavailable", code="data_layer.history_unavailable")
         if upgrade_owner is not None and (
-            log is not upgrade_owner[0] or root.resolve() != upgrade_owner[1].resolve()
+            log is not upgrade_owner[0] or resolved_path(root) != resolved_path(upgrade_owner[1])
         ):
             raise DataError("upgrade owns a different data root", code="upgrade.refused")
     return log, root, port
@@ -968,7 +1005,7 @@ def _record_result_count(log: HostLog, artifact: str, count: int) -> None:
 def kept_file_workspace(folder: Path) -> str | None:
     """The id of the registered workspace whose folder is `folder`, or None when the log holds
     none: its kept files (`kept_files`) are named by it."""
-    with _array_reader() as (_root, read):
+    with log_reader() as (_root, read):
         rows = read(
             "SELECT workspace_id FROM workspace WHERE folder = ? AND status = 'active'",
             (workspace_folder_key(folder),),
@@ -979,7 +1016,7 @@ def kept_file_workspace(folder: Path) -> str | None:
 def active_workspace_peers(workspace: Path) -> tuple[Path, ...]:
     """Other active folders bound to this data root, available only to a registered workspace."""
     folder = workspace_folder_key(workspace)
-    with _array_reader() as (_root, read):
+    with log_reader() as (_root, read):
         rows = read(
             "SELECT peer.folder FROM workspace peer WHERE peer.status = 'active'"
             " AND peer.folder IS NOT NULL AND peer.folder != ?"
@@ -994,16 +1031,34 @@ def read_kept_file(workspace_id: str, name: str) -> bytes | None:
     """The workspace's kept file `name`, proved, or None when it is not kept."""
     import alphalattice.foundation.data_layer.kept_files as kept_files  # lazy: the array door
 
-    with _array_reader() as (root, read):
+    with log_reader() as (root, read):
         found: bytes | None = kept_files.read(root, read, workspace_id, name)
     return found
+
+
+def read_document(digest: str) -> bytes | None:
+    """The kept document a digest names, whichever workspace named it (`kept_files.document`)."""
+    import alphalattice.foundation.data_layer.kept_files as kept_files  # lazy: the array door
+
+    with log_reader() as (root, read):
+        found: bytes | None = kept_files.document(root, read, digest)
+    return found
+
+
+def document_kept(digest: str) -> bool:
+    """Whether the log keeps the document a digest names, its body unread."""
+    import alphalattice.foundation.data_layer.arrays as arrays  # lazy: numpy, BLAKE3 and Parquet
+
+    with log_reader() as (_root, read):
+        known = arrays.profile(read, digest)
+    return known is not None and known["body_state"] == "present"
 
 
 def kept_file_digest(workspace_id: str, name: str) -> str | None:
     """The digest of the workspace's kept file `name`, or None when it is not kept."""
     import alphalattice.foundation.data_layer.kept_files as kept_files  # lazy: the array door
 
-    with _array_reader() as (_root, read):
+    with log_reader() as (_root, read):
         digest: str | None = kept_files.digest_of(read, workspace_id, name)
     return digest
 
@@ -1013,7 +1068,7 @@ def kept_file_names(workspace_id: str, folder: str, *, by_write: bool = False) -
     one written last at the end."""
     import alphalattice.foundation.data_layer.kept_files as kept_files  # lazy: the array door
 
-    with _array_reader() as (_root, read):
+    with log_reader() as (_root, read):
         found: list[str] = kept_files.names(read, workspace_id, folder, by_write=by_write)
     return found
 
@@ -1022,7 +1077,7 @@ def kept_files_held(workspace_id: str) -> dict[str, str]:
     """Every kept file of the workspace: its name and its newest digest."""
     import alphalattice.foundation.data_layer.kept_files as kept_files  # lazy: the array door
 
-    with _array_reader() as (_root, read):
+    with log_reader() as (_root, read):
         held_files: dict[str, str] = kept_files.held(read, workspace_id)
     return held_files
 
@@ -1034,15 +1089,23 @@ def keep_workspace_file(
     *,
     durable: bool = True,
     rewrite: bool = False,
+    also: Collection[str] = (),
 ) -> str:
     """Keep `data` as the workspace's file `name` on the log this process holds, the one its kept
-    files are read from (`_array_reader`): a Host's, else its data root's, opened (`held`).
-    Returns its digest. `rewrite`: `kept_files.keep`'s."""
+    files are read from (`log_reader`): a Host's, else its data root's, opened (`held`).
+    Returns its digest. `rewrite` and `also`: `kept_files.keep`'s."""
     import alphalattice.foundation.data_layer.kept_files as kept_files  # lazy: the array door
 
     log = _kept_file_log()
     digest: str = kept_files.keep(
-        Path(_open["root"]), log, workspace_id, name, data, durable=durable, rewrite=rewrite
+        Path(_open["root"]),
+        log,
+        workspace_id,
+        name,
+        data,
+        durable=durable,
+        rewrite=rewrite,
+        also=also,
     )
     return digest
 
@@ -1067,7 +1130,7 @@ def workspace_files_alone(workspace_id: str, inside: str) -> tuple[int, dict[str
     with them, by its digest (`kept_files.alone`)."""
     import alphalattice.foundation.data_layer.kept_files as kept_files  # lazy: the array door
 
-    with _array_reader() as (_root, read):
+    with log_reader() as (_root, read):
         found = kept_files.alone(read, workspace_id, inside)
     return len(found.names), dict(found.bodies.values())
 
@@ -1091,7 +1154,7 @@ def forget_workspace_files(workspace_id: str, inside: str) -> int:
 
 def _kept_file_log() -> HostLog:
     """The log a kept file is written to: the one this process holds, whatever its root, as reads
-    take it (`_array_reader`); else the data root's, opened and held."""
+    take it (`log_reader`); else the data root's, opened and held."""
     log: HostLog | None = _open.get("log")
     return log if log is not None else held()
 
@@ -1128,7 +1191,7 @@ def _carry(
 ) -> int:
     known = read(
         "SELECT workspace_id FROM workspace WHERE folder = ? AND status = 'active'",
-        (str(workspace.resolve()),),
+        (workspace_folder_key(workspace),),
     )
     if not known:
         return 0
@@ -1230,25 +1293,38 @@ def _query(con: sqlite3.Connection) -> Callable[[str, tuple[Any, ...]], list[Any
 
 
 @contextmanager
-def _array_reader() -> Iterator[tuple[Path, Callable[..., Any]]]:
+def read_by_name(where: Path) -> Iterator[None]:
+    """Say a log that cannot be read by name, wherever in a read SQLite finds it so.
+
+    Raises:
+        DataError: `data_layer.history_unavailable`, with the way on.
+    """
+    try:
+        yield
+    except sqlite3.Error as error:
+        raise DataError(
+            f"the log at {where} cannot be read ({error}); start the Host on its data root",
+            code="data_layer.history_unavailable",
+        ) from error
+
+
+@contextmanager
+def log_reader(root: Path | None = None) -> Iterator[tuple[Path, Callable[..., Any]]]:
     """The data root and a query on its log: the log this process holds, else a read-only
-    attachment for this read."""
+    attachment for this read. With `root`, that of a data root another Host may serve."""
     log: HostLog | None = _open.get("log")
-    if log is not None:
+    if log is not None and (
+        root is None or resolved_path(root) == resolved_path(Path(_open["root"]))
+    ):
         yield Path(_open["root"]), log.read
         return
-    where = data_root()
+    where = root or data_root()
     if not (where / "machine" / "log.sqlite").is_file():
         yield where, lambda _sql, _args: []  # a root with no log yet holds no array
         return
     with ExitStack() as stack:
-        try:
+        with read_by_name(where):
             con = stack.enter_context(read_committed_log(where))
-        except sqlite3.Error as error:
-            raise DataError(
-                f"the log at {where} cannot be read ({error}); start the Host on its data root",
-                code="data_layer.history_unavailable",
-            ) from error
         yield where, _query(con)
 
 
@@ -1502,15 +1578,23 @@ def record_review(
 
 
 def record_finding(
-    lesson: str, found: str, by: tuple[str, str], why: str, attribution: str
+    lesson: str,
+    found: str,
+    by: tuple[str, str],
+    why: str,
+    attribution: str,
+    own: Callable[[str], bool] | None = None,
 ) -> dict[str, Any]:
-    """Record what a later work or lesson of this workspace found of `lesson`."""
+    """Record what a later work or lesson of this workspace found of `lesson`; `own` says whether
+    the call is from a session of the goal it names."""
     with _held_log() as held_log:
         if held_log is None or held_log[1] is None:
             raise ValueError("experience.history_unavailable")
         log, workspace, _ = held_log
         actor = ("agent", attribution)
-        held = lessons.record_finding(log, lesson, found, by, why, workspace=workspace, actor=actor)
+        held = lessons.record_finding(
+            log, lesson, found, by, why, workspace=workspace, actor=actor, own=own
+        )
         log.flush()
         return held
 
@@ -1576,11 +1660,12 @@ def hypothesis_goal(hypothesis: str, *, expected_goal: str | None = None) -> str
 
 
 def record_hypothesis(goal_id: str, name: str, text: str, actor: tuple[str, str]) -> str:
-    """Return the one recorded Host-issued id for a goal statement, including on retry."""
-    with _once:
-        log = _open.get("log")
-        if log is None:
-            raise ValueError("experience.history_unavailable")
+    """Return the one recorded Host-issued id for a goal statement, including on retry; the check
+    and the append are one unit of the log, which may stand in a goal's own."""
+    log = _open.get("log")
+    if log is None:
+        raise ValueError("experience.history_unavailable")
+    with log.unit():
         rows = log.read(
             "SELECT e.subject_id, x.text, e.actor_id FROM event e "
             "LEFT JOIN event_text x ON x.seq=e.seq "
@@ -1601,8 +1686,8 @@ def record_hypothesis(goal_id: str, name: str, text: str, actor: tuple[str, str]
             text=text,
             actor=actor,
         )
-        log.flush()
-        return hypothesis_id
+    log.flush()
+    return hypothesis_id
 
 
 def record_new(
@@ -1810,13 +1895,52 @@ def read_experience_class(
 
 
 def read_sql(
-    *, statement: str, waits: Callable[[], str | None] = lambda: None
+    *,
+    statement: str,
+    waits: Callable[[], str | None] = lambda: None,
+    factors: Callable[[], Factors | None] = lambda: None,
+    count_capped: bool = False,
+    save_capped: bool = False,
 ) -> dict[str, Any] | None:
     """One agent SELECT over the registered views, answered from a locked session
     (`sql_read.answer`) by a reader of its own, since one may take as long as a reader's deadline
     and no page waits for it; as one gen_ai `search_memory` span. `waits` is run as that reader
-    says (`StatementReader.read`). None if unavailable."""
-    return _search_memory("sql", lambda read: len(read["rows"]), statement=statement, waits=waits)
+    says (`StatementReader.read`); `factors` gives what the workspace that asks may read of its
+    factors, and is called only for a statement that may name one. None if unavailable."""
+
+    def ask(file: Path | None = None) -> dict[str, Any] | None:
+        return _search_memory(
+            "sql",
+            lambda read: len(read["rows"]),
+            statement=statement,
+            waits=waits,
+            factors=factors,
+            count_all=count_capped,
+            file=file,
+        )
+
+    opened = _reader("asking") if count_capped and save_capped else None
+    folder = opened[0].taken if opened is not None else None
+    if folder is None:
+        return ask()
+
+    started = False
+    found = None
+    try:
+        with taken.staged(folder, parquet=True, wait_seconds=WAIT_SECONDS) as table:
+            started = True
+            found = ask(table.staged)
+            if found is not None and (whole := found.get("whole_table")) is not None:
+                whole["path"] = str(table.name_it())
+    except DataError as error:
+        if not started:
+            found = ask()
+        elif found is None:
+            raise
+        if found is not None and found["truncated"]:
+            found.pop("whole_table", None)
+            found.setdefault("file_issue", {"code": error.failure.code})
+    return found
 
 
 def take_table(
@@ -1824,6 +1948,7 @@ def take_table(
     statement: str,
     parquet: bool,
     waits: Callable[[], str | None] = lambda: None,
+    factors: Callable[[], Factors | None] = lambda: None,
     requested: str | None = None,
 ) -> dict[str, Any] | None:
     """The whole table of one agent SELECT over the market's views, written to one file by the
@@ -1831,7 +1956,7 @@ def take_table(
     unavailable."""
     if (opened := _reader("asking")) is None or opened[0].taken is None:
         return None
-    with taken.staged(opened[0].taken, parquet=parquet) as table:
+    with taken.staged(opened[0].taken, parquet=parquet, wait_seconds=WAIT_SECONDS) as table:
         found = _search_memory(
             "take",
             lambda read: read["rows"],
@@ -1839,12 +1964,13 @@ def take_table(
             file=table.staged,
             parquet=parquet,
             waits=waits,
+            factors=factors,
             requested=requested,
         )
         if found is None:
             return None
-        table.name_it()
-    return {"file": str(table.file), "bytes": table.file.stat().st_size} | found
+        file = table.name_it()
+    return {"file": str(file), "bytes": file.stat().st_size} | found
 
 
 def read_table(
@@ -1853,6 +1979,7 @@ def read_table(
     to: Path,
     at_most: int,
     waits: Callable[[], str | None] = lambda: None,
+    factors: Callable[[], Factors | None] = lambda: None,
     cutoff_us: int | None = None,
     exact: bool = True,
 ) -> dict[str, Any] | None:
@@ -1866,36 +1993,52 @@ def read_table(
         file=to,
         at_most=at_most,
         waits=waits,
+        factors=factors,
         cutoff_us=cutoff_us,
         exact=exact,
     )
 
 
-def older_listings(cutoff_us: int) -> dict[str, list[str]]:
+def older_pieces(cutoff_us: int) -> dict[str, list[tuple[list[str], date | None]]]:
     """Each symbol of `price` as known at a cutoff that a named list's older prices stand under,
-    with their listings (`past_members.older_listings`); none while the history is not open."""
+    with its older pieces (`past_members.older_pieces`); none while the history is not open."""
     opened = _reader()
     if opened is None:
         return {}
     opened[1].flush()
-    found: dict[str, list[str]] = opened[0].read("older_listings", cutoff_us=cutoff_us)
+    found: dict[str, list[tuple[list[str], date | None]]] = opened[0].read(
+        "older_pieces", cutoff_us=cutoff_us
+    )
     return found
 
 
-def read_surface(*, waits: Callable[[], str | None] = lambda: None) -> dict[str, Any] | None:
+def older_listings(cutoff_us: int) -> dict[str, list[str]]:
+    """The same with the listings alone."""
+    return {
+        symbol: sorted({one for held, _ in pieces for one in held})
+        for symbol, pieces in older_pieces(cutoff_us).items()
+    }
+
+
+def read_surface(
+    *,
+    waits: Callable[[], str | None] = lambda: None,
+    factors: Callable[[], Factors | None] = lambda: None,
+) -> dict[str, Any] | None:
     """What such a SELECT may read, as it stands (`sql_read.described`); None if unavailable."""
-    return _search_memory("surface", lambda read: len(read["market"]), waits=waits)
+    return _search_memory("surface", lambda read: len(read["market"]), waits=waits, factors=factors)
 
 
 def recall_experiences(
     *, query: str, workspace: str, cutoff_us: int, superseded: bool | None = False, limit: int = 5
 ) -> dict[str, Any] | None:
-    """The experiences in `workspace` as known at `cutoff_us` best by the memory score
-    (`recall.recall`, one gen_ai.retrieval span), each hit with its text, its score's recency and
+    """The experiences in `workspace` as known at `cutoff_us` most like `query` (`recall.recall`,
+    one gen_ai.retrieval span), each hit with its text, how alike it is, its recency and
     importance, each cited fact that no longer stands then, and, for each trial its experience is
-    on, that trial's class as known then (`read_experience_class`); None while the history is not
-    open. With the retrieval models not installed the hits are ranked from the full-text half and
-    `vector_half` names the missing half; it is None when both halves ran."""
+    on, that trial's class as known then (`read_experience_class`); beside them how alike the
+    nearest is. None while the history is not open. With the retrieval models not installed the
+    hits are ranked from the full-text half and `vector_half` names the missing half; it is None
+    when both halves ran, and where nothing is there to search, which `nearest` then says."""
     with _lock:
         log, root = _open.get("log"), _open.get("root")
         if log is None or root is None or _open.get("reading") is None:
@@ -1903,6 +2046,10 @@ def recall_experiences(
     # Flushed after `_lock` is let go: a registry write holds the log's guard and then asks
     # `held()` for `_lock`, so flushing under `_lock` would take the two locks in the other order.
     log.flush()
+    # Asked before the search: it opens the models, or refuses a pack, for nothing to look through.
+    asked: dict[str, Any] = {"query": query, "workspace": workspace, "cutoff_us": cutoff_us}
+    if (nothing := recall.nothing_to_search(log, **asked)) is not None:
+        return {"score_type": "RELEVANCE", "nearest": nothing, "vector_half": None, "hits": []}
     found, missing = recall.recall(
         log,
         Path(root),
@@ -1912,17 +2059,21 @@ def recall_experiences(
         superseded=superseded,
         limit=limit,
     )
+    nearest = None if missing is not None else recall.nearest(found)
     classes: dict[str, dict[str, Any] | None] = {}
     for named in dict.fromkeys(trial for item in found for trial in item.trials):
         classes[named] = read_experience_class(trial=named, cutoff_us=cutoff_us)
     return {
-        "score_type": "MEMORY_SCORE",
+        "score_type": "RELEVANCE" if nearest is None else "LIKENESS",
+        "nearest": nearest,
         "vector_half": None if missing is None else {"state": "NOT_INSTALLED", "detail": missing},
         "hits": [
             {
                 "experience_id": item.hit.hit.source_id,
                 "version": int(item.hit.hit.version),
                 "score": item.score,
+                "likeness": item.likeness,
+                "alike": item.alike,
                 "recency": item.recency,
                 "importance": item.importance,
                 "standing": "STALE" if item.stale else "CURRENT",
@@ -2035,6 +2186,9 @@ def _search_memory(
     reading, log, workspace = opened
     if asking:
         filters["waits"] = partial(_told, log, filters["waits"])
+        factors = filters.pop("factors")
+        if factor_view.may_name(filters.get("statement", factor_view.FACTOR)):
+            filters["factors"] = factors()
         if workspace is not None and ("source_" in filters.get("statement", "source_").lower()):
             filters["brought"] = _source_files(log, workspace)
     else:

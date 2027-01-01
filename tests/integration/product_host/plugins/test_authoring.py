@@ -192,7 +192,7 @@ def test_verify_names_each_fault_with_what_to_change(
             re.findall(r"(?m)^\| `((?:plugin_verify|task_control)\.[a-z_]+)` \|", guide)
         ) == {failure for _, _, failure, _ in CASES if failure is not None}
         assert answer["status"] == "PASSED"
-        assert answer["fingerprint"] in answer["next"]
+        assert "next_action" not in answer and "next" not in answer
         return
     failed = answer["failed"]
     assert (answer["status"], failed["check"], failed["code"]) == ("FAILED", check, code)
@@ -312,6 +312,27 @@ def test_new_refuses_a_taken_invalid_or_linked_name(
         assert verify_plugin(workspace, "linked")["failed"]["code"] == (
             "plugin_verify.manifest_invalid"
         )
+
+
+@pytest.mark.proves("product_host.plugin_new_writes_what_verify_passes_in_its_guarded_child")
+@pytest.mark.parametrize(
+    ("words", "status", "step"),
+    [
+        pytest.param(["new", "mine", "--kind", "data"], "WRITTEN", "record", id="a-new-source"),
+        pytest.param(["record", "mine"], "RECORDED", "verify", id="a-recorded-source"),
+        pytest.param(["new", "mine"], "WRITTEN", "verify", id="a-new-factor"),
+    ],
+)
+def test_a_plugin_is_offered_the_one_step_it_can_take(
+    words: list[str], status: str, step: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A source is verified against its recording, so a new one is offered to be recorded alone."""
+    from alphalattice.interface.local_application import cli
+
+    line = ["--workspace", str(tmp_path), "plugin", *words]
+    assert cli.main(line, serve=lambda _: 99, plugin=lambda *_, **__: {"status": status}) == 0
+    offered = json.loads(capsys.readouterr().out)["next_commands"]
+    assert list(offered) == [step] and offered[step].endswith(f"plugin {step} mine")
 
 
 @pytest.mark.proves("product_host.plugin_new_writes_what_verify_passes_in_its_guarded_child")

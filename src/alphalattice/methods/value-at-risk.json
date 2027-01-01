@@ -29,24 +29,26 @@
   "zh": "模型估计的单日亏损界限，超过该值的概率为 5%。"
  },
  "how": {
-  "en": "Multiply the model’s daily portfolio volatility by {quantile:.4f}, the one-sided standard normal quantile for this tail probability.",
-  "zh": "将模型给出的组合单日波动率乘以 {quantile:.4f}，即相应的标准正态分布单侧分位数。"
+  "en": "The daily volatility from the risk model, times {quantile:.4f}, the normal quantile for one day in twenty.",
+  "zh": "用风险模型给出的单日波动率乘以 {quantile:.4f}，即正态分布中二十分之一概率对应的分位数。"
  },
  "formulas": [
   {
    "gives": {
-    "en": "One-day value at risk",
+    "en": "Value at risk on one day",
     "zh": "单日风险价值"
    },
-   "tex": "\\mathrm{VaR} = z\\, \\sigma_{\\mathrm{day}}",
+   "tex": "\\Pr(r_{p,t} < -\\mathrm{VaR}) = \\alpha, \\qquad \\mathrm{VaR} = z\\, \\sigma_p, \\qquad z = \\Phi^{-1}(1 - \\alpha)",
    "where": {
-    "en": "z = {quantile:.4f} and σ is daily portfolio volatility.",
-    "zh": "z = {quantile:.4f}，σ 为组合单日波动率。"
-   }
+    "en": "The portfolio's return on day $t$, $r_{{p,t}}$, falls below $-\\mathrm{{VaR}}$ with probability $\\alpha$, on one day in {one_in}. If returns are normal with mean zero, $\\mathrm{{VaR}}$ is $z$ times the daily volatility $\\sigma_p$. $\\Phi^{{-1}}$ is the standard normal quantile function.",
+    "zh": "组合第 $t$ 日的收益率 $r_{{p,t}}$ 低于 $-\\mathrm{{VaR}}$ 的概率 $\\alpha$ 为 {one_in} 分之一。收益率服从均值为零的正态分布时，$\\mathrm{{VaR}}$ 等于单日波动率 $\\sigma_p$ 的 $z$ 倍。$\\Phi^{{-1}}$ 为标准正态分布的分位数函数。"
+   },
+   "source": "riskmetrics"
   }
  ],
  "numbers": {
-  "quantile": "alphalattice.tools.book_risk.work:ONE_IN_TWENTY"
+  "quantile": "alphalattice.tools.book_risk.work:ONE_IN_TWENTY",
+  "one_in": "alphalattice.tools.book_risk.work:TAIL_SESSIONS_DIVISOR"
  },
  "sources": [
   "riskmetrics"
@@ -60,8 +62,8 @@
   "zh": "同时列出的预期尾部损失为最差二十分之一情形下的平均亏损。"
  },
  "assumes": {
-  "en": "The model assumes normally distributed daily returns.",
-  "zh": "模型假定日收益率服从正态分布。"
+  "en": "Daily returns are normally distributed around zero.",
+  "zh": "日收益率服从均值为零的正态分布。"
  },
  "fails": {
   "when": {

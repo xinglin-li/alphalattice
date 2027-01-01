@@ -16,13 +16,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from alphalattice.kernel.config import LEGACY_BINDING_APP, TERMINAL_REVIEW_APP
 from alphalattice.kernel.config import current as process_config
 
 if TYPE_CHECKING:
     from alphalattice.protocols.plugin_contract.agent_host import HostProfile
 
-HOST_CLAUDE_CODE = "claude-code"
-HOST_CODEX = "codex"
+HOST_CLAUDE_CODE = TERMINAL_REVIEW_APP
+HOST_CODEX = LEGACY_BINDING_APP
 FIRST_RECORD_BYTES = 1_048_576
 OPENING_RECORDS = 8
 TURN_RECORDS = 16
@@ -177,7 +178,9 @@ class ThreadSpawn:
     agent_role: str | None
 
 
-def codex_thread_spawn(thread_id: str, *, home: str | Path | None = None) -> ThreadSpawn | None:
+def codex_thread_spawn(
+    thread_id: str, *, home: str | Path | None = None, host: str = LEGACY_BINDING_APP
+) -> ThreadSpawn | None:
     """Which thread spawned a Codex thread, as the thread's own rollout first records it.
 
     Codex opens each rollout with its ``session_meta``; a native subagent's names
@@ -193,7 +196,7 @@ def codex_thread_spawn(thread_id: str, *, home: str | Path | None = None) -> Thr
         Its spawn; None for a thread with no rollout, one no thread spawned, or a first record
         past the bound, of another thread or of another shape.
     """
-    profile = native_profile(HOST_CODEX)
+    profile = native_profile(host)
     rollout = profile.rollout
     if rollout is None:
         return None
@@ -219,15 +222,19 @@ class SpawnTool:
 
     words: str
     arguments: frozenset[str]
+    host: str = LEGACY_BINDING_APP
+    name: str = "spawn_agent"
 
     def lists(self, role: str) -> bool:
         """Whether the tool names this role among those it can start."""
         return re.search(rf"\b{re.escape(role)}\b", self.words) is not None
 
 
-def _opening(thread_id: str, count: int, home: str | Path | None) -> Iterator[bytes]:
+def _opening(
+    thread_id: str, count: int, home: str | Path | None, profile: HostProfile
+) -> Iterator[bytes]:
     """A session's first records, at most `count`, up to one past `FIRST_RECORD_BYTES`."""
-    path = _rollout_file(thread_id, native_profile(HOST_CODEX), home)
+    path = _rollout_file(thread_id, profile, home)
     if path is None:
         return
     with suppress(OSError), path.open("rb") as stream:
@@ -238,7 +245,9 @@ def _opening(thread_id: str, count: int, home: str | Path | None) -> Iterator[by
             yield record
 
 
-def codex_spawn_tool(thread_id: str, *, home: str | Path | None = None) -> SpawnTool | None:
+def codex_spawn_tool(
+    thread_id: str, *, home: str | Path | None = None, host: str = LEGACY_BINDING_APP
+) -> SpawnTool | None:
     """The subagent tool a Codex session was given, as its own rollout lists it.
 
     Codex writes the tools it offers before the first message. The read stops there: at most
@@ -251,10 +260,11 @@ def codex_spawn_tool(thread_id: str, *, home: str | Path | None = None) -> Spawn
     Returns:
         The tool; None where the session has no rollout, lists no tools or has no such tool.
     """
-    rollout = native_profile(HOST_CODEX).rollout
+    profile = native_profile(host)
+    rollout = profile.rollout
     if rollout is None:
         return None
-    for record in _opening(thread_id, OPENING_RECORDS, home):
+    for record in _opening(thread_id, OPENING_RECORDS, home, profile):
         ended, tool = rollout.spawn_declaration(record)
         if tool is not None:
             given = tool.get("parameters")
@@ -263,13 +273,15 @@ def codex_spawn_tool(thread_id: str, *, home: str | Path | None = None) -> Spawn
             # The tool lists its roles in its own words or in those of an argument.
             said = (tool, *(each for each in held.values() if isinstance(each, dict)))
             words = "\n".join(str(each.get("description") or "") for each in said)
-            return SpawnTool(words, frozenset(held))
+            return SpawnTool(words, frozenset(held), profile.host_id, rollout.spawn_tool)
         if ended:
             return None
     return None
 
 
-def codex_reads_only(thread_id: str, *, home: str | Path | None = None) -> bool:
+def codex_reads_only(
+    thread_id: str, *, home: str | Path | None = None, host: str = LEGACY_BINDING_APP
+) -> bool:
     """Whether a Codex session opened in a sandbox that may only read, by its own rollout.
 
     Codex records each turn's sandbox ahead of the person's words. The first is read, within
@@ -282,8 +294,11 @@ def codex_reads_only(thread_id: str, *, home: str | Path | None = None) -> bool:
     Returns:
         Whether it may only read; False where the session has no rollout or records no sandbox.
     """
-    rollout = native_profile(HOST_CODEX).rollout
+    profile = native_profile(host)
+    rollout = profile.rollout
     if rollout is None:
         return False
-    told = (rollout.reads_only(record) for record in _opening(thread_id, TURN_RECORDS, home))
+    told = (
+        rollout.reads_only(record) for record in _opening(thread_id, TURN_RECORDS, home, profile)
+    )
     return next((answer for answer in told if answer is not None), False)

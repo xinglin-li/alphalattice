@@ -26,7 +26,7 @@ import numpy as np
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.control.task_control.file_list import FileList
-from alphalattice.control.task_control.strategy_day import FloatArray
+from alphalattice.control.task_control.strategy_day import FloatArray, label_end
 from alphalattice.control.task_control.strategy_learning import (
     CodeArray,
     Learns,
@@ -49,6 +49,7 @@ from alphalattice.kernel.identity import canonical_json, identity_blake3, tagged
 
 if TYPE_CHECKING:
     from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
+    from alphalattice.markets import Market
 
 _READ: Final = "past-days.partial"
 """The ranks of every day read so far, in the caller's own folder while its fits are made."""
@@ -95,8 +96,9 @@ def past_days(
     Raises:
         DataError: A day can no longer be read as it was known, or too few lie before a fit.
     """
+    venue = None if of is None else of.venue
     try:
-        known = known_at(workspace, fits, now_us=now_us, lived=lived)
+        known = known_at(workspace, fits, now_us=now_us, lived=lived, of=venue)
         for known_us, alike in groupby(fits, key=known.__getitem__):
             before = {day: at for day, at in lived.items() if at <= known_us}
             with (folder / _READ).open("w+b") as kept:
@@ -106,6 +108,7 @@ def past_days(
                     lived=before,
                     of=of,
                     across=across,
+                    venue=venue,
                 )
     finally:
         (folder / _READ).unlink(missing_ok=True)
@@ -122,13 +125,16 @@ def _known(
     lived: Mapping[date, int],
     of: FileList | None,
     across: bool,
+    venue: Market | None,
 ) -> Iterator[tuple[StrategyDay, PastDays]]:
-    sessions = closed_sessions(sessions_held(workspace)[0], fits[-1], known_us=known_us)
+    began = sessions_held(workspace, of=venue)[0]
+    sessions = closed_sessions(began, fits[-1], known_us=known_us, of=venue)
     places = {session: place for place, session in enumerate(sessions)}
     begins = places[fits[0]] - learns.needed
     if begins < RETURNS:
         raise DataError(
-            f"{learns.sessions} sessions to learn from, and {learns.ahead} more for the return"
+            f"{learns.sessions} sessions to learn from, and {learns.needed - learns.sessions}"
+            f" more for the return"
             f" that followed, do not lie between the workspace's second year and"
             f" {fits[0].isoformat()}",
             code="strategy_days.too_little_to_learn_from",
@@ -139,7 +145,7 @@ def _known(
         on = named_list(workspace, of, asked, now_us=known_us, lived=lived, across=across)
     members = listed(workspace, asked, now_us=known_us, lived=lived) if on is None else on.members
     listings = tuple(sorted({name for day in members.values() for name in day}))
-    returns = open_returns(workspace, listings, asked, known_us=known_us)
+    returns = open_returns(workspace, listings, asked, known_us=known_us, of=venue)
     days: list[_Kept] = []
     reading = strategy_days(workspace, catalog, asked, now_us=known_us, lived=lived, on=on)
     for fit in fits:
@@ -149,7 +155,7 @@ def _known(
             columns = np.searchsorted(listings, day.listings).astype(np.int32)
             days.append(_Kept(kept.tell(), day.table.names, columns, day.revisions))
             kept.write(np.ascontiguousarray(day.table.ranks).data)
-        learned = slice(end - learns.needed, end - learns.ahead)
+        learned = slice(end - learns.needed, learns.training_end(end))
         yield (
             day,
             _table(
@@ -172,9 +178,9 @@ def returns_that_followed(returns: FloatArray, first: int, end: int, ahead: int)
         returns: Each session's return, from the open before it to its own.
     """
     grown = np.ones((end - first, returns.shape[1]))
-    later = returns[first + 2 :]
-    for step in range(ahead):  # one after another, so a longer span gives the same bytes
-        grown *= 1.0 + later[step : step + len(grown)]
+    for at in range(label_end(first, 1), label_end(first, ahead) + 1):
+        # One after another, so a longer span gives the same bytes.
+        grown *= 1.0 + returns[at : at + len(grown)]
     return grown - 1.0
 
 

@@ -17,6 +17,7 @@ from alphalattice.foundation.market_data_ops.sources.contracts import (
 )
 from alphalattice.foundation.market_data_ops.sources.filing_price_binding import FilingPriceNeed
 from alphalattice.foundation.market_data_ops.sources.manifest import MarketProfile
+from alphalattice.foundation.market_data_ops.storage.listing_ids import world_listing
 from alphalattice.foundation.market_data_ops.storage.world import (
     CALENDARS,
     LATEST,
@@ -24,7 +25,6 @@ from alphalattice.foundation.market_data_ops.storage.world import (
     _arrow,
     market_of,
     world_action,
-    world_listing,
 )
 from alphalattice.kernel import storage
 

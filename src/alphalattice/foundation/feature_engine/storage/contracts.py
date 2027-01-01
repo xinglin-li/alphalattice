@@ -101,17 +101,16 @@ class FeatureRowIdentity:
     """What one canonical Feature row is, computed once for one persistence.
 
     Derived from the write's own rows (the canonical cutoff payload and its set
-    hash, and the row content hash) by the Host worker that computed them, or by
-    the closure coordinator when the write carries none. The coordinator uses
-    them to decide what changed and to seal its transition; the store consumes
-    the same values for the same rows in the same batch instead of deriving them
-    a second time. They name nothing outside that batch.
+    hash, the row content hash, and the digest of the row's sources) by the Host
+    worker that computed them; the lake keeps them beside the row's values.
     """
 
     session_date: date
     canonical_cutoffs: str
     cutoff_set_hash: str
     row_hash: str
+    input_digest: str
+    """The name of what the row was worked out from (`value_digests`)."""
 
 
 @dataclass(frozen=True)
@@ -120,23 +119,17 @@ class FeatureMaterializationWrite:
 
     listing_id: str
     catalog_hash: str
-    rows: Sequence[Mapping[str, object]] | pd.DataFrame
-    ineligibility: Sequence[Mapping[str, object]] | pd.DataFrame
+    rows: pd.DataFrame
+    ineligibility: pd.DataFrame
     raw_input_hash: str
     action_set_hash_value: str
     market_reference_revision: str
     idempotency_key: str
-    revision_reason: str
-    observed_at: datetime
+    row_identities: tuple[FeatureRowIdentity, ...]
+    """One identity a row, in row order."""
     factor_ids: Sequence[str] | None = None
-    rows_are_canonical: bool = False
+    """The factors worked out; all of the part's by default."""
     source_window: FeatureSourceWindow | None = None
-    # One identity per canonical row, in row order; only with canonical rows.
-    row_identities: tuple[FeatureRowIdentity, ...] | None = None
-    # The runtime rows the store holds at this write's sessions, by session, as the closure
-    # coordinator read them for its whole transition under the writer's hold (a session
-    # absent holds no row); given, the store consumes them instead of reading them again.
-    existing_rows: Mapping[date, Mapping[str, object]] | None = None
 
 
 __all__ = [

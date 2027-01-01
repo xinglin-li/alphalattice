@@ -5,19 +5,22 @@ from __future__ import annotations
 import json
 from bisect import bisect_left
 from collections.abc import Callable, Mapping
-from dataclasses import astuple, dataclass
+from dataclasses import asdict, astuple, dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple, cast
 from uuid import UUID
 
 import numpy as np
 import pyarrow as pa
 from numpy.typing import NDArray
 
+from alphalattice.capabilities.data import market_days
+from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.arrow_identity import arrow_ipc_table_change_hash
 from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.runtime_resources import message_entries
 from alphalattice.capabilities.portfolio_backtesting.active_metrics import (
     TRADING_SESSIONS_PER_YEAR,
 )
@@ -36,34 +39,42 @@ from alphalattice.control.product_host.composition.research_workspace import (
 )
 from alphalattice.control.product_host.limits.owner_limits import moved_since
 from alphalattice.control.product_host.research_authoring.factor_inputs import (
-    confined,
     factor_input_paths,
     read_factor_bundle,
 )
 from alphalattice.control.product_host.research_authoring.timing import binding_temporal_scope
+from alphalattice.control.product_host.strategies.strategy_sources import (
+    NOT_KEPT,
+    bound_authorities,
+    installed_authority,
+    read_authority,
+)
+from alphalattice.control.task_control.file_list import list_asked
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.control.workspace_runtime.content_store import verified_model_read_scope
 from alphalattice.foundation.causal_outcomes.execution.readers import planned_local_qa_schedule
-from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
-    PanelClosureArtifactStore,
+from alphalattice.foundation.data_layer.history import read_forward_record
+from alphalattice.foundation.feature_engine.panels.sector_maps import (
+    UNCLASSIFIED,
+    named_map,
+    sector_history,
+    sectors_of,
 )
-from alphalattice.foundation.feature_engine.panels.closure_contracts import SectorRevisionMap
-from alphalattice.foundation.feature_engine.panels.feature_closure_contracts import (
-    SectorRevisionMapActivationReceipt,
-)
-from alphalattice.foundation.feature_engine.panels.feature_closure_ledger import (
-    sector_history_as_of,
-)
-from alphalattice.foundation.feature_engine.panels.sector_classification import classified, named
 from alphalattice.foundation.feature_engine.runtime.strategy_days import (
     LIST,
     closed_sessions,
+    list_then,
     listed,
+    lived_days,
     open_returns,
     sessions_held,
+    workspace_manifest,
 )
-from alphalattice.foundation.feature_engine.storage.repositories import FeatureStateRepository
+from alphalattice.foundation.market_data_ops.sources.sanitization import RAW_BAR_SCHEMA
 from alphalattice.foundation.market_data_ops.storage import coverage
+from alphalattice.foundation.market_data_ops.storage.company_sectors import (
+    NOT_KEPT as SECTOR_NOT_KEPT,
+)
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.interface.local_application.activity import refusal_code, returned_status
 from alphalattice.interface.local_application.failure_codes import (
@@ -110,12 +121,7 @@ from alphalattice.investment.portfolio_strategy_lab.policies.installed_strategie
     FROZEN_RESEARCH_BOOK_RECIPES,
 )
 from alphalattice.investment.portfolio_strategy_lab.policies.lifecycle_research import (
-    ARTIFACT_KEY,
-    CATEGORY,
     LifecyclePortfolioAuthority,
-)
-from alphalattice.investment.portfolio_strategy_lab.publication.artifacts import (
-    PortfolioResearchArtifactStore,
 )
 from alphalattice.investment.portfolio_strategy_lab.reporting.static import (
     PortfolioReportContext,
@@ -133,9 +139,10 @@ from alphalattice.investment.risk_research.surfaces.returns import (
     RiskReturnArtifactStore,
     RiskReturnSurfaceError,
     listing_returns,
-    listing_sources,
 )
-from alphalattice.kernel.identity import blake3_from_filename, change_xxh3_128_hex
+from alphalattice.kernel.identity import (
+    change_xxh3_128_hex,
+)
 from alphalattice.oversight.chief_risk_officer.decision.book_evidence import BookSelector
 from alphalattice.protocols.plugin_contract.readers import BookDay
 
@@ -143,11 +150,14 @@ from .research_experiments import review_requests
 from .strategy_activation import position_basis
 
 if TYPE_CHECKING:
+    from alphalattice.foundation.causal_outcomes.execution.contracts import LocalQAMarketSnapshot
+    from alphalattice.foundation.feature_engine.panels.closure_contracts import SectorRevisionMap
     from alphalattice.foundation.market_data_ops.sources.contracts import CorporateActionEvent
     from alphalattice.foundation.market_data_ops.sources.manifest import (
         ManifestListing,
         UniverseManifest,
     )
+    from alphalattice.markets import Market
 
 
 def position_rows(
@@ -218,17 +228,18 @@ def position_rows(
             "update_publication_hash": value.review_name,
             "position_basis": positions.basis,
         }
-        body["next_requests"] = (
-            {"review": holding_road}
-            if holding_road is not None
-            else {
-                **cast(dict[str, object], body.get("next_requests") or {}),
-                **review_requests(
-                    cast(dict[str, str], body["review_selector"]),
-                    cast(str | None, body.get("strategy_package_id")),
-                ),
-            }
-        )
+        if not body.get("publication_is_previous"):  # else this Task has none to review yet
+            body["next_requests"] = (
+                {"review": holding_road}
+                if holding_road is not None
+                else {
+                    **cast(dict[str, object], body.get("next_requests") or {}),
+                    **review_requests(
+                        cast(dict[str, str], body["review_selector"]),
+                        cast(str | None, body.get("strategy_package_id")),
+                    ),
+                }
+            )
         if risk is not None:
             # Report-only date Risk.
             body["date_risk"] = risk(body, positions)
@@ -286,141 +297,140 @@ def position_summary(
 
 
 def installed_source(
-    workspace: Path, manifest: ResearchWorkspaceManifest
+    workspace: Path, manifest: ResearchWorkspaceManifest, expected: str
 ) -> LifecyclePortfolioAuthority | None:
-    """The installed strategy's lifecycle authority, which names the research input it was built on.
+    """A strategy's lifecycle authority, which names the research input it was built on.
 
     Args:
         workspace: The Host's workspace.
         manifest: Its research workspace manifest.
+        expected: The authority the book names.
 
     Returns:
         The authority, or None when none is kept or can be read.
     """
     try:
-        installed = installed_authority(workspace, manifest)
+        installed = installed_authority(workspace, manifest, expected)
     except (ValueError, OSError, KeyError):
         return None
     return None if installed is None else installed[1]
 
 
-def installed_authority(
-    workspace: Path, manifest: ResearchWorkspaceManifest, expected: str | None = None
-) -> tuple[Path, LifecyclePortfolioAuthority] | None:
-    """The installed strategy's lifecycle authority and its artifact root, if one is kept.
+class DatedSource(NamedTuple):
+    """What a dated book was made from."""
+
+    asked: Mapping[str, Any] | None
+    """What its file was asked for the day; None for a trained strategy's."""
+    authority: tuple[Path, LifecyclePortfolioAuthority] | None
+    """The research input its strategy was trained on, with where it stands; None for a file's."""
+
+
+def dated_source(
+    workspace: Path, manifest: ResearchWorkspaceManifest, readback: Mapping[str, Any]
+) -> DatedSource:
+    """What the book of one update was made from, by its own record: another strategy may be
+    installed since, or this one no longer.
 
     Args:
         workspace: The Host's workspace.
         manifest: Its research workspace manifest.
-        expected: The authority a saved book names, when required.
-
-    Returns:
-        The admitted artifact root and verified authority, or None when no binding is kept.
+        readback: The update as it is read back, with its `source_authority_hash`.
 
     Raises:
-        ValueError: A bound path escapes the workspace, names another authority, or fails readback.
-        OSError: The bound artifact cannot be read.
+        ValueError: `portfolio_application.saved_source_not_installed`: the workspace no longer
+            keeps it. No other strategy's stands in for it.
     """
-    # The research installation, in order: a saved book names its own authority.
-    references = [
-        *(a for a in manifest.strategy_artifacts if a.artifact_key == ARTIFACT_KEY),
-        *(v.artifact for v in manifest.research_strategies or ()),
-    ]
-    reference = next(
-        (
-            v
-            for v in references
-            if expected is not None and blake3_from_filename(Path(v.relative_path).stem) == expected
-        ),
-        next(iter(references), None),
-    )
-    if reference is None:
-        return None
-    path = confined(workspace, reference.relative_path)
-    if (
-        path.suffix != ".json"
-        or path.parent.name != CATEGORY
-        or path.parent.parent.name != "portfolio-strategy-lab"
-    ):
-        raise ValueError("portfolio_application.lifecycle_manifest_path_invalid")
-    digest = blake3_from_filename(path.stem)
-    if digest is None:
-        raise ValueError("portfolio_application.lifecycle_manifest_path_invalid")
-    if expected is not None and digest != expected:
-        raise ValueError("portfolio_application.saved_source_not_installed")
-    return path.parents[2], PortfolioResearchArtifactStore(path.parents[2]).load(
-        category=CATEGORY,
-        content_hash=digest,
-        model=LifecyclePortfolioAuthority,
-        identity_field="authority_hash",
-    )
+    if (source := readback["source_authority_hash"]) is None:
+        return DatedSource(_file_asked(readback), None)
+    if (found := installed_authority(workspace, manifest, source)) is None:
+        raise ValueError(NOT_KEPT)
+    return DatedSource(None, found)
 
 
-def universe_listing_ids(workspace: Path) -> dict[str, str]:
-    """Ticker to listing id, read from the universe the product itself resolves.
+def listing_symbols(workspace: Path) -> dict[str, str]:
+    """The symbol of every listing a book here can hold, by listing id, from the universes the
+    product itself resolves.
 
-    The review joins the window-end book on `listing_id`, and that id is the
-    universe's, not a ticker. Sealing the authority with the ticker in both
-    fields therefore mapped nothing: every position landed in the mapping gaps
-    and the scope came out empty before a single document was read.
+    The review joins a book on `listing_id`, and that id is the universe's, not a ticker: two
+    strategies may mean two listings by one ticker, and each keeps its own.
 
-    The mapping comes from the same risk surface and Sector map the portfolio
-    composition resolves, rather than a restated universe. An authority bound
-    to a different universe revision than the book would fail the same way
-    and be much harder to diagnose.
+    A trained strategy's come from the Sector map its own composition resolves, rather than a
+    restated universe; every strategy installed is here, since a review may be of any. One whose
+    record cannot be read leaves its listings out, for the review to name as unmapped.
 
-    Where a strategy file runs and none is installed there is no such surface:
-    its book's listings are those of the workspace's own list, with the names
-    that left it, which a book holds until its last part of them is sold.
+    A strategy file's book stands on no such map: its listings are those of the workspace's own
+    list, with the names that left it, which a book holds until its last part of them is sold. A
+    listing both name goes by the list's own symbol for it.
     """
     manifest = read_research_workspace_manifest(workspace)
-    if manifest.runs_files_alone:
-        market = MarketDataRepository(workspace)
-        mine = market.current_quality_filtered_research_manifest(market_profile_id=LIST)
-        if mine is None:
-            raise ValueError("portfolio_update.checkpoint_listing_authority_mismatch")
-        today = {each.provider_symbol: each.listing_id for each in mine.listings}
-        ever: dict[str, str] = coverage.every_listing(market, mine.profile)
-        return ever | today
-    installed = installed_authority(workspace, manifest)
-    if installed is None:
-        artifact_root = workspace / "runtime" / "artifacts"
-        surface = _risk_surface(artifact_root)
-        classification = _sector_map(
-            artifact_root, manifest_revision=surface.epoch.universe_manifest_revision
-        )
-    else:
-        artifact_root, authority = installed
-        surface = RiskReturnArtifactStore(artifact_root).load_manifest(
-            authority.risk_return_surface_hash
-        )
-        classification = PanelClosureArtifactStore(ArtifactResolver(artifact_root)).load_model(
-            category="sector-maps", content_hash=authority.sector_map_hash, model=SectorRevisionMap
-        )
-        if (
-            surface.surface_hash != authority.risk_return_surface_hash
-            or classification.manifest_revision != surface.epoch.universe_manifest_revision
-        ):
-            raise ValueError("portfolio_application.saved_source_binding_mismatch")
-    return {entry.provider_symbol: entry.listing_id for entry in classification.entries}
+    files = any(row.runs is not None for row in manifest.decision_updates or ())
+    trained = {} if manifest.runs_files_alone else _trained_symbols(workspace, manifest)
+    if not files:
+        return trained
+    market = MarketDataRepository(workspace)
+    mine = market.current_quality_filtered_research_manifest(market_profile_id=LIST)
+    if mine is None:
+        raise ValueError("portfolio_update.checkpoint_listing_authority_mismatch")
+    ever = {listing: name for name, listing in coverage.every_listing(market, mine.profile).items()}
+    return trained | ever | {each.listing_id: each.provider_symbol for each in mine.listings}
+
+
+def _trained_symbols(workspace: Path, manifest: ResearchWorkspaceManifest) -> dict[str, str]:
+    """The symbols of the listings each installed strategy was trained on."""
+    if not (bound := bound_authorities(workspace, manifest)):
+        root = workspace / "runtime" / "artifacts"
+        surface = _risk_surface(root)
+        revision = surface.epoch.universe_manifest_revision
+        return _symbols(_sector_map(root, manifest_revision=revision))
+    found: dict[str, str] = {}
+    refused: Exception | None = None
+    for path in bound:
+        try:
+            root, authority = read_authority(path)
+            surface = RiskReturnArtifactStore(root).load_manifest(
+                authority.risk_return_surface_hash
+            )
+            classification = named_map(workspace, authority.sector_map_hash, root=root)
+            if (
+                surface.surface_hash != authority.risk_return_surface_hash
+                or classification.manifest_revision != surface.epoch.universe_manifest_revision
+            ):
+                raise ValueError("portfolio_application.saved_source_binding_mismatch")
+        except (ValueError, OSError) as error:
+            refused = refused or error
+            continue
+        found = _symbols(classification) | found
+    if refused is not None and not found:
+        raise refused
+    return found
+
+
+def _symbols(classification: SectorRevisionMap) -> dict[str, str]:
+    return {entry.listing_id: entry.provider_symbol for entry in classification.entries}
 
 
 def installed_temporal_statements(
-    workspace: Path, manifest: ResearchWorkspaceManifest, start: date, end: date
+    workspace: Path,
+    manifest: ResearchWorkspaceManifest,
+    start: date,
+    end: date,
+    *,
+    authority_hash: str,
 ) -> tuple[str, ...]:
-    """What an installed book can claim about time, from its strategy's research input.
+    """What a trained strategy's book can claim about time, from its own research input.
 
     Args:
         workspace: The Host's workspace.
         manifest: Its research workspace manifest.
         start: The book's first session.
         end: Its last.
+        authority_hash: The authority the book names.
 
     Returns:
-        The statements, none when the installed input or its Panel is not kept.
+        The statements, none when its Panel is not kept; that its input is not, where it is gone.
     """
-    if (source := installed_source(workspace, manifest)) is None:
-        return ()
+    if (source := installed_source(workspace, manifest, authority_hash)) is None:
+        return (message_entries()["portfolio_results.saved_source_not_kept"]["words"]["en"],)
     scope = binding_temporal_scope(
         workspace, str(source.input_binding_hash), window_start=start, window_end=end
     )
@@ -530,7 +540,7 @@ def saved_portfolio_context(
             "state_transition_binding_hash": authority.transition.binding_hash,
         }
         context["sectors"], context["listing_labels"] = saved_sector_context(
-            root, program.sector_map_hash, session
+            workspace, root, program.sector_map_hash, session
         )
     except (ValueError, OSError, KeyError) as error:
         context["source"] = {
@@ -561,44 +571,27 @@ def saved_portfolio_sectors(
         root, authority = installed
         if authority.sector_map_hash != program.sector_map_hash:
             raise ValueError("portfolio_application.saved_source_binding_mismatch")
-        sectors, _ = saved_sector_context(root, program.sector_map_hash, session)
+        sectors, _ = saved_sector_context(workspace, root, program.sector_map_hash, session)
         return sectors
     except (ValueError, OSError, KeyError) as error:
         return {"status": "UNAVAILABLE", "reason": str(error), "by_listing": {}}
 
 
 def saved_sector_context(
-    artifact_root: Path, sector_map_hash: str, session: date
+    workspace: Path, artifact_root: Path, sector_map_hash: str, session: date
 ) -> tuple[dict[str, Any], dict[str, str]]:
     """One sealed classification reader shared by historical and forward positions."""
-    closure_store = PanelClosureArtifactStore(ArtifactResolver(artifact_root))
-    sector = closure_store.load_model(
-        category="sector-maps", content_hash=sector_map_hash, model=SectorRevisionMap
-    )
+    sector = named_map(workspace, sector_map_hash, root=artifact_root)
     return (
         {
             "status": "BOOK_EXECUTION",
             "sector_revision": sector.sector_revision,
             "coverage_hash": sector.map_hash,
             "formation_session": session.isoformat(),
-            "by_listing": _sectors_on(closure_store, sector, session),
+            "by_listing": sector_history(workspace, sector.sector_revision).at(session),
         },
         {value.listing_id: value.provider_symbol for value in sector.entries},
     )
-
-
-def _sectors_on(
-    store: PanelClosureArtifactStore, sector: SectorRevisionMap, session: date
-) -> dict[str, str]:
-    """Each listing's Sector on one session as of a map: its own names where every change on
-    record was in force by then, else what the map's history says, which names every map before."""
-    if store.find_models(
-        category="sector-activation-receipts",
-        model=SectorRevisionMapActivationReceipt,
-        matches=lambda one: one.effective_session is not None and one.effective_session > session,
-    ):
-        return sector_history_as_of(store, sector.sector_revision).at(session)
-    return {entry.listing_id: entry.sector_name for entry in classified(sector)}
 
 
 def portfolio_report_context(
@@ -641,6 +634,13 @@ def forward_update_read_requests(
     """
     if operations.updates is None:
         return ()
+    book_of = operations.updates.store.load_decision_checkpoint
+    bound = [
+        book_of(row.checkpoint_hash)
+        for row in operations.updates.manifest.decision_updates or ()
+        if row.strategy_package_id == strategy_package_id and row.runs is None
+    ]
+    account = next((b for b in bound if b.book_task_id == source_book_task_id), None)
     result: list[PortfolioResearchOperationRequest] = []
     tasks = tuple(reversed(operations.workspace_session.task_control_registry.tasks()))
     for operation, owner, kind in (
@@ -666,10 +666,16 @@ def forward_update_read_requests(
                 continue
             if isinstance(plan, DecisionAdvancementPlan) and plan.file_hash is not None:
                 continue  # a file runs from its judge's book, never a study's
-            checkpoint = operations.updates.store.load_decision_checkpoint(plan.checkpoint_hash)
+            checkpoint = book_of(plan.checkpoint_hash)
             if (
                 checkpoint.book_task_id == source_book_task_id
                 and checkpoint.package.strategy_id == strategy_package_id
+                # a day from before the book was put to work again is read by its own name alone
+                and (
+                    update_task_id is not None
+                    or account is None
+                    or account.history_hash == checkpoint.history_hash
+                )
             ):
                 result.append(
                     PortfolioResearchOperationRequest(
@@ -693,6 +699,7 @@ def read_portfolio(
     *,
     caller: OperationCaller = "HUMAN",
     update_task_id: UUID | None = None,
+    update_publication_hash: str | None = None,
 ) -> dict[str, Any]:
     """Read one exact book and its retained Forward publications for any local consumer.
 
@@ -701,6 +708,7 @@ def read_portfolio(
         request: Exact book, optional saved session and Forward selection.
         caller: The foreground or service caller performing this read.
         update_task_id: The update whose day the Forward reading stands at; the latest when None.
+        update_publication_hash: An exact publication from the named update.
 
     Returns:
         The verified book projection or its owner's refusal.
@@ -738,15 +746,24 @@ def read_portfolio(
                 "forward_holdings": {"status": "NO_INSTALLED_STRATEGY", "available": False},
             }
         package = cast(dict[str, str], body["spec"])["strategy_package_id"]
-        updates = [
-            execute(request)
-            for request in forward_update_read_requests(
-                operations,
-                source_book_task_id=task_id,
-                strategy_package_id=package,
-                update_task_id=update_task_id,
-            )
-        ]
+        updates: list[dict[str, Any]]
+        if update_publication_hash is not None:
+            assert update_task_id is not None
+            updates = [
+                operations._read_review_update(
+                    update_task_id, update_publication_hash, proved=False
+                )
+            ]
+        else:
+            updates = [
+                execute(request)
+                for request in forward_update_read_requests(
+                    operations,
+                    source_book_task_id=task_id,
+                    strategy_package_id=package,
+                    update_task_id=update_task_id,
+                )
+            ]
         if update_task_id is not None and updates:
             status = returned_status(updates[0]) or ""
             if status.startswith("REFUSED"):  # an unreadable day is no day without positions
@@ -848,6 +865,7 @@ def read_portfolio(
                     publication_is_previous=update.get("publication_is_previous", False),
                     sectors=sectors,
                 ),
+                "reading_publication_hash": publication.review_name,
                 **{key: update[key] for key in context_fields if key in update},
             },
         }
@@ -1021,6 +1039,7 @@ and positions and to the market data its later returns follow from, as that was 
 def date_risk(
     workspace: Path,
     manifest: ResearchWorkspaceManifest,
+    updates: Any,
     readback: Mapping[str, Any],
     positions: PortfolioUpdatePositions,
 ) -> dict[str, Any]:
@@ -1031,23 +1050,23 @@ def date_risk(
     without them is uncovered. Where none derive, the Risk stands at the first session that
     surface serves, dated, with the sessions before the positions. A strategy file's book, where
     no strategy is installed, reads the workspace's own list. Where nothing fits, NOT_EVALUATED
-    names why. A file on a list of its own is measured on the workspace's list all the same, since
-    a list of its own may be too short for the model: `measured_on` names it. Nothing is written.
+    names why. A file on a list of its own is measured on that list, and on the workspace's beside
+    it where both are of one market, since a list of its own may be too short for the model:
+    `measured_on` names those it was. Nothing is written.
     """
-    asked = ((readback.get("publication") or {}).get("pending_proposal") or {}).get("input") or {}
-    on = {} if asked.get("judged_on") is None else {"measured_on": LIST}
     try:
-        return _evaluated(workspace, manifest, readback, positions) | on
+        return _evaluated(workspace, manifest, updates, readback, positions)
     except (ValueError, OSError, KeyError, IndexError, RuntimeError) as error:
         return _unevaluated(safe_failure_code(str(error)) or "risk_research.date_risk_unavailable")
 
 
-def book_day(operations: Any, task: UUID) -> BookDay:
+def book_day(operations: Any, task: UUID, publication_hash: str | None = None) -> BookDay:
     """A dated update's published book beside the model of its day, for a service that weighs it.
 
     Args:
         operations: The Host's read owners.
         task: The update's Task.
+        publication_hash: The specific publication to read, if one was named.
 
     Raises:
         ValueError: The update holds no published positions, or no model fits them; its code says
@@ -1055,37 +1074,93 @@ def book_day(operations: Any, task: UUID) -> BookDay:
     """
     if operations.research_updates is None:
         raise ValueError("research_update.not_installed")
-    body = operations._advancement_readback(task)
+    body = operations._advancement_readback(task, publication_hash=publication_hash)
     if not isinstance(raw := body.get("publication"), dict):
         raise ValueError(refusal_code(body) or "risk_research.positions_not_published")
     earlier = tuple(PortfolioUpdatePublication.model_validate(v) for v in body.get("history", ()))
     publication = PortfolioUpdatePublication.model_validate(raw)
     positions = portfolio_update_positions(publication, earlier)
     workspace, manifest = operations.workspace_session.workspace, operations.manifests.current
-    book = _dated_book(workspace, manifest, body, positions).book()
+    book = _dated_book(workspace, manifest, operations.research_updates, body, positions).book()
     if isinstance(book, dict):
         raise ValueError(str(book["reason"]))
-    model = book.model()
+    model, sectors = book.model(), book.sectors.at(book.formation)
+    # the model may stand at an earlier day than the book was chosen on
+    decided = positions.schedule.formation_session
+    names, known_us = list_of_book(workspace, body, publication, decided)
     return BookDay(
         formation=book.formation,
         entry=positions.schedule.entry_session,
         listings=book.listings,
+        listed=names,
+        known_us=known_us,
         weights=book.weights,
         names=body["listing_labels"],
-        sectors=book.sectors.at(book.formation),
+        sectors={one: "" if of == UNCLASSIFIED else of for one, of in sectors.items()},
         uncovered=book.uncovered,
         covered=book.covered,
         model=model,
         variances=model.per_name_variance(),
         study_task=(body.get("realized_performance") or {}).get("source_book_task_id"),
+        decided=decided,
+        factors=factors_of_book(operations.research_updates, body),
+        both_lists=book.both_lists,
     )
+
+
+def factors_of_book(updates: Any, readback: Mapping[str, Any]) -> str | None:
+    """The catalog of the factors a dated book was last chosen with, by its hash: the one the
+    update that made that choice began with; None where no update kept here made it."""
+    if (chosen := _last_decided(readback)) is None:
+        return None
+    if (made := updates.publication_task(chosen["content_hash"])) is None:
+        return None
+    plan = updates.session.task_control_registry.task(made).input.payload["plan"]
+    catalog: str = plan["data_plan"]["binding"]["feature_catalog_hash"]
+    return catalog
+
+
+def list_of_book(
+    workspace: Path,
+    readback: Mapping[str, Any],
+    publication: PortfolioUpdatePublication,
+    day: date,
+) -> tuple[tuple[str, ...], int | None]:
+    """Who was on the list a dated book was last chosen from, by its own sealed record, and the
+    moment `day` is read at for it, None where the record holds none: a file's are the names of the
+    list it names, a model's those it scored. Nobody where the update holds no choice."""
+    if (chosen := _last_asked(readback)) is None:
+        return (), None
+    if chosen.get("kind") == "FileDayAnswer":
+        formed, asked_us = date.fromisoformat(chosen["formation_session"]), int(chosen["known_us"])
+        return cast(
+            tuple[tuple[str, ...], int],
+            list_then(workspace, formed, now_us=asked_us, of=list_asked(chosen)),
+        )
+    scored = {
+        listing
+        for part in chosen.get("components") or (chosen,)
+        for listing, score, eligible in zip(
+            part["ordered_listing_ids"], part["scores"], part["decision_eligible"], strict=True
+        )
+        if eligible and score is not None
+    }
+    recorded = (read_forward_record() or {}).get("records", ())
+    own = [
+        [one for one in chain["days"] if one["publication"] == publication.content_hash]
+        for chain in recorded
+    ]
+    booked = lived_days({"records": [{"days": days} for days in own]})
+    return tuple(sorted(scored)), booked.get(day)
 
 
 def _unevaluated(reason: str, covered: float = 0.0) -> dict[str, Any]:
     return {"risk_status": "NOT_EVALUATED", "reason": reason, "covered_weight": covered}
 
 
-def _risk_session_gap(start: date, through: date) -> int:
+def _risk_session_gap(start: date, through: date, of: Market | None) -> int:
+    if of is not None:
+        return len(market_days.sessions(of, start + timedelta(days=1), through))
     return sum(
         start < point.formation_session <= through
         for point in planned_local_qa_schedule(start, through)
@@ -1127,6 +1202,8 @@ class _DatedBook:
     their sessions where nothing else names them."""
     sectors: SectorHistory
     model: Callable[[], FactorIdiosyncraticRiskSurface]
+    both_lists: bool = False
+    """Whether the list a file names and the workspace's own are both in the listings."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -1141,24 +1218,20 @@ class _DatedSources:
 def _dated_book(
     workspace: Path,
     manifest: ResearchWorkspaceManifest,
+    updates: Any,
     readback: Mapping[str, Any],
     positions: PortfolioUpdatePositions,
 ) -> _DatedSources:
     """What the book is worked out from beside its day's model, or the answer that says why no
     model fits it."""
     session = positions.schedule.formation_session
-    # A drafted strategy's positions read its own authority's Risk; the installed books', the
-    # research slot's.
-    package = readback.get("strategy_package_id")
-    drafted = next(
-        (
-            blake3_from_filename(Path(v.artifact.relative_path).stem)
-            for v in manifest.research_strategies or ()
-            if v.strategy_id == package
-        ),
-        None,
-    )
-    installed = installed_authority(workspace, manifest, drafted)
+    # A file's book is weighed on the workspace's own list, whatever is installed beside it.
+    try:
+        installed = dated_source(workspace, manifest, readback).authority
+    except ValueError as error:
+        if str(error) != NOT_KEPT:
+            raise
+        raise ValueError("risk_research.installed_risk_surface_absent") from error
     if installed is None:
         listed = _listed_book(workspace, readback, positions)
         given = (
@@ -1170,13 +1243,8 @@ def _dated_book(
     root, authority = installed
     surface = RiskReturnArtifactStore(root).load_manifest(authority.risk_return_surface_hash)
     reader = CausalRiskReturnReader(root)
-    closure = PanelClosureArtifactStore(ArtifactResolver(root))
     sessions = reader.available_sessions(surface)
-    classification = named(  # the risk producer's Sectors, through world
-        closure.load_model(
-            category="sector-maps", content_hash=authority.sector_map_hash, model=SectorRevisionMap
-        )
-    )
+    classification = named_map(workspace, authority.sector_map_hash, root=root)
     classified = {entry.listing_id for entry in classification.entries}
     listings = tuple(v for v in surface.epoch.ordered_listing_ids if v in classified)
     calendar = (
@@ -1185,7 +1253,12 @@ def _dated_book(
         else [session]
     )
     gap = tuple(v for v in calendar if sessions[-1] < v < session)
-    later = _later_market(workspace, surface, listings, (sessions[-1], *gap)) if gap else None
+    issued = _issued_market(updates, readback) if gap else None
+    later = (
+        None
+        if issued is None
+        else _later_market(workspace, surface, listings, (sessions[-1], *gap), issued)
+    )
     held = dict(zip(readback["listing_labels"], positions.weights, strict=True))
     recipe_hash, required = risk_desk.day_model()
     bound = (authority.authority_hash, recipe_hash)
@@ -1206,7 +1279,7 @@ def _dated_book(
             return _unevaluated("risk_research.return_surface_short_of_the_date", covered)
         columns = [surface.epoch.ordered_listing_ids.index(v) for v in listings]
         source = canonical_hash({"surface": surface.surface_hash, "carried": hashes})
-        sectors = sector_history_as_of(closure, classification.sector_revision).subset(listings)
+        sectors = sector_history(workspace, classification.sector_revision).subset(listings)
 
         def model() -> FactorIdiosyncraticRiskSurface:
             returns = np.vstack([reader.read_sessions(surface, kept)[:, columns], forward])
@@ -1234,45 +1307,81 @@ def _dated_book(
     return _DatedSources((*follows, session, sessions[-1], gap, read), book)
 
 
+def _issued_market(updates: Any, readback: Mapping[str, Any]) -> LocalQAMarketSnapshot | None:
+    """Read the market basis of the last decision in this publication's own history."""
+    if updates is None or (chosen := _last_decided(readback)) is None:
+        return None
+    try:
+        market: LocalQAMarketSnapshot = updates.updates.store.load_decision_observation(
+            chosen["source_snapshot_hash"]
+        )
+    except (ValueError, OSError, KeyError):
+        return None
+    return market
+
+
+def _file_asked(readback: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    """What a strategy's file was asked for the day of an update; None for any other book. A file
+    another strategy replaced is asked for no later day: its last update settles what the one
+    before it had asked, which stands in the same sealed history."""
+    asked = _last_asked(readback) or {}
+    return asked if asked.get("kind") == "FileDayAnswer" else None
+
+
+def _last_decided(readback: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    """The last publication of an update's line that decided a day."""
+    days = (readback.get("publication") or {}, *reversed(readback.get("history") or ()))
+    return next((day for day in days if day.get("pending_proposal")), None)
+
+
+def _last_asked(readback: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    """What the last day an update decided was decided from, by the update's own sealed record."""
+    decided = _last_decided(readback)
+    asked: Mapping[str, Any] | None = decided["pending_proposal"].get("input") if decided else None
+    return asked
+
+
 def _listed_book(
     workspace: Path, readback: Mapping[str, Any], positions: PortfolioUpdatePositions
 ) -> _DatedBook | dict[str, Any]:
-    """A strategy file's book where no strategy is installed: beside the returns and the Sectors
-    of the workspace's own list, as they were known when the file was asked. A name is covered
-    once it has traded for the whole stretch the model is fitted on; a younger one stands outside.
+    """A strategy file's book by what was known when the file was asked: beside the returns of the
+    list it was asked over, and of the workspace's own where both are of one market, on the
+    sessions of its own exchange, with the Sector last said of each company by then. Those of
+    which none was held move together as one group. A name is covered once it has traded for the
+    whole stretch the model is fitted on; a younger one stands outside.
 
     Raises:
         ValueError: The positions are no file's, or the prices held do not reach back as far as
             the model reads.
     """
-    asked = ((readback.get("publication") or {}).get("pending_proposal") or {}).get("input") or {}
-    if asked.get("kind") != "FileDayAnswer":
+    if (asked := _file_asked(readback)) is None:
         raise ValueError("risk_research.installed_risk_surface_absent")
     day, known_us = positions.schedule.formation_session, int(asked["known_us"])
     recipe_hash, required = risk_desk.day_model()
-    began = sessions_held(workspace)[0]
-    axis = closed_sessions(began, day - timedelta(days=1), known_us=known_us)[-required - 1 :]
+    of = list_asked(asked)
+    venue = None if of is None else of.venue
+    began, before_it = sessions_held(workspace, of=venue)[0], day - timedelta(days=1)
+    axis = closed_sessions(began, before_it, known_us=known_us, of=venue)[-required - 1 :]
     if len(axis) <= required:
         return _unevaluated("risk_research.return_surface_short_of_the_date")
-    mine = MarketDataRepository(workspace).current_quality_filtered_research_manifest(
-        market_profile_id=LIST
-    )
-    state = None if mine is None else FeatureStateRepository(workspace).current_sector_state(mine)
-    if state is None:
-        raise ValueError("feature_closure.sector_map_capture_failed")
-    closure = PanelClosureArtifactStore(ArtifactResolver(workspace / "artifacts"))
-    history = sector_history_as_of(closure, state.sector_revision)  # refuses all but one map
-    [kept] = closure.find_models(
-        category="sector-maps",
-        model=SectorRevisionMap,
-        matches=lambda one: one.sector_revision == state.sector_revision,
-    )
-    classification = named(kept)
     held = {k: w for k, w in zip(readback["listing_labels"], positions.weights, strict=True) if w}
-    members = listed(workspace, (day,), now_us=known_us, lived={day: known_us})[day]
-    known = {entry.listing_id for entry in classification.entries}
-    axis_names = sorted(known & {*members, *held})
-    simple = open_returns(workspace, axis_names, axis, known_us=known_us)[1:]
+    members = () if of is None else list_then(workspace, day, now_us=known_us, of=of).names
+    if venue is None:  # a short list has too few of an industry to tell it from its companies
+        members += listed(workspace, (day,), now_us=known_us, lived={day: known_us})[day]
+    axis_names = sorted({*members, *held})
+    manifest = workspace_manifest(MarketDataRepository(workspace), of=venue)
+    try:
+        classification, history = sectors_of(
+            workspace,
+            axis_names,
+            manifest_revision=manifest.revision_sha256,
+            known_us=known_us,
+        )
+    except DataError as error:
+        if error.failure.code != SECTOR_NOT_KEPT:
+            raise
+        return _unevaluated(SECTOR_NOT_KEPT)
+    simple = open_returns(workspace, axis_names, axis, known_us=known_us, of=venue)[1:]
     before = required - decomposition.INSTALLED_RISK_DECOMPOSITION_RECIPE.factor_fit_sessions
     whole = np.isfinite(simple[:before]).any(axis=0) & np.isfinite(simple[-1])
     listings = tuple(name for name, traded in zip(axis_names, whole, strict=True) if traded)
@@ -1298,11 +1407,13 @@ def _listed_book(
         covered=covered,
         source=source,
         bound=(
-            *(state.sector_revision, recipe_hash),
+            *(classification.sector_revision, recipe_hash),
+            *map(astuple, sectors.reclassifications),
             *(axis[1:], change_xxh3_128_hex(fitted.tobytes())),
         ),
         sectors=sectors,
         model=model,
+        both_lists=of is not None and venue is None,
     )
 
 
@@ -1320,6 +1431,8 @@ class DatedRisk:
     shares: Mapping[str, tuple[float, float]]
     """Each holding's weight and its part of that variance, by its listing; one the day's model
     does not cover is not named."""
+    covered: float = 1.0
+    """The part of the holdings' weight that all of these are of."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -1332,6 +1445,8 @@ class _WorkedOut:
     """The listings of the five largest parts, a holding each, the largest first."""
     covered: float
     source: str
+    unclassified: tuple[str, ...]
+    """The holdings weighed with no Sector held of them."""
 
 
 def _worked_out(book: _DatedBook) -> _WorkedOut:
@@ -1345,7 +1460,9 @@ def _worked_out(book: _DatedBook) -> _WorkedOut:
         shares={
             listing: (float(weight), float(share)) for listing, weight, share in parts if weight
         },
+        covered=book.covered,
     )
+    sectors = book.sectors.at(book.formation)
     five = np.argsort(-risk.shares, kind="stable")[:5]
     return _WorkedOut(
         told=told,
@@ -1353,24 +1470,28 @@ def _worked_out(book: _DatedBook) -> _WorkedOut:
         largest=tuple(book.listings[i] for i in five if w[i]),
         covered=book.covered,
         source=book.source,
+        unclassified=tuple(one for one in told.shares if sectors[one] == UNCLASSIFIED),
     )
 
 
 def _evaluated(
     workspace: Path,
     manifest: ResearchWorkspaceManifest,
+    updates: Any,
     readback: Mapping[str, Any],
     positions: PortfolioUpdatePositions,
 ) -> dict[str, Any]:
-    risk = _date_risk(_dated_book(workspace, manifest, readback, positions))
+    risk = _date_risk(_dated_book(workspace, manifest, updates, readback, positions))
     if isinstance(risk, dict):
         return dict(risk)
     names, told = {row["listing_id"]: row for row in holdings(readback)}, risk.told
+    of = list_asked(asked := _file_asked(readback) or {})
+    on = [] if of is None else [asked["judged_on"]["line"], *([] if of.venue else [LIST])]
     return {
         "risk_status": "EVALUATED",
         "risk_as_of": told.as_of.isoformat(),
         "sessions_before_the_positions": _risk_session_gap(
-            told.as_of, positions.schedule.entry_session
+            told.as_of, positions.schedule.entry_session, None if of is None else of.venue
         ),
         "volatility_per_session": told.volatility,
         "volatility_annualized": told.annualized,
@@ -1387,7 +1508,13 @@ def _evaluated(
             for listing in risk.largest
         ],
         "covered_weight": risk.covered,
+        **(
+            {"without_a_sector": [names[one]["alias"] for one in risk.unclassified]}
+            if risk.unclassified
+            else {}
+        ),
         "source_hash": risk.source,
+        **({"measured_on": on} if on else {}),
         "claim": "REPORT_ONLY_NEVER_USED_FOR_WEIGHTS",
     }
 
@@ -1395,13 +1522,14 @@ def _evaluated(
 def dated_risk(
     workspace: Path,
     manifest: ResearchWorkspaceManifest,
+    updates: Any,
     readback: Mapping[str, Any],
     positions: PortfolioUpdatePositions,
 ) -> DatedRisk | str:
     """What `date_risk` answers, with every holding's part where that names the largest five; the
     reason it gives where the positions are not evaluated."""
     try:
-        risk = _date_risk(_dated_book(workspace, manifest, readback, positions))
+        risk = _date_risk(_dated_book(workspace, manifest, updates, readback, positions))
         return str(risk["reason"]) if isinstance(risk, dict) else risk.told
     except (ValueError, OSError, KeyError, IndexError, RuntimeError) as error:
         return safe_failure_code(str(error)) or "risk_research.date_risk_unavailable"
@@ -1420,17 +1548,33 @@ def _date_risk(sources: _DatedSources) -> _WorkedOut | dict[str, Any]:
 
 
 def _later_market(
-    workspace: Path, surface: CausalRiskReturnSurface, listings: tuple[str, ...], sessions: Any
+    workspace: Path,
+    surface: CausalRiskReturnSurface,
+    listings: tuple[str, ...],
+    sessions: tuple[date, ...],
+    issued: LocalQAMarketSnapshot,
 ) -> _Later | None:
-    """The market data of `sessions`, the surface's last and those since; None when the workspace
-    holds no such universe or listing."""
+    """The issued observations over the surface's last session and the gap it can cover."""
     market = MarketDataRepository(workspace)
     try:
         universe = market.load_universe_manifest_revision(surface.epoch.universe_manifest_revision)
         scope = market.listing_scope(universe, listing_ids=listings)
     except (ValueError, OSError, KeyError):
         return None
-    return _Later(universe, scope, sessions, listing_sources(market, scope, sessions))
+    bars: dict[str, list[dict[str, Any]]] = {listing.listing_id: [] for listing in scope}
+    actions: dict[str, list[CorporateActionEvent]] = {listing: [] for listing in bars}
+    days = frozenset(sessions)
+    for bar in issued.bars:
+        if bar.listing_id in bars and bar.session_date in days:
+            bars[bar.listing_id].append(asdict(bar))
+    for action in issued.actions:
+        if action.listing_id in actions and sessions[0] <= action.effective_date <= sessions[-1]:
+            actions[action.listing_id].append(action)
+    sources = {
+        listing: (pa.Table.from_pylist(rows, schema=RAW_BAR_SCHEMA), tuple(actions[listing]))
+        for listing, rows in bars.items()
+    }
+    return _Later(universe, scope, sessions, sources)
 
 
 def _carried(

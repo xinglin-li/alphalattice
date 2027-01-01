@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import date
+from datetime import date, datetime
 from functools import reduce
+from itertools import pairwise
 from typing import Any, Final, Literal
 
 import numpy as np
@@ -27,6 +28,100 @@ class NotHeld(ValueError):
         """What the refusal says beside its code: the name asked, the nearest that stand."""
 
 
+def validate_until(until: str, since: str | None, newest: date) -> date:
+    """Check the requested end before selecting any historical figures."""
+    try:
+        end = date.fromisoformat(until)
+    except ValueError as error:
+        raise NotHeld("analysis.day_invalid", asked=until) from error
+    if since is not None:
+        try:
+            start = date.fromisoformat(since)
+        except ValueError as error:
+            raise NotHeld("analysis.day_invalid", asked=since) from error
+        if end < start:
+            raise NotHeld("analysis.until_before_since", until=until, since=since)
+    if end > newest:
+        raise NotHeld("analysis.until_after_close", until=until, newest=newest.isoformat())
+    return end
+
+
+@dataclass(frozen=True, slots=True)
+class MarketQuote:
+    """One completed daily quote, in the source's own unit."""
+
+    symbol: str
+    market: str
+    day: date
+    through: date
+    ends_at: datetime
+    price: float
+    currency: str
+    scale: float
+    basis: str
+    day_ends: str
+
+
+@dataclass(frozen=True, slots=True)
+class PriceWindow:
+    """An asked share's raw closes from one fallback source over the requested sessions."""
+
+    symbol: str
+    source: str
+    closes: tuple[tuple[date, float], ...]
+
+
+@dataclass(frozen=True, slots=True)
+class PriceWindows:
+    """Raw price windows for all the shares explicitly asked for."""
+
+    shares: tuple[PriceWindow, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class CurrencyMark:
+    """One exact FX day in USD per native unit, checked independently against H.10."""
+
+    day: date
+    yahoo_usd_per_unit: float | None
+    h10_usd_per_unit: float | None
+    relative_difference: float | None
+    h10_source: str
+
+
+@dataclass(frozen=True, slots=True)
+class MatchedShare:
+    """One listing's returns over the same pair cutoffs, in local money and in USD."""
+
+    name: str
+    title: str
+    market: str
+    currency: str
+    closed_at: datetime
+    native_return: float
+    usd_return: float | None
+    usd_close: float | None
+    issuer_id: str | None
+    rate_checks: tuple[CurrencyMark, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class MarketComparison:
+    """The two listings' observation window, on the first listing's UTC close clock."""
+
+    first_cutoff: datetime
+    cutoff: datetime
+    pairs: int
+    shares: tuple[MatchedShare, MatchedShare]
+    correlation: float | None
+    gap_usd: float | None
+    sessions: NDArray[np.datetime64]
+    usd_worth: NDArray[np.float64]
+    """The paired return series, with both legs advanced and only dated USD marks."""
+    last_day: date | None = None
+    """The last session date on the first listing?s clock for a historical window."""
+
+
 @dataclass(frozen=True, slots=True)
 class KeptDirection:
     """One of `kept_directions()`, the newest first: what the person said of how research should
@@ -44,7 +139,7 @@ class KeptDirection:
 
 @dataclass(frozen=True, slots=True)
 class BookDay:
-    """`book_day(task)`: a dated update's book beside the risk model of its day."""
+    """`book_day(task, publication_hash)`: the published book beside its day's risk model."""
 
     formation: date
     """The session the model stands at."""
@@ -52,12 +147,17 @@ class BookDay:
     """The session the positions are for."""
     listings: tuple[str, ...]
     """The model's own order, which `weights` follows."""
+    listed: tuple[str, ...]
+    """Who was on the list the book was chosen from, by the update's own record: those a model
+    scored, or those of the list a strategy file names. Empty where the record names nobody."""
+    known_us: int | None
+    """The moment, in microseconds, the book's day is read at; None where no record holds it."""
     weights: NDArray[np.float64]
     """The book's weights, zero for a name the model does not cover."""
     names: Mapping[str, str]
     """Each listing's name as the update's own positions print it."""
     sectors: Mapping[str, str]
-    """Each listing's Sector on that day."""
+    """Each listing's Sector on that day; empty where none is held of it."""
     uncovered: Mapping[str, float]
     """The weight of each held listing the model does not cover: it has no Sector there, or no
     return for a session up to this day."""
@@ -69,6 +169,24 @@ class BookDay:
     """What the model says of each listing alone: the variance of its return in one session."""
     study_task: str | None
     """The saved study the update goes on from, which `study_record` reads."""
+    decided: date
+    """The session at whose close the book was chosen. The model stands at an earlier one where the
+    returns up to this day are not all held."""
+    factors: str | None = None
+    """The catalog of the factors the book was made with, by its hash; None where no record of the
+    book's own holds it."""
+    both_lists: bool = False
+    """Whether the model is fitted on the list a strategy file names and the workspace's own
+    together, for a list of few companies has too few of an industry."""
+
+
+@dataclass(frozen=True, slots=True)
+class FundDays:
+    """What a dollar in a fund came to on each session of the fund's own exchange."""
+
+    sessions: tuple[date, ...]
+    worth: NDArray[np.float64]
+    """At each session's open, dividends put back in; NaN on one without a price."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,18 +194,24 @@ class PriceHistory:
     """`price_history(listings, through)`: what a dollar came to, from the first price held."""
 
     sessions: tuple[date, ...]
+    """The sessions of the listings' own exchange."""
     worth: NDArray[np.float64]
     """One row a session and one column a listing: a dollar's worth at the session's open, its
     dividends put back in; NaN where the listing has no price."""
     index: NDArray[np.float64]
-    """The same of the fund that holds the S&P 500, SPY."""
+    """The same of the fund that holds the S&P 500, SPY; NaN where it has no price, and
+    throughout where none is held."""
     calendar: NDArray[np.datetime64] | None = None
-    """The exchange's sessions, including any without an SPY price."""
+    """The exchange's sessions, including any without a price."""
+    fund: FundDays | None = None
+    """The same fund on its own exchange's sessions, some of which are none of `sessions`; None
+    where none is held."""
 
 
 @dataclass(frozen=True, slots=True)
 class DayRanks:
-    """`day_ranks(day)`: where each name of the list stood on each factor at a day's close."""
+    """`day_ranks(day, listings, known_us, factors)`: where each of a list's names stood on each
+    factor of a catalog at a day's close, as known at a moment."""
 
     listings: tuple[str, ...]
     factors: tuple[str, ...]
@@ -137,6 +261,12 @@ class TableColumn:
     made_by: ModelOrigin | None = None
     whole_precision: int | None = None
     """Precision of a scale-zero decimal column kept exactly, including its missing rows."""
+    in_shares: float | None = None
+    """The power of a later split its values stand in: 1 for a price in today's shares, -1 for a
+    count of shares, 0 where no later split changes them; None where nothing shows it."""
+    stopped: NDArray[np.float64] | None = None
+    """Of a return ahead, for the rows without one because the prices of their share stop first,
+    what it would be had that share lost everything, less the market where it is; NaN elsewhere."""
 
     @property
     def number(self) -> bool:
@@ -151,7 +281,8 @@ class TableRows:
     columns: Mapping[str, TableColumn] | None
     """None for a table whose rows are gone: `steps` makes them again."""
     sessions: NDArray[np.datetime64]
-    """Every session of the exchange from the first row's day to today's, or to the last row's."""
+    """Every session of the exchange from a month and more before the first row's day, where what
+    the row returned began, to today's, or to the last row's."""
     steps: Mapping[str, Any]
     """What makes it: `from`, a SELECT or a file, and `do`, every step since."""
     through: str | None
@@ -159,6 +290,9 @@ class TableRows:
     name: str | None = None
     """The name it is kept under; None of a statement or a file."""
     notes: tuple[str, ...] = ()
+    by_the_price_traded: str | None = None
+    """Its statement with a floor on `close` put on the price as it was traded that day, where that
+    alone leaves no later split a say in which rows it has."""
     listing_matches: Mapping[str, tuple[str, ...]] | None = None
     """Listing keys for each symbol the caller asked to resolve."""
     market_advanced: bool = False
@@ -212,6 +346,9 @@ class TableBars:
     """Stored delisting dates by listing identity, when those identities were requested."""
     worth: NDArray[np.float64] | None = None
     """Closing levels with dividends by listing identity, NaN where a close is absent."""
+    ends: NDArray[np.int64] | None = None
+    """For each name whose prices stop the row of its last one, -1 for any other, and after them
+    the last row the market has a price on; None where none stops."""
     inspection: TablePriceInspection | None = None
     coverage: Callable[[Sequence[str], date, date, int], TableBars] | None = None
     """Read coverage from the same held listing prices, retaining its own calendar bounds."""
@@ -245,8 +382,9 @@ class Course:
     that is when it trades. Every one of an ask is on the same clock."""
 
     name: str
-    """As the front knows it: `NVDA`, `SPY`, `book`, `strategy:<name>` or `sector:<name>`."""
-    kind: Literal["SHARE", "INDEX", "BOOK", "STRATEGY", "SECTOR"]
+    """As the front knows it: `NVDA`, `SPY`, `book`, `strategy:<name>`, `sector:<name>` or a
+    file's path."""
+    kind: Literal["SHARE", "INDEX", "BOOK", "STRATEGY", "SECTOR", "FILE"]
     title: str
     """Its name in the language asked."""
     clock: Literal["CLOSE", "OPEN"]
@@ -275,6 +413,22 @@ class Course:
     """The market's last session here. A share that stopped trading ends before it."""
     listed: bool = True
     """Whether an index list here holds a share; of one that none holds no Sector is known."""
+    todays_members: bool = False
+    """Whether a strategy was tested on its list as it is today, read back over the past."""
+    judged: bool = False
+    """Whether a strategy's days are those its own judge gave its one verdict on."""
+    open_to: date | None = None
+    """The last day it is read to, where the latest year stays closed until a strategy is put to
+    work: beside a file that was judged and is not at work, or a curve somebody hands over. None
+    where every day held is read."""
+    own: Mapping[str, Any] | None = None
+    """How a person's own file was read, where it is one: its column, step, days and what was left
+    out."""
+
+    @property
+    def by_day(self) -> bool:
+        """Whether it has a row a session; a person's file may have one a week or a month."""
+        return self.own is None or self.own["a_row_is"] == "DAY"
 
     def known(self) -> NDArray[np.bool_]:
         """The sessions it has a price on, of a Sector one of its companies."""
@@ -328,6 +482,30 @@ class Course:
 
 
 @dataclass(frozen=True, slots=True)
+class OwnDays:
+    """One course out of a person's own file, on the exchange's sessions."""
+
+    sessions: NDArray[np.datetime64]
+    """From its first day to its last, every session between them."""
+    worth: NDArray[np.float64]
+    """What a dollar in it came to; NaN on a session it has no row for."""
+    price: NDArray[np.float64] | None
+    traded: NDArray[np.float64] | None
+    read: Mapping[str, Any]
+    """How it was read (`Course.own`)."""
+
+
+def courses_through(found: Sequence[Course], since: str | None, until: str) -> tuple[Course, ...]:
+    """Keep the original trading clocks and only sessions through the requested day."""
+    newest = max(one.sessions[-1] for one in found).item()
+    end = np.datetime64(validate_until(until, since, newest), "D")
+    kept = tuple(one.on(one.sessions[one.sessions <= end]) for one in found)
+    if not all(len(one.sessions) for one in kept):
+        raise NotHeld("analysis.no_day_in_common")
+    return kept
+
+
+@dataclass(frozen=True, slots=True)
 class Forecast:
     """One of `said_ranges(of)`: the range a return was said to end in, and how surely. It is
     counted from the said day's close, so a split or a dividend before it settles moves nothing."""
@@ -362,6 +540,18 @@ class Together:
     """One row a session and one column a course, in the order asked."""
     places: NDArray[np.int64]
     """Where each session stands among all that any of them has."""
+    apart: float = 1.0
+    """How many sessions a return runs over: more than one where a person's file has a row a week
+    or a month, and the others are told over its rows (`by_rows`)."""
+
+    @property
+    def spanned(self) -> int:
+        """How many sessions the returns run over in all."""
+        return round(len(self.sessions) * self.apart)
+
+    def rows_of(self, sessions: int) -> int:
+        """How many returns run over so many sessions."""
+        return max(1, round(sessions / self.apart))
 
     @property
     def left_out(self) -> int:
@@ -380,10 +570,13 @@ class Together:
                 asked = np.datetime64(date.fromisoformat(day))
             except ValueError as error:
                 raise NotHeld("analysis.day_invalid", asked=day) from error
-            kept = self._rows((self.starts if self.opens else self.sessions) > asked)
+            begins = self.sessions
+            if self.opens or self.apart > 1.0:
+                begins = self.starts + np.timedelta64(0 if self.opens else CLOSED, "D")
+            kept = self._rows(begins > asked)
             if not len(kept.sessions):
                 raise NotHeld("analysis.no_close_since", asked=day)
-        if (has := len(kept.sessions)) < LEAST:
+        if (has := kept.spanned) < LEAST:
             raise NotHeld("analysis.too_few_days", has=has, needs=LEAST)
         return kept
 
@@ -398,6 +591,8 @@ class Together:
                 hidden.append(("shorter", {"asked": since, "day": str(begun)}))
         if late := further(found, ended):
             hidden.append(("late", {"day": str(ended), **late}))
+        if closed := [one.open_to for one in found if one.open_to is not None]:
+            hidden.append(("closed", {"day": str(min(closed))}))
         if self.left_out:
             hidden.append(("left_out", {"days": self.left_out}))
         if any(one.kind == "SECTOR" for one in found):
@@ -407,6 +602,8 @@ class Together:
                 whose = {"title": one.title, "bps": one.cost}
                 lived = {} if one.lived is None else {"day": str(one.lived)}
                 hidden.append(("lived" if lived else "replayed", whose | lived))
+                if one.todays_members:
+                    hidden.append(("todays_members", {"title": one.title}))
         return hidden
 
     def last(self, count: int) -> Together:
@@ -452,9 +649,54 @@ def together(found: Sequence[Course]) -> Together:
     return Together(opens, every[places - 1], every[places], table[places], places)
 
 
+def by_rows(found: Sequence[Course]) -> Together:
+    """Several courses over the rows of the person's files among them that have fewer than one a
+    session: each is held from one such row to the next, as the record itself was read. What
+    happened between two rows is seen of none.
+
+    Raises:
+        NotHeld: There are no two rows in a run that all of them have a price on.
+    """
+    coarse = [one for one in found if not one.by_day]
+    rows = reduce(np.intersect1d, [one.sessions[one.known()] for one in coarse])
+    priced = np.ones(len(rows), dtype=np.bool_)
+    for one in found:
+        priced &= np.isin(rows, one.sessions[one.known()])
+    ends = np.flatnonzero(priced[1:] & priced[:-1]) + 1
+    if not len(ends):
+        raise NotHeld("analysis.no_day_in_common")
+    table = np.empty((len(ends), len(found)))
+    for column, one in enumerate(found):
+        at = np.searchsorted(one.sessions, rows[priced])
+        came = [one.path(int(a), int(b))[-1] - 1.0 for a, b in pairwise(at)]
+        table[:, column] = np.asarray(came)[np.cumsum(priced)[ends] - 2]
+    starts, sessions = rows[ends - 1], rows[ends]
+    clock = coarse[0].sessions
+    over = np.searchsorted(clock, sessions) - np.searchsorted(clock, starts)
+    whole = np.isfinite(table).all(axis=1)
+    if not whole.any():
+        raise NotHeld("analysis.no_day_in_common")
+    return Together(
+        False, starts[whole], sessions[whole], table[whole], ends[whole], float(over[whole].mean())
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class AtWork:
+    """One strategy at work beside others (`BookNow.at_work`)."""
+
+    strategy: str
+    package: str
+    day: date | None = None
+    """The session its newest delivered positions are for; None before its first."""
+    holdings: int | None = None
+    waits: str = ""
+    """What its next day waits for, or why its day cannot be read, in words."""
+
+
 @dataclass(frozen=True, slots=True)
 class BookNow:
-    """`book_now()`: what the strategy at work holds on its last day."""
+    """`book_now()`: the latest delivered holdings of the workspace or its running strategy."""
 
     day: date
     """The session the positions are for."""
@@ -462,6 +704,18 @@ class BookNow:
     """The dated update that published them."""
     weights: Mapping[str, float]
     """Each holding's weight by its ticker, the largest first."""
+    strategy: str = ""
+    in_use: bool = True
+    position_basis: Literal["CONDITIONAL_ESTIMATE", "OBSERVED_RESEARCH_ENTRY"] | None = None
+    readback_operation: Literal["RESEARCH_UPDATE_READBACK", "PORTFOLIO_UPDATE_READBACK"] | None = (
+        None
+    )
+    other_running: tuple[tuple[str, str], ...] = ()
+    stopped_on: date | None = None
+    has_settled: bool = False
+    delivery_notes: tuple[str, ...] = ()
+    at_work: tuple[AtWork, ...] = ()
+    """With several strategies at work, each of them, the one that has run longest first."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -478,16 +732,21 @@ class Filing:
 
 __all__ = [
     "LEAST",
+    "AtWork",
     "BookDay",
     "BookNow",
     "Course",
     "DayRanks",
     "Filing",
     "Forecast",
+    "FundDays",
+    "MarketQuote",
     "NotHeld",
+    "OwnDays",
     "PriceHistory",
     "StudyRecord",
     "Together",
+    "by_rows",
     "further",
     "together",
 ]

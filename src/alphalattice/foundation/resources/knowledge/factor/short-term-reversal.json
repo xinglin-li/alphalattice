@@ -53,6 +53,7 @@
   ]
  },
  "use": [
+  "analyze table",
   "study run",
   "strategy judge"
  ],

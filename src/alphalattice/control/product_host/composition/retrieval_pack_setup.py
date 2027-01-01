@@ -58,7 +58,7 @@ def outside_checkout_and_workspaces(store: Path) -> Path:
 
 _ELSEWHERE = (
     "Install into a directory this process can write, outside the checkout and any workspace, "
-    "with `--store <directory>`, then give the Host and the Evidence setup that directory "
+    'with `--store "<directory>"`, then give the Host and the Evidence setup that directory '
     "(ALPHALATTICE_MODEL_STORE, or the setup's `--model-store`)."
 )
 _AGAIN = "Every file already verified is kept, so the same command continues where it stopped."

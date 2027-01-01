@@ -7,11 +7,12 @@ of neighbouring days share sessions (`kept_together`).
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any, Final
 
 import numpy as np
 
+from alphalattice.capabilities.domain_contracts.runtime_resources import message_entries
 from alphalattice.capabilities.validation.chance import bar, error_of, fell, in_errors, spoken_from
 from alphalattice.foundation.data_layer.history_file_results import StandingResult, TryResult
 from alphalattice.investment.alpha_research.evaluation.record import by_month, sessions_missing
@@ -19,6 +20,7 @@ from alphalattice.investment.portfolio_strategy_lab.reporting.beside_a_word impo
     Since,
     judged_since,
     since_words,
+    stopped,
 )
 from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import (
     UNTOLD_SAID,
@@ -42,7 +44,12 @@ LATELY: Final = 126
 
 
 def read_scorecard(
-    scorecard: Mapping[str, Any], standing: StandingResult, shut: KeptShut, since: Since
+    scorecard: Mapping[str, Any],
+    standing: StandingResult,
+    shut: KeptShut,
+    since: Since,
+    *,
+    say: Callable[..., str] | None = None,
 ) -> dict[str, Any]:
     """What a person or an agent is shown of a judged model.
 
@@ -56,7 +63,7 @@ def read_scorecard(
     now = _read(scorecard, standing.lead, standing.error, standing.files_now)
     said: dict[str, Any] = {
         "word": then["word"],
-        "in_words": _in_words(scorecard, standing, then, now),
+        "in_words": _in_words(scorecard, standing, then, now, tuning_say=say),
     }
     if then["word"] == Word.BETTER.value:
         said["only"] = ONE_LIST
@@ -218,11 +225,17 @@ def _in_words(
     standing: StandingResult,
     then: Mapping[str, Any],
     now: Mapping[str, Any],
+    *,
+    tuning_say: Callable[..., str] | None = None,
 ) -> list[str]:
     """The scorecard in a few sentences, what a person asks first said first."""
     if standing.lead is None:
         failed = scorecard["failed"]
-        return [f"It did not run: {failed['what']}. {failed['change']}."]
+        return [
+            message_entries()["report.strategy.did_not_run"]["words"]["en"].format(
+                what=failed["what"], change=failed["change"]
+            )
+        ]
     span, ahead, names = scorecard["span"], scorecard["ahead"], scorecard["names_read"]
     needed = (
         f"as {counted_as(standing.files_then)} it needed"
@@ -245,7 +258,10 @@ def _in_words(
     first = scorecard["first_names"]
     of_names = " to ".join(str(count) for count in sorted({names["fewest"], names["most"]}))
     left_out = sum(scorecard["days_left_out"].values())
+    speak = _in_english if tuning_say is None else tuning_say
+    verdict = _verdict(scorecard, standing.lead, Word(now["word"]), speak)
     sentences = [
+        *verdict,
         *list_words(scorecard),
         f"On {span['sessions']:,} days from {span['first']} to {span['last']} its scores were set"
         f" against what each name earned over the next {_sessions(ahead)}.",
@@ -264,18 +280,53 @@ def _in_words(
         ),
         f"Over its last {scorecard['lately']['sessions']} days the ranking was"
         f" {scorecard['lately']['mean']:.3f}.",
-        *learned_words(scorecard),
+        *learned_words(scorecard, tuning_say=tuning_say),
         *read_words(scorecard),
         f"A day was read on {of_names} names; {left_out or 'no'} days were left out.",
         f"The prices after {span['prices_through']} were not used.",
     ]
     if now["word"] != then["word"]:
         sentences.insert(
-            2 + len(list_words(scorecard)),
+            2 + len(verdict) + len(list_words(scorecard)),
             f"Now that {standing.files_now:,} files were tried, the same ranking reads:"
             f" {now['word']}.",
         )
     return sentences
+
+
+def _verdict(
+    scorecard: Mapping[str, Any], mean: float, now: Word, say: Callable[..., str]
+) -> list[str]:
+    """What came of it before any figure, as its ranking reads today, and what weighs on that:
+    scores no return was set against, and the year a better one stopped."""
+    sessions = scorecard["span"]["sessions"]
+    key = now.name.lower() if now is not Word.LUCK or mean > 0 else "no_better"
+    said = [say(f"model_{key}", sessions=f"{sessions:,}")]
+    first = scorecard["first_names"]
+    if now is Word.BETTER and first is not None and first["above_the_rest"] < 0:
+        said.append(say("model_first_less", names=first["names"]))
+    if dropped := scorecard.get("scores_without_a_return"):
+        said.append(say("model_unpriced", count=dropped))
+    if now is not Word.BETTER:
+        return said
+    daily = scorecard["daily"]
+    ranked = [
+        (day, one)
+        for day, one in zip(daily["sessions"], daily["ranking"], strict=True)
+        if one is not None
+    ]
+    if ranked:
+        values = np.array([one for _, one in ranked], dtype=np.float64)
+        together = scorecard["ranking"]["sessions_together"]
+        if stop := stopped([day for day, _ in ranked], values, together=together):
+            figures = {"before": f"{stop.before:.3f}", "since": f"{stop.since:.3f}"}
+            said.append(say("model_until", year=stop.year, **figures))
+    return said
+
+
+def _in_english(key: str, **slots: object) -> str:
+    words: str = message_entries()[f"report.strategy.{key}"]["words"]["en"]
+    return words.format(**slots)
 
 
 def _sessions(ahead: int) -> str:

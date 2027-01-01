@@ -260,8 +260,7 @@ def test_a_contract_failure_answers_one_located_shape(
                 workspace=tmp_path,
                 host_instance=None,
                 workspace_manifest=SimpleNamespace(purpose="RESEARCH"),
-            ),
-            None,
+            )
         )
     else:
         app = LocalWebApplication()

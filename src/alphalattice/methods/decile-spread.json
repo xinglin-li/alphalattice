@@ -26,9 +26,22 @@
   "zh": "因子排名最高组与最低组的后续收益率之差。"
  },
  "how": {
-  "en": "Rank stocks by factor value each day, assigning ties their average rank. Subtract the bottom decile’s mean forward simple return from the top decile’s. Average these daily spreads.",
-  "zh": "每个交易日按因子值给股票排序，相同值取平均秩。用最高十分位组的平均后续简单收益率减去最低十分位组的对应值，再对各日收益差取均值。"
+  "en": "Each day, the mean return of the lowest tenth by factor value is taken from that of the highest tenth.",
+  "zh": "每天用因子值最高的十分之一股票的平均收益率，减去最低的十分之一。"
  },
+ "formulas": [
+  {
+   "gives": {
+    "en": "Spread on one day",
+    "zh": "单日收益差"
+   },
+   "tex": "\\pi_{i,t} = \\frac{u_{i,t} - 1/2}{N_t}, \\qquad d_t = \\frac{1}{|Q_t^{+}|} \\sum_{i \\in Q_t^{+}} y_{i,t} - \\frac{1}{|Q_t^{-}|} \\sum_{i \\in Q_t^{-}} y_{i,t}",
+   "where": {
+    "en": "On day $t$, $u_{{i,t}}$ is the rank of stock $i$ by factor value among $N_t$ stocks and $\\pi_{{i,t}}$ its position between $0$ and $1$. $Q_t^{{+}}$ holds the stocks in the highest tenth, $Q_t^{{-}}$ those in the lowest. $y_{{i,t}}$ is the simple return that follows, and $d_t$ the spread, averaged over the days.",
+    "zh": "在第 $t$ 日，$u_{{i,t}}$ 为股票 $i$ 按因子值在 $N_t$ 只股票中的排名，$\\pi_{{i,t}}$ 为其在 $0$ 与 $1$ 之间的相对位置。$Q_t^{{+}}$ 为位置最高的十分之一股票，$Q_t^{{-}}$ 为最低的十分之一。$y_{{i,t}}$ 为之后的简单收益率，$d_t$ 为收益差，再对各日取平均。"
+   }
+  }
+ ],
  "numbers": {
   "names": "alphalattice.foundation.factor_research.evaluation:MINIMUM_CROSS_SECTION_OBSERVATIONS"
  },

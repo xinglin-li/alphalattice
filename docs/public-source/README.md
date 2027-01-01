@@ -1,11 +1,8 @@
 # All guides
-Last checked: 2026-12-29 against 0.3.3.1 at develop `1a1e5d1908a8ce9a1dc996c268b393d81b5b76ff`
 
-Give your Claude Code or Codex agent one research intent and the repository link.
-It sets AlphaLattice up in your folder. With the Claude Code plugin it continues in the
-same session; otherwise it asks you to open a new one there. You can follow Tasks,
-results and reviews in Local Web. [Getting started](getting-started.md) covers
-first use. The [agent guide](../../AGENTS.md) owns procedures and person decisions.
+[简体中文](README.zh-CN.md)
+
+Open an empty folder in your agent app, follow the setup for that app, and ask your first research question in one sentence. You can use Claude Code, Codex, OpenCode, DeepSeek Harness, Cursor, VS Code, or an agent in Orca’s terminal. See [Install](install.md) and [Getting started](getting-started.md).
 
 AlphaLattice calculates local equity research and records its evidence. Studies
 report historical research; an activated installed strategy can publish dated
@@ -17,7 +14,7 @@ claims and limits. AlphaLattice executes no trades and promises no future return
 Start with [what AlphaLattice can do](https://alphalattice.dev/docs/guide/what-it-does/): every function,
 how to ask for it and how far it goes.
 
-| Guide | Owner topic |
+| Guide | What it covers |
 | --- | --- |
 | [Getting started](getting-started.md) | Installation, first use, measured capacity |
 | [CLI](cli.md) | Answers, files, continuations, refusals |
@@ -30,14 +27,12 @@ how to ask for it and how far it goes.
 | [Agent apps](agent-apps.md) | Add your agent app with one file |
 | [Formula factors](formula-factors.md) | Formulas, recipes, trial, review |
 | [Data and care](data-and-care.md) | Updates, issues, backup, storage |
+| [Upgrading](upgrading.md) | A new release with the workspace and data you have |
 | [Privacy](privacy.md) | Usage reader and controls |
-| [Telemetry conventions](telemetry.md) | Span, event, and attribute names |
+| [Telemetry conventions](verification/telemetry.md) | Span, event, and attribute names |
 | [Third-party data](third-party-and-data.md) | Models, sources, terms |
 | [Temporal statements](temporal-statements.md) | Dates, membership, Sector, prices |
-| [Architecture](architecture.md) | Owners and boundaries |
 | [Release notes](release-notes.md) | Capabilities and platform context |
-
-For generated API documentation, use the [reference index](../index.md).
 
 ## Read results within their scope
 

@@ -11,6 +11,7 @@ from collections.abc import Collection
 from pathlib import Path
 
 from alphalattice.foundation.data_layer.array_uses import PORTFOLIO_STUDY, UNKNOWN
+from alphalattice.kernel.files import path_spelling, resolved_path
 
 
 def cited_uses(workspace: Path, digests: Collection[str]) -> dict[str, str]:
@@ -29,7 +30,7 @@ def cited_uses(workspace: Path, digests: Collection[str]) -> dict[str, str]:
         uses, whole = lifecycle_array_uses(workspace)
         studies = workspace.resolve() / "artifacts" / "research-strategy-inputs"
         for study in sorted(studies.iterdir()) if studies.is_dir() else ():
-            if study.resolve() == study:
+            if resolved_path(study) == path_spelling(study):
                 lanes, read = study_lanes(study)
                 uses.update(dict.fromkeys(lanes, PORTFOLIO_STUDY))
                 whole = whole and read

@@ -77,6 +77,17 @@ def test_a_young_file_says_how_many_days_there_were_and_no_figure(sessions: int)
 
 
 @pytest.mark.proves("portfolio_strategy_lab.a_file_says_the_days_it_could_not_be_fitted_to")
+def test_the_days_judged_count_from_the_exchanges_day_and_the_persons_is_told() -> None:
+    """At eight in Shanghai it is still the evening before in New York."""
+    told = FIRST + timedelta(days=650)
+    since = Since(told, 100, exchange_day=told - timedelta(days=1))
+
+    said = lead_since(judged(book(1, 700), book(2, 700)), since)
+
+    assert (said["written"], said["judged"]) == (told.isoformat(), 50)
+
+
+@pytest.mark.proves("portfolio_strategy_lab.a_file_says_the_days_it_could_not_be_fitted_to")
 @pytest.mark.parametrize(("after", "spoken"), [(504, True), (503, False)])
 def test_the_lead_since_is_of_the_days_after_the_file_was_written_alone(
     after: int, spoken: bool

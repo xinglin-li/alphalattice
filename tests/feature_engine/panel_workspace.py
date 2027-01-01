@@ -1,18 +1,19 @@
 """The offline Feature workspace the Panel suites build and publish against.
 
 A fixture provider over a deterministic 1,600-session walk, the fifteen-name
-fixture manifest, the seeded Market Data workspace with its genesis closure,
-and the Feature service plus snapshot publisher composed the way the product
+fixture manifest, the seeded Market Data workspace, and the Feature service plus
+snapshot publisher composed the way the product
 composes them. Test support beside its owner (the Feature Foundation proof);
 nothing here is product authority.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -31,9 +32,7 @@ from alphalattice.foundation.feature_engine.contracts import (
     FeatureBuildRequest,
     FeatureBuildStatus,
     FeatureInvalidation,
-)
-from alphalattice.foundation.feature_engine.inputs.closure_source import (
-    FeatureClosureSourceRepository,
+    PanelCrossSectionRange,
 )
 from alphalattice.foundation.feature_engine.panels.artifacts import (
     PanelArtifactCompositionOwner,
@@ -47,9 +46,6 @@ from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
 )
 from alphalattice.foundation.feature_engine.panels.closure_source import (
     PanelClosureSourceRepository,
-)
-from alphalattice.foundation.feature_engine.panels.feature_closure_coordinator import (
-    FeatureBaseClosureCoordinator,
 )
 from alphalattice.foundation.feature_engine.panels.feature_closure_ledger import (
     FeatureClosureLedger,
@@ -75,9 +71,6 @@ from alphalattice.foundation.feature_engine.publication.snapshots import (
     FeaturePanelSnapshotPublisher,
     resolve_panel_preprocessing_lineage,
 )
-from alphalattice.foundation.feature_engine.runtime.closure_genesis import (
-    FeatureClosureGenesisService,
-)
 from alphalattice.foundation.feature_engine.runtime.service import (
     FeatureFoundationService,
 )
@@ -99,6 +92,7 @@ from alphalattice.foundation.market_data_ops.sources.sanitization import (
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
     MarketDataRepository,
 )
+from alphalattice.kernel import storage
 from tests._support import development_universe
 from tests._support.development_universe import DevelopmentProvider
 from tests._support.identity_fixtures import fixture_digest
@@ -157,39 +151,6 @@ def fixture_session_authority(*, calendar_ids, start, end, as_of_timestamp):
     assert as_of_timestamp.tzinfo is not None
     return build_trading_session_authority(
         calendar_ids=calendar_ids, sessions=tuple(day for day in SESSIONS if start <= day <= end)
-    )
-
-
-def open_closure(
-    *,
-    market_data: MarketDataRepository,
-    panel_state: PanelStateRepository,
-    feature_state: FeatureStateRepository,
-    resolver: ArtifactResolver,
-    manifest: UniverseManifest,
-    reopened: bool = False,
-) -> tuple[FeatureClosureLedger, FeatureBaseClosureCoordinator]:
-    """Open a real genesis closure and return the product persistence owner.
-
-    A workspace cannot persist Feature rows before a closure exists, which is
-    what the genesis service establishes. Composing the real coordinator here
-    rather than a bypass is what keeps this case honest about the ordering the
-    product actually enforces.
-    """
-
-    catalog = FeatureCatalog.load()
-    ledger = FeatureClosureLedger(PanelClosureArtifactStore(resolver))
-    source = FeatureClosureSourceRepository(market_data.database.path)
-    genesis = FeatureClosureGenesisService(
-        panel_state=panel_state, source=source, ledger=ledger
-    ).open_genesis(manifest=manifest, catalog=catalog)
-    if genesis.disposition != ("REUSED_EXACT" if reopened else "GENESIS_READY"):
-        raise AssertionError(f"unexpected genesis disposition: {genesis.disposition}")
-    return ledger, FeatureBaseClosureCoordinator(
-        store=feature_state,
-        source=source,
-        ledger=ledger,
-        factor_ids=catalog.factor_ids,
     )
 
 
@@ -415,12 +376,14 @@ class PanelWorkspace:
 
 @pytest.fixture
 def panel_machine(tmp_path: Path) -> Iterator[None]:
-    """Scope the Data writer to a test that builds Panel artifacts."""
+    """Scope the Data writer to a test that builds Panel artifacts, in `workspace` beside it."""
+    from alphalattice.foundation.data_layer import history
     from tests._support.surfaces_0210 import surface_history
 
     workspace = tmp_path / "panel-machine"
     workspace.mkdir()
     with surface_history(workspace):
+        history.workspace_on_log(tmp_path / "workspace", "workspace")
         yield
 
 
@@ -450,14 +413,7 @@ def panel_workspace(
     # The product layout: artifacts beside the database, which the residue
     # owner resolves from the workspace root.
     resolver = ArtifactResolver(market_data.workspace / "artifacts")
-    ledger, feature_persistence = open_closure(
-        market_data=market_data,
-        panel_state=panel_state,
-        feature_state=feature_state,
-        resolver=resolver,
-        manifest=manifest,
-        reopened=not seed,
-    )
+    ledger = FeatureClosureLedger(PanelClosureArtifactStore(resolver))
     service = FeatureFoundationService(
         market_data=market_data,
         feature_state=feature_state,
@@ -466,9 +422,8 @@ def panel_workspace(
         provider=provider,
         mutation_gate=gate,
         panel_artifacts=PanelArtifactCompositionOwner(resolver),
-        feature_persistence=feature_persistence,
         sector_activation=SectorRevisionMapActivationCoordinator(
-            store=feature_state, mutation_gate=gate, ledger=ledger
+            store=feature_state, mutation_gate=gate
         ),
         session_authority_resolver=fixture_session_authority,
     )
@@ -548,3 +503,35 @@ def identity_panel_table(raw: pa.Table) -> pa.Table:
         policy_hash="blake3:" + "4" * 64,
         factor_ids=("factor_a", "factor_b"),
     )
+
+
+def availability_rows(
+    workspace: PanelWorkspace, manifest: Mapping[str, Any], *lending: str
+) -> pa.Table:
+    """What was measured of a published Panel's factors, as its own reader reads it."""
+    ranges = tuple(
+        PanelCrossSectionRange.from_payload(item)
+        for chunk in manifest["chunks"]
+        for item in chunk["cross_sections"]
+    )
+    lineage = manifest["safe_summary"]["lineage"]
+    return workspace.panel_state.panel_availability_rows(
+        cross_sections=ranges,
+        catalogs=(str(lineage["catalog_hash"]), *lending),
+        policy_hash=str(lineage["policy_hash"]),
+        start=min(one.first_session for one in ranges),
+        end=max(one.last_session for one in ranges),
+    )
+
+
+def written_by(workspace: PanelWorkspace, catalog_hash: str) -> set[tuple[str, str]]:
+    """Each factor the lake has rows of under a catalog, with the binding that measured them."""
+    port = history.store()
+    assert port is not None
+    with storage.cursor(port.lake) as cursor:
+        rows = cursor.execute(
+            "SELECT DISTINCT factor_id, panel_binding_hash FROM panel_availability_latest"
+            " WHERE workspace_id = ? AND catalog_hash = ?",
+            [workspace.panel_state._panels.workspace_id, catalog_hash],
+        ).fetchall()
+    return {(str(factor), str(binding)) for factor, binding in rows}

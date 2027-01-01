@@ -30,7 +30,7 @@ from typing import IO, Any, Final
 
 import alphalattice.foundation.data_layer.return_series as return_series
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.foundation.data_layer import past_members, sql_read, table_rows
+from alphalattice.foundation.data_layer import factor_view, past_members, sql_read, table_rows
 from alphalattice.foundation.data_layer.chain import canonical, digest
 from alphalattice.foundation.data_layer.log import read_committed_log
 from alphalattice.foundation.data_layer.root import (
@@ -43,10 +43,16 @@ from alphalattice.foundation.data_layer.root import (
     sql_path,
     view_statements,
 )
-from alphalattice.foundation.data_layer.world_tables import Registered, registered, views
+from alphalattice.foundation.data_layer.world_tables import (
+    Registered,
+    market_views,
+    registered,
+    views,
+)
 from alphalattice.kernel import storage
 from alphalattice.kernel.execution import ThreadWork, child_process, execution_port, interruptible
 from alphalattice.kernel.resources import cpu_width
+from alphalattice.markets import market
 
 READING_DEFERRED = "reading views: deferred (DuckDB's sqlite extension absent)"
 READ_SECONDS = 60
@@ -85,6 +91,10 @@ def reading_session(
     return connection
 
 
+_SHAPE: Final = "SELECT max(schema_version) FROM __ducklake_metadata_lake.main.ducklake_snapshot"
+"""The catalog's count of the times a table of it was made, widened or dropped."""
+
+
 def _configure_reading(
     connection: Any,
     root: Path,
@@ -109,6 +119,8 @@ def _configure_reading(
     held: dict[str, dict[str, tuple[str, bool]]] = {}
     if lake:  # before the ids: a table's is registered before the table is made
         attach_catalog(connection, root, name=alias, read_only=True)
+        if not shared:
+            connection.execute(f"SET VARIABLE catalog_shape = ({_SHAPE})").complete()
         held = catalog_matches(connection, name=alias)
     known: dict[str, Registered] = {}
     if lake and log:
@@ -126,13 +138,16 @@ def _configure_reading(
     if cutoff_us is not None:
         world = "as_known.world."
         connection.execute(";".join(_as_known(held, f"{alias}.world.", cutoff_us))).complete()
-    market = _market(connection, cutoff_us) if lake and log else ()
+    declared = views(known, held)
+    market = itertools.chain(_market(connection, cutoff_us), market_views())
     table_ids = {name: at.identity for name, at in known.items()}
-    declared = views(known, held, market=lake and log)
-    for statement in itertools.chain(view_statements(table_ids), market, declared):
-        if (lake or "lake." not in statement) and (log or "log." not in statement):
-            bound = statement.replace("lake.world.", world).replace("lake.", f"{alias}.")
-            connection.execute(bound).complete()
+    with storage.transaction(connection):  # one snapshot: alone, each statement loads the catalog
+        for statement in itertools.chain(
+            view_statements(table_ids), declared, market if lake and log else ()
+        ):
+            if (lake or "lake." not in statement) and (log or "log." not in statement):
+                bound = statement.replace("lake.world.", world).replace("lake.", f"{alias}.")
+                connection.execute(bound).complete()
 
 
 def _market(connection: Any, cutoff_us: int | None) -> Iterator[str]:
@@ -175,7 +190,52 @@ class CatalogReader:
         self.catalog_identity = catalog_identity
         self._connection.execute("SET TimeZone = 'UTC'").complete()
         self._lock = Lock()
+        self._lending = Lock()
+        self._borrowers = 0
+        self._retired = False
         self._plans: dict[str, tuple[str, str]] = {}
+
+    def lend(self) -> CatalogReader:
+        """Give it to one more borrower, who gives it back."""
+        with self._lending:
+            self._borrowers += 1
+        return self
+
+    def give_back(self) -> None:
+        """One borrower less; the last of a retired one closes it."""
+        with self._lending:
+            self._borrowers -= 1
+            last = self._retired and not self._borrowers
+        if last:
+            self.close()
+
+    def retire(self) -> None:
+        """Close it once nobody reads on it, now or with its last borrower. Whoever retires it has
+        taken it from where it was found, so it is lent no more."""
+        with self._lending:
+            self._retired = True
+            idle = not self._borrowers
+        if idle:
+            self.close()
+
+    def outgrown(self) -> bool:
+        """Whether a table was made or widened since this reader's views were bound, which show
+        nothing of it."""
+        with self._lock:
+            read = self._connection.execute(f"SELECT getvariable('catalog_shape') < ({_SHAPE})")
+            return bool(storage.first(read)[0])
+
+    def rebind(self, root: Path) -> None:
+        """Bind the views anew to `root`'s tables as they stand; no read under way is cut."""
+        with self._lock:
+            run = self._connection.execute
+            run(f"SET VARIABLE catalog_shape = ({_SHAPE})").complete()
+            held = catalog_matches(self._connection)
+            with read_committed_log(root) as log:
+                known = registered(log)
+            ids = next(iter(view_statements({name: at.identity for name, at in known.items()})))
+            with storage.transaction(self._connection):
+                run(";\n".join((ids, *views(known, held)))).complete()
 
     def cursor(self) -> Any:
         """Give a caller a separate short-lived cursor for an unprepared read."""
@@ -398,6 +458,8 @@ def serve(
     may write whole tables to the folder `taken` alone, and ends itself when one outlasts the Host
     that would have ended it. So does one for a `file` of the person's, which is its `root` and the
     one path it opens."""
+    from .taken import admits_capped_file  # lazy: only the reader's side of a table take
+
     read = _filed if file else _asked if statements else _read
     held: tuple[Any, tuple[bool, bool]] | None = None
     try:
@@ -406,7 +468,17 @@ def serve(
             try:
                 with late:
                     held = _serving(root, held, statements=statements, taken=taken, file=file)
+                    rejected_file = False
+                    if statements and name == "sql" and filters.get("count_all"):
+                        filters["preview"] = lambda shown: _send(answers, (None, shown))
+                        if (target := filters.get("file")) is not None and not admits_capped_file(
+                            taken, target
+                        ):
+                            filters["file"] = None
+                            rejected_file = True
                     said = read(held[0], root, name, filters)
+                    if rejected_file and said["truncated"]:
+                        said.setdefault("file_issue", {"code": "data_take.not_written"})
                 _send(answers, (True, said))
             except DataError as error:  # a read's own refusal, by its code
                 _send(answers, (False, (error.failure.code, str(error))))
@@ -429,17 +501,19 @@ def _outlasting(name: str) -> Iterator[None]:
 
 
 def _read(session: Any, root: Path, name: str, filters: dict[str, Any]) -> Any:
-    if name == "older_listings":
+    if name == "older_pieces":
         if not past_members.older_prices(session):
             return {}  # none was settled by any moment
         with closing(_session(root, cutoff_us=filters["cutoff_us"])) as known:
-            return past_members.older_listings(known)
+            return past_members.older_pieces(known)
     return answer(session, name, filters)
 
 
 def _asked(session: Any, root: Path, name: str, filters: dict[str, Any]) -> Any:
     """An agent's statement, one's whole table, what one may read, or that the views stand open."""
     sql_read.bring(session, root, filters.pop("brought", None))
+    factors = filters.pop("factors", None)
+    factor_view.lay(session, factors)
     if name == "sql":
         return sql_read.answer(session, root=root, **filters)
     if name == "take":
@@ -448,6 +522,7 @@ def _asked(session: Any, root: Path, name: str, filters: dict[str, Any]) -> Any:
         if (cutoff_us := filters.pop("cutoff_us", None)) is None:
             return sql_read.table(session, **filters)
         with closing(_statement_session(root, cutoff_us=cutoff_us)) as known:
+            factor_view.lay(known, factors)
             return sql_read.table(known, **filters)
     return None if name == "ready" else sql_read.described(session, **filters)
 
@@ -741,7 +816,8 @@ def market_condition(
         " row_number() OVER (ORDER BY session_date DESC) AS back"
         " FROM r WHERE r IS NOT NULL GROUP BY session_date)"
         " SELECT CASE WHEN count(*) FILTER (WHERE back <= 63) = 63"
-        " THEN stddev_samp(m) FILTER (WHERE back <= 63) * sqrt(252) END AS market_vol_63d,"
+        f" THEN stddev_samp(m) FILTER (WHERE back <= 63) * sqrt({YEAR_SESSIONS}) END"
+        " AS market_vol_63d,"
         " CASE WHEN count(*) FILTER (WHERE back <= 252) = 252"
         " THEN exp(sum(ln(1 + m)) FILTER (WHERE back <= 252)) - 1 END AS market_return_252d,"
         " CASE WHEN count(x) FILTER (WHERE back <= 21) = 21"
@@ -958,7 +1034,7 @@ FORWARD_DISCLOSURE: Final = (
     " days and never across a break, and not annualized under a year."
 )
 """What a forward record is, said with every read of it (GIPS 2020 for Firms, 4.C theoretical)."""
-YEAR_SESSIONS: Final = 252
+YEAR_SESSIONS: Final = market(None).session_count("annual_sessions")
 """The sessions a year's return compounds over when a period held a year is annualized."""
 _BOOKS = (
     "SELECT json_extract_string(p.target, '$.chain') AS chain, p.target, p.horizon_us,"

@@ -41,6 +41,7 @@
  },
  "use": [
   "portfolio risk",
+  "analyze table",
   "study run"
  ],
  "checked": "2026-12-25"

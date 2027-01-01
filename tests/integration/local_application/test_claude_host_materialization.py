@@ -87,9 +87,9 @@ def test_each_role_card_becomes_one_subagent_with_its_sandbox_tools(materialize)
         assert (fields["model"], fields["effort"]) == ("haiku", "medium")
         assert body.strip().endswith(card["developer_instructions"].strip())
         if name in {"alphalattice_alpha", "alphalattice_risk", "alphalattice_committee_cro"}:
-            words = "`committee_message.positions` as a JSON object keyed by agenda"
-            example = '`{"H3":"OBJECT","H5":"SUPPORT"}`'
-            assert words in card["developer_instructions"] and example in body, name
+            # Its bundle, read whole, says how a message is sent; the card says what it may run.
+            assert "run only its" in body.lower() and "`submit` and `wait`" in body, name
+            assert "committee_message" not in body, name
         role_file = f"`.alphalattice/user/cards/{name}.md`"
         method = body.rpartition("# Local method")[2]
         if name != "alphalattice_maintainer":
@@ -116,11 +116,20 @@ def _specialists(materialize) -> list[Path]:
     return [ROOT / ".codex" / "agents" / f"{name}.toml" for name in sorted(named)]
 
 
-def test_each_card_says_its_place_on_the_skills_paths(materialize):
-    """Each card says its place on the skills paths."""
+def _agents_page(name: str) -> str:
+    """A page of `docs/agents`, its lines joined."""
+    return " ".join((ROOT / f"docs/agents/{name}.md").read_text(encoding="utf-8").split())
 
-    skill = (ROOT / ".agents/skills/alphalattice-research/SKILL.md").read_text(encoding="utf-8")
-    paths = set(re.findall(r"^- \*\*(.+?)\*\*", skill, flags=re.MULTILINE))
+
+@pytest.mark.proves("local_application.a_specialist_knows_which_work_called_it")
+def test_each_card_says_its_place_on_the_agents_pages(materialize):
+    """Each card names the page, or the work of one, that the lead follows when it calls it."""
+
+    pages = [path.read_text(encoding="utf-8") for path in ROOT.glob("docs/agents/*.md")]
+    paths = {
+        name for page in pages for name in re.findall(r"^(?:\*\*(.+?)\*\*|# (.+))", page, re.M)
+    }
+    paths = {one for pair in paths for one in pair if one}
     for card in _specialists(materialize):
         sections = _sections(card)
         place = " ".join(sections["# Place"].split())
@@ -136,10 +145,33 @@ def test_each_card_says_its_place_on_the_skills_paths(materialize):
             ), card.name
 
 
-def test_each_card_carries_its_capability_and_graph(materialize):
-    """Each card carries its capability and graph."""
+CARD_BYTES = {
+    "alphalattice_alpha": 7_957,
+    "alphalattice_committee_cro": 2_055,
+    "alphalattice_cro": 5_694,
+    "alphalattice_data": 6_882,
+    "alphalattice_evidence_analyst": 5_075,
+    "alphalattice_factor": 7_650,
+    "alphalattice_maintainer": 5_485,
+    "alphalattice_portfolio": 6_586,
+    "alphalattice_risk": 7_418,
+}
+"""A card keeps the method its one work needs, and a tenth of room above what it weighed when what
+is not used on every run left it: the committee's rules to the bundle, a command's form to the
+command's own card."""
 
+
+def test_each_card_carries_its_capability_and_graph(materialize):
+    """Each card carries its capability within its own size: its reads whole, and by name each
+    command it may execute, whose own card gives the fields and a call that passes."""
+
+    from alphalattice.interface.local_application import cli  # noqa: F401  # declares the commands
     from alphalattice.interface.local_application.cli_contract import EXIT_CODES
+    from alphalattice.interface.local_application.command_cards import with_a_call
+
+    sizes = {path.stem: path.stat().st_size for path in ROOT.glob(".codex/agents/*.toml")}
+    assert sizes.keys() == CARD_BYTES.keys()
+    assert {name: size for name, size in sizes.items() if size > CARD_BYTES[name]} == {}
 
     contract = ROOT / ".agents/skills/alphalattice-research/references/operating.md"
     contract_text = contract.read_text(encoding="utf-8")
@@ -158,116 +190,78 @@ def test_each_card_carries_its_capability_and_graph(materialize):
         block = sections[middle]
         assert block == materialize.command_block(card.stem), card.name
         assert "MCP" not in block, card.name  # each route goes through its Bash command
-        assert "\nGraph (" in block, card.name
         if bundle:
+            assert "\nGraph (" in block, card.name
             assert "ExecCommand" in block and "optional role card" in block
             assert "ApplyPatch only on the nominated answer file" in block
             assert "Bash only for the route's submit" in block  # its one command
             continue
         assert contract_link in block, card.name
-        reads, rest = block.split("Reads (ANALYZE, REVIEW):")[1].split("EXECUTE (")
-        execute = rest.split("Graph (")[0]
+        reads, execute = block.split("Reads (ANALYZE, REVIEW):")[1].split("EXECUTE (")
         capability = materialize.ROLE_COMMANDS[card.stem]
         assert re.findall(r"^- `([^`]+)`", reads, flags=re.MULTILINE) == [
             " ".join((*command_prefix(portable=True), command.form)) for command in capability.reads
         ]
-        assert re.findall(r"^- `([^`]+)`", execute, flags=re.MULTILINE) == [
-            " ".join((*command_prefix(portable=True), command.form))
-            for command in capability.execute
-        ]
+        named = re.findall(r"`([a-z-]+ [a-z-]+)`", execute.split(". ", 1)[0])
+        assert tuple(named) == capability.execute, card.name
+        for name in named:
+            assert (with_a_call(name) or {}).get("example"), (card.name, name)
         assert "task show <task>" in reads, card.name
-        written = re.findall(r'--(?:output|declaration) "([^"]+)"', execute)
-        assert written and all(
-            value.startswith("<workspace>/output/<session>/") for value in written
-        ), card.name
     unknown = materialize.RoleCommand("trial show --trial-idd <trial>", "")
-    materialize.ROLE_COMMANDS["probe"] = materialize.RoleCapability((unknown,), (), ())
+    materialize.ROLE_COMMANDS["probe"] = materialize.RoleCapability((unknown,), ())
     try:
         with pytest.raises(materialize.MaterializationError, match="flag_unknown"):
             materialize.command_block("probe")
-        known = materialize.RoleCommand("task show <task>", "")
-        materialize.ROLE_COMMANDS["probe"] = materialize.RoleCapability(
-            (known,), (), ("`task show` → `study run`",)
-        )
-        with pytest.raises(materialize.MaterializationError, match=r"role_graph\.unknown"):
-            materialize.command_block("probe")
+        for name, refused in (("trial shows", "unknown"), ("strategy activate", "person_only")):
+            materialize.ROLE_COMMANDS["probe"] = materialize.RoleCapability((), (name,))
+            with pytest.raises(materialize.MaterializationError, match=refused):
+                materialize.command_block("probe")
     finally:
         del materialize.ROLE_COMMANDS["probe"]
 
 
-def test_the_skill_carries_every_command_its_paths_use(materialize):
-    """requirement: the lead is an agent like the stage roles, so its Skill carries the
-    same command list, current with the table, naming every command its shortest paths run."""
+@pytest.mark.proves("local_application.the_skill_holds_the_key_things_alone")
+def test_the_skill_holds_the_key_things_and_the_pages_its_steps():
+    """requirement: the Skill says when it is used, where to ask, a research's own road and what
+    always holds, in six kilobytes; the first use's binding and close, the trial and the daily
+    committee stand on the pages it and the guide name."""
 
     from alphalattice.interface.local_application import cli
     from alphalattice.interface.local_application.goals import asks_for_a_trial
     from alphalattice.interface.local_application.message_catalog import catalog_words
 
-    skill = (ROOT / ".agents/skills/alphalattice-research/SKILL.md").read_text(encoding="utf-8")
-    assert skill == materialize.skill_text()
-    paths = skill.split("## Shortest paths", 1)[1].split("\n## ", 1)[0]
-    used = {
-        tuple(span.split()[:2])
-        for span in re.findall(
-            r"`(?:"
-            + re.escape(" ".join(command_prefix(portable=True)))
-            + r" )?([a-z][a-z-]* [a-z][a-z-]*)[^`]*`",
-            paths,
-        )
-    }
-    listed = {tuple(command.form.split()[:2]) for command in materialize.SKILL_COMMANDS}
-    # A path names a person's command only to ask for it (`strategy activate`, `automation set`):
-    # the person's section holds those, never the lead's commands.
-    table = json.loads(
-        (ROOT / "src/alphalattice/interface/local_application/operations.json").read_text(
-            encoding="utf-8"
-        )
-    )
-    persons = {
-        tuple(name.split()[:2])
-        for name, operations in table["commands"].items()
-        if set(operations) <= set(table["person_only"])
-    }
-    assert used and used <= listed | persons, used - listed - persons
-    assert not listed & persons, listed & persons
-    assert "**First-use binding and close**" in (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
+    skill = (ROOT / ".agents/skills/alphalattice-research/SKILL.md").read_bytes()
+    assert len(skill) <= 6 * 1024
+    named = skill.decode("utf-8") + (ROOT / "AGENTS.md").read_text(encoding="utf-8")
+    left = {path.stem for path in ROOT.glob("docs/agents/*.md")} - {"change-the-checkout"}
+    assert {page for page in left if page not in named} == set()
+
+    claude = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
+    assert "`the-first-use`" in claude and "`earlier-research`" in claude
+    binding, close = _agents_page("the-first-use"), _agents_page("earlier-research")
+    assert "workspace is served" in binding and " session bind`" in binding
+    assert "Bind only if" in binding
+    assert "`READY` with a `session_id`" in binding and "`BOUND_IN_WORKSPACE`" in binding
+    assert "Goal seals" in close and "maintainer" in close and "verified lesson" in close
+    assert 'experience record --reviews "goal:<goal-id>"' in close
+
+    trial, asked = _agents_page("the-five-minute-trial"), '"Show me a five-minute trial."'
+    offer = catalog_words()["tryout.offer"]["en"]
+    assert f"{asked} {offer}" in trial
+    started = (ROOT / "docs/public-source/getting-started.md").read_text(encoding="utf-8")
+    assert offer in " ".join(started.split())
+    words = shlex.split(re.search(r"`(alphalattice tryout run[^`]+)`", trial)[1])[1:]
+    sent = cli.command_parser(cli._named(words)).parse_args(words)
+    assert (sent.client_command, sent.workspace) == (("tryout", "run"), None)
+    assert sent.objective == json.loads(asked) and asks_for_a_trial(sent.objective)
 
     for owner in (".agents", ".claude"):
-        guides = ROOT / owner / "skills/alphalattice-research"
-        documents = {
-            name: (guides / name).read_text(encoding="utf-8")
-            for name in (
-                "SKILL.md",
-                "references/committee.md",
-                "references/research-lead.md",
-                "references/cro-handoff.md",
-            )
-        }
-        first_use = documents["SKILL.md"].partition("\n## First-use binding and close\n")[2]
-        binding, _, close = first_use.partition("\n## ")[0].partition("\n2. ")
-        assert "workspace is served" in binding and " session bind`" in binding, owner
-        assert re.search(r"Bind only if the answer\s+reports no binding", binding), owner
-        assert "`READY` with a `session_id`" in binding and "`BOUND_IN_WORKSPACE`" in binding, owner
-        assert "Goal seals" in close and "maintainer" in close and "verified lesson" in close, owner
-        assert 'experience record --reviews "goal:<goal-id>"' in close, owner
-        trial = documents["SKILL.md"].partition("- **Five-minute trial**")[2].partition("\n- ")[0]
-        asked = '"Show me a five-minute trial."'
-        assert f"{asked} {catalog_words()['tryout.offer']['en']}" in trial, owner
-        started = (ROOT / "docs/public-source/getting-started.md").read_text(encoding="utf-8")
-        assert catalog_words()["tryout.offer"]["en"] in " ".join(started.split()), owner
-        words = shlex.split(re.search(r"`(alphalattice tryout run[^`]+)`", trial)[1])[1:]
-        sent = cli.command_parser(cli._named(words)).parse_args(words)
-        assert (sent.client_command, sent.workspace) == (("tryout", "run"), None), owner
-        assert sent.objective == json.loads(asked) and asks_for_a_trial(sent.objective), owner
-        workspace_commands = re.findall(
-            r"`(alphalattice[^`]*workspace show)`", documents["SKILL.md"]
+        references = ROOT / owner / "skills/alphalattice-research/references"
+        committee, *daily = (
+            (references / f"{name}.md").read_text(encoding="utf-8")
+            for name in ("committee", "research-lead", "cro-handoff")
         )
-        assert (
-            workspace_commands == ['alphalattice --workspace "<workspace>" workspace show'] * 3
-        ), owner
-        agenda = next(
-            (p for p in documents.pop("references/committee.md").split("\n\n") if "`T<n>`" in p), ""
-        )
+        agenda = next((p for p in committee.split("\n\n") if "`T<n>`" in p), "")
         assert all(
             term in agenda
             for term in (
@@ -279,11 +273,9 @@ def test_the_skill_carries_every_command_its_paths_use(materialize):
             )
         ), owner
         assert "agenda_points" not in agenda, owner
-        for name, daily in documents.items():
-            assert re.search(
-                r"declines the Daily committee,[^.]*without offering to convene", daily
-            ), (owner, name)
-            assert "mention the committee offered" not in daily, (owner, name)
+        for said in (*daily, _agents_page("run-a-strategy-forward")):
+            assert re.search(r"declines the Daily committee,[^.]*without offering to convene", said)
+            assert "mention the committee offered" not in said, owner
 
 
 def test_both_default_hosts_register_no_product_hooks(materialize):
@@ -301,9 +293,7 @@ def test_skill_copy_is_byte_exact(materialize):
     skills = {relative.parts[0] for relative in files}
     assert skills == {"alphalattice-research", "alphalattice-maintenance"}
     for relative in files:
-        theirs, given = (copy / relative).read_bytes(), (source / relative).read_bytes()
-        assert theirs == materialize.claude_copy(given)
-        assert (theirs == given) is (b"_codex -->" not in given) and b"_codex -->" not in theirs
+        assert (copy / relative).read_bytes() == (source / relative).read_bytes(), relative
 
 
 def test_every_shipped_guide_reads_the_persons_user_layer():
@@ -314,14 +304,16 @@ def test_every_shipped_guide_reads_the_persons_user_layer():
     claude = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
     assert "@.alphalattice/user/memory/MEMORY.md" in claude
     assert "@.alphalattice/user/guide.md" in claude
-    # After where to ask, its first step.
-    first = (ROOT / "AGENTS.md").read_text(encoding="utf-8").split("\n\n")[2]
-    assert ".alphalattice/user/memory/MEMORY.md" in first and "Get-Content" in first
+    # The guide's last rule, which it says once.
+    first = (ROOT / "AGENTS.md").read_text(encoding="utf-8").partition("\n## What always holds")[2]
+    assert "`.alphalattice/user/memory/MEMORY.md`" in first
+    assert "`.alphalattice/user/guide.md`" in first
     # Read once a session, kept; a checkpoint opens only its new role's instructions, and a
     # print has room to arrive whole, so nothing already read is read again.
     once = " ".join(first.split())
-    assert "Once" in once.partition(":**")[0] and "every session" not in once
-    assert f"`max_output_tokens` to {NATIVE_READ_TOKENS}" in once
+    assert "once" in once.casefold() and "every session" not in once
+    codex = " ".join((ROOT / "docs/agents/on-codex.md").read_text(encoding="utf-8").split())
+    assert f"`max_output_tokens` to {NATIVE_READ_TOKENS}" in codex
     for skill in (ROOT / ".agents" / "skills").iterdir():
         text = (skill / "SKILL.md").read_text(encoding="utf-8")
         assert f"`.alphalattice/user/skills/{skill.name}.md`" in text
@@ -368,7 +360,7 @@ def test_every_host_declaration_says_what_its_card_says(materialize):
 
 
 def _forms(materialize) -> list[str]:
-    """Every command form the generator writes into the Skill and the cards."""
+    """Every command form the generator writes into the cards."""
     found: dict[str, None] = {}
     pending: list[object] = [getattr(materialize, name) for name in dir(materialize)]
     while pending:
@@ -376,7 +368,7 @@ def _forms(materialize) -> list[str]:
         if isinstance(value, materialize.RoleCommand):
             found[value.form] = None
         elif isinstance(value, materialize.RoleCapability):
-            pending.extend((*value.reads, *value.execute))
+            pending.extend(value.reads)
         elif isinstance(value, dict):
             pending.extend(value.values())
         elif isinstance(value, tuple | list):
@@ -393,7 +385,7 @@ def test_every_command_form_the_skill_generator_writes_parses(materialize):
     filled = re.compile(r"<([a-z_]*)>")
     kinds = {"out": "out", "file": "file.yaml", "answer": "answer.json", "effort": "medium"}
     forms = _forms(materialize)
-    assert len(forms) > 40
+    assert len(forms) > 10
     refused = []
     for form in forms:
         line = filled.sub(
@@ -419,6 +411,7 @@ def test_every_command_example_writes_and_reads_under_out_or_the_workspace(mater
     documents = [
         ROOT / "AGENTS.md",
         *sorted((ROOT / ".agents/skills/alphalattice-research").rglob("*.md")),
+        *sorted((ROOT / "docs/agents").glob("*.md")),
         *sorted((ROOT / ".codex/agents").glob("*.toml")),
         *sorted((ROOT / ".claude/agents").glob("*.md")),
         *(ROOT / name for name in ("README.md", "README.zh-CN.md")),
@@ -451,11 +444,13 @@ def test_every_command_example_writes_and_reads_under_out_or_the_workspace(mater
                 continue
             for flag, value in itertools.pairwise(words):
                 kept = value == "-" or value.startswith(
-                    # the last: the one report a person writes by hand, who has no session
+                    # the last two: the one report a person writes by hand, who has no session,
+                    # and the same as typed in the workspace, a line every shell takes
                     (
                         "<workspace>/output/<session>/",
                         "workspaces/",
                         "<workspace>/output/report.json",
+                        "output/report.json",
                     )
                 )
                 if flag in path_flags and not kept:
@@ -463,30 +458,32 @@ def test_every_command_example_writes_and_reads_under_out_or_the_workspace(mater
     assert stray == []
 
 
+_REVIEWED = ("research-lead", "cro-handoff")
+"""The Skill's references that say, as the page does, what a published review leaves to do."""
+
+
 def test_both_agent_guides_read_the_dates_before_activation_and_review_the_positions_after():
-    """Both guides bind activation and position review to their dates and publication, and what
-    follows a published review to its offered next action, in the same words wherever said."""
-    for path in (
-        ROOT / "AGENTS.md",
-        ROOT / ".agents/skills/alphalattice-research/SKILL.md",
-        ROOT / ".claude/skills/alphalattice-research/SKILL.md",
-    ):
-        text = path.read_text(encoding="utf-8")
-        dates = text.index("`strategy_dates.first_actionable_session`")
-        assert text.index("`strategy_dates.information_cutoff`") < dates
-        assert dates < text.index("admits the first update") < text.index("own publication")
-        assert "causal replay" in text
-        assert re.search(r"strategy-book review[^`\n]*--update\b", text)
+    """The pages of a run forward and of a review bind activation and position review to their
+    dates and publication, and leave what follows a published review to what its answer offers."""
+    forward = _agents_page("run-a-strategy-forward")
+    text = forward + _agents_page("review-the-positions-of-a-date")
+    dates = text.index("`strategy_dates.first_actionable_session`")
+    assert text.index("`strategy_dates.information_cutoff`") < dates
+    assert dates < text.index("admits the first update") < text.index("own publication")
+    assert "causal replay" in text
+    assert re.search(r"strategy-book review[^`]*--update\b", text)
     skill = ROOT / ".agents/skills/alphalattice-research"  # the Claude copy is byte-exact
-    rule = re.search(
-        r"follow its offered next action, never the daily setting: .+?"
-        r" without offering to convene it\.",
-        (skill / "SKILL.md").read_text(encoding="utf-8"),
-    )
-    assert rule and all(
-        rule[0] in (skill / "references" / name).read_text(encoding="utf-8")
-        for name in ("research-lead.md", "cro-handoff.md")
-    )
+    closes = "`COMPLETE_THE_FIRST_USE_GOAL` closes the first use's goal"
+    said = [
+        " ".join(text.split())
+        for text in (
+            forward,
+            *((skill / "references" / f"{name}.md").read_text("utf-8") for name in _REVIEWED),
+        )
+    ]
+    for text in said:
+        assert "never the daily setting" in text or "never from the daily setting" in text
+        assert closes in text and "without offering to convene it." in text
     for folder in (".agents", ".claude"):
         guide = ROOT / folder / "skills/alphalattice-research/references/research-lead.md"
         row = next(
@@ -498,10 +495,9 @@ def test_both_agent_guides_read_the_dates_before_activation_and_review_the_posit
         assert all(
             token in reads
             for token in (
-                "`COMPLETE_THE_GOAL`",
-                "`GIVE_THE_PM_VIEW`",
+                "without a committee",
                 "`coverage`",
-                "`REPORT_THE_COMMITTEE`",
+                "After a committee",
                 "`summary.review_coverage`",
             )
         )

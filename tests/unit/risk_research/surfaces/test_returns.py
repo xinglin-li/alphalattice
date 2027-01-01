@@ -9,7 +9,10 @@ import numpy as np
 import pytest
 
 from alphalattice.foundation.market_data_ops.sources.contracts import RawDailyBar
-from alphalattice.investment.risk_research.surfaces.returns import causal_forecast_returns
+from alphalattice.investment.risk_research.surfaces.returns import (
+    causal_forecast_returns,
+    listing_sources,
+)
 from tests._support.identity_fixtures import fixture_digest
 
 TEST_SOURCE = "src/alphalattice/investment/risk_research/surfaces/returns.py"
@@ -54,3 +57,21 @@ def test_a_forward_risk_window_ends_at_formation_with_later_bars_present() -> No
     assert reads == [({listing.listing_id: start}, formation)]
     # log(105) - log(100) and log(1.05) may differ in the last place by platform libm
     np.testing.assert_allclose(returns, [[np.log(1.05)]], rtol=1e-15, atol=0)
+
+
+@pytest.mark.proves("risk_research.forecast_reads_only_formed_returns")
+def test_an_earlier_books_later_returns_are_read_as_known_when_it_was_chosen() -> None:
+    """Both the bars and the actions are read at the moment asked for, and as they stand where
+    none is."""
+    first, last = date(2026, 1, 5), date(2026, 1, 6)
+    moments = []
+
+    def read(listings, **more):
+        moments.append(more.get("cutoff_us"))
+        return dict.fromkeys(listings, ())
+
+    store = SimpleNamespace(raw_bar_tables=read, actions_by_listing=read)
+    listing = SimpleNamespace(listing_id="listing-a")
+    listing_sources(store, (listing,), (first, last), known_us=7)
+    listing_sources(store, (listing,), (first, last))
+    assert moments == [7, 7, None, None]

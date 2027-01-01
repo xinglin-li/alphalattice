@@ -1,0 +1,111 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:1fe060d7cd6c2550e595fb099a0daed762b4641c8e64007c809b916d1dddd7e8",
+   "successor": "blake3:2af8da516cc8260ba2e681269a173c0c53466e8e0216c44f9a7e570c7dfc3b37",
+   "change": "The daily returns of a backtest made elsewhere are tested at once, and the number of versions tried is kept by a file and goes with a backup",
+   "reason": "No factor, score, book or verdict worked out before moves. The development replay of this change against its base, run on a Mac, read ALL EQUAL over 12,668 records and 11 listings."
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:bd5965b77f9efe0c2931d29e64769da7f2694d9af10dbd198f4418151650db50",
+   "successor": "blake3:8b4d2477360f231f7e1c716778699a7534d8545a767e92efebb7f3544db06378",
+   "change": "The daily returns of a backtest made elsewhere are tested at once, and the number of versions tried is kept by a file and goes with a backup",
+   "reason": "No factor, score, book or verdict worked out before moves. The development replay of this change against its base, run on a Mac, read ALL EQUAL over 12,668 records and 11 listings."
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:7498efa21e52ee560128b0078a13b362643598b71c574ffff32e2c23235cdb67",
+   "successor": "blake3:14c981d87b6c9fe0121ada1fa9f6b618257bb95f557a96de4ded0e1d0bfbf4f3",
+   "change": "The daily returns of a backtest made elsewhere are tested at once, and the number of versions tried is kept by a file and goes with a backup",
+   "reason": "No factor, score, book or verdict worked out before moves. The development replay of this change against its base, run on a Mac, read ALL EQUAL over 12,668 records and 11 listings."
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:642ba46740e2fa2b2b1b0a8312f6d90b06b55ce984076a894a09dcfb237147bc",
+   "successor": "blake3:f88103a0dc31834b74640830760252da6cc81fc3beb23bd1cc4c3265aab8514b",
+   "change": "The daily returns of a backtest made elsewhere are tested at once, and the number of versions tried is kept by a file and goes with a backup",
+   "reason": "No factor, score, book or verdict worked out before moves. The development replay of this change against its base, run on a Mac, read ALL EQUAL over 12,668 records and 11 listings."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:bfce0982ef3d8d2c9de69a19339f2c06baecf8bf19283a7420936c85ca1062da",
+   "successor": "blake3:397b8d866a56e310f7d408febcb0bb9f83788b500440f3c45b660988811cfcd3",
+   "change": "The daily returns of a backtest made elsewhere are tested at once, and the number of versions tried is kept by a file and goes with a backup",
+   "reason": "No factor, score, book or verdict worked out before moves. The development replay of this change against its base, run on a Mac, read ALL EQUAL over 12,668 records and 11 listings."
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:2a57dc785e031d9b90b284865f3b85abe2eac4d555fc945fbd45f6d04a3ce4ad",
+   "successor": "blake3:54fd42bafd0f9eb2a5684d04f47c2abf261b0215e115e65d7643f0fb27825723",
+   "change": "The daily returns of a backtest made elsewhere are tested at once, and the number of versions tried is kept by a file and goes with a backup",
+   "reason": "No factor, score, book or verdict worked out before moves. The development replay of this change against its base, run on a Mac, read ALL EQUAL over 12,668 records and 11 listings."
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:19010e62739faf8506ab5b0b32045b7f5bdaa45404f8b70259a322a25fab0998",
+   "successor": "blake3:eca9e52d168f19e9c211dc0b212a6bef182dd9c7fc562dc3ed61d47d00bbf8b8",
+   "change": "The daily returns of a backtest made elsewhere are tested at once, and the number of versions tried is kept by a file and goes with a backup",
+   "reason": "No factor, score, book or verdict worked out before moves. The development replay of this change against its base, run on a Mac, read ALL EQUAL over 12,668 records and 11 listings."
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:17137f499f76440c586cdc457528d39991dd305ea1cff5d092199e5edca7bcdd",
+   "successor": "blake3:94cc506f2a9202c6570d7ee1e795dd4a768f57a0faec5c76da32d93b68515f61",
+   "change": "The daily returns of a backtest made elsewhere are tested at once, and the number of versions tried is kept by a file and goes with a backup",
+   "reason": "No factor, score, book or verdict worked out before moves. The development replay of this change against its base, run on a Mac, read ALL EQUAL over 12,668 records and 11 listings."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:5b444462d1bbf8cebca204f01e61d02d61c326e0ea317db741c16168ebee1d73",
+   "successor": "blake3:ea3c55d9677095e29dc8e4846460580525bab078d8f5104d91872f538fdfc653",
+   "change": "The daily returns of a backtest made elsewhere are tested at once, and the number of versions tried is kept by a file and goes with a backup",
+   "reason": "No factor, score, book or verdict worked out before moves. The development replay of this change against its base, run on a Mac, read ALL EQUAL over 12,668 records and 11 listings."
+  },
+  {
+   "role": "product_host.strategy_file_daily",
+   "predecessor": "blake3:950f46f1446e1697cbea723191377fc30cd036044da32c64714fdb2efe20296b",
+   "successor": "blake3:79e7ad697cb2cebd7b809b8039c9cffbbbfad98b8ddf5339ac38c425d4be666e",
+   "change": "The daily returns of a backtest made elsewhere are tested at once, and the number of versions tried is kept by a file and goes with a backup",
+   "reason": "No factor, score, book or verdict worked out before moves. The development replay of this change against its base, run on a Mac, read ALL EQUAL over 12,668 records and 11 listings."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:f7c4eb069a42f3682e9ee7614f48848dc10d045e75cbdffb3236c9d84d561516",
+   "successor": "blake3:c9caa34b982c3d85614a4fcae6de1f8c429f5dd894fe8d2d8aadeec4dfb7faba",
+   "change": "The daily returns of a backtest made elsewhere are tested at once, and the number of versions tried is kept by a file and goes with a backup",
+   "reason": "No factor, score, book or verdict worked out before moves. The development replay of this change against its base, run on a Mac, read ALL EQUAL over 12,668 records and 11 listings."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:e5d2a6eae7425725310132b82f666c14ff910ea16ddec0a57000bb9a671f22e9",
+   "successor": "blake3:b66eb8d7c442eef30dc846f59a0b9242308c9dbe5643e909d8ef4adead383773",
+   "change": "The daily returns of a backtest made elsewhere are tested at once, and the number of versions tried is kept by a file and goes with a backup",
+   "reason": "No factor, score, book or verdict worked out before moves. The development replay of this change against its base, run on a Mac, read ALL EQUAL over 12,668 records and 11 listings."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:e5d2a6eae7425725310132b82f666c14ff910ea16ddec0a57000bb9a671f22e9",
+   "successor": "blake3:b66eb8d7c442eef30dc846f59a0b9242308c9dbe5643e909d8ef4adead383773",
+   "change": "The daily returns of a backtest made elsewhere are tested at once, and the number of versions tried is kept by a file and goes with a backup",
+   "reason": "No factor, score, book or verdict worked out before moves. The development replay of this change against its base, run on a Mac, read ALL EQUAL over 12,668 records and 11 listings."
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:691d0a3aadd85e3934c4082e477aaacedc95a3fb590883de9242080759d78b79",
+   "successor": "blake3:19f9f54ae03a6c81a9d17daffea8b5b87e1d34fb3f2de5cab45ab25af31fc7be",
+   "change": "The daily returns of a backtest made elsewhere are tested at once, and the number of versions tried is kept by a file and goes with a backup",
+   "reason": "No factor, score, book or verdict worked out before moves. The development replay of this change against its base, run on a Mac, read ALL EQUAL over 12,668 records and 11 listings."
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:d8ca503b96d3e31852dd35505287864e74fbf3e669401e48c1cf26a80462e105",
+   "successor": "blake3:2274a705ab814876f442c1c16811fe0bd651b7d040cd7721a9cc7de766f6938b",
+   "change": "The daily returns of a backtest made elsewhere are tested at once, and the number of versions tried is kept by a file and goes with a backup",
+   "reason": "No factor, score, book or verdict worked out before moves. The development replay of this change against its base, run on a Mac, read ALL EQUAL over 12,668 records and 11 listings."
+  }
+ ]
+}

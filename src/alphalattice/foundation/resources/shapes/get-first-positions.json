@@ -1,0 +1,218 @@
+{
+ "name": {
+  "en": "Get your first positions",
+  "zh": "生成首份持仓建议"
+ },
+ "asks": {
+  "en": [
+   "Draw up what to hold on the first trading day of March, and have it challenged.",
+   "What should I hold next Monday?",
+   "Build me a portfolio of US stocks and have it reviewed."
+  ],
+  "zh": [
+   "帮我拟一份三月首个交易日的持仓，再请人提出质疑。",
+   "下周一我该持有什么？",
+   "用美股给我配一份组合，并做复核。"
+  ]
+ },
+ "gives": {
+  "en": "Positions with their weights for the date, what each review found, and what is yours to decide.",
+  "zh": "所需日期的持仓与权重、各项复核意见，以及留给你决定的事项。"
+ },
+ "steps": {
+  "y": {
+   "kind": "confirm",
+   "says": {
+    "en": "May it download the data?",
+    "zh": "是否授权下载数据"
+   },
+   "option": "spend-or-send",
+   "gate": true,
+   "commands": [
+    "first-use prepare",
+    "decision answer"
+   ]
+  },
+  "a": {
+   "kind": "get",
+   "says": {
+    "en": "Download the list's price history",
+    "zh": "下载股票池历史行情"
+   },
+   "option": "list-history",
+   "commands": [
+    "first-use prepare"
+   ]
+  },
+  "f": {
+   "kind": "compute",
+   "says": {
+    "en": "Work out the factor scores",
+    "zh": "计算因子得分"
+   },
+   "option": "sort-and-filter",
+   "commands": [
+    "first-use prepare"
+   ]
+  },
+  "r": {
+   "kind": "compute",
+   "says": {
+    "en": "Estimate the risk",
+    "zh": "估算风险"
+   },
+   "option": "return-and-risk",
+   "commands": [
+    "first-use prepare"
+   ]
+  },
+  "h": {
+   "kind": "rule",
+   "says": {
+    "en": "Set the positions and weights",
+    "zh": "确定持仓与权重"
+   },
+   "option": "selection",
+   "commands": [
+    "first-use prepare"
+   ]
+  },
+  "v1": {
+   "kind": "run",
+   "says": {
+    "en": "Review each company",
+    "zh": "个股复核"
+   },
+   "option": "review",
+   "commands": [
+    "bundle prepare",
+    "bundle submit"
+   ]
+  },
+  "v2": {
+   "kind": "run",
+   "says": {
+    "en": "Review the risk",
+    "zh": "风险复核"
+   },
+   "option": "review",
+   "commands": [
+    "bundle prepare",
+    "bundle submit"
+   ]
+  },
+  "c": {
+   "kind": "run",
+   "says": {
+    "en": "Investment committee review",
+    "zh": "投资委员会复核"
+   },
+   "option": "review",
+   "commands": [
+    "committee open",
+    "committee wait"
+   ]
+  },
+  "d": {
+   "kind": "report",
+   "says": {
+    "en": "Give the positions and the review",
+    "zh": "公布持仓与复核意见"
+   },
+   "option": "report-page",
+   "commands": [
+    "portfolio show"
+   ]
+  },
+  "p": {
+   "kind": "confirm",
+   "says": {
+    "en": "You decide",
+    "zh": "由本人决定"
+   },
+   "option": "start-strategy",
+   "commands": [
+    "decision answer"
+   ]
+  }
+ },
+ "roads": [
+  {
+   "from": "in",
+   "to": "y"
+  },
+  {
+   "from": "y",
+   "to": "a",
+   "when": {
+    "en": "Allowed",
+    "zh": "授权"
+   }
+  },
+  {
+   "from": "y",
+   "to": "out",
+   "when": {
+    "en": "Not allowed",
+    "zh": "不授权"
+   }
+  },
+  {
+   "from": "a",
+   "to": "f"
+  },
+  {
+   "from": "a",
+   "to": "r"
+  },
+  {
+   "from": "f",
+   "to": "h"
+  },
+  {
+   "from": "r",
+   "to": "h"
+  },
+  {
+   "from": "h",
+   "to": "v1"
+  },
+  {
+   "from": "h",
+   "to": "v2"
+  },
+  {
+   "from": "v1",
+   "to": "c"
+  },
+  {
+   "from": "v2",
+   "to": "c"
+  },
+  {
+   "from": "c",
+   "to": "d"
+  },
+  {
+   "from": "d",
+   "to": "p"
+  },
+  {
+   "from": "p",
+   "to": "out"
+  }
+ ],
+ "carries": {
+  "en": "The date in the person's words, their approval, and the id of the update that the review reads.",
+  "zh": "用户所说的日期、用户的确认，以及复核所依据的更新编号。"
+ },
+ "edges": [
+  "yes-first",
+  "known-then"
+ ],
+ "walked": {
+  "right": 1,
+  "of": 2,
+  "day": "2026-12-28"
+ }
+}

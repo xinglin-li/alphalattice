@@ -1,0 +1,34 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:85d1be802fedea2d3a3f3519a1837f0efca66b4d79cea9cbfdb9af1a526e7fd1",
+   "successor": "blake3:cc2e8b6bad04bb012c8c1494e957a1dad9f9cb25d92ce3427aec98ee6bbe01d7",
+   "change": "A list of any length may run a catalog policy: the exit rank is compared only for the tranche book, which alone has one",
+   "reason": "No result moves: a study that was admitted before is worked out alike, and one refused before had none. The development replay read ALL EQUAL."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:a221cad7bdc9244355585efcc285f1f6f7ea1ecd50224977a66906cc7444748f",
+   "successor": "blake3:e1420266f0475bba31d5954fdd24fe5796109dc36bfbf2d61ad4585fcd548f10",
+   "change": "A list of any length may run a catalog policy: the exit rank is compared only for the tranche book, which alone has one",
+   "reason": "No result moves: a study that was admitted before is worked out alike, and one refused before had none. The development replay read ALL EQUAL."
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:de15eae31595edce926a600751654907c356e67d10c28ad8da760559fa1d99b2",
+   "successor": "blake3:8377c24b767258a2991f7363f8b8405b84b8e03da3a52028d75f693c1ce2e776",
+   "change": "A list of any length may run a catalog policy: the exit rank is compared only for the tranche book, which alone has one",
+   "reason": "No result moves: a study that was admitted before is worked out alike, and one refused before had none. The development replay read ALL EQUAL."
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:26cfabd660138e4b368da29045dcc7e57f64094af852897638e18c3bf8cb8ded",
+   "successor": "blake3:58498ae7807a292d6e95e32d5f6ac4be216147b12376ce76f4b8d3edf6d6a5df",
+   "change": "A list of any length may run a catalog policy: the exit rank is compared only for the tranche book, which alone has one",
+   "reason": "No result moves: a study that was admitted before is worked out alike, and one refused before had none. The development replay read ALL EQUAL."
+  }
+ ]
+}

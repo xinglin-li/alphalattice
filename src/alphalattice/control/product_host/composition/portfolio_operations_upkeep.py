@@ -303,8 +303,13 @@ class PortfolioOperationsUpkeep(_PortfolioOperationsCore):
             for task in self.workspace_session.task_control_registry.tasks()
         )
 
-    def sweep_if_due(self) -> None:
-        """Admit the verification sweep when it is due and nothing else waits.
+    def sweep_held_off(self) -> bool:
+        """Whether a request cut the last sweep and it waits to begin again."""
+        return self._sweep is not None and self._sweep.held_off is not None
+
+    def sweep_if_due(self, *, quiet: bool = False) -> bool:
+        """Admit the verification sweep when it is due and nothing else waits; whether it did. One
+        a request cut is due again once another Task has come and gone, or on a `quiet` Host.
 
         The workspace's lowest priority, it runs only in time the Tasks leave idle: never while
         a deferral holds the running place, which it would only queue behind.
@@ -314,8 +319,14 @@ class PortfolioOperationsUpkeep(_PortfolioOperationsCore):
         )
 
         with self.sweep.admission:
-            if self.sweep.due() and not self._tasks_wait():
-                self.dispatcher.submit(StudyVerificationSweepCommand(self.sweep, "DUE"))
+            if quiet:
+                self.sweep.held_off = None
+            asked = self.dispatcher.asked_work()
+            held_off = self.sweep.held_off == asked.admitted
+            if held_off or asked.tasks or self._tasks_wait() or not self.sweep.due():
+                return False
+            self.dispatcher.begin(StudyVerificationSweepCommand(self.sweep, "DUE"))
+            return True
 
     def verify_all(self) -> dict[str, object]:
         """Admit a whole sweep at once: every saved study verified in full."""

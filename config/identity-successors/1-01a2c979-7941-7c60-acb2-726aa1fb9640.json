@@ -1,0 +1,55 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:c831316febb5fb2046bd6c088c39bb83f036c7c593b9b87181747a6270ac534a",
+   "successor": "blake3:2266f56f275d2d950d14e7b8a2898746c88f0c10d9a316f28f7464e1a67e88f1",
+   "change": "Workspace backups and the Strategy Lab upgrade leave linked paths alone.",
+   "reason": "The legacy lane reader admits only files inside the workspace. A fresh development replay matched across all 11 listings, first use, next day and the kept records."
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:3e3b206c9aecc43e76f949cdd29f86850172ad872489ef0cd553bb9f675b7305",
+   "successor": "blake3:4fa3f09eb21fc1a39b8a55d16aadfefacf010d35844a83cc1f06eb990a84737c",
+   "change": "Workspace backups and the Strategy Lab upgrade leave linked paths alone.",
+   "reason": "The legacy lane reader admits only files inside the workspace. A fresh development replay matched across all 11 listings, first use, next day and the kept records."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:67c5ca83c106f159ff122d9b5a7db800df820a079549e470b6eb4609c3e3f03a",
+   "successor": "blake3:bc8163ab86e9bff05ffc11561418a825255ed28e8c5b27750e3153051cf52ab4",
+   "change": "Workspace backups and the Strategy Lab upgrade leave linked paths alone.",
+   "reason": "The legacy lane reader admits only files inside the workspace. A fresh development replay matched across all 11 listings, first use, next day and the kept records."
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:5985044b43398aae88b5e36813a3a32101fcd639cb65c31da039658a9ab78f80",
+   "successor": "blake3:f63499ed46dffc2c85473e5335c95515a5bfd3f40c8284760906b46b6eedd5ea",
+   "change": "Workspace backups and the Strategy Lab upgrade leave linked paths alone.",
+   "reason": "The legacy lane reader admits only files inside the workspace. A fresh development replay matched across all 11 listings, first use, next day and the kept records."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:7645fce932419b474b2429aacceda5e2ccdb61256b194c64dc7d57e0d675b68f",
+   "successor": "blake3:45a71e38aa1488a44a1b9265c61a570106dab3f583bbdd295c4fa2229b0f146b",
+   "change": "Workspace backups and the Strategy Lab upgrade leave linked paths alone.",
+   "reason": "The legacy lane reader admits only files inside the workspace. A fresh development replay matched across all 11 listings, first use, next day and the kept records."
+  },
+  {
+   "role": "product_host.strategy_file_daily",
+   "predecessor": "blake3:7d210ec3153d4b13643195546225e61463aa1f698ebd7170ca2b0daa2d2e6f86",
+   "successor": "blake3:8b5bd876b249dc15bf2f988086e67f23fa29a6b6d4256d922084fa92994b0a1e",
+   "change": "Workspace backups and the Strategy Lab upgrade leave linked paths alone.",
+   "reason": "The legacy lane reader admits only files inside the workspace. A fresh development replay matched across all 11 listings, first use, next day and the kept records."
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:eb0bd8c180fb2ef5a4eac5f203cf037fa0b94de2c826ce7af5d920aef9747176",
+   "successor": "blake3:62f4d2a3a72e1d7fae952a77c719b3f7ab5b630f3287780b61fca6dc9c0f5ce9",
+   "change": "Workspace backups and the Strategy Lab upgrade leave linked paths alone.",
+   "reason": "The legacy lane reader admits only files inside the workspace. A fresh development replay matched across all 11 listings, first use, next day and the kept records."
+  }
+ ]
+}

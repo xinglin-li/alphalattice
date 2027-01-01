@@ -6,14 +6,25 @@ integration: both are made of the declaration files the product installs.
 from __future__ import annotations
 
 import json
+import time
+from contextlib import AbstractContextManager
+from pathlib import Path
 from typing import Any
 
 import pytest
 
-from alphalattice.interface.local_application import answer_heads, mcp_stdio, tool_forms, tool_lines
+from alphalattice.interface.local_application import (
+    answer_heads,
+    cli,
+    command_cards,
+    mcp_stdio,
+    search_docs,
+    tool_lines,
+)
 from alphalattice.interface.local_application.answers import ANSWERS
-from alphalattice.interface.local_application.cli import read_line
+from alphalattice.interface.local_application.cli import main, read_line
 from alphalattice.interface.local_application.cli_contract import command_table
+from alphalattice.interface.local_application.portfolio_research import validate_request_document
 
 TEST_SOURCE = "src/alphalattice/interface/local_application/tool_forms.py"
 
@@ -48,6 +59,16 @@ def test_the_list_is_short_and_each_tool_says_when_to_use_it() -> None:
         assert "additionalProperties" not in json.dumps(tool.output_schema), tool.name
     named = [tool.name for tool in tools]
     assert [tool.name for tool in mcp_stdio.tools_for("claude-code")] == named
+    book_words = {
+        "ANALYZE_LOOK": "`book` (your latest research positions)",
+        "ANALYZE_COMPARE": "`book` (the strategy in use)",
+        "ANALYZE_RELATE": "`book` (the strategy in use)",
+        "ANALYZE_FORETELL": "`book` (the strategy in use)",
+    }
+    assert book_words.keys() <= {mcp_stdio.TOOLS[name][0] for name in named}
+    for tool in tools:
+        if words := book_words.get(mcp_stdio.TOOLS[tool.name][0]):
+            assert words in tool.input_schema["properties"]["names"]["description"]
 
 
 @pytest.mark.proves("local_application.an_app_is_given_a_few_tools_that_say_what_they_give")
@@ -97,42 +118,89 @@ def test_an_answer_that_breaks_its_schema_goes_out_small_and_is_logged(
     assert told.is_error is False and "mcp_answer_breaks_its_schema: look" in caplog.text
 
 
+def _named(line: str) -> dict[str, Any]:
+    """The one command the search tells of for a command's own line."""
+    ((one,),) = [found["commands"] for found in search_docs.answer(line, cli.needs)["found"]]
+    return dict(one)
+
+
 @pytest.mark.proves("local_application.an_app_is_given_a_few_tools_that_say_what_they_give")
-def test_a_commands_own_words_give_its_fields_and_one_call() -> None:
-    """What it takes, what comes back, who decides it and the call that sends it: the person's words
-    alone where they said it unasked, else beside the code of the question they answered."""
-    told = tool_forms.described("network set")
-    assert told is not None
-    assert (told["leaves"], told["decides"]) == ("changes", "the person")
-    assert told["takes"]["network_enabled"]["required"] is True
-    assert told["example"]["mcp_tool"]["name"] == "run"
-    assert told["example"]["to_give"] == {
-        "person_confirmation.words": "the person, in their own words",
+def test_a_commands_own_words_give_its_fields_and_one_call(tmp_path: Path) -> None:
+    """What it takes, who decides it and the call that sends it, for every command there is."""
+    told = _named("alphalattice network set")
+    assert (told["changes"], told["decides"]) == (True, "the person")
+    assert "network_enabled" in told["needs"]
+    assert "network.daily_updates" in told["needs"]["person_confirmation"]["question_code"]
+    # Off is the person's own word: its example asks for no question's code.
+    example = told["example"]["run"]["fields"]
+    assert example == {
+        "network_enabled": False,
+        "person_confirmation": {"words": command_cards.THEIR_WORDS},
     }
-    answers = tool_forms.described("analyst-reads set")
-    assert answers is not None and answers["example"]["to_give"] == {
-        "analyst_reads_mode": "you",
-        "analyst_reads_bundles": "you",
-        "person_confirmation.words": "the person, in their own words",
-        "person_confirmation.question_code": "you: the code of the question you asked",
-    }
-    coded = told["takes"]["person_confirmation"]["holds"]["question_code"]
-    assert "network.daily_updates" in coded["one_of"]
-    assert tool_forms.described("how much could I lose") is None
     for name in tool_lines.names():
-        assert (one := tool_forms.described(name)) and one["does"], name
-        assert bool(one.get("example")) is (name not in tool_lines.TERMINAL), name
-    alone = tool_forms.described("serve")
-    assert alone is not None and alone["only_in_a_terminal"] == tool_lines.TERMINAL["serve"]
-    assert alone["next_command"].endswith(" serve")
+        one = _named(name)
+        assert one["command"] == f"alphalattice {name}" and one["does"], name
+        assert one["changes"] is (tool_lines.effect_of(name) != "reads"), name
+        assert one.get("only_in_a_terminal") == tool_lines.TERMINAL.get(name), name
     assert answer_heads.HEADS  # the facts a headed answer's schema names
+    for host in ("codex", "claude-code"):
+        _answers_before_a_workspace_opens(host, tmp_path)
+
+
+def _answers_before_a_workspace_opens(host: str, tmp_path: Path) -> None:
+    def no_workspace(_path: Path) -> AbstractContextManager[None]:
+        pytest.fail("A command form must read only the shipped catalogue")
+
+    resources = mcp_stdio._Resources(tmp_path)
+
+    def run(arguments: list[str]) -> int:
+        def no_serve(*args: Any, **kwargs: Any) -> int:
+            pytest.fail("A command form must leave the Host stopped")
+
+        return main(arguments, serve=no_serve)
+
+    def ask(kind: str, command: str, fields: dict[str, Any]) -> dict[str, Any]:
+        reply = mcp_stdio._command_call(
+            kind,
+            {"command": command, "fields": fields},
+            None,
+            no_workspace,
+            line=run,
+            thread=None,
+            served=None,
+            arrived=time.monotonic(),
+            host=host,
+        )
+        result = mcp_stdio._tool_result(reply, resources, name=kind)
+        assert len(result.content[0].text.encode()) <= mcp_stdio._SUMMARY_BYTES
+        assert result.structured_content is not None
+        return result.structured_content
+
+    for kind in ("read", "run"):
+        wrong = ask(kind, "experience record", {"notes": "a path is not a document"})
+        assert wrong["failure_code"] == tool_lines.CALL_INVALID
+        assert not (wrong.get("next_requests") or {}).get("search_docs")
+        assert wrong["fields"][0] == "notes" and "set_right" not in wrong
+        example = wrong["card"]["example"]["run"]["fields"]
+        assert wrong["card"]["needs"].keys() == {"review_note", "review_subject", "review_verdict"}
+        judged = {**example, "review_verdict": "success"}  # the place, filled as it says
+        assert "success" in example["review_verdict"]
+        validate_request_document({**judged, "operation": "EXPERIENCE_RECORD"})
+    assert ask("read", "find my imaginary command", {})["next_requests"]["search_docs"]
+    for command, fields in (
+        ("schema show", {"command": "experience record"}),
+        ("schema show experience record", {}),
+        ("schema show", {"operation_name": "experience record"}),
+    ):
+        answer = ask("read", command, fields)
+        assert answer.get("operation") == "SCHEMA", (command, fields, answer)
+        assert answer["data"]["operation"] == "EXPERIENCE_RECORD"
 
 
 @pytest.mark.proves("local_application.an_app_is_given_a_few_tools_that_say_what_they_give")
 def test_what_a_lookup_says_relays_the_persons_answer_is_what_its_command_takes() -> None:
-    """For each decision that is the person's, the example with its places filled is a call whose
-    line its own parser reads with their words and the question they answered, or, for what they
-    may say unasked (a field turned off), their words alone."""
+    """For each decision that is the person's, what its card says relays their answer is a line that
+    its own parser reads with their words and the question they answered."""
     table = command_table()
     decided = [
         name
@@ -141,17 +209,11 @@ def test_what_a_lookup_says_relays_the_persons_answer_is_what_its_command_takes(
     ]
     assert len(decided) > 15
     for name in decided:
-        told = tool_forms.described(name)
-        assert told is not None and told["decides"] == "the person"
-        assert not tool_forms._RELAYED - {"person_confirmation"} & told["takes"].keys(), name
-        call = told["example"]["mcp_tool"]["arguments"]
-        asks = told["example"]["to_give"]
-        relayed = {**call["fields"]["person_confirmation"]}
-        relayed |= {place.rpartition(".")[2]: "said" for place in asks if "." in place}
-        unasked = call["fields"].get("network_enabled") is False
-        asked = bool(relayed.keys() & {"question", "question_code"})
-        assert relayed["words"] == "said" and asked is not unasked, name
-        fields = {**call["fields"], "person_confirmation": relayed}
+        told = _named(name)
+        assert told["decides"] == "the person", name
+        relayed = dict.fromkeys(told["needs"]["person_confirmation"], "said")
+        assert "words" in relayed and relayed.keys() & {"question", "question_code"}, name
+        fields = {**dict.fromkeys(told["needs"]), "person_confirmation": relayed}
         assert not tool_lines.unknown_fields(name, fields), name
         read = read_line(tool_lines.line_of(name, {"person_confirmation": relayed}, None))
         if read is None:  # the rest of the line is not optional to its parser

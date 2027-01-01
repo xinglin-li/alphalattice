@@ -99,7 +99,7 @@ def test_a_step_that_follows_a_later_step_is_refused_at_registration() -> None:
         ),
         pytest.param({"next_action": "DISPATCH_ANALYSTS"}, ("JUDGEMENT", None), id="dispatch"),
         pytest.param({"next_action": "READ_EACH_BUNDLE_HERE"}, ("JUDGEMENT", None), id="read"),
-        pytest.param({"next_action": "READ_EVIDENCE"}, ("ENDED", None), id="nothing-to-read"),
+        pytest.param({"status": "EVIDENCE_PREPARED"}, ("ENDED", None), id="nothing-to-read"),
         pytest.param(
             {"status": "REFUSED", "failure_code": "task_control.queue_full"},
             ("REFUSED", "task_control.queue_full"),
@@ -295,6 +295,78 @@ def table_road(tmp_path: Path) -> Iterator[tuple[Roads, list[bool]]]:
 
 
 @pytest.mark.proves("product_host.a_road_never_waits_on_its_own_caller")
+def test_a_road_an_earlier_version_left_is_refused_by_name_and_left_as_it_is(
+    table_road: tuple[Roads, list[bool]], tmp_path: Path
+) -> None:
+    """Nobody moves it on, so no call waits for its walk, though its briefs' every answer is in,
+    and no wake or late input writes this version onto it. An ended one still tells its end."""
+    roads, walking = table_road
+    walking[0] = True
+    folder = tmp_path / "analyst-u01"
+    folder.mkdir()
+    (folder / "answer.json").write_text(json.dumps({"findings": []}), encoding="utf-8")
+    left = {"caller": "EXTERNAL_AUTOMATION", "wake": None, "requester": {}}
+    road_id = roads.ledger.approve(_TABLE, bound_inputs(_TABLE, {"x": "1"}), **left)
+    seq = roads.ledger.checkpoint(road_id, "JUDGEMENT", "briefs", {"answer_folders": [str(folder)]})
+    held = folder_answer(str(folder))
+    assert held is not None
+    roads.ledger.answered(road_id, os.path.normcase(os.path.abspath(folder)), held[1], {})
+    kept = roads.ledger.read(road_id)
+    roads.specs["table"] = replace(_TABLE, version=2)
+
+    def run(checkpoint: int | None, wake: dict[str, str] | None = None) -> dict[str, Any]:
+        return roads.run(
+            road=None,
+            given=None,
+            road_id=road_id,
+            decision=None,
+            checkpoint=checkpoint,
+            wake=wake,
+            wait_seconds=1,
+            caller="EXTERNAL_AUTOMATION",
+        )
+
+    calls = [(None, None), (seq, None), (seq - 1, None), (None, {"thread": "t-1"})]
+    told = [run(*call).get("failure_code") for call in calls]
+    assert told == ["road.version_retired:table"] * len(calls)
+    assert roads.ledger.read(road_id) == kept
+    roads.ledger.ended(road_id, "CANCELLED", {})
+    assert run(None)["status"] == "ENDED"
+
+
+@pytest.mark.proves("product_host.a_road_never_waits_on_its_own_caller")
+def test_a_late_input_sent_again_reads_the_road_no_more_than_a_call_without_it(
+    table_road: tuple[Roads, list[bool]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each read goes through the road's whole history under the owner's lock. One that is
+    recorded is read once more, as the road then stands."""
+    roads, _walking = table_road
+    spec = replace(_TABLE, inputs=("x", "y"), late={"y": "analyses"})
+    roads.specs["table"] = spec
+    folder = tmp_path / "analyst-u01"
+    folder.mkdir()
+    left = {"caller": "EXTERNAL_AUTOMATION", "wake": None, "requester": {}}
+    road_id = roads.ledger.approve(spec, bound_inputs(spec, {"x": "1"}), **left)
+    roads.ledger.checkpoint(road_id, "JUDGEMENT", "briefs", {"answer_folders": [str(folder)]})
+    read, reads = roads.ledger.read, []
+    monkeypatch.setattr(roads.ledger, "read", lambda road: reads.append(road) or read(road))
+
+    def reads_of(given: dict[str, str] | None) -> int:
+        reads.clear()
+        call = {"road": None, "decision": None, "checkpoint": None, "wake": None}
+        told = roads.run(
+            **call, given=given, road_id=road_id, wait_seconds=1, caller="EXTERNAL_AUTOMATION"
+        )
+        assert told["status"] == "JUDGEMENT", told
+        return len(reads)
+
+    plain = reads_of(None)
+    assert (reads_of({"y": "2"}), reads_of({"y": "2"})) == (plain + 1, plain)
+    kept = read(road_id)
+    assert kept is not None and kept.inputs["y"] == "2"
+
+
+@pytest.mark.proves("product_host.a_road_never_waits_on_its_own_caller")
 @pytest.mark.parametrize(
     ("row", "mover"),
     [
@@ -449,11 +521,32 @@ def test_each_road_status_waits_only_where_the_host_moves_it_next(
             }
             assert lifted == offer, ended
         return
+    if row == "briefs awaiting an answer":  # another of them is in: its reader is not sent again
+        read = tmp_path / "analyst-u00"
+        read.mkdir()
+        (read / "answer.json").write_text(json.dumps({"findings": []}), encoding="utf-8")
+        packs = [[str(read)], [str(read), str(folder)]]
+        both = {"answer_folders": [str(read), str(folder)], "analyst_packs": packs}
+        seq = roads.ledger.checkpoint(road_id, kind, step, both)
+        held = folder_answer(str(read))
+        assert held is not None
+        roads.ledger.answered(road_id, os.path.normcase(os.path.abspath(read)), held[1], {})
+        told, _ = run(None)
+        assert told["checkpoint"]["analyst_packs"] == [[str(folder)]], told
     owed = {"PERSON_DECISION": "relay"}.get(kind, "answer_1")
     again, seconds = run(seq)
     if mover == "HOST":
         assert seconds >= 2.5, (row, seconds, again)
         assert again["status"] == "STILL_RUNNING", (row, again)
+        if row == "briefs with every answer in":  # its walk is slow: no call is told to read again
+            told, seconds = run(None)
+            assert seconds >= 2.5 and told["status"] == "STILL_RUNNING", (seconds, told)
+            behind, seconds = run(seq - 1)  # one that holds an earlier checkpoint
+            assert seconds >= 2.5 and behind["status"] == "STILL_RUNNING", (seconds, behind)
+            woken, _ = run(None, wake={"thread": "t-1"})
+            assert (woken["status"], woken["wake"]) == ("STILL_RUNNING", "REGISTERED"), woken
+            for each in (told, behind, woken):
+                assert not each.keys() & {"checkpoint", "next_action", "detail"}, each
         return
     assert seconds < 1, (row, seconds, again)
     assert (again["status"], again["failure_code"]) == ("REFUSED", "road.caller_step_owed"), again

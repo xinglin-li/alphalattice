@@ -1,0 +1,62 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:9b2b1df0fc972d29d9317587bcc661ac04b3bea18c68a047e5b4864b2c23461d",
+   "successor": "blake3:b1fe7bbe3eef6ede61d445b52ab3ce4bdcc476149b0208d8a1cb1add64b88cc9",
+   "change": "An input kept by an earlier release is read from its own file, and every factor row is carried over",
+   "reason": "Both replays read all equal; a real 0.3.3 input reads the same rows after an upgrade and both restores"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:f0a05f4be45efc6da4e69fa4108e54a62e196a166d8e7f50c5a7aaf4b6be7e4f",
+   "successor": "blake3:101df8e7a7e6e157f0f6ad0efc7bb886937d701bf8e55a89b201ae917924c7ec",
+   "change": "An input kept by an earlier release is read from its own file, and every factor row is carried over",
+   "reason": "Both replays read all equal; a real 0.3.3 input reads the same rows after an upgrade and both restores"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:9533939ea75539cefc514de6741fa7af4ba82a5a2bc3be8f10f2ae7890da6210",
+   "successor": "blake3:71253b8af28410ed356f926fab25aafead8d1c130c1d68d3c64f97fe9357a7ab",
+   "change": "An input kept by an earlier release is read from its own file, and every factor row is carried over",
+   "reason": "Both replays read all equal; a real 0.3.3 input reads the same rows after an upgrade and both restores"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:d0e894a49bcaf5525ccd5acbbf4f617820dfb37d427bd6b8efeed2a6838aea37",
+   "successor": "blake3:58bf12cbe3aff570cb9f4a9562bdf74739005a87e7d14835b176cf1940146114",
+   "change": "An input kept by an earlier release is read from its own file, and every factor row is carried over",
+   "reason": "Both replays read all equal; a real 0.3.3 input reads the same rows after an upgrade and both restores"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:7c9cc7338b6cc3892516231bdafc686694dcd58a9dba5ea63058db2506b9511c",
+   "successor": "blake3:aad62f5ba119133e663cba965d4d2abfeba4c21255b64725524441fa0deb24c1",
+   "change": "An input kept by an earlier release is read from its own file, and every factor row is carried over",
+   "reason": "Both replays read all equal; a real 0.3.3 input reads the same rows after an upgrade and both restores"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:135f2a0414ae45a12a9a2e26297763011c9e7e7ac62beb0db3bd71d433d8e929",
+   "successor": "blake3:a108a44d595e15637fef8f5e8eafb74055e2f912b7a45c5818c25c1acde0acab",
+   "change": "An input kept by an earlier release is read from its own file, and every factor row is carried over",
+   "reason": "Both replays read all equal; a real 0.3.3 input reads the same rows after an upgrade and both restores"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:158b18005edc1c6a51de26ee4ac9c699f5e3e8fcd016ac7a2b8f47bd9a8f191e",
+   "successor": "blake3:f9c6c4b90ba3d54b84ee90f18a9a965f9f5b717447594095be86d7e1e4dcf16d",
+   "change": "An input kept by an earlier release is read from its own file, and every factor row is carried over",
+   "reason": "Both replays read all equal; a real 0.3.3 input reads the same rows after an upgrade and both restores"
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:31841b1fad8022d2cd35b1cb55b6d75136af0b193c16ed7d50ff56d0c787903c",
+   "successor": "blake3:243d5f6324af498f4a1cfa650566b42146b50c4bbdfbf67a22005f41517ee46a",
+   "change": "An input kept by an earlier release is read from its own file, and every factor row is carried over",
+   "reason": "Both replays read all equal; a real 0.3.3 input reads the same rows after an upgrade and both restores"
+  }
+ ]
+}

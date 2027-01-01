@@ -294,15 +294,20 @@ def _open_copy(
 
 
 def _upgraded(session: Any) -> None:
-    """A 0.2.7 copy's first 0.2.8 start shows its upgrade plan: acknowledge it as the person
-    would, and wait for the run, so the copy's saved objects are read as the upgrade left them."""
+    """An older copy's start shows its upgrade plan: acknowledge it as the person would, and each
+    that follows it, and wait for the run, so the copy's saved objects are read as the upgrades
+    left them."""
     if getattr(session, "first_start", None) is None:
         return
-    _status, _headers, body = _request(session, "/api/upgrade")
-    acknowledge = json.loads(body)["next_requests"]["acknowledge"]
-    _request(session, "/api/upgrade/acknowledge", method="POST", payload=acknowledge)
-    if not session.upgraded():
-        raise ValueError(f"upgrade.refused: {session.first_start.failure}")
+    served = False
+    while not served:
+        _status, _headers, body = _request(session, "/api/upgrade")
+        told = json.loads(body)
+        if told["first_start"]["state"] != "PENDING":
+            raise ValueError(f"upgrade.refused: {session.first_start.failure}")
+        acknowledge = told["next_requests"]["acknowledge"]
+        _request(session, "/api/upgrade/acknowledge", method="POST", payload=acknowledge)
+        served = session.upgraded()
 
 
 @contextmanager

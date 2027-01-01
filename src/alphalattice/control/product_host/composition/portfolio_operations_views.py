@@ -5,9 +5,12 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 from uuid import UUID
 
+from alphalattice.capabilities.data.errors import DataError
+from alphalattice.control.product_host.composition.evidence_review_resume import brought
+from alphalattice.control.product_host.composition.local_web_query import TodayUnreadable
 from alphalattice.control.product_host.composition.plain_refusals import (
     explain,
 )
@@ -21,7 +24,9 @@ from alphalattice.control.product_host.composition.research_review_outcome impor
 )
 from alphalattice.control.product_host.composition.strategy_tasks import (
     latest_by_strategy,
+    planned,
     strategy_task,
+    task_absent,
 )
 from alphalattice.control.product_host.composition.task_kinds import DECISION_ADVANCEMENT_SCHEMA
 from alphalattice.control.product_host.composition.task_recovery import asked_work
@@ -29,14 +34,19 @@ from alphalattice.control.task_control.contracts import (
     TaskLifecycle,
     TaskRecord,
 )
+from alphalattice.control.task_control.file_list import OWN_LIST
 from alphalattice.control.task_control.registry import (
+    TaskNotFoundError,
     TaskVersionStale,
 )
+from alphalattice.foundation.feature_engine.runtime.strategy_days import supports_sector_research
+from alphalattice.foundation.market_data_ops.storage.listing_markets import own_market
 from alphalattice.interface.local_application.failure_codes import (
     located_failure,
+    public_failure,
 )
 from alphalattice.interface.local_application.goals import NASDAQ_100, update_offers
-from alphalattice.interface.local_application.person_report import MARKET, Language, first_screen
+from alphalattice.interface.local_application.person_report import Language, first_screen
 from alphalattice.interface.local_application.portfolio_research import (
     OperationCaller,
     PortfolioResearchOperationRequest,
@@ -64,7 +74,8 @@ def _without(
     have some, and the work that holds the update it names."""
     from .day_facts import why_no_positions, work_of  # lazy: a day with none
 
-    facts = why_no_positions(day, now.astimezone(MARKET).date(), updates)
+    of = own_market(OWN_LIST)
+    facts = why_no_positions(day, now.astimezone(of.zone).date(), updates, of)
     days = {str(e["positions_session"]) for e in updates if e["final_delivery"]}
     said, task = day_without(day, facts, language), facts.get("task")
     work = None if task is None else work_of(task)
@@ -73,6 +84,26 @@ def _without(
 
 _Stands = tuple[dict[str, Any], str, dict[str, Any] | None]
 """A computed book as History lists it, how it stands and its review."""
+
+
+def _at_work_row(
+    operations: _PortfolioOperationsCore, package: str, running: RunningBook, language: Language
+) -> dict[str, object]:
+    """One strategy at work as the first page lists it before its day: what it is called, by what
+    its pages know it, since when it runs and the day its schedule could not run."""
+    from .research_history import started_at, strategy_key  # lazy: with the History it reads
+
+    automation, since = operations.automation, started_at(running)
+    refused = {} if automation is None else automation.refused_days()
+    return {
+        "strategy_package_id": package,
+        "strategy": getattr(running, "name", None) or strategy_name(package, language),
+        "book_task_id": strategy_key(running),
+        "file": hasattr(running, "entry"),
+        "since": None if since is None else since.astimezone().date().isoformat(),
+        "date": None,
+        "refused_day": refused.get(package),
+    }
 
 
 class PortfolioOperationsViews(_PortfolioOperationsCore):
@@ -390,6 +421,8 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
         language: Language,
         book: str | None = None,
         update: str | None = None,
+        *,
+        update_publication_hash: str | None = None,
     ) -> dict[str, object]:
         """What Home shows of a date: the latest delivered one, or the day named.
 
@@ -398,11 +431,15 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
         `review_begun` where that is a review) and no verdict. A later date that has a book and no
         delivery yet is named beside it (`newer`).
 
+        A strategy at work is told by its own account's days, never by those of an earlier account
+        of it. Where none at work has a day yet, that is what an ask that names nothing is told.
+
         Args:
             day: The holding day, or None for the latest delivered.
             language: The language of the page's own words; an author's stay as written.
             book: The saved book whose own updates alone are read; every one's when None.
             update: The update Task whose own day is read, whatever else ran on it.
+            update_publication_hash: The publication of that Task, before choosing by day.
 
         Returns:
             The date's first screen (`FirstScreen.answer`), the days its saved book has run
@@ -413,7 +450,13 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
             ValueError: A record that could have been the date's cannot be read.
         """
         from . import committee  # lazy: this read asks whether a committee closed
-        from .research_history import refuse_unread, strategy_key  # lazy: with the History
+        from .research_history import (  # lazy: a dated read opens History
+            at_work,
+            damaged_days,
+            lost_to,
+            refuse_unread,
+            strategy_key,
+        )
 
         floors: dict[str, Floor | None] = {}
 
@@ -432,21 +475,123 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
                 """The strategy an update is of, as the running book its plan sealed names it."""
                 return strategy_key(history.checkpoint(update["checkpoint_hash"]))
 
+            def account(update: Mapping[str, Any]) -> str:
+                """The account of that strategy the update is a day of."""
+                return str(history.checkpoint(update["checkpoint_hash"]).history_hash)
+
             computed = [
                 e for e in listed if e["kind"] == "CONTINUOUS_UPDATE" and e["final_delivery"]
             ]
             # the latest holding day first, whenever each was computed; a day's newest book first
             dated = sorted(computed, key=lambda e: str(e["positions_session"]), reverse=True)
-            books = [
-                e
-                for e in dated
-                if day in (None, e["positions_session"])
-                and update in (None, e["book"]["update_task_id"])
-                and (book is None or extends(e) == book)
-            ]
+            # With several at work each stands by itself. Where nothing names one, the page tells
+            # the one that has run longest of those with a day that can be read.
+            running_books = at_work(self, history)
+            own_days = {
+                package: [
+                    e
+                    for e in dated
+                    if e["strategy_package_id"] == package and account(e) == running.history_hash
+                ]
+                for package, running in running_books.items()
+            }
+            whole = listing
+
+            def lost(package: str, of: str) -> dict[str, Any]:
+                return lost_to(whole, {package: of}, history.checkpoint)
+
+            def unreadable(package: str) -> str | None:
+                """The code of a record that may hold a later day of this strategy than it shows."""
+                own, running = own_days[package], running_books[package]
+                after = str(own[0]["recorded_at"]) if own else None
+                try:
+                    refuse_unread(lost(package, running.history_hash), "update", after=after)
+                except ValueError as error:
+                    return str(error)
+                return None
+
+            with_days = [package for package, own in own_days.items() if own]
+            leading = next((one for one in with_days if unreadable(one) is None), None)
+            leading = leading or next(iter(with_days), None)
+            theirs = dated if not running_books else own_days[leading] if leading else []
+            unnamed = book is None and update is None
+            if leading is not None and unnamed:
+                if day is None or any(e["positions_session"] == day for e in theirs):
+                    listing = lost(leading, running_books[leading].history_hash)
+                else:
+                    leading = None
+            at_book = next(
+                (p for p, one in running_books.items() if strategy_key(one) == book), None
+            )
+            choice = dated
+            if unnamed and (leading is not None or day is None):
+                choice = theirs
+                if leading is None and running_books:  # none at work has a day yet
+                    now_run = {name: one.history_hash for name, one in running_books.items()}
+                    listing = lost_to(whole, now_run, history.checkpoint)
+            elif at_book is not None and update is None:  # a day of its earlier account by its date
+                own = own_days[at_book]
+                if day is None or any(e["positions_session"] == day for e in own):
+                    choice, listing = own, lost(at_book, running_books[at_book].history_hash)
+            if update_publication_hash is not None:
+                # History names the entry; the day projection below opens it by its sealed selector.
+                books = [
+                    e
+                    for e in listed
+                    if e["kind"] == "CONTINUOUS_UPDATE"
+                    and e.get("book")
+                    and e["book"]["update_task_id"] == update
+                    and (
+                        e["book"]["update_publication_hash"] == update_publication_hash
+                        or e.get("entry_id") == f"update:{update_publication_hash}"
+                    )
+                    and (book is None or extends(e) == book)
+                ]
+                if not books:
+                    raise ValueError("portfolio_update.publication_not_bound_to_task")
+            else:
+                books = [
+                    e
+                    for e in choice
+                    if day in (None, e["positions_session"])
+                    and update in (None, e["book"]["update_task_id"])
+                    and (book is None or extends(e) == book)
+                ]
+            # each at work has a row where there are several, and where the only one has no day yet
+            # and another's, or its own earlier account's, could be taken for it
+            listed_apart = unnamed and (
+                len(running_books) > 1 or bool(running_books and dated and not with_days)
+            )
+            damage = (
+                damaged_days(listing)
+                if listing["blocked_entries"] and book is None and update is None
+                else []
+            )
+            dates = {date for item in damage for date in item["dates"]}
+
+            def unread(what: Literal["review", "update"], after: str | None = None) -> None:
+                try:
+                    refuse_unread(listing, what, after=after)
+                except ValueError as error:
+                    if not damage:
+                        raise
+                    offered = dates | {str(item["positions_session"]) for item in books}
+                    raise TodayUnreadable(
+                        str(error),
+                        {"date": day, "days": sorted(offered, reverse=True), "damage": damage},
+                    ) from error
+
             if not books:
-                refuse_unread(listing, "update")
+                unread("update")
                 none: dict[str, object] = {"status": "NO_BOOK", "date": day}
+                if listed_apart:
+                    none["at_work"] = [
+                        _at_work_row(self, package, running, language)
+                        | {"unread": unreadable(package)}
+                        for package, running in running_books.items()
+                    ]
+                if damage:
+                    none["damage"] = damage
                 if day is None:
                     return none
                 own = [
@@ -454,7 +599,11 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
                     for e in listed
                     if e["kind"] == "CONTINUOUS_UPDATE" and (book is None or extends(e) == book)
                 ]
-                return none | _without(day, own, now, language)
+                answer = none | _without(day, own, now, language)
+                if dates:
+                    healthy = cast(list[str], answer["days"])
+                    answer["days"] = sorted(set(healthy) | dates, reverse=True)
+                return answer
             reviews: dict[str, dict[str, Any]] = {}
             for entry in listed:
                 if entry["kind"] == "CRO_REVIEW":
@@ -464,7 +613,7 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
             def standing(book: dict[str, Any], review: dict[str, Any] | None) -> str:
                 """Whether a date's positions are delivered, or what they still wait for."""
                 if review is None:
-                    refuse_unread(listing, "review")
+                    unread("review")
                     return "REVIEW_UNFINISHED"
                 stood = floor(*_named(book["book"]))
                 waits = stood is not None and committee.verdict(stood, now) is None
@@ -486,14 +635,28 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
             def newest_and_latest(books: list[dict[str, Any]]) -> tuple[_Stands, _Stands]:
                 """The newest of these books, and the newest delivered of them, else that one."""
                 # a later update that cannot be read may hold the latest day
-                refuse_unread(listing, "update", after=str(books[0]["recorded_at"]))
+                unread("update", after=str(books[0]["recorded_at"]))
                 reads = map(stands, books)
                 newest = next(reads)
                 if newest[1] == "DELIVERED":
                     return newest, newest
                 return newest, next((read for read in reads if read[1] == "DELIVERED"), newest)
 
-            if day is None and update is None:
+            def newest_day(package: str) -> dict[str, object]:
+                """What the list of those at work says of one's newest day, as that day's own first
+                screen has it; one that cannot be read says so in its own row alone."""
+                said: dict[str, object] = {"unread": unreadable(package)}
+                if not (own := own_days[package]) or said["unread"] is not None:
+                    return said
+                try:
+                    stood = stands(own[0])
+                    shown = self._first_screen(*stood, language, now, floor)
+                    parts = ("date", "compared", "counts", "verdict", "late")
+                    return said | {name: shown[name] for name in parts} | awaited(*stood[:2])
+                except (DataError, ValueError, OSError, KeyError) as error:
+                    return {"unread": public_failure(error, "research_history.entry_unreadable")}
+
+            if day is None and update is None and update_publication_hash is None:
                 newest, chosen = newest_and_latest(books)
             else:
                 newest = chosen = stands(books[0])
@@ -503,27 +666,51 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
             own = [
                 e
                 for e in computed
-                if e["strategy_package_id"] == package and extends(e) == extends(shown)
+                if e["strategy_package_id"] == package and account(e) == account(shown)
             ]
-            days = sorted({str(e["positions_session"]) for e in own}, reverse=True)
-            answer["days"] = days
-            running = () if self.activations is None else self.activations.running()
-            answer["running"] = package in running
-            if shown is not own[0] or shown["positions_session"] < days[0]:
+            days = sorted({str(e["positions_session"]) for e in [*own, shown]}, reverse=True)
+            answer["days"] = sorted(set(days) | dates, reverse=True) if damage else days
+            if damage:
+                answer["damage"] = damage
+            at = running_books.get(package)
+            answer["running"] = at is not None and at.history_hash == account(shown)
+            if not own or shown is not own[0] or shown["positions_session"] < days[0]:
                 answer["earlier_update"] = shown["book"]["update_task_id"]
                 if answer.get("waits"):  # an update came since, and its own page says what waits
                     answer |= {"waits": "", "owed": False}
             try:  # a record the unnamed ask cannot read leaves the day standing under its own name
-                answer["latest"] = shown is newest_and_latest(dated)[1][0]
+                answer["latest"] = bool(theirs) and shown is newest_and_latest(theirs)[1][0]
             except ValueError:
                 answer["latest"] = False
             planned = answer.pop("planned_under", None)
-            if answer["latest"] and answer["running"]:  # outside the kept page: settings move
+
+            def its_last() -> bool:
+                """Whether the day shown is the last delivered one of its own strategy, whatever
+                another delivered since."""
+                nonlocal listing
+                listing = lost(package, account(shown))
+                last_first = sorted(own, key=lambda e: str(e["positions_session"]), reverse=True)
+                try:
+                    return shown is newest_and_latest(last_first)[1][0]
+                except ValueError:
+                    return False
+
+            if answer["running"] and own and its_last():  # outside the kept page: settings move
                 from ..limits.owner_limits import moved_since  # lazy: on a day's read
 
                 answer["limits_moved"] = moved_since(planned, language)
             if chosen is not newest:
-                answer["newer"] = {"date": newest[0]["positions_session"], **awaited(*newest[:2])}
+                newer = {"date": newest[0]["positions_session"], **awaited(*newest[:2])}
+                package = str(newest[0]["strategy_package_id"])
+                if listed_apart and package in running_books:  # whichever of them it is
+                    row = _at_work_row(self, package, running_books[package], language)
+                    newer["strategy"] = row["strategy"]
+                answer["newer"] = newer
+            if listed_apart:
+                answer["at_work"] = [
+                    _at_work_row(self, package, running, language) | newest_day(package)
+                    for package, running in running_books.items()
+                ]
             return answer
 
     def _first_screen(
@@ -653,17 +840,36 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
         """The Task a readback of work planned per strategy reads, or its answer without one.
 
         Its Task, or its strategy's latest, never another strategy's; unselected, refused where two
-        strategies hold Tasks. The owner then reads the Task it is handed.
+        strategies hold Tasks, or where the workspace holds no Task of its id. The owner then
+        reads the Task it is handed.
         """
         registry = self.workspace_session.task_control_registry
-        return strategy_task(
-            _STRATEGY_READS[request.operation],
-            request.operation,
-            registry.tasks(),
-            registry.task,
-            request.task_id,
-            request.strategy_package_id,
-        )
+        try:
+            return strategy_task(
+                _STRATEGY_READS[request.operation],
+                request.operation,
+                registry.tasks(),
+                registry.task,
+                request.task_id,
+                request.strategy_package_id,
+                self._of_its_account,
+            )
+        except TaskNotFoundError as error:
+            return task_absent(error.task_id)
+
+    def _of_its_account(self, package: str, task: TaskRecord) -> bool:
+        """Whether an update Task is of the account its strategy runs on now; so is any of a
+        strategy that does not run, and one whose book cannot be read, which its own read says."""
+        sealed = planned(task, "checkpoint_hash")
+        rows = self.workspace_manifest.decision_updates or ()
+        bound = next((r.checkpoint_hash for r in rows if r.strategy_package_id == package), None)
+        if self.activations is None or not isinstance(sealed, str) or bound in (None, sealed):
+            return True
+        try:
+            books = map(self.activations.ledger.load_running_book, (sealed, str(bound)))
+            return len({one.history_hash for one in books}) == 1
+        except (ValueError, OSError, KeyError):
+            return True
 
     def _automation_answer(self, body: dict[str, object]) -> dict[str, object]:
         """The daily update with the strategies it runs forward, and a person's two requests
@@ -696,6 +902,7 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
                 "latest_update": (
                     None
                     if (task := latest.get(package_id)) is None
+                    or not self._of_its_account(package_id, task)
                     else {
                         **(_latest_update(task) or {}),
                         **(
@@ -731,8 +938,8 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
         return {**body, "runs_forward": rows, "next_requests": requests}
 
     def _intents(self) -> Iterator[dict[str, object]]:
-        """The workspace's intents in their order: its open first use, each strategy's way
-        forward, then the inputs' flows, read only when a reader goes past those before."""
+        """The workspace's intents: its open first use, each strategy's way forward and the
+        inputs' flows, each read only when a reader goes past those before."""
         if first := self.goals.first_use_intent():
             yield first
         yield from self._forward_intents()
@@ -740,8 +947,8 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
 
     def _onward(self, task: TaskRecord) -> dict[str, object]:
         """A finished Task's way on, from the first of the workspace's intents that continues it:
-        the open first use for a Task it holds, a strategy's next update for an update that
-        served it. Nothing for any other Task."""
+        the open first use for a Task it holds, what a Task of the review brought, a strategy's
+        next update for an update that served it. Nothing for any other Task."""
         from ..maintenance.data_update import DATA_UPDATE_TASK_KIND  # lazy: a finished Task's read
 
         if task.lifecycle is not TaskLifecycle.SUCCEEDED:
@@ -750,7 +957,8 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
             return {"next_command": first["next_command"]}
         dated = task.input.input_schema_id == DECISION_ADVANCEMENT_SCHEMA
         if not dated and task.task_kind != DATA_UPDATE_TASK_KIND:
-            return {}
+            ways = {} if self.review is None else brought(self.review, task)
+            return {"next_requests": ways} if ways else {}
         for intent in self._forward_intents():
             requests = cast(dict[str, object], intent["next_requests"])
             if "update" in requests and (
@@ -813,9 +1021,8 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
                 }
             ]
         if not self.installed():
-            # No strategy installed: the way begins at the research strategy's controls, which
-            # name each missing component's first step: the first intent, the
-            # shortest way to positions, ahead of the inputs' Lab flows.
+            # No strategy installed: the research strategy's controls name what each missing
+            # component needs.
             return [
                 {
                     "flow": "RUN_FORWARD",
@@ -823,7 +1030,9 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
                     "detail": RUN_FORWARD_WORDS[road],
                     "next_requests": {
                         "strategy_controls": {"operation": "RESEARCH_STRATEGY_CONTROLS"}
-                    },
+                    }
+                    if supports_sector_research(self.workspace_session.workspace)
+                    else {},
                 }
             ]
         if self.activations is None:
@@ -836,7 +1045,7 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
                 and "next_requests" not in offer
                 and "held" not in offer
             ):
-                # Installed with no book yet: its whole-support book comes next.
+                # Installed with no book yet.
                 intents.append(
                     {
                         "flow": "RUN_FORWARD",

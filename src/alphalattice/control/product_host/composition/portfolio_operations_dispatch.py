@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import shlex
 from collections.abc import Callable, Mapping
-from contextlib import nullcontext, suppress
+from contextlib import AbstractContextManager, nullcontext, suppress
 from dataclasses import fields, replace
 from datetime import datetime
 from functools import partial
@@ -19,6 +19,10 @@ from uuid import UUID
 from pydantic import ValidationError
 
 from alphalattice.capabilities.domain_contracts import spans
+from alphalattice.capabilities.domain_contracts.runtime_resources import (
+    REQUESTS_RESOURCE,
+    runtime_json,
+)
 from alphalattice.capabilities.domain_contracts.source_identity import (
     source_role_acquisition,
 )
@@ -33,7 +37,6 @@ from alphalattice.control.product_host.composition.answer_turns import (
 from alphalattice.control.product_host.composition.company_name_display import company_names
 from alphalattice.control.product_host.composition.goal_check import goal_refusal
 from alphalattice.control.product_host.composition.plain_refusals import (
-    explain,
     named_books,
     refused,
     task_record_refusal,
@@ -57,9 +60,9 @@ from alphalattice.control.product_host.composition.research_review_outcome impor
     _review_outcome_body as _review_outcome_body,
 )
 from alphalattice.control.product_host.composition.resource_estimates import (
-    RunMemoryRefusal,
     gate_for,
 )
+from alphalattice.control.product_host.composition.strategy_tasks import task_absent
 from alphalattice.control.product_host.composition.task_recovery import (
     stop_detail,
 )
@@ -70,6 +73,7 @@ from alphalattice.control.product_host.storage.retention import (
 )
 from alphalattice.control.task_control.registry import (
     LEDGER_REBUILT_NEXT,
+    AdmissionRefused,
     TaskNotFoundError,
     TaskQueueHeadAuthorityError,
     TaskRecordAuthorityError,
@@ -96,8 +100,7 @@ from alphalattice.evidence.alternative_evidence.sources.admission import (
     record_evidence_source_consent,
     set_workspace_network,
 )
-from alphalattice.foundation.feature_engine.runtime.strategy_days import LIST
-from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.foundation.feature_engine.runtime.strategy_days import supports_sector_research
 from alphalattice.interface.local_application.activity import (
     ACTIVITY_REFUSAL_DAYS,
     WORKSPACE_SETTINGS,
@@ -108,7 +111,9 @@ from alphalattice.interface.local_application.activity import (
 from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
     RequestProvenance,
+    command_table,
     disclosed,
+    while_its_task_runs,
     worded,
     worded_refusal,
 )
@@ -119,6 +124,9 @@ from alphalattice.interface.local_application.failure_codes import (
     typed_failures,
 )
 from alphalattice.interface.local_application.goals import (
+    Goal,
+    GoalDeclaration,
+    GoalEnding,
     daily_reading_limit,
     goal_delegation,
     is_first_use,
@@ -169,6 +177,12 @@ _MEASURED_BY_SECTOR = frozenset(
 """Where a study or a trained strategy begins: each measures a company against its sector."""
 
 
+def _over_the_whole_list() -> dict[str, object]:
+    """The call that asks a factor or a sign of a list of any size: its command's own example."""
+    shown = runtime_json(REQUESTS_RESOURCE)["commands"]["analyze table"]["example"]
+    return {"operation": "ANALYZE_TABLE", **shown["fields"]}
+
+
 class PortfolioOperationsDispatch(_PortfolioOperationsCore):
     """One request's execution: delivery, observation, memory and the Host's own operations."""
 
@@ -193,7 +207,7 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             }
         if refusal_code(answer) == GateBusy.code:
             return self._writer_busy(request, answer)
-        return answer
+        return while_its_task_runs(answer)
 
     def _writer_busy(
         self, request: PortfolioResearchOperationRequest, answer: dict[str, object]
@@ -262,18 +276,22 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                 )
 
         def run() -> dict[str, object]:
-            if request.operation in _MEASURED_BY_SECTOR and self._list_has_small_sectors():
+            if request.operation in _MEASURED_BY_SECTOR and not supports_sector_research(
+                self.workspace_session.workspace
+            ):
                 return worded_refusal(
                     {
                         "status": "REFUSED",
                         "failure_code": "research_authoring.list_too_small",
+                        "next_requests": {"table": _over_the_whole_list()},
                         "next_commands": self.judge_task.instead_of_a_study(),
                     }
                 )
             answer = self._execute_request(request, caller=caller, agent_execution=agent_execution)
             return named_books(answer, self._packages, request.strategy_package_id)
 
-        with self.dispatcher.serving_request():
+        asked = request.operation not in command_table()["reads"]
+        with self.dispatcher.serving_request(asked=asked):
             if request.operation in {
                 "ANALYST_READS",
                 "ANALYST_READS_SET",
@@ -284,7 +302,7 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             }:
                 # A new offer can replace the pending question only after its answer settles, and
                 # a waiting agent reads the answer only once its owner has written it.
-                with self.goals.store.lock:
+                with self.goals.store.decisions.answering:
                     return self._deliver_questions(request, run(), caller)
             if request.operation == "AGENT_ANSWER_SUBMIT" and request.committee_key is not None:
                 from .host_answer_submission import answer_deadline  # lazy: a keyed agent answer
@@ -292,13 +310,6 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                 with request_deadline(answer_deadline()):
                     return self._deliver_questions(request, run(), caller)
             return self._deliver_questions(request, run(), caller)
-
-    def _list_has_small_sectors(self) -> bool:
-        """Whether the workspace's list stands with sectors no figure is measured against."""
-        listed = MarketDataRepository(
-            self.workspace_session.workspace
-        ).current_quality_filtered_research_manifest(market_profile_id=LIST)
-        return listed is not None and listed.has_small_sectors
 
     def _deliver_questions(
         self,
@@ -420,7 +431,11 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             return None
         return {
             **self._evidence_consent(current),
-            "detail": worded("evidence_review.consent_in_force"),
+            "detail": worded(
+                "evidence_review.consent_in_force_since", slots={"at": current.granted_at}
+            )
+            if current.granted_at
+            else worded("evidence_review.consent_in_force"),
         }
 
     def _standing_answer(
@@ -723,7 +738,7 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             else nullcontext()
         )
         try:
-            with held_question as current:
+            with held_question as current, self._while_open(goal, request):
                 if road_id and question_id and current is None:
                     body = refused("person_confirmation.analyst_offer_changed")
                 else:
@@ -800,6 +815,28 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             )
         return answer
 
+    def _while_open(
+        self, goal: Goal | None, request: PortfolioResearchOperationRequest
+    ) -> AbstractContextManager[None]:
+        """Let this request admit a new Task only while the goal it counts toward is open, as the
+        unit that admits it finds it: a goal closed since the request came takes no work. A Task
+        admitted before goes on."""
+        if goal is None or goal.state != "OPEN":
+            return nullcontext()
+
+        def check() -> None:
+            head = self.goals.store.head(goal.goal_id)
+            if head is None or head.state != "OPEN":
+                error = ValueError("goal.closed_open_a_follow_up")
+                raise AdmissionRefused(
+                    str(error),
+                    answer=goal_refusal(error, request, attributed_goal_id=str(goal.goal_id)),
+                )
+
+        tasks = self.workspace_session.task_control_registry
+        guarded: AbstractContextManager[None] = tasks.check_new_admission(check)
+        return guarded
+
     def _execute_observed(
         self,
         request: PortfolioResearchOperationRequest,
@@ -815,10 +852,11 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
 
         observer = self.observer
         provenance = REQUEST_PROVENANCE.get()
-        # Delegated or relayed authority affects admission, never the observed caller.
+        # A Goal note's owner records the caller and checks its relay itself.
         authority = (
             "HUMAN"
-            if provenance is not None and (provenance.delegation or provenance.relayed)
+            if provenance is not None
+            and (provenance.delegation or (provenance.relayed and request.operation != "GOAL_NOTE"))
             else caller
         )
         span = (
@@ -909,15 +947,7 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                     and request.recovery_task_id is not None
                 )
             ):
-                body = {
-                    "status": "REFUSED",
-                    "failure_code": "task_control.task_not_found",
-                    "rule": "task_control.task_not_found",
-                    "refused": "task_control.task_not_found",
-                    "task_id": str(error.task_id),
-                    "next_action": "DISCOVER_TASK_IN_CURRENT_WORKSPACE",
-                    **explain("task_control.task_not_found"),
-                }
+                body = task_absent(error.task_id)
             else:
                 code = owner_failure_code(error)
                 if observer is not None and span is not None:
@@ -980,10 +1010,11 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                 body = (
                     self.dispatcher._admit(action) if request.operation == "RECOVER" else action()
                 )
-        except RunMemoryRefusal as error:
-            if error.answer is None:
+        except AdmissionRefused as error:
+            answer: dict[str, object] | None = error.answer
+            if answer is None:
                 raise
-            return error.answer
+            return answer
         gate.plan_answered(request.operation, body)
         task_id = body.get("task_id")
         if isinstance(task_id, str):
@@ -994,14 +1025,12 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
         self, request: PortfolioResearchOperationRequest, caller: OperationCaller
     ) -> dict[str, object]:
         """Export dated sealed disclosures."""
-        from . import committee  # lazy: this operation reads the committee
         from .research_delivery import export_research_delivery  # lazy: numpy, for an export only
 
         if request.update_task_id is not None:
             task, now = str(request.update_task_id), self.dispatcher.clock()
             self._file_floor(task, now)
-            exported = self._update_export(request, now)
-            return committee.delivery_completed(self.goals, task, exported, caller)
+            return self._update_export(request, now, caller)
         return export_research_delivery(
             workspace=self.workspace_session.workspace,
             request=request,
@@ -1011,12 +1040,24 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
         )
 
     def _update_export(
-        self, request: PortfolioResearchOperationRequest, now: datetime
+        self, request: PortfolioResearchOperationRequest, now: datetime, caller: OperationCaller
     ) -> dict[str, object]:
-        """A date's published positions as their delivery, composed from what is sealed."""
+        """A date's published positions and the review's standing for that day."""
+        from . import committee, evidence_review_application  # lazy: a dated delivery
         from .research_delivery import export_update_delivery  # lazy: numpy, for an export only
 
-        return export_update_delivery(**self._export_parts(request, now))
+        parts = self._export_parts(request, now)
+        exported = export_update_delivery(**parts)
+        readback = parts["readback"]
+        named = readback["review_selector"]["update_publication_hash"]
+        shown = evidence_review_application.say_which_day_was_reviewed(
+            readback.get("update") or {}, named, exported
+        )
+        if shown is not exported:
+            return shown
+        return committee.delivery_completed(
+            self.goals, str(request.update_task_id), exported, caller
+        )
 
     def _export_parts(
         self,
@@ -1024,11 +1065,33 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
         now: datetime,
         day: PublishedDay | None = None,
     ) -> dict[str, Any]:
+        parts = self._delivery_parts(request, now, day=day)
+        sealed = parts["readback"]["publication"]["checkpoint_hash"]
+        data_issues = self.data_issues
+
+        def read_data_decisions(**recorded: Any) -> dict[str, Any] | None:
+            from ....investment.portfolio_strategy_lab.application import (  # lazy: for reports
+                decision_updates,
+            )
+
+            assert self.updates is not None
+            publication = decision_updates.PortfolioUpdatePublication.model_validate(
+                parts["readback"]["publication"]
+            )
+            return cast(
+                dict[str, Any] | None,
+                data_issues.rule_decisions(
+                    manifest_revision=self.updates.publication_manifest_revision(publication),
+                    **recorded,
+                ),
+            )
+
         return {
             "workspace": self.workspace_session.workspace,
-            **self._delivery_parts(request, now, day=day),
-            "read_data_decisions": self.data_issues.rule_decisions,
-            "read_left_out": self.data_issues.left_out,
+            **parts,
+            "strategy": getattr(self._research_history().checkpoint(sealed), "name", None),
+            "read_data_decisions": read_data_decisions,
+            "read_left_out": data_issues.left_out,
             "read_index": None if (data := self.data_update) is None else data.index_notes,
         }
 
@@ -1102,7 +1165,15 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
         before: dict[str, str] = {}
         carried: set[str] = set()
         rows = (
-            self._positions(readback, committee_context=context, before=before, day=day)
+            self._positions(
+                readback,
+                committee_context=context,
+                before=before,
+                day=day,
+                position_at=datetime.fromisoformat(
+                    cast(dict[str, str], readback["publication"])["published_at"]
+                ),
+            )
             if positions is None
             else positions(readback, before=before, carried=carried, now=now)
         )
@@ -1179,9 +1250,15 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                     answer = {**answer, "daily_update": line}
             return answer
         except ValidationError as error:
+            document = {
+                "GOAL_OPEN": GoalDeclaration,
+                "GOAL_REVISE": GoalDeclaration,
+                "GOAL_SUBMIT": GoalEnding,
+            }.get(request.operation)
+            schema = document.model_json_schema() if document is not None else None
             return {
                 "status": "REFUSED",
-                **located_failure(error, "goal.document_invalid"),
+                **located_failure(error, "goal.document_invalid", schema=schema),
                 "next_action": "READ_GOAL_SCHEMA_AND_CORRECT_DOCUMENT",
                 "next_requests": {"schema": {"operation": "GOAL_SCHEMA"}},
             }

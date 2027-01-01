@@ -13,10 +13,11 @@ that unit; a previously prepared unit reuses its sealed artifacts.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Mapping
+import logging
+from collections.abc import Callable, Collection, Mapping
 from contextlib import nullcontext
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Concatenate, Self, cast
 from urllib.parse import parse_qs, urlparse
 from uuid import UUID
@@ -28,6 +29,7 @@ from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digest
 from alphalattice.capabilities.domain_contracts.host_stop import HostStopping
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash, schema_structure
 from alphalattice.capabilities.domain_contracts.identity_successors import is_current
+from alphalattice.capabilities.domain_contracts.runtime_resources import message_entries
 from alphalattice.control.task_control.contracts import (
     PLAN_WORK_ITEM_LIMIT,
     ResearchGoal,
@@ -109,8 +111,11 @@ from ..sources.contracts import (
     AcquiredEvidenceSourceSet,
     SecFilingInventoryRead,
     SecFilingSelectionPlan,
+    SecUnreadReports,
     inventory_read_key,
 )
+from ..sources.filing_search import STANDING_DAYS, filed_since, standing_plan
+from ..sources.issuer_numbers import since
 from ..sources.recorded import (
     RecordedAcquisitionScope,
     RecordedEvidenceDocument,
@@ -148,6 +153,7 @@ from .service import (
     SubmittedAlternativeEvidenceAnalysisActor,
 )
 
+_LOG = logging.getLogger(__name__)
 TASK_KIND = "alternative_evidence.document_intelligence"
 INPUT_SCHEMA_ID = "alternative-evidence-document-intelligence-authority"
 UNIT_FAILURE_KIND = "alternative_evidence_unit_failure"
@@ -1310,6 +1316,7 @@ class AlternativeEvidenceDocumentTaskAdapter:
         counts: dict[str, int] = {}
         basis: dict[str, str] = {}
         nothing: set[str] = set()
+        unread_reports: list[SecUnreadReports] = []
         carried: set[str] = set()
         read_filings: list[AlternativeEvidenceReadFiling] = []
         plans: dict[str, list[SecFilingSelectionPlan]] | None = None
@@ -1320,6 +1327,18 @@ class AlternativeEvidenceDocumentTaskAdapter:
                 window_days=window_days,
                 policy_budget=policy_budget,
             )
+            if read is None:
+                before = self._inventory_read(
+                    entity,
+                    evidence_as_of=evidence_as_of,
+                    window_days=window_days,
+                    policy_budget=policy_budget,
+                    unread_counted=False,
+                )
+                if before is not None:  # as unknown as an index that could not be read
+                    counts[entity] = min(policy_budget, UNKNOWN_SELECTION_RESERVATION)
+                    basis[entity] = before.told_before_count
+                    continue
             if read is not None:
                 window = (
                     *(value.accession for value in read.plan.events),
@@ -1358,12 +1377,15 @@ class AlternativeEvidenceDocumentTaskAdapter:
                 unread = 0 if whole else len(window) - len(earlier)
                 capacity = min(policy_budget, ADMITTED_DOCUMENT_CAPACITY)
                 counts[entity] = min(capacity, unread)
+                reports = read.plan.unread_reports
+                if reports is not None:
+                    unread_reports.append(reports)
                 if read.nothing_filed:
                     nothing.add(entity)
-                    basis[entity] = (
-                        f"filing index read at the cutoff: nothing filed in the last "
-                        f"{window_days} days"
-                    )
+                    said = message_entries()["alternative_evidence.no_report_filed"]["words"]
+                    basis[entity] = said["en"].format(days=window_days)
+                elif read.plan.nothing_to_read and reports is not None:
+                    basis[entity] = reports.told
                 elif not unread:
                     carried.add(entity)
                     basis[entity] = (
@@ -1422,6 +1444,7 @@ class AlternativeEvidenceDocumentTaskAdapter:
             counts=counts,
             basis=basis,
             nothing_filed=frozenset(nothing),
+            unread=tuple(sorted(unread_reports, key=lambda one: one.entity_id)),
             carried=frozenset(carried),
             read_filings=tuple(read_filings),
         )
@@ -1433,13 +1456,15 @@ class AlternativeEvidenceDocumentTaskAdapter:
         entities: tuple[str, ...],
         evidence_as_of: datetime,
         request_for: Callable[[tuple[str, ...]], AlternativeEvidenceRequest],
+        earlier: Collection[datetime] = (),
     ) -> dict[str, str]:
         """Read each issuer's filing index at this cutoff, once, before packing.
 
         One registry capture and one submissions index per issuer not yet read
-        at the cutoff; no filing is fetched. Each plan passes over the filings a
-        current analysis at or before the cutoff read, and is sealed where the
-        packing counts it and the unit's acquisition takes it. An issuer whose
+        at the cutoff, but for those that filed nothing since a read at one of the
+        `earlier` cutoffs (`_standing_plans`); no filing is fetched. Each plan
+        passes over the filings a current analysis at or before the cutoff read, and is sealed
+        where the packing counts it and the unit's acquisition takes it. An issuer whose
         index could not be read is returned with its reason and packed on its
         reservation -- never named as filing nothing.
         """
@@ -1470,21 +1495,40 @@ class AlternativeEvidenceDocumentTaskAdapter:
             return {entity: reason for entity, _request in pending}
         self.runtime.artifacts.publish("registries", registry.registry_hash, registry)
         self._inventory_registry = (evidence_as_of, registry)
+        read_earlier: dict[str, frozenset[str]] = {}
+        for entity, request in pending:
+            try:
+                read_earlier[entity] = frozenset(
+                    self._readings().read_by(
+                        entity,
+                        evidence_as_of=evidence_as_of,
+                        window_days=request.source_policy.sec_recent_8k_days,
+                    )
+                )
+            except Exception as error:  # named like the index's own failure
+                failures[entity] = f"{type(error).__name__}: {str(error)[:200]}"
+        standing = self._standing_plans(
+            [one for one in pending if one[0] in read_earlier],
+            reader,
+            registry,
+            evidence_as_of=evidence_as_of,
+            earlier=earlier,
+            read_earlier=read_earlier,
+        )
+        plans: dict[str, SecFilingSelectionPlan | ValueError] = {
+            entity: plan for entity, (plan, _) in standing.items()
+        }
         observed: list[SecHeldResponse] = []
         for entity, request in pending:
+            if entity in plans or entity in failures:
+                continue
             try:
                 observed.append(
                     reader.observe_entity_filings(
                         request=request,
                         registry=registry,
                         entity_id=entity,
-                        read_earlier=frozenset(
-                            self._readings().read_by(
-                                entity,
-                                evidence_as_of=evidence_as_of,
-                                window_days=request.source_policy.sec_recent_8k_days,
-                            )
-                        ),
+                        read_earlier=read_earlier[entity],
                     )
                 )
             except Exception as error:  # every source failure is named, never swallowed
@@ -1493,7 +1537,6 @@ class AlternativeEvidenceDocumentTaskAdapter:
         # The guarded source plans a unit's issuers at a time, as each unit's acquisition sends
         # them: a whole book's indexes in one child exceed its memory lease, and every issuer
         # would then pack on its reservation with nothing it read earlier carried.
-        plans: dict[str, SecFilingSelectionPlan | ValueError] = {}
         for start in range(0, len(observed), UNIT_LIMIT):
             plans |= reader.plan_observed_filings(tuple(observed[start : start + UNIT_LIMIT]))
         for entity, plan in plans.items():
@@ -1502,6 +1545,7 @@ class AlternativeEvidenceDocumentTaskAdapter:
                 continue
             read = SecFilingInventoryRead(
                 plan=plan,
+                carried_from=standing[entity][1] if entity in standing else None,
                 read_hash=inventory_read_key(
                     entity_id=plan.entity_id,
                     evidence_as_of=plan.evidence_as_of,
@@ -1512,6 +1556,69 @@ class AlternativeEvidenceDocumentTaskAdapter:
             )
             self.runtime.artifacts.publish("sec-inventory-reads", read.read_hash, read)
         return failures
+
+    def _standing_plans(
+        self,
+        pending: list[tuple[str, AlternativeEvidenceRequest]],
+        reader: SecEdgarSource,
+        registry: SecIssuerRegistrySnapshot,
+        *,
+        evidence_as_of: datetime,
+        earlier: Collection[datetime],
+        read_earlier: Mapping[str, frozenset[str]],
+    ) -> dict[str, tuple[SecFilingSelectionPlan, datetime]]:
+        """The plan of each issuer that filed nothing since its index was last read, and when
+        that was.
+
+        The index itself was read at most `STANDING_DAYS` ago, however often its plan was carried
+        since, and its newest plan is at one of the `earlier` cutoffs. Who filed since that read
+        is one question to the SEC's search. Without its whole answer none stands, and every
+        index is read.
+        """
+        oldest = evidence_as_of - timedelta(days=STANDING_DAYS)
+        cutoffs = sorted((at for at in earlier if oldest <= at < evidence_as_of), reverse=True)
+        ciks = {value.entity_id: value.cik for value in registry.entries}
+        last: dict[str, SecFilingInventoryRead] = {}
+        for entity, request in pending:
+            policy = request.source_policy
+            for cutoff in cutoffs:
+                read = self._inventory_read(
+                    entity,
+                    evidence_as_of=cutoff,
+                    window_days=policy.sec_recent_8k_days,
+                    policy_budget=policy.maximum_documents_per_issuer,
+                )
+                if read is not None:
+                    numbers = request.ciks(entity, ciks.get(entity, ""))
+                    if read.plan.ciks == numbers and read.index_read_at >= oldest:
+                        last[entity] = read
+                    break
+        if not last:
+            return {}
+        try:
+            filed = filed_since(
+                reader.read,
+                {read.plan.cik for read in last.values()},
+                after=min(read.index_read_at for read in last.values()),
+                until=evidence_as_of,
+            )
+        except Exception as error:  # the indexes answer in its place
+            _LOG.warning("evidence.filed_since_unread: %s", type(error).__name__)
+            return {}
+        standing = {
+            entity: standing_plan(
+                read.plan,
+                evidence_as_of=evidence_as_of,
+                filed=filed.get(read.plan.cik, frozenset()),
+                read_earlier=read_earlier[entity],
+            )
+            for entity, read in last.items()
+        }
+        return {
+            entity: (plan, last[entity].index_read_at)
+            for entity, plan in standing.items()
+            if plan is not None
+        }
 
     def _readings(self) -> SealedReadings | BriefedOver:
         """What earlier analyses read, with the briefed filings of an open `BRIEFED` scope."""
@@ -1561,13 +1668,46 @@ class AlternativeEvidenceDocumentTaskAdapter:
             else self._inventory_read(
                 entity, evidence_as_of=cutoff, window_days=window_days, policy_budget=policy_budget
             )
+            or self._inventory_read(
+                entity,
+                evidence_as_of=cutoff,
+                window_days=window_days,
+                policy_budget=policy_budget,
+                unread_counted=False,
+            )
         )
         return then is not None and left <= {
             value.accession for value in then.plan.deferred if value.reason == "BEYOND_CAPACITY"
         }
 
+    def indexes_before_count(
+        self, run: AlternativeEvidenceCoverageRun, *, window_days: int, policy_budget: int
+    ) -> dict[str, str]:
+        """The holdings in no unit of a run sealed before the reports on forms with no reading here
+        were counted, each with the day its index was read, in words. None of them is known to
+        have filed nothing; none for a run of this version, or over a recorded library."""
+        if run.unread is not None or not run.admit_live_official:
+            return {}
+        held = {
+            entity: self._inventory_read(
+                entity,
+                evidence_as_of=run.evidence_as_of,
+                window_days=window_days,
+                policy_budget=policy_budget,
+                unread_counted=False,
+            )
+            for entity in sorted(run.unpacked)
+        }
+        return {entity: read.told_before_count for entity, read in held.items() if read is not None}
+
     def _inventory_read(
-        self, entity: str, *, evidence_as_of: datetime, window_days: int, policy_budget: int
+        self,
+        entity: str,
+        *,
+        evidence_as_of: datetime,
+        window_days: int,
+        policy_budget: int,
+        unread_counted: bool = True,
     ) -> SecFilingInventoryRead | None:
         key = inventory_read_key(
             entity_id=entity,
@@ -1575,6 +1715,7 @@ class AlternativeEvidenceDocumentTaskAdapter:
             event_window_days=window_days,
             policy_budget=policy_budget,
             unit_capacity=ADMITTED_DOCUMENT_CAPACITY,
+            unread_counted=unread_counted,
         )
         if not self.runtime.artifacts.exists("sec-inventory-reads", key):
             return None
@@ -1654,7 +1795,7 @@ class AlternativeEvidenceDocumentTaskAdapter:
         return tuple(
             sorted(
                 self._carried_index().get(scope_hash, ()),
-                key=lambda value: (value.evidence_as_of, value.run_hash),
+                key=lambda v: (v.evidence_as_of, v.unread is not None, v.run_hash),
                 reverse=True,
             )
         )
@@ -2341,7 +2482,7 @@ class AlternativeEvidenceDocumentTaskAdapter:
                                 "recheck_after": None,
                             }
                             for value in deferred
-                            if value.source_cik == cik
+                            if cik in since(value.source_cik)
                         ],
                         "document_types": sorted({value.document_type for value in held}),
                         "latest_accepted_at": (

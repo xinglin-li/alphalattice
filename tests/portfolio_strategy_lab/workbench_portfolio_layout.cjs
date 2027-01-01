@@ -62,7 +62,7 @@ async function groupPages(lang) {
  const state={outcomes:[outcome('2026-12-17','2026-12-18',0.0178)],noBook:false,gate:null,second:false,waiting:false};
  const answer=transport(state),history=[[NEWER,'c'],['2026-12-21','a'],['2026-12-18','b']].map(([positions_session,id])=>({entry_id:'update:'+id,task_id:'update-'+positions_session.slice(-2),kind:'CONTINUOUS_UPDATE',status:'SUCCEEDED',final_delivery:true,positions_session,recorded_at:positions_session+'T16:00:00Z',strategy_package_id:'PACKAGE'}));
  const saved=[BOOK,OTHER].map((task_id,i)=>({entry_id:'result:'+H(String(i+1)),task_id,kind:'INSTALLED_RESULT',status:'SUCCEEDED',recorded_at:'2026-12-16T12:00:00Z',strategy_package_id:'PACKAGE-'+i,book:{result_hash:H(String(i+1))}}));
- const c=makeContext({hash:'#page=portfolio',realData:true,rawHistory:[...history,...saved],body:async url=>{const value=answer(url);if(state.gate&&state.gate.test(url))await state.gate.promise;return value;}});
+ const c=makeContext({hash:'#page=portfolio',realData:true,rawHistory:[...history,...saved],body:async url=>{if(state.gate?.test(url))await state.gate.promise;return answer(url);}});
  c.AbortController=AbortController;c.queueMicrotask=fn=>{void Promise.resolve().then(fn);};vm.runInContext("I18N.set('"+lang+"');globalThis.words=t;globalThis.group=LiveHoldings;globalThis.day=LiveToday;globalThis.codes=codeWords;",c);
  const {Data:D}=c.probe,word=(key,args)=>c.words(key,args),q=()=>new URLSearchParams(c.location.hash.slice(1));
  const calm=async()=>{for(let i=0;i<14;i++)await settle();};
@@ -112,7 +112,7 @@ async function holdingsAnswerTheDay(lang) {
  assert.deepEqual(['before','after'].map(side=>arrow(markup,side).attrs['data-value']),[SESSIONS[1],'ran:2026-12-21'],'a further press goes on from the day asked for');
  release();state.gate=null;for(let i=0;i<6;i++)markup=await page();
  assert.deepEqual([q().get('date'),q().get('forward_update'),D.portfolioUpdate()],['2026-12-18','update-18','update-18']);
- assert.deepEqual(rows(markup).map(([key,words])=>key+words.match(/[\d.]+%/g).join()),['MPC2.44%','KEY0.51%']);
+ assert.deepEqual(rows(markup).map(([key,words])=>key+words.match(/[\d.]+%/g).join()),['MPC2.44%,0.01%','KEY0.51%,0.01%']);
  assert.ok(text(markup).includes(word('workbench.page.today_review_unfinished')),'a day not reviewed yet says so');
  assert.ok(text(markup).includes(c.codes('risk_research.installed_risk_surface_absent'))&&!text(markup).includes('1.39%'),'a day with no risk read says why and draws no figure');
  // A link that names the newest day's own update reads that day once and stays at it.
@@ -129,7 +129,7 @@ async function holdingsAnswerTheDay(lang) {
  markup=await turn('before');const replayed=rows(markup);
  assert.deepEqual([q().get('session'),q().get('performance'),q().get('date'),q().get('forward_update')],[SESSIONS[1],null,null,null]);
  assert.deepEqual(replayed.map(([key])=>key),['L-MU','L-EQIX','L-MU-2'],'two listings under one ticker stay two holdings');
- assert.ok(replayed[0][1].endsWith('1.52% +0.55')&&replayed[1][1].endsWith('1.49% +0.05'),replayed[1][1]);
+ assert.ok(replayed[0][1].endsWith('1.52% +0.55%')&&replayed[1][1].endsWith('1.49% +0.05%'),replayed[1][1]);
  assert.ok(text(markup).includes(word('workbench.page.holdings_stocks',{n:'3'})+' ')&&text(markup).includes(word('workbench.page.holdings_fewer',{n:'1'})),'how many, and how many fewer than the day before');
  assert.ok(replayed[2][1].includes(energy)&&text(markup).includes(word('workbench.page.holdings_replayed')));
  for(const value of ['+2.18%','15.32%','0.02%'])assert.ok(text(markup).includes(value),value);
@@ -192,16 +192,39 @@ async function aBookKeepsItsOwnDays(lang) {
  assert.deepEqual([D.today().value.date,rows(markup).length],['2026-12-18',2]);
  markup=await turn('after');assert.deepEqual([q().get('date'),D.today().value.date,rows(markup).length],['2026-12-21','2026-12-21',3],word('workbench.page.today_review_unfinished'));
 }
-// A strategy file just put to work has no day yet: the day of the strategy left behind stands only while its own is read.
+// Keep the previous strategy visible under its own name during a switch. An exact
+// publication address may show only its own data, and a finished read replaces the old display.
 async function aFileShowsNoOtherStrategysDay(lang) {
- for(const refused of [false,true]){
-  const {c,D,state,word,go,page,text,rows}=await groupPages(lang);state.refused=refused;await connect(c);
-  assert.equal(rows(await go('#page=portfolio')).length,3);
-  let release;state.gate={test:url=>url.includes('/today?book='+FILE),promise:new Promise(done=>{release=done;})};
-  let markup=await go('#page=portfolio&strategy='+FILE);
-  if(!refused)assert.ok(rows(markup).length===3&&/class="page-column" aria-busy="true"/.test(markup),'whole and marked as being read');
+ for(const [refused,publication] of [[false,''],[true,''],[true,H('f')]]){
+  const {c,D,state,word,q,go,page,text,rows}=await groupPages(lang);state.refused=refused;await connect(c);
+  const old=await go('#page=portfolio'),facts=()=>c.group.facts().map(one=>text(one.body)).join(' ');
+  const oldFact=VALUES['2026-12-21'].read_to,oldFigure=RAN.top.now;
+  assert.equal(rows(old).length,3);
+  assert.ok(facts().includes(oldFact)&&text(old).includes(oldFigure),'the previous strategy supplies a Fact and a figure');
+  let release,requested=false;
+  state.gate={test:url=>{const route=new URL(url,'http://localhost');const own=route.pathname==='/api/workbench/today'&&route.searchParams.get('book')===FILE;
+    if(own){assert.equal(route.searchParams.get('update_publication_hash')||'',publication);requested=true;}
+    return own;},promise:new Promise(done=>{release=done;})};
+  const address='#page=portfolio&strategy='+FILE+(publication?'&update_publication_hash='+publication:'');
+  let markup=await go(address);
+  assert.ok(requested&&markup.includes('aria-busy="true"'),'the named strategy is still being read');
+  assert.equal(q().get('strategy'),FILE);
+  if(publication){
+    assert.deepEqual(rows(markup),[],'an addressed publication does not show the previous holdings while pending');
+    assert.ok(!text(markup).includes(oldFigure)&&!facts().includes(oldFact),'the addressed publication has no previous figures or Facts');
+  }else{
+    const title=markup.match(/<header class="page-title">[\s\S]*?<\/header>/)?.[0]||'';
+    const strategies=markupNodes(title).filter(node=>node.tag==='a'&&node.attrs.href)
+      .map(node=>new URLSearchParams(new URL(node.attrs.href,'http://localhost').hash.slice(1)).get('strategy')).filter(Boolean);
+    assert.deepEqual(strategies,[BOOK],'the old holdings name links to the previous strategy alone');
+    assert.ok(text(title).includes(RAN.strategy)&&text(markup).includes(oldFigure),'the old name and its figure stay together while reading');
+    assert.deepEqual(rows(markup),rows(old),'the old holdings stay beside their own name');
+  }
+  assert.equal(c.probe.Inspect.hasFacts(),false,'the new address cannot open the previous strategy’s Facts while pending');
   release();state.gate=null;for(let i=0;i<4;i++)markup=await page();
-  assert.deepEqual([rows(markup).length,text(markup).includes('Texas Instruments'),markup.includes('aria-busy="true"')],[0,false,false]);
+  assert.equal(q().get('strategy'),FILE);
+  assert.deepEqual(rows(markup),[],'the new answer owns the holdings');
+  assert.ok(!markup.includes('aria-busy="true"')&&!text(markup).includes(oldFigure)&&!facts().includes(oldFact),'the settled page carries no previous figure or Fact');
   assert.equal(text(markup).includes(word('workbench.page.today_no_day')),!refused,text(markup).slice(0,300));
   if(refused)assert.ok(D.today().error&&!text(markup).includes(word('workbench.page.holdings_none')),'a read that failed is no absence');
  }

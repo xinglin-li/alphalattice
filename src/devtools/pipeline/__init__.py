@@ -33,7 +33,6 @@ USER_SCRIPTS = frozenset(
         "run_canonical_alpha_development.py",
         "run_current_universe_onboarding.py",
         "run_factor_research_pipeline.py",
-        "run_feature_observation_clock_panel.py",
         "run_full_universe_whitelist.py",
         "run_local_portfolio_web.py",
         "run_monthly_alpha_refit_research.py",

@@ -8,7 +8,7 @@ the Host writes them to world when one differs from what was written last (`admi
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from contextlib import closing
 from datetime import UTC, date, datetime
 from functools import partial
@@ -17,30 +17,39 @@ from typing import Any, Final, NamedTuple
 
 import numpy as np
 
-from alphalattice.capabilities.data.calendar import us_session_day_window
-from alphalattice.control.workspace_runtime.database import open_workspace_database
+from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.data.market_days import session_of
+from alphalattice.control.workspace_runtime.database import open_workspace_database, table_columns
 from alphalattice.control.workspace_runtime.storage.readiness import WorkspaceReadinessRepository
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.chain import canonical, digest
 from alphalattice.foundation.data_layer.store import KNOWN, newest
-from alphalattice.foundation.market_data_ops.sources.manifest import MarketProfile
+from alphalattice.foundation.market_data_ops.sources.manifest import FUND, MarketProfile
 from alphalattice.kernel import storage
+from alphalattice.markets import market
 
 from . import world_reads
+from .listing_ids import asked_listing, world_listing
+from .price_basis import bases, tell_basis
 from .world import (
     DISPLAY_ALIAS,
     LATEST,
     MARKET_OBSERVED,
     _log_rows,
     _record_admission_summary,
-    asked_listing,
-    world_listing,
 )
 
 COMPANIES: Final = "companies"
 """The dataset its admissions are recorded as."""
+FUNDS: Final = (FUND, "US_MARKET_REFERENCE")
 LIST: Final = "index-list/"
 """What a list's universe is named after, before the list's own name: `index-list/SP500`."""
+_FILED: Final = (
+    "SELECT DISTINCT j.value FROM event e, json_each(e.attrs, '$.names_filed') j"
+    " WHERE e.type = 'admission' AND json_extract(e.attrs, '$.dataset') = ?"
+)
+"""The listings whose name a register of issuers settled."""
+BASIS_NOT_TOLD: Final = "market_data.price_basis_not_told"
 _LAST: Final = (
     "SELECT json_extract(attrs, '$.mark'), json_extract(attrs, '$.published_lists'), occurred_us"
     " FROM event WHERE type = 'admission' AND json_extract(attrs, '$.dataset') = ?"
@@ -66,13 +75,18 @@ _LEGACY_PUBLICATIONS: Final = (
 
 
 def admit_companies(
-    database: Path, workspace_id: str, names: Mapping[str, str]
+    database: Path,
+    workspace_id: str,
+    names: Mapping[str, str],
+    filed: Collection[str] | None = None,
 ) -> dict[str, Any] | None:
     """Write to world the price basis of the workspace's provider, the names of its companies by
-    their symbols (`names`) and the index lists of its candidate list. None when nothing differs
-    from its last admission, and with no Host history, market database or market profile. A company
-    world does not hold yet waits for its prices; a list older than the one world took last moves
-    none. Another writer is not waited for: while one has world nothing is written, and
+    their symbols (`names`), of which those of `filed` are the names they file under and the
+    others their list's, and the index lists of its candidate list. With no register of issuers at
+    hand (`filed` is None) a name another workspace was told from one stands. None when nothing
+    differs from its last admission, and with no Host history, market database or market profile. A
+    company world does not hold yet waits for its prices; a list older than the one world took
+    last moves none. Another writer is not waited for: while one has world nothing is written, and
     `waits_since` is when the last admission was, None before the first."""
     port = history.store()
     if port is None or not database.is_file():
@@ -86,6 +100,9 @@ def admit_companies(
         "basis": dict(zip(providers, bases, strict=True)),
         "names": {listings[one]: names[one] for one in names if one in listings},
     }
+    if filed is None:
+        settled = {one for (one,) in port.log.read(_FILED, (COMPANIES,))}
+        asked["names"] = {one: asked["names"][one] for one in asked["names"].keys() - settled}
     lists, observed = _lists(database, profiles, listings)
     held = port.log.read(_LAST, (COMPANIES, workspace_id))
     last_mark, last_lists, last_at = held[0] if held else (None, None, None)
@@ -115,8 +132,9 @@ def admit_companies(
         if current and current[0][0] == mark:
             return None
         started = port.log.clock()
+        named_by = sorted(listings[one] for one in filed or () if one in listings)
         for provider, basis in asked["basis"].items():
-            _define_basis(provider, basis)
+            tell_basis(workspace_id, provider, basis)
         with port.admitting():
             known = f'{started} AS "{KNOWN}"'
             lineage = port.log.require_lineage("provider", min(asked["basis"]))
@@ -128,7 +146,13 @@ def admit_companies(
                     _record_admission_summary,
                     workspace_id,
                     sorted(asked["basis"]),
-                    {"dataset": COMPANIES, "mark": mark, "published_lists": observed, "rows": rows},
+                    {
+                        "dataset": COMPANIES,
+                        "mark": mark,
+                        "published_lists": observed,
+                        "rows": rows,
+                        "names_filed": named_by,
+                    },
                     started,
                 )
             )
@@ -140,8 +164,10 @@ def name_asked(profile: MarketProfile, names: Mapping[str, str]) -> None:
     `profile`'s provider come in, and each company's name, by its listing."""
     if (port := history.store()) is None:
         return
+    opened = history.opened_log()
     with port.writing() as lake:
-        _define_basis(profile.provider, profile.daily_price_basis)
+        if opened is not None:
+            tell_basis(opened[1], profile.provider, profile.daily_price_basis)
         lineage = port.log.require_lineage("provider", profile.provider)
         with port.admitting():
             known = f'{port.log.clock()} AS "{KNOWN}"'
@@ -230,7 +256,7 @@ def list_told_on(index: str, known_us: int) -> date | None:
     """The day of the newest list of `index` that the store had taken by a moment, in microseconds;
     None where it did not record the day of the lists it took then."""
     told = [stamp for (stamp,) in _log_rows(_TOLD, (COMPANIES, index, known_us)) if stamp]
-    return us_session_day_window(_utc_stamp(told[0]))[0].date() if told else None
+    return _told_in(_utc_stamp(told[0])) if told else None
 
 
 def unlisted(database: Path, index: str) -> Unlisted | None:
@@ -245,9 +271,15 @@ def unlisted(database: Path, index: str) -> Unlisted | None:
     read = _utc_stamp(observed[index])
     return Unlisted(
         tuple(sorted(rosters[index] - listings.keys())),
-        us_session_day_window(read)[0].date(),
+        _told_in(read),
         world_reads.cutoff(read),
     )
+
+
+def _told_in(read: datetime) -> date:
+    """The session an index's list was read in. An index names no market here, so its day is that
+    of the market a listing naming none is of."""
+    return session_of(market(None), read)
 
 
 def _utc_stamp(value: str) -> datetime:
@@ -303,18 +335,32 @@ def _workspace(database: Path, port: Any) -> tuple[list[list[Any]], dict[str, st
     """The workspace's profiles, each one's provider and price basis; and the world listing of each
     of its companies world holds, by symbol."""
     with closing(open_workspace_database(database, read_only=True)) as connection:
+        if not table_columns(connection, "market_profile"):
+            return [[], [], []], {}
         profiles = _columns(
             connection.sql(
                 "SELECT market_profile_id, provider, daily_price_basis FROM market_profile"
                 " ORDER BY 1"
             )
         )
-        symbols, held_as = _columns(
-            connection.sql("SELECT display_symbol, listing_id FROM listing")
-        )
+        held_as = _held_as(connection)
     stands = _standing(port)
-    known_as = zip(symbols, (world_listing(one) for one in held_as), strict=True)
+    known_as = ((symbol, world_listing(one)) for symbol, one in held_as.items())
     return profiles, {symbol: listing for symbol, listing in known_as if listing in stands}
+
+
+def _held_as(connection: Any) -> dict[str, str]:
+    """The workspace's own id of each company it holds, by symbol."""
+    found = _columns(connection.sql("SELECT display_symbol, listing_id FROM listing"))
+    return dict(zip(*found, strict=True))
+
+
+def held_as(database: Path) -> dict[str, str]:
+    """The workspace's own id of each company its store holds, by symbol; none without a store."""
+    if not database.is_file():
+        return {}
+    with closing(open_workspace_database(database, read_only=True)) as connection:
+        return _held_as(connection) if table_columns(connection, "listing") else {}
 
 
 def _lists(
@@ -356,24 +402,68 @@ def _rosters(database: Path, profiles: list[str]) -> tuple[dict[str, set[str]], 
     return lists, observed
 
 
-def _define_basis(provider: str, basis: str) -> None:
-    """The basis of a provider's prices, in its definition: a new version of it when the one that
-    stands says another, or none."""
-    history.define("provider", provider, f"The {provider} market data provider, as 0.2.7 named it.")
-    port = history.store()
-    assert port is not None
-    ((version, spec),) = port.log.read(
-        "SELECT version, spec FROM definition_current WHERE family = 'provider' AND name = ?",
-        (provider,),
-    )
-    if json.loads(spec).get("daily_price_basis") != basis:
-        history.define(
-            "provider",
-            provider,
-            f"The {provider} market data provider, its daily prices {basis.replace('_', ' ')}.",
-            json.loads(spec) | {"daily_price_basis": basis},
-            version=version + 1,
+def price_basis(database: Path, provider: str) -> str:
+    """The basis a provider's prices come in, for the workspace whose store is `database`.
+
+    Raises:
+        DataError: `market_data.price_basis_not_told` where neither the provider's definition nor
+            the workspace says one.
+    """
+    defined, own = bases(_log_rows, world_reads.workspace(database), provider)
+    if (basis := own or defined) is None:
+        raise DataError(
+            f"nothing here says in what basis the prices of {provider} come: open the workspace"
+            " again, which tells it from the workspace's own profile",
+            code=BASIS_NOT_TOLD,
         )
+    return basis
+
+
+def funds(listings: Collection[str]) -> frozenset[str]:
+    """Those of these names, by the workspace's own ids of the listings, that are funds: the one it
+    holds as its market, and each its source said is one when it was asked about."""
+    with world_reads.session() as cursor:
+        if cursor is None or not listings:
+            return frozenset()
+        (own,) = _columns(
+            cursor.sql(
+                "SELECT own FROM (SELECT unnest(?::VARCHAR[]) AS own, unnest(?::UUID[]) AS id) a"
+                f" JOIN {newest('listing')} h ON h.listing_id = a.id"
+                " WHERE NOT h.retracted AND h.universe_class IN (SELECT unnest(?::VARCHAR[]))",
+                params=[list(listings), list(map(world_listing, listings)), list(FUNDS)],
+            )
+        )
+    return frozenset(own)
+
+
+class Called(NamedTuple):
+    """What a company is called today, and the name it went by before; None where it had none."""
+
+    name: str
+    former: str | None
+
+
+def called(listings: Sequence[str]) -> dict[str, Called]:
+    """Each company's name, by the workspace's own ids of the listings; one the store has no name
+    of is absent, and so is every one where this process can open no catalog."""
+    with world_reads.session() as cursor:
+        if cursor is None or not listings:
+            return {}
+        rows = cursor.sql(
+            "WITH said AS (SELECT a.own, r.version_id, r.issuer_name AS name,"
+            " coalesce(r.known_at, r.known_asof) AS since FROM lake.world.listing r"
+            " JOIN (SELECT unnest(?::VARCHAR[]) AS own, unnest(?::UUID[]) AS id) a"
+            " ON a.id = r.listing_id WHERE NOT r.retracted AND r.issuer_name IS NOT NULL),"
+            " today AS (SELECT own, arg_max(name, since) AS name FROM said"
+            f" SEMI JOIN {newest('listing')} USING (version_id) GROUP BY own)"
+            " SELECT own, any_value(t.name) AS name,"
+            " arg_max(s.name, s.since) FILTER (WHERE s.name <> t.name) AS former"
+            " FROM today t JOIN said s USING (own) GROUP BY own",
+            params=[list(listings), list(map(world_listing, listings))],
+        )
+        return {
+            own: Called(name, former) for own, name, former in zip(*_columns(rows), strict=True)
+        }
 
 
 def _written(port: Any, lake: Any, table: str, provider: str, asked: Any, query: str) -> int:
@@ -419,10 +509,7 @@ def _place(
         for name in lists
     }
     # Keep an empty list in the request so its departed companies are still closed.
-    days = {
-        name: us_session_day_window(_utc_stamp(stamp))[0].date().isoformat()
-        for name, stamp in observed.items()
-    }
+    days = {name: _told_in(_utc_stamp(stamp)).isoformat() for name, stamp in observed.items()}
     pairs = [
         (universes[name], one, days[name])
         for name, members in lists.items()

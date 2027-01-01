@@ -76,7 +76,10 @@ def file_written(con: Any, path: Path, *, to: Path, at_most: int) -> dict[str, A
     except duckdb.Error as error:
         said = str(error).replace(sql_path(path), path.name).splitlines()[0]
         raise DataError(said, code="table.file_unreadable") from None
-    columns = [{"name": name, "known": None, "hides": ["told_by_file"]} for name in found.columns]
+    columns = [
+        {"name": name, "known": None, "hides": ["told_by_file"], "in_shares": 0}
+        for name in found.columns
+    ]
     return {"rows": held, "columns": columns, "through": None, "notes": []}
 
 

@@ -4,10 +4,11 @@ every Task it held, once."""
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import sys
 from collections.abc import Iterator
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, closing, contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -51,12 +52,15 @@ from alphalattice.foundation.data_layer.history import own_root
 from alphalattice.foundation.data_layer.history_file_tries import entry_of
 from alphalattice.foundation.data_layer.log import read_committed_log, uuid7
 from alphalattice.foundation.feature_engine.runtime import strategy_tables
+from alphalattice.foundation.feature_engine.storage import carried_values
 from alphalattice.foundation.market_data_ops.runtime.asked_names import AskedNames
 from alphalattice.foundation.market_data_ops.sources.contracts import (
     CorporateActionEvent,
     RawDailyBar,
 )
 from alphalattice.foundation.market_data_ops.storage import (
+    corrections,
+    listing_quality,
     market_snapshots,
     world,
     world_backup,
@@ -194,7 +198,7 @@ def _asked(workspace: Path, source: Source) -> dict[str, Any]:
     the histories read again whole."""
     asked = AskedNames(workspace, PROFILE)
     asked.fetch(NAMES, source, through=THURSDAY, observed_at=NOW, names={"RKLB": "Rocket Lab"})
-    source.dividends["RKLB"] = FRIDAY
+    source.dividends["RKLB"] = (FRIDAY,)
     asked.fetch(NAMES, source, through=FRIDAY, observed_at=NOW + timedelta(hours=1))
     held = asked.held(NAMES)
     assert held["RKLB"].first == FIRST
@@ -235,7 +239,6 @@ def kept(tmp_path_factory: pytest.TempPathFactory) -> Kept:
                 connection,
                 store.path,
                 folder / "input" / "market-data.duckdb",
-                omit=frozenset(),
                 scratch=folder,
                 archive=world.universe_archive_tables(store.path, connection),
             )
@@ -257,6 +260,39 @@ def kept(tmp_path_factory: pytest.TempPathFactory) -> Kept:
             *(folder, backups, first, second, _versions(port), known, told, frozen, asked),
             *(moments, held),
         )
+
+
+@pytest.mark.proves("product_host.a_restored_workspace_has_its_prices")
+def test_a_workspace_restored_on_another_computer_has_each_correction_with_its_number(
+    tmp_path: Path,
+) -> None:
+    """They stand on the first computer's log alone, one of them made again after it was taken
+    back; the other computer's log is told each as it stood, and what a decision holds is equal."""
+    store, manifest = _written(tmp_path)
+    backups = WorkspaceBackups(store.workspace, workspace_id="w1", root=tmp_path / "backups")
+
+    def stands(market: MarketDataRepository) -> tuple[Any, ...]:
+        told = [corrections.on_log("w1", table) for table in corrections.FACTS]
+        with market._connect(read_only=True) as connection:
+            own = [
+                f"SELECT 1 FROM {market_snapshots.pending_table(market.path, table)}"
+                for table in corrections.FACTS
+            ]
+            assert not connection.execute(" UNION ALL ".join(own)).fetchall()
+        mark = market.execution_source_watermark(manifest, through=DAYS[-1])
+        return *(rows.sort_by("revision_id").to_pylist() for rows in told), mark
+
+    with _host(store.workspace, tmp_path / "data"):
+        for offset, close in enumerate((107.0, 108.0, 107.0, 108.0), start=2):
+            with store.writing():
+                bars(store, manifest, DAYS[1:2], close, offset)
+        was = stands(store)
+        backups.create(reason="REQUEST")
+    assert any(row[corrections.NUMBER] for row in was[0])
+    restored = tmp_path / "restored"
+    backups.restore(restored)
+    with _host(restored, tmp_path / "another"):
+        assert stands(MarketDataRepository(restored)) == was
 
 
 @pytest.mark.proves("product_host.a_restored_workspace_has_its_prices")
@@ -414,9 +450,12 @@ def test_a_stop_in_the_middle_is_finished_by_the_next(
 
 
 @pytest.mark.proves("product_host.a_restored_workspace_has_its_prices")
-def test_a_backup_holds_its_own_workspace_and_what_an_update_has_written(tmp_path: Path) -> None:
+def test_a_backup_holds_its_own_workspace_and_what_an_update_has_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Of two workspaces on one computer each backup has its own companies, and one made while an
-    update writes has what the update wrote, which the restored workspace's first start reads."""
+    update writes has what the update wrote, which the restored workspace's first start reads. The
+    room it is said to take counts its prices, which lie in no folder of it, and not the other's."""
     store, manifest = _written(tmp_path)
     workspace, root = tmp_path / "workspace", tmp_path / "data"
     other = MarketDataRepository(tmp_path / "other")
@@ -431,13 +470,54 @@ def test_a_backup_holds_its_own_workspace_and_what_an_update_has_written(tmp_pat
         both = _versions(port)
         with store.writing():
             bars(store, manifest, (NEW,), 107.0, 2)
-            backups.create(reason="DATA_UPDATE")
+            made = backups.create(reason="DATA_UPDATE")
+        with closing(open_workspace_database(store.path, read_only=True)) as reader:
+            assert backups.bytes_at_most(port.log) >= sum(one.size for one in made.entries)
+            monkeypatch.setattr(world_backup, "PART_AT_MOST", 0)  # its rows alone
+            counted = world_backup.bytes_at_most(reader, "w1") // world_backup.ROW_AT_MOST
+        every = sum(map(len, _versions(port).values()))
+    of_world = {f"world/{mark}{one}" for one in TABLES for mark in ("", world_backup.UNDATED)}
+    assert sum(one.rows or 0 for one in made.entries if one.path in of_world) <= counted < every
     backups.restore(tmp_path / "restored")
     with _host(tmp_path / "restored", tmp_path / "another") as port:
         here = _versions(port)
         days = {(str(day), close) for _, day, close, _ in _known(port, MOMENTS[-1])}
     assert len(both["raw_bar"]) == 3 * len(DAYS) and len(here["raw_bar"]) == 2 * len(DAYS) + 2
     assert (str(NEW), 107.0) in days and not any(close == 103.0 for _, close in days)
+
+
+@pytest.mark.proves("product_host.a_restored_workspace_has_its_prices")
+def test_a_backups_room_counts_every_judgement_of_a_workspace_with_few_prices(
+    tmp_path: Path,
+) -> None:
+    """The judgements are written whole, of companies the workspace has no price of too, so they
+    are counted whole, with the reason each gives. A few prices are as many files as their months,
+    which take more than their rows do."""
+    store, _ = _written(tmp_path)
+    workspace = tmp_path / "workspace"
+    backups = WorkspaceBackups(workspace, workspace_id="w1", root=tmp_path / "backups")
+
+    def counted() -> int:
+        with closing(open_workspace_database(store.path, read_only=True)) as reader:
+            return world_backup.bytes_at_most(reader, "w1")
+
+    with _host(workspace, tmp_path / "data"):
+        few = counted()
+        alone = backups.create(reason="REQUEST")
+        assert few >= sum(one.size for one in alone.entries if one.path.startswith("world/"))
+        reasons = [os.urandom(300).hex() for _ in range(2_000)]
+        at = MOMENTS[-1]
+        listing_quality.record(
+            "w1",
+            [
+                listing_quality.Judged(f"l-{n}", listing_quality.UNREADY, why, at)
+                for n, why in enumerate(reasons)
+            ],
+        )
+        made = backups.create(reason="REQUEST")
+        judged = sum(one.size for one in made.entries if "listing_quality" in one.path)
+        assert judged >= 2_000 * 300 and counted() - few >= judged
+        assert counted() >= sum(one.size for one in made.entries if one.path.startswith("world/"))
 
 
 @pytest.mark.proves("product_host.a_restored_workspace_has_its_prices")
@@ -652,34 +732,17 @@ def test_a_restored_workspaces_update_fetches_only_the_days_since(
     assert sorted(here.calls) == sorted(there.calls)
 
 
-_OF_A_KIND = {"VARCHAR": "'read'", "DATE": "DATE '2026-08-05'", "BIGINT": "3"} | {
-    "TIMESTAMP": "TIMESTAMP '2026-08-05 21:00:00'"
-}
-
-
-def _built(connection: Any) -> dict[str, list[tuple[Any, ...]]]:
-    """What the factor builds of a store say they read, by their two receipts."""
-    names = ("feature_materialization_receipt", "panel_materialization_receipt")
-    return {name: connection.execute(f"SELECT * FROM {name}").fetchall() for name in names}
-
-
 @pytest.mark.proves("product_host.a_restored_workspace_has_who_left_its_lists")
 def test_a_company_that_left_a_list_comes_back_with_the_receipts_that_prove_it(
     tmp_path: Path,
 ) -> None:
     """Its price, dividend and settled receipt, as they were known, in no selection of the
-    workspace; and what the factor builds read of a day, which proves the day built again."""
-    store, manifest = _written(tmp_path)
+    workspace."""
+    _, manifest = _written(tmp_path)
     workspace, market = tmp_path / "workspace", manifest.profile
     backups = WorkspaceBackups(workspace, workspace_id="w1", root=tmp_path / "backups")
     bar = RawDailyBar("-", market.provider, DAYS[0], 9.0, 10.0, 8.0, 9.5, 1_000)
     paid = CorporateActionEvent("-", market.provider, DAYS[0], "CASH_DIVIDEND", None, 0.25)
-    with store.database.connect(read_only=False) as connection:
-        for name in _built(connection):
-            columns = connection.execute(f"DESCRIBE {name}").fetchall()
-            values = ", ".join(_OF_A_KIND[kind] for _, kind, *_ in columns)
-            connection.execute(f"INSERT INTO {name} SELECT {values}")
-        built = _built(connection)
     with _host(workspace, tmp_path / "data") as port:
         backups.create(reason="REQUEST")  # before anyone had left: it holds none, and says so
         filed = FilingPriceStore("w1", "S&P 100", market)
@@ -708,7 +771,6 @@ def test_a_company_that_left_a_list_comes_back_with_the_receipts_that_prove_it(
         assert port.lake.execute(closes, (gone,)).fetchall() == [(9.5,)]
         again = MarketDataRepository(tmp_path / "restored")
         with again.database.connect(read_only=True) as connection:
-            assert _built(connection) == built
             chosen = connection.execute(
                 f"SELECT count(*) FROM {market_snapshots.VERSIONS} WHERE catalog_listing_id = ?",
                 [gone],
@@ -735,7 +797,9 @@ def test_an_older_generation_says_its_prices_are_fetched_again(
     held = ("bar_revision", "workspace_maintenance_event", "universe_manifest")
     with monkeypatch.context() as older:
         older.setattr(world_backup, "read", lambda *_: None)
-        older.setattr(backup_module, "MARKET_TABLES", held)
+        older.setattr(backup_module, "MARKET_ROWS", held)
+        older.setattr(carried_record, "read", lambda *_: None)
+        older.setattr(carried_values, "read", lambda *_: iter(()))
         assert backups.create(reason="REQUEST").prices is None
     restored = tmp_path / "restored"
     answer = backups.restore(restored)
@@ -743,6 +807,7 @@ def test_an_older_generation_says_its_prices_are_fetched_again(
     assert answer["asked_prices"] == backup_module.NO_ASKED_HELD
     assert answer["past_members"] == backup_module.NO_MEMBERS_HELD
     assert answer["record"] == backup_module.NO_RECORD_HELD
+    assert answer["factors"] == backup_module.NO_FACTORS_HELD
     source = recording_provider()
     with history.own_root(tmp_path / "another"), _served(restored, source) as service:
         _prepared(service)
@@ -976,7 +1041,7 @@ def host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
     workspace.mkdir()
     monkeypatch.setattr(agent_tables, "free_floor_shortfall", lambda _root: 0)
     days = (strategies.DAYS[0], strategies.LAST)
-    monkeypatch.setattr(kept_tables, "sessions_held", lambda _: days)  # it has no prices
+    monkeypatch.setattr(kept_tables, "sessions_held", lambda _, **__: days)  # it has no prices
     with ExitStack() as stack:
         stack.enter_context(_host(workspace, tmp_path / "data"))
         yield SimpleNamespace(
@@ -1031,6 +1096,11 @@ def test_a_strategy_made_from_a_table_is_judged_again_and_asked_its_next_day_aft
 
     names = [one.path for one in generation.entries if one.path.startswith("strategy-tables/")]
     assert len(names) == 2 and "strategy-tables/tables.json" in names
+    (rows,) = (
+        one.size for one in generation.entries if one.path in names and "json" not in one.path
+    )
+    assert carried_tables.bytes_at_most(log, "another") == 0 < rows
+    assert carried_tables.bytes_at_most(log, "w1") >= rows
     left = [{"name": "Other", "why": "NO_STRATEGY"}]
     assert (
         generation.strategy_tables

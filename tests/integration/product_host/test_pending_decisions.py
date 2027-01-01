@@ -34,6 +34,7 @@ from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
 )
 from alphalattice.kernel.identity import blake3_filename
+from tests._support.goal_stores import goal_store
 from tests.workspace_task_runner.task_control_support import (
     compatibility,
     digest,
@@ -200,7 +201,6 @@ def test_retained_goal_requests_reach_only_their_exact_pending_decisions(
     from alphalattice.control.product_host.composition.portfolio_research_operations import (
         PortfolioResearchOperations,
     )
-    from alphalattice.control.product_host.publication.goals import GoalStore
     from alphalattice.interface.local_application.cli_contract import (
         RequestProvenance,
         envelope,
@@ -213,7 +213,7 @@ def test_retained_goal_requests_reach_only_their_exact_pending_decisions(
     )
 
     goals = GoalApplication(
-        GoalStore(tmp_path, "workspace"),
+        goal_store(tmp_path, "workspace"),
         lambda: NOW,
         lambda *_: {},
         lambda _: NOW,

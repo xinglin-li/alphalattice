@@ -20,6 +20,7 @@ from alphalattice.control.product_host.composition.evidence_review_bundles impor
 from alphalattice.control.product_host.composition.evidence_review_delivery import (
     EvidenceReviewDelivery,
 )
+from alphalattice.control.product_host.composition.evidence_review_resume import brought
 from alphalattice.control.product_host.composition.evidence_tryout import TryoutSelector
 from alphalattice.control.product_host.composition.host_answer_submission import (
     submit_agent_answer,
@@ -40,6 +41,8 @@ from alphalattice.control.task_control.registry import TaskNotFoundError
 from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.interface.local_application.project_instructions import Work, look_behind
+from alphalattice.kernel.files import path_spelling, resolved_path
+from alphalattice.kernel.identity import blake3_filename, canonical_hash
 from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (
     BookSelector,
     PortfolioEvidenceReviewError,
@@ -83,6 +86,18 @@ _BOOK_REVIEW_OPERATIONS = frozenset(
 )
 
 
+def _led_by(
+    operations: host.PortfolioResearchOperations, outcome: ReviewOutcome, book: BookSelector | None
+) -> dict[str, dict[str, Any]]:
+    """What the Task of an outcome leads to: its own read, and once it has ended what it brought
+    for the book the request named."""
+    review = operations.review
+    assert review is not None and outcome.task_id is not None
+    task = review.session.task_control_registry.task(outcome.task_id)
+    read = {"operation": "STATUS", "task_id": str(outcome.task_id)}
+    return {**(outcome.next_requests or {}), "task": read, **brought(review, task, book=book)}
+
+
 def execute(
     operations: host.PortfolioResearchOperations,
     request: requests.PortfolioResearchOperationRequest,
@@ -117,7 +132,9 @@ def execute(
             return refused("tryout.no_book")
     match request.operation:
         case "AGENT_BUNDLE_PREPARE":
-            assert request.agent_role is not None and request.bundle_directory is not None
+            assert request.agent_role is not None
+            workspace = operations.workspace_session.workspace
+            bundle_directory = request.bundle_directory
             if isinstance(selector, TryoutSelector) and request.agent_role != "ANALYST":
                 return refused("tryout.no_book")
             if (
@@ -129,13 +146,35 @@ def execute(
             if isinstance(selector, TryoutSelector):
                 if request.task_id is None:
                     return refused("agent_bundle.analyst_task_required")
-                directory = selector.analyst_directory(
-                    operations.workspace_session.workspace, request.task_id
-                )
-                if bundle_directory_key(request.bundle_directory) != bundle_directory_key(
-                    str(directory)
-                ):
+                directory = str(selector.analyst_directory(workspace, request.task_id))
+                if bundle_directory is None:
+                    bundle_directory = directory
+                elif bundle_directory_key(bundle_directory) != bundle_directory_key(directory):
                     return refused("tryout.analyst_directory_not_offered")
+            elif bundle_directory is None:
+                task = request.task_id or getattr(selector, "update_task_id", None)
+                if task is None:
+                    code = (
+                        "agent_bundle.analyst_task_required"
+                        if request.agent_role == "ANALYST"
+                        else "agent_bundle.specialist_task_required"
+                    )
+                    return agent_bundle_refusal(code, role=request.agent_role)
+                target = workspace / "output" / "review" / str(task) / request.agent_role.lower()
+                unit_id = request.evidence_unit_id
+                if book is None and unit_id is not None:
+                    default_book = operations.review._review_selector(None)
+                    if isinstance(default_book, ReviewOutcome):
+                        return _review_outcome_body(default_book)
+                    book = selector = default_book
+                if book is not None:
+                    target /= blake3_filename(canonical_hash((book.request_fields(), unit_id)))
+                bundle_directory = str(target)
+            if request.bundle_directory is None:
+                resolved = Path(bundle_directory).resolve()
+                if not path_spelling(resolved).is_relative_to(resolved_path(workspace)):
+                    return refused("agent_bundle.directory_not_normalized")
+                bundle_directory = str(resolved)
             # A role's view of the date's positions, its floor or review route.
             dated = None
             if request.task_id is not None:
@@ -153,29 +192,26 @@ def execute(
                 operations.goals.store,
                 operations._file_floor,
             )
-            workspace = operations.workspace_session.workspace
             bundles = EvidenceReviewBundles(operations.review)
             try:
                 held = None
                 if request.agent_role in {"ANALYST", "CRO"} and ROAD_STEP.get() is None:
-                    held = operations.roads.prepared_bundle(request.bundle_directory)
+                    held = operations.roads.prepared_bundle(bundle_directory)
                 if held is None:
-                    held = bundles.agent_bundle(request.bundle_directory)
+                    held = bundles.agent_bundle(bundle_directory)
                 else:
                     bundles = EvidenceReviewBundles(
                         operations.review,
-                        binding=(bundle_directory_key(request.bundle_directory), held),
+                        binding=(bundle_directory_key(bundle_directory), held),
                     )
-                route_directory, route_workspace = request.bundle_directory, workspace
+                route_directory, route_workspace = bundle_directory, workspace
                 if held is not None and held.bundle_directory != bundle_directory_key(
                     route_directory
                 ):
                     route_directory = held.bundle_directory
                     route_workspace = (
-                        bundle_workspace_location(Path(request.bundle_directory))
-                        or bundle_origin(
-                            Path(request.bundle_directory), workspace, held.bundle_directory
-                        )
+                        bundle_workspace_location(Path(bundle_directory))
+                        or bundle_origin(Path(bundle_directory), workspace, held.bundle_directory)
                         or workspace
                     )
                 view, route = committee.bundle_parts(
@@ -190,7 +226,7 @@ def execute(
                 prepared = bundles.prepare_agent_bundle(
                     role=request.agent_role,
                     selector=selector,
-                    directory=request.bundle_directory,
+                    directory=bundle_directory,
                     task_id=request.task_id,
                     unit_id=request.evidence_unit_id,
                     dispatcher=operations.dispatcher,
@@ -345,22 +381,7 @@ def execute(
             )
             body = _review_outcome_body(outcome)
             if outcome.task_id is not None:
-                packets = operations.review.packet_requests(selector, task_id=outcome.task_id)
-                chosen = operations.review.default_selector(selector)
-                # Nothing new: the CRO's review carries forward with its Task and book.
-                carried: dict[str, dict[str, Any]] = {
-                    "task": {"operation": "STATUS", "task_id": str(outcome.task_id)},
-                    **(
-                        {"book": {"operation": "EVIDENCE_CRO", **chosen.request_fields()}}
-                        if chosen is not None
-                        else {}
-                    ),
-                }
-                body["next_requests"] = {
-                    **(outcome.next_requests or {}),
-                    **(packets or carried),
-                    **operations.review.review_offer(chosen),
-                }
+                body["next_requests"] = _led_by(operations, outcome, selector)
             return _of_its_day(operations, book, body)
         case "EVIDENCE_PREVIEW":
             try:
@@ -435,18 +456,7 @@ def execute(
             )
             body = _review_outcome_body(outcome)
             if outcome.task_id is not None:
-                # The continuation's packet is its own Task's; its unit rides in its input.
-                # Its consumer holds every earlier part already, so the
-                # session's own windows are offered beside the whole.
-                packets = operations.review.packet_requests(selector, task_id=outcome.task_id)
-                body["next_requests"] = {
-                    **(outcome.next_requests or {}),
-                    **packets,
-                    "packet_session_windows": {
-                        **packets["packet"],
-                        "evidence_detail": "session_windows",
-                    },
-                }
+                body["next_requests"] = _led_by(operations, outcome, selector)
             return body
         case "EVIDENCE_ANALYSIS_SUBMIT":
             return submit_evidence_analysis(
@@ -545,24 +555,19 @@ def _prepare_tryout(
     if goal is None or goal.declaration.kind != "TRYOUT" or goal.state != "OPEN":
         return refused("tryout.ranking_unreadable")
     try:
-        # HTTP requests share the Goal owner and the Host's workspace writer lease.
-        with operations.goals.store.lock:
-            current = operations.goals.store.head(goal.goal_id)
-            if current is None or current.state != "OPEN":
-                return refused("tryout.ranking_unreadable")
-            outcome = app.prepare_tryout(
-                selector,
-                dispatcher=operations.dispatcher,
-                read_ranking=lambda artifact_hash: read_tryout_ranking(
-                    operations.workspace_session.workspace,
-                    operations.workspace_manifest,
-                    goal_id=goal.goal_id,
-                    artifact_hash=artifact_hash,
-                ),
+        outcome = app.prepare_tryout(
+            selector,
+            dispatcher=operations.dispatcher,
+            read_ranking=lambda artifact_hash: read_tryout_ranking(
+                operations.workspace_session.workspace,
+                operations.workspace_manifest,
                 goal_id=goal.goal_id,
-                workspace_id=operations.workspace_manifest.workspace_id,
-                caller=caller,
-            )
+                artifact_hash=artifact_hash,
+            ),
+            goal_id=goal.goal_id,
+            workspace_id=operations.workspace_manifest.workspace_id,
+            caller=caller,
+        )
     except ValueError as error:
         code = public_failure(error, "product_host.evidence_review_failed")
         if code not in {

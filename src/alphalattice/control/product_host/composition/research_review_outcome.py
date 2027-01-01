@@ -35,6 +35,8 @@ def _review_outcome_body(outcome: ReviewOutcome | dict[str, object]) -> dict[str
         body["next_requests"] = dict(outcome.next_requests)
     if outcome.evidence_unit_id is not None:
         body["evidence_unit_id"] = outcome.evidence_unit_id
+    if outcome.review_selector is not None:
+        body["review_selector"] = dict(outcome.review_selector)
     if outcome.answer is not None:
         body["answer"] = dict(outcome.answer)
     if outcome.network_access is not None:

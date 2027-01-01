@@ -17,6 +17,7 @@ from check_playpen import shrink_only_growth
 from check_test_shape import problems
 from devtools.testing import os_marks
 from devtools.testing.requirements import file_holders
+from devtools.testing.sizes import validate_floors
 
 PATH = "tests/owner/test_example.py"
 _REAL_RUN = spawn.run
@@ -78,9 +79,6 @@ def _antipattern_cases(monkeypatch) -> None:
     assert any(key.startswith(".github/workflows/example.yml::actionlint-") for key in auxiliary)
     assert auxiliary["test.sh::shellcheck-inline-disable"] == 1
     assert any(key.startswith("test.sh::shellcheck-SC") for key in auxiliary)
-    data = shape.test_data_antipatterns(["tests/a/data.csv", "tests/a/test_example.py"])
-    assert data == {"tests/a/data.csv::test-data-file": 1}
-    assert shape.antipattern_growth({}, data)
     assert shape.antipattern_growth(found, found) == []
     assert shape.antipattern_growth({}, found)
     loops = {
@@ -108,7 +106,7 @@ def _antipattern_cases(monkeypatch) -> None:
         shape.relocated_antipatterns(old, {"src/new.py": "src/old.py"}), new
     )
     assert shape.antipattern_growth(shape.relocated_antipatterns(old, {}), new)
-    for name in ("ruff_antipatterns", "test_data_antipatterns", "auxiliary_antipatterns"):
+    for name in ("ruff_antipatterns", "auxiliary_antipatterns"):
         monkeypatch.setattr(shape, name, lambda _: {})
     baseline = json.dumps({"counts": {"src/a.py::PGH003": 1}})
     snapshots = {
@@ -153,7 +151,7 @@ def _antipattern_cases(monkeypatch) -> None:
 
 
 def _split_antipattern_cases(monkeypatch, tmp_path) -> None:
-    for name in ("ruff_antipatterns", "test_data_antipatterns", "auxiliary_antipatterns"):
+    for name in ("ruff_antipatterns", "auxiliary_antipatterns"):
         monkeypatch.setattr(shape, name, lambda _: {})
     private = (
         "config/" + Path(shape.ANTIPATTERN_BASELINE).name.removesuffix(".json") + "-private.json"
@@ -611,6 +609,30 @@ def test_the_semgrep_scan_gets_a_short_temp_on_windows(
     assert (Path(found) if found else None) == (Path(given) if given else None)
 
 
+@pytest.mark.proves("testing.a_large_test_names_the_product_floor_that_keeps_it_large")
+@pytest.mark.parametrize("fault", [None, "moved", "gone", "no file", "a test's own"])
+def test_a_large_tests_floor_stands_where_it_says(fault: str | None) -> None:
+    """A floor that fell or moved sends its test back to be made small."""
+    held = {"src/rule.py": "a = 1\n    max_share = 0.02\n"}
+    floor = {"file": "src/rule.py", "line": "max_share = 0.02"}
+    if fault == "moved":
+        held["src/rule.py"] = "a = 1\n"
+    elif fault == "gone":
+        held.clear()
+    elif fault == "no file":
+        floor.pop("file")
+    elif fault == "a test's own":
+        floor["file"] = "tests/rule.py"
+    policy = {
+        "large": [{"pattern": "tests/test_x.py::*"}, {"pattern": "tests/t.py", "floor": floor}]
+    }
+    if fault is None:
+        validate_floors(policy, held.__getitem__)
+        return
+    with pytest.raises(ValueError, match=r"^test_size\.floor: tests/t\.py: "):
+        validate_floors(policy, held.__getitem__)
+
+
 def test_a_declared_finding_set_only_loses_keys_and_keeps_its_owners() -> None:
     """New finding keys or swapped owners refuse, while retained and fixed findings pass."""
     row = dict(state="floor", mutation="shape", refusal_code="shape", owner="committee.py")
@@ -636,7 +658,9 @@ def test_a_declared_finding_set_only_loses_keys_and_keeps_its_owners() -> None:
     for value in (None, "", "accepted", "2026-02-30: accepted", "2026-10-22:"):
         assert shrink_only_growth(path, sizes, dict(sizes, large=[dict(added, admitted=value)]))
     admitted = dict(added, admitted="2026-10-22: accepted")
-    after = dict(sizes, large=[admitted])
+    (refused,) = shrink_only_growth(path, sizes, dict(sizes, large=[admitted]))
+    assert "names its `floor`" in refused, "a decision alone keeps no test large"
+    after = dict(sizes, large=[dict(admitted, floor=dict(file="src/a.py", line="FLOOR = 120"))])
     assert not shrink_only_growth(path, sizes, after)
     assert not shrink_only_growth(path, after, sizes)
     assert shrink_only_growth("config/sizes.json", sizes, after)
@@ -690,7 +714,6 @@ def _git_backend(texts, paths, state=None):
 def _mock_ruff(monkeypatch):
     monkeypatch.setattr(shape, "ruff_test_findings", lambda snapshots: dict.fromkeys(snapshots, ()))
     monkeypatch.setattr(shape, "ruff_antipatterns", lambda snapshots: {})
-    monkeypatch.setattr(shape, "test_data_antipatterns", lambda paths: {})
 
 
 def test_the_shape_check_refuses_what_a_change_adds_and_spares_what_it_keeps(
@@ -906,18 +929,6 @@ def test_performance_lints_resolve_aliases_and_spare_queries_batches_and_migrati
         "for row in rows:\n    logger.execute('INSERT INTO records VALUES (?)', row)\n",
     ):
         assert not problems(path, None, clean)
-    for sql in (
-        "INSERT INTO feature_ineligibility VALUES (?)",
-        'DELETE FROM main."feature_ineligibility"',
-    ):
-        assert problems(path, None, f"connection.execute({sql!r})\n")
-    for sql in (
-        "INSERT INTO feature_ineligibility_run VALUES (?)",
-        "DELETE FROM feature_ineligibility_legacy",
-        "CREATE OR REPLACE VIEW feature_ineligibility AS SELECT 1",
-        "ALTER TABLE feature_ineligibility RENAME TO feature_ineligibility_legacy",
-    ):
-        assert not problems(path, None, f"connection.execute({sql!r})\n")
 
 
 def _packed_tools(modules: Path, package: Path, cache: Path) -> bytes:
@@ -998,6 +1009,12 @@ def test_exact_copy_guard_names_original_and_counts_only_added_executable_runs(
     held = shape._any_of({"x=1", "0123456789abcdefTAIL", "0123456789abcdefOTHER"})
     asked = ("..x=1..", "..0123456789abcdefOTHER", "0123456789abcdefNONE", "0123456789abcdef", "")
     assert [held(text) for text in asked] == [True, True, False, False, False]
+    letters = "abcdefghijklmnopqrstuvwxyz0123"
+    for size in (15, 16, 17, 22, 23, 24, 30):  # its letters are read at every eighth place alone
+        line = letters[:size]
+        find = shape._any_of({line})
+        assert all(find("." * at + line + "." * after) for at in range(17) for after in (0, 9))
+        assert not any(find("." * at + line[:-1] + "!") for at in range(17))
     runner = getattr(shape, "jscpd_runner", None)
     assert callable(runner), "a fresh gate checkout must bind the matching locked tool"
     installed = modules / "jscpd/run-jscpd.js"

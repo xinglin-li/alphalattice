@@ -1,0 +1,191 @@
+{
+ "name": {
+  "en": "Rank stocks with a model",
+  "zh": "用模型给股票排序"
+ },
+ "asks": {
+  "en": [
+   "Can a model rank these better than one factor alone?",
+   "Train a ridge regression on the factors and tell me whether its ranking holds up.",
+   "Would gradient boosting pick stocks better than a simple average of the factors?"
+  ],
+  "zh": [
+   "用模型给股票排序，会不会比单个因子更好？",
+   "用这些因子训练一个岭回归，看看它的排序靠不靠得住。",
+   "梯度提升选股，会比直接平均几个因子更好吗？"
+  ]
+ },
+ "gives": {
+  "en": "How well the model ranked the returns that followed on days it had not learned from, what its highest scores earned above the rest before costs, and whether that is more than luck.",
+  "zh": "模型在未参与训练的日期上，排序与之后收益的吻合程度、得分最高的股票扣除成本前的超额，以及结果是否超出运气。"
+ },
+ "steps": {
+  "k": {
+   "kind": "rule",
+   "says": {
+    "en": "Choose how it learns",
+    "zh": "选择学习方法"
+   },
+   "option": "own-factor",
+   "commands": [
+    "feature list"
+   ],
+   "methods": [
+    "ridge-and-elastic-net",
+    "huber-regression",
+    "histogram-gradient-boosting",
+    "lightgbm-boosting",
+    "signed-rank-composite"
+   ]
+  },
+  "n": {
+   "kind": "rule",
+   "says": {
+    "en": "Write the model file",
+    "zh": "编写模型文件"
+   },
+   "option": "own-factor",
+   "commands": [
+    "model new"
+   ]
+  },
+  "c": {
+   "kind": "rule",
+   "says": {
+    "en": "Check that it runs",
+    "zh": "检查能否运行"
+   },
+   "option": "own-factor",
+   "commands": [
+    "model check"
+   ]
+  },
+  "t": {
+   "kind": "test",
+   "says": {
+    "en": "Score days it never learned from",
+    "zh": "为未训练的日期评分"
+   },
+   "option": "held-out",
+   "commands": [
+    "strategy judge"
+   ],
+   "methods": [
+    "model-test-on-later-days"
+   ]
+  },
+  "s": {
+   "kind": "test",
+   "says": {
+    "en": "More than luck, by every try?",
+    "zh": "计入次数后是否超出运气"
+   },
+   "option": "tries",
+   "gate": true,
+   "commands": [
+    "strategy judge"
+   ]
+  },
+  "e": {
+   "kind": "record",
+   "says": {
+    "en": "Record the result and the tries",
+    "zh": "记录结果与尝试次数"
+   },
+   "option": "lessons",
+   "commands": [
+    "experience record"
+   ]
+  },
+  "q": {
+   "kind": "rule",
+   "says": {
+    "en": "Try another way of learning?",
+    "zh": "是否换一种学习方法"
+   },
+   "option": "own-factor",
+   "gate": true,
+   "commands": []
+  },
+  "d": {
+   "kind": "report",
+   "says": {
+    "en": "Say how well it ranks",
+    "zh": "说明排序效果"
+   },
+   "option": "text",
+   "commands": []
+  }
+ },
+ "roads": [
+  {
+   "from": "in",
+   "to": "k"
+  },
+  {
+   "from": "k",
+   "to": "n"
+  },
+  {
+   "from": "n",
+   "to": "c"
+  },
+  {
+   "from": "c",
+   "to": "t"
+  },
+  {
+   "from": "t",
+   "to": "s"
+  },
+  {
+   "from": "s",
+   "to": "d",
+   "when": {
+    "en": "More than luck",
+    "zh": "超出运气"
+   }
+  },
+  {
+   "from": "s",
+   "to": "e",
+   "when": {
+    "en": "Not told from luck",
+    "zh": "无法排除运气"
+   }
+  },
+  {
+   "from": "e",
+   "to": "q"
+  },
+  {
+   "from": "q",
+   "to": "k",
+   "when": {
+    "en": "Change and retry",
+    "zh": "调整后重试"
+   }
+  },
+  {
+   "from": "q",
+   "to": "d",
+   "when": {
+    "en": "End the test",
+    "zh": "结束检验"
+   }
+  },
+  {
+   "from": "d",
+   "to": "out"
+  }
+ ],
+ "carries": {
+  "en": "The model file's name, how far ahead it looks, and the number of files tried.",
+  "zh": "模型文件名、预测期和已尝试的文件数。"
+ },
+ "edges": [
+  "seen-days",
+  "every-try",
+  "known-then"
+ ]
+}

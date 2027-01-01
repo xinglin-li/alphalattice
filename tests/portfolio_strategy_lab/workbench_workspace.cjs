@@ -114,7 +114,9 @@ c.objectRow=publicBuilders.objectRow;
     const inventoryMessage='task_control.database_authority_unreadable: Part of the Task Control authority could not be read.';
     const backupMessage='research_workspace.manifest_unreadable: the backup owner could not read its manifest';
     const oldBackup=bodies['/api/workspace/backup'];let backupRefused=false;
-    bodies['/api/workspace/backup']={status:'READ',backup_root:root,bytes:20480,last_automatic_attempt:null,generations:[{generation_hash:generation,created_at:'2026-09-29T20:00:00+00:00',reason:'REQUEST',files:12,tables:9,listed:3,absent:[],record_holds:{tries:2}},{generation_hash:'b'.repeat(64),created_at:'2026-09-28T20:00:00+00:00',reason:'REQUEST',files:12,tables:9,listed:3,absent:[],record_holds:null}]};
+    // the Host writes the line, for the shell it runs under, and the page copies it as it is
+    const command='alphalattice backup restore --dir "<new directory>" --workspace-id cold-storage --root "'+root+'" --generation '+generation,shell='Written for one shell.';
+    bodies['/api/workspace/backup']={status:'READ',backup_root:root,bytes:20480,restore_command:command,commands_for:shell,last_automatic_attempt:null,generations:[{generation_hash:generation,created_at:'2026-09-29T20:00:00+00:00',reason:'REQUEST',files:12,tables:9,listed:3,absent:[],record_holds:{tries:2}},{generation_hash:'b'.repeat(64),created_at:'2026-09-28T20:00:00+00:00',reason:'REQUEST',files:12,tables:9,listed:3,absent:[],record_holds:null}]};
     c.table=(_headers,rows)=>'<table>'+rows.join('')+'</table>';c.tr=cells=>'<tr>'+cells.map(x=>String(x ?? '')).join(' | ')+'</tr>';
     c.panel=(a,b,content,action='')=>a+b+content+action;c.app.page='storage';c.app.workspace='cold-storage';
     c.Data.read=async p=>{
@@ -135,7 +137,7 @@ c.objectRow=publicBuilders.objectRow;
       assert.ok(page.includes('Back up now:workspace-preview:backup:')&&!page.includes('Back up now:workspace-preview:backup:The backups could not be read'),'the readable owner still offers its backup action');
       const copied=[...page.matchAll(/COPY\(([^)]*)\)/g)].map(m=>m[1]);
       assert.ok(copied.includes(root),'where they stand can be copied');
-      assert.equal(copied.find(x=>x.includes('backup restore')),'workbench.page.storage_backup_ask alphalattice backup restore --dir <new directory> --workspace-id cold-storage --root "'+root+'" --generation '+generation,'restore still names the exact independently read root and generation');
+      assert.equal(copied.find(x=>x.includes('backup restore')),'workbench.page.storage_backup_ask '+command+' '+shell,'restore still names the exact independently read root and generation');
       backupRefused=true;const failedRead=reads.length;await w.refresh('storage');await new Promise(r=>setImmediate(r));page=String(w.page()).replace(/\s+/g,' ');
       assert.deepEqual(reads.slice(failedRead),['/api/workspace/storage','/api/workspace/backup'],'a failed Backups owner remains a separate read');
       assert.ok(page.includes(inventoryMessage)&&page.includes('Backups not read')&&page.includes(backupMessage)&&page.includes('CARD(backups|'),'each owner refusal stays local and exact');
@@ -179,9 +181,9 @@ c.objectRow=publicBuilders.objectRow;
   assert.deepEqual(tasks,[],'the update scene is the data page, not the Task Center');assert.ok(reads.slice(readsBeforeRun).includes('/api/data-update'),'the page re-reads the update owner after admission');
   {
     // The owner offers another yes beside the one for this change: to the index's later changes too. The page shows it only then.
-    const plan='/api/data-update/plan',alone=bodies[plan],once={operation:'DATA_CHANGE_CONFIRM',update_plan_hash:'plan'};
+    const plan='/api/data-update/plan',alone=bodies[plan],once={operation:'DATA_CHANGE_CONFIRM',update_plan_hash:'plan',person_confirmation:{question:null,words:null}};
     await w.preview('update');assert.ok(!modal.foot.includes(':later:'),modal.foot);
-    bodies[plan]={...alone,next_requests:{confirm:once,confirm_and_later:{...once,later_index_changes:true}}};
+    bodies[plan]={...alone,next_templates:{confirm:once,confirm_and_later:{...once,later_index_changes:true}}};
     await w.preview('update');assert.ok(modal.foot.includes(':later:'),modal.foot);assert.ok(!modal.content.includes('NEWT'),modal.content);
     const both=posts.length;await w.commit('later');bodies[plan]=alone;
     assert.deepEqual(posts.slice(both),[['/api/data-update/confirm',{update_plan_hash:'plan',later_index_changes:true}],['/api/data-update/run',{update_plan_hash:'plan'}]]);
@@ -256,6 +258,10 @@ c.objectRow=publicBuilders.objectRow;
       left_out:[{message:'data.left_out.not_chosen',why:'data.left_out.sector',companies:['Fiserv'],symbols:['FISV']}]};
     await w.refresh();const rows=[...String(w.page()).matchAll(/<span class="plain-name">([^<]*)<small>([^<]*)<\/small>/g)].map(m=>m[1]+' | '+m[2]);
     assert.deepEqual(rows,['APA Corporation | APA \u00b7 '+c.codeWords('data.unexplained_raw_move')+' \u00b7 2020-03-09','Globe Life | GL \u00b7 '+c.codeWords('data.unexplained_raw_move')+' \u00b7 2024-04-11','APA Corporation | APA \u00b7 '+c.codeWords('data.unexplained_raw_move')+' \u00b7 2021-05-05','Fiserv | FISV \u00b7 Data.left_out.sector']);
+    const history = counted(String(w.page()), 'settled');
+    c.app.page = 'data';
+    assert.equal(/"settled":(\d+)/.exec(String(w.page()))?.[1], history, 'Data counts the same distinct cases as Issues');
+    c.app.page = 'issues';
     bodies['/api/workspace/data-issues']={issues:Array.from({length:3},(_,i)=>one(i)),recorded_decisions:[],left_out:[]};await w.refresh();
     const read=c.Data.read;c.Data.read=async p=>{if(p==='/api/workspace/data-issues')throw Error('unreadable');return read(p);};
     await w.refresh();const unread=String(w.page());assert.ok(unread.includes('unreadable')&&counted(unread,'waiting')==='3','an owner that no longer answers is named beside what was read last, never a zero count');
@@ -653,8 +659,8 @@ c.objectRow=publicBuilders.objectRow;
   // made only on the person's confirmation; what goes back to one is copied for the agent, exact, and never run here
   {
     const gen=(h,reason,at)=>({generation_hash:h.repeat(64),created_at:at,reason,files:12,tables:9,listed:3,absent:['market-data.duckdb/universe_history']});
-    const root='Z:/Test Fixture/AlphaLattice/backups/ws-1';
-    bodies['/api/workspace/backup']={status:'READ',backup_root:root,generation_hash:null,
+    const root='Z:/Test Fixture/AlphaLattice/backups/ws-1',back=(h)=>({restore_command:'alphalattice backup restore --dir "<new directory>" --workspace-id ws-1 --root "'+root+'" --generation '+h.repeat(64)});
+    bodies['/api/workspace/backup']={status:'READ',backup_root:root,generation_hash:null,...back('a'),
       last_automatic_attempt:{status:'FAILED',failure_code:'workspace_backup.object_changed_while_copied',at:'2026-09-29T21:00:00+00:00'},
       generations:[gen('a','DATA_UPDATE','2026-09-29T20:00:00+00:00'),gen('b','REQUEST','2026-09-28T20:00:00+00:00')]};
     bodies['/api/workspace/storage']={status:'AVAILABLE',managed_bytes:2097152,by_root:{},pending_cleanup:[]};
@@ -665,14 +671,25 @@ c.objectRow=publicBuilders.objectRow;
     let page=String(w.page()).replace(/\s+/g,' ');
     const box=page.slice(page.indexOf('CARD(backups|'),page.indexOf('data-part="cleanup"')),face=box.replace(/COPY\([^)]*\)/g,'');
     assert.ok(face.includes('workbench.page.storage_backup_failed')&&face.includes('A file changed while it was copied'),'the last one made by itself failed, and why, in words: '+face);
+    const failed=bodies['/api/workspace/backup'].last_automatic_attempt;
+    bodies['/api/workspace/backup'].last_automatic_attempt={status:'PENDING',failure_code:null,at:'2026-09-29T22:00:00+00:00',earlier:failed};
+    const plain=c.t,failures=[];c.t=(key,slots)=>{if(key==='workbench.page.storage_backup_failed')failures.push(slots.when);return plain(key,slots);};
+    await w.refresh();await new Promise(r=>setImmediate(r));
+    const waits=String(w.page()).replace(/\s+/g,' ');assert.ok(waits.includes('workbench.page.storage_backup_waits')&&waits.includes('A file changed while it was copied')&&waits.indexOf('storage_backup_waits')<waits.indexOf('storage_backup_failed'),'one that waits says so first, and an earlier failure stands beside it');
+    bodies['/api/workspace/backup'].last_automatic_attempt=failed;const now=[...failures];failures.length=0;await w.refresh();await new Promise(r=>setImmediate(r));w.page();c.t=plain;
+    assert.ok(now.length&&failures.length&&now.every(x=>x===failures[0]),'the earlier failure keeps its own time: '+now+' / '+failures);
+    bodies['/api/workspace/backup'].last_automatic_attempt=failed;
+    bodies['/api/workspace/backup'].being_written={reason:'REQUEST',since:'2026-09-30T08:00:00+00:00'};await w.refresh();await new Promise(r=>setImmediate(r));
+    const busy=String(w.page());assert.ok(busy.includes('workbench.page.storage_backup_writing')&&busy.includes('On request')&&!busy.includes('workbench.page.storage_backup_failed'),'one being written is said, beside those that are kept');
+    delete bodies['/api/workspace/backup'].being_written;await w.refresh();await new Promise(r=>setImmediate(r));
     assert.ok(face.includes('After a data update')&&face.includes('On request')&&face.indexOf('After a data update')<face.indexOf('On request'),'each one kept, the newest first, with why it was made');
     assert.ok(![root,'aaaaaaaa','duckdb','alphalattice'].some(x=>face.includes(x)),'no path, hash, table or command stands on the page: '+face);
-    assert.equal([...box.matchAll(/COPY\(([^)]*)\)/g)].map(m=>m[1]).find(x=>x.includes('backup restore')),'workbench.page.storage_backup_ask alphalattice backup restore --dir <new directory> --workspace-id ws-1 --root "'+root+'" --generation '+'a'.repeat(64),'what is copied is the exact command, with the newest one\'s whole id');
+    assert.equal([...box.matchAll(/COPY\(([^)]*)\)/g)].map(m=>m[1]).find(x=>x.includes('backup restore')),'workbench.page.storage_backup_ask '+back('a').restore_command,'what is copied is the Host\'s own command, with the newest one\'s whole id');
     assert.ok(box.includes('Back up now:workspace-preview:backup:'),'back up now is offered once the backups are read');
     await w.preview('backup');
     assert.equal(posts.length,0,'the preview sends nothing');
     assert.ok(modal.title==='workbench.page.ask_backup'&&modal.content.includes('workbench.page.ask_backup_said'),'it asks once, and says what does not change');
-    bodies['/api/workspace/backup']={...bodies['/api/workspace/backup'],status:'BACKED_UP',generation_hash:'c'.repeat(64),
+    bodies['/api/workspace/backup']={...bodies['/api/workspace/backup'],status:'BACKED_UP',generation_hash:'c'.repeat(64),...back('c'),
       generations:[gen('c','REQUEST','2026-09-30T08:00:00+00:00'),...bodies['/api/workspace/backup'].generations]};
     await w.commit();await new Promise(r=>setImmediate(r));
     assert.deepEqual(posts.at(-1),['/api/workspace/backup',{}],'the confirmation sends the one backup request, the kept count the owner\'s');
@@ -684,7 +701,7 @@ c.objectRow=publicBuilders.objectRow;
     assert.ok(page.includes('Backups not read')&&page.includes('research_workspace.manifest_unreadable')&&page.includes('Back up now:workspace-preview:backup:The backups could not be read'),
       'a refused read is said, and back up now is held: '+page.slice(page.indexOf('Backups'),page.indexOf('Backups')+400));
     const unreadable={status:'REFUSED',generation_hash:'d'.repeat(64),failure_code:'workspace_backup.object_changed_while_copied',detail:'This retained backup generation cannot be read.',next_requests:{backups:{operation:'WORKSPACE_BACKUPS'},workspace:{operation:'WORKSPACE_SHOW'}}};
-    bodies['/api/workspace/backup']={status:'READ',backup_root:root,last_automatic_attempt:null,generations:[gen('a','DATA_UPDATE','2026-09-29T20:00:00+00:00')],refusals:[unreadable]};
+    bodies['/api/workspace/backup']={status:'READ',backup_root:root,...back('a'),last_automatic_attempt:null,generations:[gen('a','DATA_UPDATE','2026-09-29T20:00:00+00:00')],refusals:[unreadable]};
     await w.refresh();await new Promise(r=>setImmediate(r));page=String(w.page()).replace(/\s+/g,' ');
     assert.ok(page.includes('CARD(backups|')&&page.includes('a'.repeat(64))&&page.includes('workspace_backup.object_changed_while_copied')&&page.includes('This retained backup generation cannot be read.')&&page.includes('LINK:Storage and backups@storage')&&page.includes('LINK:Workspace@overview'),'a partial backup listing preserves its readable generation beside the refused one and both routes: '+page.slice(page.indexOf('REFUSAL('),page.indexOf('REFUSAL(')+700));
     bodies['/api/workspace/backup']={status:'READ',backup_root:root,last_automatic_attempt:null,generations:[],refusals:[unreadable]};

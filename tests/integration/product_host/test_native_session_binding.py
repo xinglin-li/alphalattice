@@ -289,13 +289,39 @@ def test_host_bind_refuses_unadmitted_paths_and_session_fields(live, monkeypatch
     assert not (project / ".codex" / BINDING_NAME).exists()
 
 
+@pytest.mark.proves("composition.a_session_is_told_once_of_older_texts")
+def test_a_sessions_first_answer_says_its_projects_texts_are_older(
+    live, monkeypatch, capsys, tmp_path
+):
+    """Nobody reads the upgrade page before something is wrong, so the answer that meets a new
+    Session says which release the texts are of and what renews them, and no later one does."""
+    from alphalattice.interface.local_application import native_setup
+
+    project = _project(live, "codex")
+    asked = []
+    older = native_setup.Older("0.3.1")
+    monkeypatch.setattr(
+        native_setup, "older_texts", lambda where, host: asked.append((where, host)) or older
+    )
+    said = []
+    for session in ("first", "first", "second"):
+        _session(monkeypatch, "codex", session)
+        cli.main(_research(live, tmp_path), serve=lambda _: 99)
+        said.append(json.loads(capsys.readouterr().out)["data"].get("session_binding"))
+    assert said[1] is None and asked == [(project, "codex")] * 2, said
+    for told in (said[0]["project_texts"], said[2]["project_texts"]):
+        assert (told["texts_from"], "0.3.1" in told["detail"]) == ("0.3.1", True)
+        renew = told["next_commands"]["renew"]
+        assert "native_setup" in renew and str(project) in renew and "configure" in renew
+
+
 @pytest.mark.proves("composition.session_observation_attribution")
 @pytest.mark.parametrize("held", [False, True])
-@pytest.mark.parametrize("read_denied", [False, True])
 def test_a_project_binding_a_sandbox_denies_is_kept_in_the_workspace_and_said(
-    live, monkeypatch, capsys, tmp_path, held, read_denied
+    live, monkeypatch, capsys, tmp_path, held
 ):
-    """A sandbox fallback stays disclosed after memo eviction and transient binding read denial."""
+    """A Session its sandbox keeps from the project's binding is told once, in the answer that
+    bound it, where its binding is."""
     from alphalattice.interface.local_application import native_setup
 
     project = _project(live, "codex")
@@ -304,8 +330,7 @@ def test_a_project_binding_a_sandbox_denies_is_kept_in_the_workspace_and_said(
     _session(monkeypatch, "codex", "sandboxed")
     binding_path = project / ".codex" / BINDING_NAME
     root = native_setup.autobind_root(live.workspace)
-    read_blocked = block_workspace_read = False
-    project_sessions = {"sandboxed", "memo-other", "explicit", "nowhere"}
+    project_sessions = {"sandboxed", "explicit", "nowhere"}
 
     def deny_binding(candidate, *, host, session_id, workspace, **kwargs):
         if host == "codex" and workspace == live.workspace:
@@ -324,46 +349,13 @@ def test_a_project_binding_a_sandbox_denies_is_kept_in_the_workspace_and_said(
         )
 
     monkeypatch.setattr(native_setup, "bind_session", deny_binding)
-    read_binding, reads = native_setup.session_binding, []
-
-    def rehydrate(candidate, workspace, session):
-        reads.append((candidate, workspace, session))
-        if read_blocked and session == ("codex", "sandboxed"):
-            if (candidate, workspace) == (project, None) and held:
-                raise NativeBridgeError("native_bridge.binding_unreadable")
-            if (candidate, workspace) == (None, live.workspace) and block_workspace_read:
-                raise NativeBridgeError("native_bridge.binding_unreadable")
-        return read_binding(candidate, workspace, session)
-
-    monkeypatch.setattr(native_setup, "session_binding", rehydrate)
-    native_setup.configure_binding_memo(capacity=1)
-    try:
-        for block_read in (False, True) if read_denied else (False,):
-            read_blocked = block_read
-            for index, session in enumerate(("sandboxed", "memo-other", "sandboxed")):
-                if index == 2:
-                    reads.clear()
-                _session(monkeypatch, "codex", session)
-                cli.main(_research(live, tmp_path), serve=lambda _: 99)
-                answer = json.loads(capsys.readouterr().out)
-                data = answer["data"]
-                assert isinstance(data, dict), answer
-                notice = data["session_binding"]
-                assert notice["status"] == "BOUND_IN_WORKSPACE", notice
-                assert notice["next_action"] == "NAME_THE_WORKSPACE_ON_EACH_COMMAND"
-        key = ("codex", "sandboxed")
-        assert reads == [(project, None, key), (None, live.workspace, key)]
-        native_setup.configure_binding_memo(capacity=1)
-        block_workspace_read = True
-        for block_read in (True, False):
-            read_blocked = block_read
-            cli.main(_research(live, tmp_path), serve=lambda _: 99)
-            answer = json.loads(capsys.readouterr().out)
-            recovered = answer["data"]
-            assert isinstance(recovered, dict), answer
-        assert recovered.get("session_binding", {}).get("status") == "BOUND_IN_WORKSPACE"
-    finally:
-        native_setup.configure_binding_memo()
+    said = []
+    for _ in range(3):
+        _session(monkeypatch, "codex", "sandboxed")
+        cli.main(_research(live, tmp_path), serve=lambda _: 99)
+        said.append(json.loads(capsys.readouterr().out)["data"].get("session_binding"))
+    assert said[0]["status"] == "BOUND_IN_WORKSPACE" and "next_action" not in said[0], said
+    assert said[1:] == [None, None], "the answer that bound it says so, and no later one"
     assert NativeResearchBinding.read(root, session=("codex", "sandboxed")) is not None
     # Compare an identified caller with a sessionless caller of the same bound workspace.
     client = LocalResearchClient(live.workspace)
@@ -378,7 +370,7 @@ def test_a_project_binding_a_sandbox_denies_is_kept_in_the_workspace_and_said(
     _session(monkeypatch, "codex", "sandboxed")
     named_goal = client.request({"operation": "GOAL_OPEN", "goal_declaration": declaration})
     assert named_goal["status"] == "GOAL_SAVED"
-    assert named_goal.get("session_binding", {}).get("status") == "BOUND_IN_WORKSPACE"
+    assert "session_binding" not in named_goal
     _session(monkeypatch, "codex", None)
     anonymous_goal = client.request(
         {"operation": "GOAL_OPEN", "goal_declaration": {**declaration, "kind": "REVIEW"}}
@@ -429,7 +421,8 @@ def test_a_project_binding_a_sandbox_denies_is_kept_in_the_workspace_and_said(
     assert json.loads(capsys.readouterr().out)["status"] == "DETACHED"
     _session(monkeypatch, "codex", "explicit")  # an explicit bind takes the same way
     answer = LocalResearchClient(live.workspace).bind_native_session(project)
-    assert answer["next_action"] == answer["session_binding"]["next_action"], answer
+    assert answer["detail"] == answer["session_binding"]["detail"], answer
+    assert "next_action" not in answer, "a bind that succeeded orders nothing"
     assert "secret fixture exception text" not in json.dumps(answer)
     assert binding_path.exists() == held
     _session(monkeypatch, "codex", "nowhere")  # neither folder writable: said, never silent
@@ -720,7 +713,6 @@ def test_a_fresh_clone_binds_a_workspace_kept_outside_it_after_the_documented_co
     """A fresh clone binds a workspace kept outside it after the documented configure."""
     from scripts import native_research
 
-    from alphalattice.interface.local_application import native_setup
     from alphalattice.interface.local_application.native_bridge import autobind_root
 
     protected = host == "codex-protected"
@@ -758,14 +750,9 @@ def test_a_fresh_clone_binds_a_workspace_kept_outside_it_after_the_documented_co
     )
     _session(monkeypatch, host)
     if protected:
-        for _ in range(2):
-            native_setup._BINDING_MEMO.clear()
-            cli.main(_research(live, tmp_path), serve=lambda _: 99)
-            notice = json.loads(capsys.readouterr().out)["data"]["session_binding"]
-            assert (notice["status"], notice["next_action"]) == (
-                "BOUND_IN_WORKSPACE",
-                "NAME_THE_WORKSPACE_ON_EACH_COMMAND",
-            )
+        cli.main(_research(live, tmp_path), serve=lambda _: 99)
+        notice = json.loads(capsys.readouterr().out)["data"]["session_binding"]
+        assert notice["status"] == "BOUND_IN_WORKSPACE" and "next_action" not in notice
         assert (
             NativeResearchBinding.read(
                 autobind_root(live.workspace), session=("codex", "fixture-parent")
@@ -1035,8 +1022,8 @@ def test_only_a_person_turns_usage_reading_off_and_then_nothing_is_read(
 
     def read_larger_offer():
         assert reserving.wait(15), "the fitting relay did not reach reservation"
-        if store.lock.acquire(blocking=False):
-            store.lock.release()
+        if store.decisions.answering.acquire(blocking=False):
+            store.decisions.answering.release()
             # On the old path the second offer can be queued before the reservation.
         else:
             # The answer holds the lock. Let it settle before the new request can replace it.
@@ -1095,7 +1082,7 @@ def test_a_session_that_opens_a_goal_here_is_bound_without_a_separate_step(
         assert cli.main(line, serve=lambda _: 99) == 0
         asked = json.loads(capsys.readouterr().out)
         assert asked["status"] == "BOUND" and asked["failure_code"] is None, asked
-        assert asked["next_action"] == "NAME_THE_WORKSPACE_ON_EACH_COMMAND", asked
+        assert asked["next_action"] is None and asked["data"]["session_binding"], asked
         chosen = NativeResearchBinding.read(root, session=session)
         assert chosen is not None and chosen.usage == "OFF"
     else:
@@ -1122,7 +1109,7 @@ def test_a_session_that_opens_a_goal_here_is_bound_without_a_separate_step(
     if not declared:
         assert "workbench" not in asked
     offered = opened["workbench"]
-    assert offered["next_action"] == "OPEN_THE_WORKBENCH" and "workbench" not in again
+    assert "next_action" not in offered and "workbench" not in again
     assert offered["launch_url"].startswith(live.url.rstrip("/") + "/launch?key=")
     assert [_launch_status(offered["launch_url"]) for _ in "ab"] == [303, 403]
     done = dict(again["next_requests"]["submit"])
@@ -1146,7 +1133,7 @@ def test_a_session_that_opens_a_goal_here_is_bound_without_a_separate_step(
     assert "workbench" not in seen
     followed = client.request({"operation": "GOAL_TAKE", "goal_id": opened["goal_id"]})
     assert followed["status"] == "GOAL_TAKEN", followed
-    assert followed["workbench"]["next_action"] == "OPEN_THE_WORKBENCH"
+    assert followed["workbench"]["words"]
     _session(monkeypatch, host, "fixture-other")
     monkeypatch.chdir(project)
     path = tmp_path / "goal.json"
@@ -1261,10 +1248,10 @@ def test_two_first_requests_are_recorded_under_the_goal_they_share(live, monkeyp
     original = application.operate
     both = threading.Barrier(2)
 
-    def opening(self, request, caller, provenance=None):
+    def opening(self, request, caller, provenance=None, **opener):
         if request.operation == "GOAL_OPEN":
             both.wait(timeout=10)
-        return original(self, request, caller, provenance)
+        return original(self, request, caller, provenance, **opener)
 
     monkeypatch.setattr(application, "operate", opening)
     request = {"operation": "PLAN", "spec": {}}

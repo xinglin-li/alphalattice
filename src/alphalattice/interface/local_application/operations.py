@@ -30,6 +30,7 @@ from alphalattice.interface.local_application.goals import (
     GoalEnding,
     GoalReferenceRequest,
 )
+from alphalattice.interface.local_application.message_catalog import filled
 from alphalattice.interface.local_application.portfolio_request_fields.contracts import (
     EMBEDDED_OPERATION,
     HistoryType,
@@ -76,7 +77,7 @@ class Command:
     listed: str | None = None
     """When to use it, for one that every app's list of tools has; None is reached by `read` or
     `run`."""
-    record_select: bool = False
+    record_select: str | None = None
     """Whether this command's positional SELECT belongs in local call history."""
 
     @property
@@ -129,8 +130,8 @@ GRAMMAR: Final[dict[str, Command]] = {
     "AGENT_BUNDLE_PREPARE": Command(
         "bundle",
         "prepare",
-        "Writes or continues a specialist's complete bundle in its own directory; "
-        "names its answer file.",
+        "Prepares a specialist's bundle and names its answer file, using the Task and role to "
+        "choose a directory when none is given.",
     ),
     "CANCEL": Command(
         "task",
@@ -165,7 +166,8 @@ GRAMMAR: Final[dict[str, Command]] = {
     "CRO_REVIEW": Command(
         "review",
         "request",
-        "Requests a CRO review of a book; the product runs no model, so use `bundle prepare`.",
+        "Requests a CRO review of a book with admitted model authority.",
+        internal_consumers=("workbench:live-review",),
     ),
     "CRO_REVIEW_DOSSIER": Command(
         "review",
@@ -416,13 +418,16 @@ GRAMMAR: Final[dict[str, Command]] = {
     "EVIDENCE_REFRESH": Command(
         "evidence",
         "refresh",
-        "Requests an evidence refresh; the product runs no model, so use `bundle prepare`.",
+        "Requests an evidence refresh with admitted model authority.",
+        internal_consumers=("workbench:live-review",),
     ),
     "EVIDENCE_SEARCH": Command(
         "evidence",
         "search",
-        "Asks the SEC's own full-text search which filings of a list of companies hold a phrase, "
-        "and reads when each was accepted; opens the text of none.",
+        "Quotes what one named company's own SEC filings say in the words given, each sentence or "
+        "table row with its filing and link, in one call; or, by a question in a file, asks which "
+        "filings of a list of companies hold a phrase, and opens none.",
+        "companies",
     ),
     "EVIDENCE_QUOTE": Command(
         "evidence",
@@ -796,6 +801,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         "schema",
         "Prints the goal declaration, reference, note and submission schemas, with a starter "
         "declaration.",
+        internal_consumers=("host:/api/goals/schema",),
         effect="reads",
     ),
     "GOAL_SHOW": Command(
@@ -868,7 +874,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         "network",
         "set",
         "Turns this workspace's network access on, or off by the person's own words alone:"
-        ' `network set --enabled false --person-said "<their words>"`.',
+        ' `network set --enabled false --person-said "@said.txt"`.',
     ),
     "EVIDENCE_CONSENT": Command(
         "evidence-consent",
@@ -886,6 +892,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         "list",
         "Lists every operation with its required and allowed fields, and the request schema.",
         collection=True,
+        internal_consumers=("client:session", "client:host-readiness"),
         effect="reads",
     ),
     "PENDING_DECISIONS": Command(
@@ -996,10 +1003,10 @@ GRAMMAR: Final[dict[str, Command]] = {
     "EXPERIENCE_RECALL": Command(
         "experience",
         "recall",
-        "Recalls the experiences best by relevance to a query, recency and importance in a "
-        "workspace, as known at a time, each with its text, its trials' classes and any cited "
-        "fact that no longer stands; until the retrieval models are installed, from its full-text "
-        "half alone, naming the missing vector half and its install.",
+        "Recalls the experiences most like a query in a workspace, as known at a time, each with "
+        "how alike it is, its text, its trials' classes and any cited fact that no longer stands, "
+        "and says when none is like it; until the retrieval models are installed, from its "
+        "full-text half alone, naming the missing vector half and its install.",
         effect="reads",
     ),
     "EXPERIENCE_RESEARCH": Command(
@@ -1028,10 +1035,9 @@ GRAMMAR: Final[dict[str, Command]] = {
     "DATA_ASK": Command(
         "data",
         "ask",
-        "Answers one read-only SELECT over the views `data show` lists, at most 1,000 rows; a "
-        "statement it refuses is told what to change.",
-        "experience_statement",
-        record_select=True,
+        "Answers one SELECT over the views listed by `data show` with up to 1,000 rows "
+        "and saves a larger table as a workspace file when it fits the `data take` limits.",
+        record_select="sql",
         effect="reads",
         listed="Use for any other figure, by one SELECT: price history, market data, "
         "revenue, earnings and filings. `data show` lists the views.",
@@ -1051,8 +1057,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         "Writes a whole table of prices, companies, lists or filings to one CSV file, or Parquet "
         "with `--as parquet`: one SELECT's, or that of `--names` or `--list` with the fields and "
         "days given.",
-        "experience_statement",
-        record_select=True,
+        record_select="sql",
     ),
     "EXPERIENCE_RECORD": Command(
         "experience",
@@ -1070,7 +1075,8 @@ GRAMMAR: Final[dict[str, Command]] = {
         "experience",
         "weigh",
         "Records what a later work or lesson found of an earlier lesson: that it says the same or "
-        "stands apart after all, or that what it says holds or fails there, and why.",
+        "stands apart after all, or that what it says holds or fails there, and why, which counts "
+        "once that work has ended and only from a session of that work.",
     ),
     "DIRECTION_KEEP": Command(
         "direction",
@@ -1132,8 +1138,9 @@ GRAMMAR: Final[dict[str, Command]] = {
     "STRATEGY_DEPLOY": Command(
         "strategy",
         "deploy",
-        "Asks the person one question about putting a strategy to work: what starts, what stops, "
-        "from which session and what the daily schedule does; their yes starts it.",
+        "Asks the person one question about putting a strategy to work: what starts, what it takes "
+        "the place of or, for a judged file, whether it runs beside what runs, from which session "
+        "and what the daily schedule does; their yes starts it.",
         "strategy_name",
     ),
     "STRATEGY_DAYS": Command(
@@ -1145,9 +1152,8 @@ GRAMMAR: Final[dict[str, Command]] = {
     "STRATEGY_JUDGE": Command(
         "strategy",
         "judge",
-        "Judges a checked strategy or model file, or up to thirty versions of a strategy as one "
-        "set; a bare repeat reads the latest scorecard, or goes on after a stop or with a month "
-        "of new days.",
+        "Judges a checked file, or up to thirty versions as one set; a bare repeat reads the "
+        "latest scorecard, or goes on after a stop or with a month of new days.",
         "strategy_file",
     ),
     "STRATEGY_REPRODUCE": Command(
@@ -1160,8 +1166,10 @@ GRAMMAR: Final[dict[str, Command]] = {
     "STRATEGY_WATCH": Command(
         "strategy",
         "watch",
-        "Compares settled results with each running strategy's historical range to show when "
-        "a sustained shortfall began, with daily results for a named strategy.",
+        "Compares settled results with each running strategy's history, gives the first "
+        "threshold crossing and estimated start separately, and lists a named strategy's "
+        "daily results.",
+        "strategy_package_id",
         effect="reads",
     ),
     "STRATEGY_LIMITS": Command(
@@ -1180,7 +1188,7 @@ GRAMMAR: Final[dict[str, Command]] = {
     "STRATEGY_DEACTIVATE": Command(
         "strategy",
         "deactivate",
-        "Stops the strategy that runs, or the one named; its history stays readable; a person's.",
+        "Stops the named or only running strategy and records the person's optional reason.",
         "strategy_package_id",
     ),
     "RESEARCH_STRATEGY_INSTALL": Command(
@@ -1203,7 +1211,7 @@ GRAMMAR: Final[dict[str, Command]] = {
     "RESEARCH_STRATEGY_READBACK": Command(
         "strategy",
         "show",
-        "Shows a strategy preparation Task, what it prepared and what is still missing.",
+        "Shows a preparation Task or a named strategy's current state and recorded stop reason.",
         effect="reads",
     ),
     "RESEARCH_UPDATE_AUTOMATION_CONFIGURE": Command(
@@ -1266,11 +1274,13 @@ GRAMMAR: Final[dict[str, Command]] = {
         "storage",
         "rebuild",
         "Deprecated: refuses; the retrieval store keeps no evidence index.",
+        internal_consumers=("workbench:live-review",),
     ),
     "STORAGE_PIN": Command(
         "storage",
         "pin",
         "Refuses: a research input takes no pin and the retrieval store keeps no evidence index.",
+        internal_consumers=("host:/api/workspace/storage/pin",),
     ),
     "STORAGE_PLAN": Command(
         "storage",
@@ -1365,7 +1375,7 @@ GRAMMAR: Final[dict[str, Command]] = {
     "HOST_STOP": Command(
         "host",
         "stop",
-        "Stops this workspace's Host at safe points and retains Tasks for resumption.",
+        filled("host.stop.operation", {}, locale="en"),
     ),
     "UPGRADE_ACKNOWLEDGE": Command(
         "upgrade",
@@ -1465,6 +1475,7 @@ FLAGS: Final[dict[str, str]] = {
     "strategy_trial": "trial",
     "strategy_change": "change",
     "strategy_considered": "considered",
+    "strategy_claim": "claim",
     "search_overrun_reason": "search-overrun-reason",
     "agent_role": "role",
     "agent_session": "session-id",
@@ -1529,7 +1540,9 @@ FLAGS: Final[dict[str, str]] = {
     "goal_hash": "revision",
     "goal_reference_id": "reference",
     "filing_quotes": "quotes",
+    "filing_phrases": "phrase",
     "filing_search_id": "search",
+    "filing_years": "year",
     "goal_id": "goal",
     "handoff_hash": "handoff",
     "history_cursor": "cursor",
@@ -1579,6 +1592,7 @@ FLAGS: Final[dict[str, str]] = {
     "decision_answer": "answer",
     "strategy_replaced": "in-place-of",
     "strategy_beside": "beside",
+    "strategy_off_schedule": "off-schedule",
     "limit_removed": "remove",
     "limit_opens": "open-again",
     "table_names": "names",
@@ -1939,7 +1953,7 @@ HELP_GROUPS: Final[tuple[tuple[str, tuple[tuple[str, str], ...]], ...]] = (
             ("cpu-budget", "The CPU budget and how many Tasks run at once."),
             ("incident", "The supervisor's incidents and their remedies."),
             ("upgrade", "What an installed upgrade changed."),
-            ("host", "This workspace's Host: stop at safe points and retain Tasks for resumption."),
+            ("host", filled("host.stop.group", {}, locale="en")),
         ),
     ),
     (
@@ -1950,9 +1964,7 @@ HELP_GROUPS: Final[tuple[tuple[str, tuple[tuple[str, str], ...]], ...]] = (
             ("answer", "A saved full answer read locally, without a Host or fresh verification."),
             ("problem", "A redacted local problem report, reviewed before sending."),
             ("serve", "Start the Local Web Host on this workspace."),
-            ("request", "Send one whole request, or a saved answer's next request."),
             ("schema", "A command's request schema, its answer's and a template."),
-            ("operation", "Every operation with its fields."),
             ("event", "An event this client declares about its own work."),
         ),
     ),
@@ -2016,9 +2028,11 @@ sends several requests (`first-use prepare`, `review continue`, `committee wait`
 
 
 ALTERNATIVES: Final[dict[str, tuple[tuple[str, ...], ...]]] = {
+    "RESEARCH_STRATEGY_READBACK": (("task_id",), ("strategy_package_id",)),
     # The plan reads one declaration, its YAML text or its object, and refuses both or none
     # (`research_experiment.one_document_required`).
     "REFLECTION_READ": (("goal_id",), ("road_id",), ("task_id",)),
+    "EVIDENCE_SEARCH": (("companies", "filing_phrases"), ("filing_question",)),
     "EXPERIMENT_PLAN": (("experiment_yaml",), ("experiment_document",)),
     "EXPERIMENT_DECLARATION_CONVERT": (("experiment_yaml",), ("experiment_document",)),
     # A delivery reports a study's book or a date's published positions.
@@ -2038,17 +2052,14 @@ as its `oneOf` (the review's F4). The gate holds each group to the request's own
 def _conditional_arguments() -> dict[str, dict[str, list[str]]]:
     """Project the field groups shared with the request owners' conditional checks."""
     take = {
-        "statement": "experience_statement",
+        "statement": "sql",
         "names": "table_names",
         "listed": "table_list",
         "fields": "table_fields",
         "first_day": "first_day",
         "last_day": "last_day",
     }
-    names = {
-        field: f"<{flag_name(dest)}>" if field == "statement" else f"--{flag_name(dest)}"
-        for field, dest in take.items()
-    }
+    names = {field: f"--{flag_name(dest)}" for field, dest in take.items()}
     return {
         "strategy judge": {"entry": [f"--{flag_name(one)}" for one in STRATEGY_JUDGE_ENTRY_FIELDS]},
         "data take": {
@@ -2125,7 +2136,7 @@ def table() -> dict[str, Any]:
             )
         },
         "recorded_selects": {
-            op: command.positional
+            op: command.record_select
             for op, command in sorted(GRAMMAR.items())
             if command.record_select
         },

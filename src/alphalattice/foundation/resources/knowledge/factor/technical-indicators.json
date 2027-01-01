@@ -33,8 +33,8 @@
   "zh": "名称不同的指标重复表达同一件事，即近期涨跌，却被当作多重印证。"
  },
  "instead": {
-  "en": "Check first how far an indicator repeats momentum or short-term reversal, and count each one tried.",
-  "zh": "先检查指标与动量或短期反转的重合程度，每试一个都计入检验次数。",
+  "en": "See how far an indicator repeats momentum or short-term reversal, and count each one tried.",
+  "zh": "检查指标与动量或短期反转的重合程度，每试一个都计入检验次数。",
   "see": [
    "trap/best-of-many"
   ]
@@ -54,6 +54,7 @@
   ]
  },
  "use": [
+  "analyze table",
   "study run"
  ],
  "checked": "2026-12-25"

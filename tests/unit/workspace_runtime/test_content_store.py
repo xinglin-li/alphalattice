@@ -1,5 +1,6 @@
 import json
 import os
+from collections import Counter
 from concurrent.futures import Future
 from pathlib import Path
 from stat import S_IFLNK
@@ -138,8 +139,17 @@ def test_a_proof_that_passed_is_made_once_until_its_source_changes(tmp_path, kep
         built.clear()
         prove()
         assert built == ["proof"]
-        for mark in range(content_store._PROOF_MARKS):
-            read(f"mark {mark}", nbytes=0)
+
+    with content_store.full_content_proof():
+        prove()
+        proof = content_store._FULL_PROOF.get()
+        assert proof is not None
+        values = content_store._proved_values(proof).values
+        # Fill a fresh proof to its real bound before asking for the one mark that evicts.
+        values.update(
+            (("fixture", mark), (None, 0)) for mark in range(content_store._PROOF_MARKS - 1)
+        )
+        read("overflow", nbytes=0)
         built.clear()
         prove()
         assert built == ["proof"]
@@ -294,19 +304,11 @@ def _published_body(facts, target: Path) -> Path:
 
 
 def _panel_manifest(facts, target: Path) -> Path:
-    from alphalattice.foundation.data_layer.panel_storage import publish_panel_manifest_file
+    from alphalattice.foundation.data_layer.named_files import FolderFiles
 
     manifest = target.with_suffix(".json")
-    publish_panel_manifest_file(manifest, b'{"chunks":[]}', workspace=target.parent.parent)
+    FolderFiles(manifest.parent).write_sealed(manifest.name, b'{"chunks":[]}')
     return manifest
-
-
-def _lifecycle(facts, target: Path) -> Path:
-    from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
-
-    resolver = ArtifactResolver(target.parent)
-    resolver.publish_feature_panel_lifecycle_projection(snapshots=())
-    return resolver._feature_panel_lifecycle_path()
 
 
 def _named(body: bytes) -> str:
@@ -319,7 +321,6 @@ _SEALED_WRITERS = {
     "a Parquet writer given the sink": (_sealed_parquet, 1),
     "a durable body": (_published_body, 1),
     "a panel manifest": (_panel_manifest, 1),
-    "a lifecycle projection": (_lifecycle, 1),
 }
 
 
@@ -739,3 +740,29 @@ def test_a_request_only_value_inside_a_source_build_is_built_once_with_its_check
     with content_store.verified_array_read_scope():
         content_store.verified_source_value(("s",), (tmp_path / "sealed.bin",), source, nbytes=0)
     assert built == ["a"] and len(read) == 3 and all(value is read[0] for value in read)
+
+
+@pytest.mark.proves("workspace_runtime.a_request_cache_stays_within_its_bytes")
+def test_byte_bounds_rebuild_rejected_and_evicted_values():
+    """A rejected size is never cached and an evicted value builds once on its next use."""
+    builds: Counter[str] = Counter()
+    limit = 512 * 1024 * 1024
+
+    def read(name, size):
+        def build():
+            builds[name] += 1
+            return (name,)
+
+        return content_store.verified_request_value(("byte-bound", name), build, nbytes=size)
+
+    with content_store.verified_array_read_scope():
+        for _ in range(2):
+            assert read("rejected", limit + 1) == ("rejected",)
+        assert read("evicted", limit) == read("evicted", limit) == ("evicted",)
+        assert read("replacement", limit) == ("replacement",)
+    with content_store.verified_array_read_scope():
+        assert read("evicted", limit) == read("evicted", limit) == ("evicted",)
+    assert builds == {"rejected": 2, "evicted": 2, "replacement": 1}, (
+        f"COUNT STOP op=bounded_builder observed={dict(builds)} budget=2/2/1 "
+        "fixture=512MiB-metadata wayon=reduce-work"
+    )

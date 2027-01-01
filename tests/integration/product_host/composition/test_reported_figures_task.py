@@ -51,12 +51,12 @@ class _Reports:
             if cik
         ]
         dispatcher = SimpleNamespace(
-            clock=self.now, submit=live.dispatcher.submit, admit_idle=live.dispatcher.admit_idle
+            clock=self.now, begin=live.dispatcher.begin, admit_idle=live.dispatcher.admit_idle
         )
         self.host: Any = SimpleNamespace(
             workspace_session=live.session,
             dispatcher=dispatcher,
-            review=SimpleNamespace(registry=SimpleNamespace(entries=entries)),
+            review=SimpleNamespace(registry=SimpleNamespace(entries=entries, registry_hash="r1")),
         )
         stamp = live.session.task_control_registry.turn_stamp
         patch.setattr(

@@ -67,13 +67,12 @@ def future_sample(
 
 def published_panel_chunks(root: Path, panel_hashes: list[str]) -> set[str]:
     """Chunk paths for the given published generations, as the storage plan names them."""
+    from alphalattice.foundation.data_layer.panel_storage import PanelArtifactResolver
     from alphalattice.kernel.identity import blake3_filename
 
-    manifests = root / "artifacts/feature-panel/manifests"
+    resolver = PanelArtifactResolver(root / "artifacts")
     return {
         f"artifacts/feature-panel/chunks/{blake3_filename(chunk['chunk_hash'])}.parquet"
         for panel_hash in panel_hashes
-        for chunk in json.loads(
-            (manifests / f"{blake3_filename(panel_hash)}.json").read_text(encoding="utf-8")
-        )["chunks"]
+        for chunk in json.loads(resolver.panel_manifest_bytes(panel_hash))["chunks"]
     }

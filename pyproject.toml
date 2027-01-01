@@ -12,7 +12,7 @@
 # product needs all of them; a narrower environment is a deliberate choice.
 [project]
 name = "alphalattice"
-version = "0.3.3.1"
+version = "0.3.4"
 description = "A local quantitative research workstation for Claude Code and Codex."
 authors = [{ name = "Xinglin Li", email = "hello@alphalattice.dev" }]
 readme = "README.md"
@@ -48,7 +48,6 @@ dependencies = [
     # Imported directly; Pydantic supplies the compatible core and metadata versions.
     "pydantic-core",
     "annotated-types>=0.6.0",
-    "python-dotenv>=1.1,<2",
     "pyyaml>=6.0,<7",
     # `protocols.actor_execution.projections` imports it at module load and is
     # reached by deterministic Factor and Evidence contracts.
@@ -104,7 +103,7 @@ SECTOR_RELATIVE_STRENGTH_126 = "alphalattice.investment.sector_research.models.r
 DISTRIBUTED_LAG_ELASTIC_NET = "alphalattice.investment.sector_research.models.distributed_lag_elastic_net:DistributedLagElasticNetAdapter"
 
 [build-system]
-requires = ["setuptools==84.2.1", "psutil==7.2.2", "blake3==1.0.11"]
+requires = ["setuptools==84.2.1", "psutil==7.2.2", "blake3==1.0.12"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
@@ -138,6 +137,8 @@ data = [
     "numpy>=2.5,<3",
     "tantivy==0.27.0",  # The log-backed lexical view.
     "pandas>=3.0,<4",
+    # Held at 26.0.1: Arrow 27 changes Parquet page bytes covered by existing seals.
+    # Move when write options reproduce the sealed bytes, or with a versioned storage format.
     "pyarrow>=26,<27",
     "pytz>=2026.2,<2027",  # DuckDB uses pytz when fetching TIMESTAMPTZ as Python values.
     "tzdata>=2026.3,<2027",
@@ -179,7 +180,10 @@ semantic = [
     # Held at 1.27.0: 1.32.0 keeps the passage vectors bit-equal but moves the reranker's scores
     # (47 of 60 development pairs, by up to 0.27) and with them the rerank order.
     "onnxruntime==1.27.0",
-    "sentencepiece==0.2.3",
+    # config/requirements-retrieval.lock is the set the retrieval models were proved with, and
+    # moves as one with them: mmh3 5.3.0 there is what ships, a newer one here is a tool's.
+    # Held at 0.23.3: the 1.x tokenizer setup API changed. Move after the rewrite
+    # reproduces every retained retrieval vector and score bit for bit.
     "tokenizers==0.23.3",
 ]
 
@@ -190,15 +194,13 @@ dev = [
     "griffelib==2.4.1",
     "hypothesis>=6.140,<7",
     "import-linter>=2.15,<3",
-    # The release gates' shared environment (devtools.evaluation) runs on Inspect AI's structure.
-    "inspect-ai==0.3.293",
     "agent-client-protocol>=1.1,<2",
     # Preserve the product environment while the docs tools use mdformat's <4 range.
     "markdown-it-py==4.3.0",
     "mypy>=2.4,<3",
     "packaging",  # devtools.architecture reads installed package versions directly
     "pandas-stubs>=3.0,<4",
-    "pip-licenses>=5,<6",
+    "pip-licenses>=6,<7",
     "portalocker[win32]>=4.4,<5",  # golden_workspaces takes a Win32Locker, which needs the win32 extra
     "pre-commit>=4.3,<5",
     "pre-commit-hooks>=5,<7",
@@ -233,7 +235,6 @@ supply-chain = [
     "pip-audit==2.10.1",
 ]
 docs = [
-    "latex2mathml==3.81.1",
     "mkdocs==1.6.1",
     "pymdown-extensions==12.1",
 ]
@@ -246,11 +247,8 @@ mutation = [
 DEP001 = ["tokenizers", "fastembed", "torch"]
 # Each exception has a use in tool.alphalattice.dependency-uses or the installed script library list.
 DEP002 = [
-    "python-dotenv",
-    "sentencepiece",
     "duckdb-extension-ducklake",
     "duckdb-extension-sqlite-scanner",
-    "exchange-calendars",
     "tzdata",
     "pytz",
     "clarabel",
@@ -260,14 +258,11 @@ DEP002 = [
 ]
 # These imports are in src/devtools, which is not included in the product wheel;
 # they are correctly declared in the development dependency group.
-DEP004 = ["inspect_ai", "pytest", "xdist", "pytest_socket", "_pytest", "packaging", "griffe"]
+DEP004 = ["pytest", "xdist", "pytest_socket", "_pytest", "packaging", "griffe"]
 
 [tool.alphalattice.dependency-uses]
-python-dotenv = { use = "Has no product runtime reader. Kept for the published 0.3.3.1 requirements pin until removal at the 0.3.3.1 cut." }
-sentencepiece = { use = "The installed encoder reads tokenizer.json through tokenizers. Kept for the published 0.3.3.1 requirements pin until removal at the 0.3.3.1 cut." }
 duckdb-extension-ducklake = { use = "Offline DuckLake binary loaded by ducklake_extensions in capabilities/domain_contracts/environment.py." }
 duckdb-extension-sqlite-scanner = { use = "Offline SQLite scanner binary loaded by ducklake_extensions in capabilities/domain_contracts/environment.py." }
-exchange-calendars = { use = "Market sessions loaded by name by the calendar owner.", loader = "src/alphalattice/capabilities/data/calendar.py", module = "exchange_calendars" }
 tzdata = { use = "Pinned zoneinfo data for strategy evaluation, selected by control/task_control/strategy_guard.py." }
 pytz = { use = "DuckDB loads it to decode TIMESTAMPTZ result values into Python datetimes." }
 clarabel = { use = "CVXPY's Clarabel solver, declared in foundation/resources/package-args/cvxpy-clarabel-v1.2.0.json." }

@@ -142,7 +142,9 @@ def test_a_model_is_scaffolded_checked_and_passes_once_it_fits_and_predicts(
             f"src/alphalattice/capabilities/alpha_modeling/extensions/{MODEL}.model.yaml",
             f"tests/alpha_research/extensions/test_{MODEL}.py",
         ],
-        "next_action": "WRITE_FIT_AND_PREDICT_THEN_MODEL_CHECK",
+        "unwritten": ["fit", "predict"],
+        "detail": "The adapter's `fit` and `predict` are not written yet, and "
+        f"`model check {MODEL}` fails until both are.",
     }
     _load(root, monkeypatch)
     unwritten = check_model(MODEL, root=root)
@@ -417,10 +419,12 @@ def test_a_sandbox_tries_an_agents_model_on_a_workspace_at_rest(
 
 
 def test_a_model_begins_from_the_declaration_its_contract_writes(
-    tmp_path: Path, capsys: Any
+    tmp_path: Path, capsys: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A model begins from the declaration its contract writes."""
+    """A model begins from the declaration its contract writes, and its files' answer offers the
+    check of that model."""
 
+    from alphalattice.capabilities.alpha_modeling import model_scaffold
     from alphalattice.capabilities.alpha_modeling.declaration import read_declaration
     from alphalattice.interface.local_application import cli
     from alphalattice.interface.local_application.cli_contract import client_refusal
@@ -439,6 +443,13 @@ def test_a_model_begins_from_the_declaration_its_contract_writes(
     assert read_declaration(written).model_id == "my_model"
     scaffolded = scaffold_model(written, root=_checkout(tmp_path))
     assert scaffolded["status"] == "SCAFFOLDED", scaffolded
+    with monkeypatch.context() as patch:  # the command writes in this checkout
+        patch.setattr(model_scaffold, "scaffold_model", lambda _: scaffolded)
+        line = [*workspace, "model", "scaffold", "--file", str(written)]
+        assert cli.main(line, serve=lambda _: 99) == 0
+    told = json.loads(capsys.readouterr().out)
+    assert told["data"] == scaffolded and list(told["next_commands"]) == ["check"]
+    assert told["next_commands"]["check"].endswith("model check my_model")
     assert (
         cli.main(
             [*workspace, "model", "scaffold", "--save-declaration", str(written)],

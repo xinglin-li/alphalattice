@@ -14,7 +14,7 @@ from __future__ import annotations
 import functools
 import json
 import operator
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any, Final, Literal, Self, get_args, get_origin
 
@@ -137,7 +137,11 @@ class VersionsJudged(_Answer):
     them, and how far it is."""
     notes: list[str]
     """What to read the table with: which versions were refused, had begun before the set or were
-    judged by other prices."""
+    judged by other prices, and what the number its agent said its scripts compared came to."""
+    scripts: list[dict[str, int]] | None = None
+    """How many versions its agent `said` its scripts compared, each time it did before the set was
+    entered, and how many of them were `counted` then: none where the number was taken for one said
+    before, or where no version could be tested."""
     lines: dict[str, str]
     """What each line that varies is called."""
     rows: list[dict[str, Any]]
@@ -147,7 +151,9 @@ class VersionsJudged(_Answer):
     `cut_short` in a set that was ended, or `unread`); of a judged one its `word`, its `lead` a
     year over holding the list with its error and the lead it needed, its deepest fall, its costs
     a year, its average cash, and when its prices were known. `files_counted` is the bar it is held
-    to, and `judged_before` marks one that had begun before the set and was not run again."""
+    to, `files_counted_first` the one it was given where the set was ended with versions that never
+    began, which are out of it since, and `judged_before` marks one that had begun before the set
+    and was not run again."""
 
 
 class TaskStatusAnswer(_Answer):
@@ -193,6 +199,10 @@ class TaskStatusAnswer(_Answer):
     `exception_type`, its message (`detail`, at most 400 characters), the `step`, the `unit` in
     hand and its `first_session` and `last_session`; a `MemoryError` there is the machine, not
     the work."""
+    issuer_coverage: dict[str, Any] | None = None
+    """An Evidence install stopped by what its issuers hold: those that `hold_a_document`, that
+    `filed_nothing` in the window, whose reports are `unread` here, each in words with the form,
+    the day and the address, and whose acquisition `failed`, of which nothing is known."""
     next_requests: dict[str, Any] | None = None
     """Where a BLOCKED Task, or one waiting on its recovery, goes on: `recovery`, its recovery
     view (`recovery show <task>`), and its owner's own requests where the Host has them. A
@@ -202,6 +212,8 @@ class TaskStatusAnswer(_Answer):
     """A succeeded strategy activation's verified result: the reviewed book and bound models,
     calibration seed and decision checkpoint, the first dated update's plan and run or hold,
     and the update, deactivation and review offers the activation supplied."""
+    left_out: list[dict[str, Any]] | None = None
+    """That an ended data update may have left companies out, as its readback says it."""
     scorecard: dict[str, Any] | None = None
     """A strategy file's scorecard once its judging has ended, as `strategy judge` answers with
     it."""
@@ -374,6 +386,11 @@ class ExperimentReadbackAnswer(_Answer):
     """The study's normalized declaration."""
     next_requests: dict[str, Any] | None = None
     """The requests this study offers next, each ready to send."""
+    in_words: list[str] | None = None
+    """Of a study whose score ranked names, whether it says anything of what they did next, a
+    sentence a candidate, by the bar its research has today. Absent where no history holds the
+    study, or where it did not record a ranking with its count of sessions and how many of them
+    its error kept together."""
     standing: dict[str, Any] | None = None
     """What the study can claim, one standing from its owners' marks: `comparison`,
     `execution`, `contract`, `evidence` and `activation`, the owner's code behind each held
@@ -572,6 +589,8 @@ class HistoryEntry(_Answer):
     """Whether this positions publication is its Task's final output; unused for other entries."""
     positions_session: str | None = None
     """The issued positions' entry session, as their publication states it."""
+    strategy_name: str | None = None
+    """The name of the strategy file it is of, as the file calls itself; None for any other."""
     book_summary: EvidenceBookSummary | None = None
     """Cheap Evidence-owner discovery for an entry naming a Book, without current standing."""
     next_requests: dict[str, dict[str, Any]] = {}
@@ -758,7 +777,9 @@ class ExperienceResearchAnswer(_Answer):
     and its deepest fall, or what stopped it. `t` is its lead in errors, `mark` what that had to
     pass when it was judged and `mark_today` what it would now. A span too short to tell has none
     of the three, and one of less than a year has its own lead, `over_the_span`, and no yearly. A
-    lead whose error is zero, as a file that holds its list has, has no `t`. A model's file says so
+    lead whose error is zero, as a file that holds its list has, has no `t`. `set_against` says
+    over how many `files` its word stands, `of` all the versions tried before it; one judged before
+    files were compared has none. A model's file says so
     in `kind`: like a study it has a `measure`, how its scores ranked the returns that followed, and
     beside it `lately`, the same of its last six months."""
 
@@ -790,8 +811,8 @@ class RecordRow(_Answer):
     """The first lesson of its current review; null where none was written."""
     state: str
     """`running` (a Task of it runs, or it moved in the last 15 minutes), `open` (nobody closed it
-    and nothing works on it), `reading` (its own record is still to be read after an upgrade),
-    `finished`, `stopped`, `dropped` or `unreadable`."""
+    and nothing works on it), `finished`, `stopped` or `dropped`; and `unreadable` for one opened by
+    its id whose own record is damaged or missing."""
     reason: str | None
     """Why it stopped, was dropped or cannot be read, in words."""
     reason_code: str | None
@@ -811,6 +832,22 @@ class RecordRow(_Answer):
     """When it ended; null while it is open."""
 
 
+class RecordStoppedSummary(_Answer):
+    """An inventory for the stopped and quiet-open record list."""
+
+    model_config = ConfigDict(extra="forbid")
+    queued_tasks: int | None
+    """Active queued Tasks in the workspace. Null when the task list is incomplete."""
+    pending_decisions: int | None
+    """Pending workspace decisions. Null when their list is incomplete."""
+    tries_without_verdict: int
+    """Distinct tries without a verdict in the matching records, before pagination."""
+    reasons_unrecorded: int
+    """Matching records for which nobody recorded a reason."""
+    read_with: dict[str, str]
+    """Commands that list the queued Tasks, decisions and individual records."""
+
+
 class RecordListAnswer(_Answer):
     """A page of everything done in the workspace, the last moved first."""
 
@@ -825,6 +862,8 @@ class RecordListAnswer(_Answer):
     """Where the next page goes on, as `--cursor`; null on the last."""
     entries: list[RecordRow]
     """The page's entries."""
+    stopped_summary: RecordStoppedSummary | None = None
+    """Workspace counts and ways to read them, supplied with `--state stopped`."""
 
 
 class RecordWord(_Answer):
@@ -944,6 +983,8 @@ class ExperienceSqlAnswer(_Answer):
     """One read-only SELECT's answer: its columns and rows, times in ISO form."""
 
     model_config = ConfigDict(extra="forbid")
+    summary: str | None = None
+    """When capped, the total and displayed row counts and the whole file or its limit."""
     columns: list[str]
     """The statement's column names, in order."""
     types: list[str] | None = None
@@ -952,6 +993,14 @@ class ExperienceSqlAnswer(_Answer):
     """Its first rows, at most 1,000, each cell in JSON's types."""
     truncated: bool
     """Whether the statement had more rows than were given."""
+    total_rows: int | None = None
+    """The whole row count, when the preview was capped."""
+    shown_rows: int | None = None
+    """How many rows the preview shows, when capped."""
+    whole_table: dict[str, Any] | None = None
+    """When exported, the workspace file's path, column names and row count."""
+    file_issue: dict[str, Any] | None = None
+    """Why no file was written, with the row limit when exceeded."""
     notes: list[str]
     """What the answer must be read with, such as from when a list is known."""
     network_use: dict[str, Any] | None = None
@@ -973,7 +1022,9 @@ class AskedPricesAnswer(_Answer):
     companies: list[dict[str, Any]]
     """Each as it was asked, with its symbol and name; the first and last day held, how many days
     between them have a price and how many have none; whether it was fetched now, and whether an
-    index list here holds it. Of one without prices, why and when to ask again. `reports` says
+    index list here holds it. Of one without prices, why and when to ask again. Where a temporary
+    refusal permits the price tool to try its second source, `may_ask_secondary_prices` is true.
+    `reports` says
     what its filings and figures came to, which the views `filing` and `figure` hold, or why none
     came."""
     note: str
@@ -1039,31 +1090,39 @@ class DataSurfaceAnswer(_Answer):
 
 
 class FilingSearchAnswer(_Answer):
-    """The filings of a list of companies that hold a phrase, and the companies left out."""
+    """What one company's filings say in the words asked; or the filings of a list of companies
+    that hold a phrase, and the companies left out."""
 
     model_config = ConfigDict(extra="forbid")
-    status: Literal["FILINGS_FOUND", "FILING_SEARCH_GOES_ON"]
-    """Whether the search is whole, or stopped at its time and goes on when asked again."""
-    search_id: str
-    """The search, for `evidence quote`; the same question asked again answers it."""
+    status: Literal[
+        "FILINGS_FOUND", "FILING_SEARCH_GOES_ON", "SENTENCES_FOUND", "NO_SENTENCE_FOUND"
+    ]
+    """Whether one company's sentences were found; or whether a list's search is whole, or stopped
+    at its time and goes on when asked again."""
+    company: dict[str, Any] | None = None
+    """The one company asked about: its symbol, its name and its number at the SEC."""
+    search_id: str | None = None
+    """A list's search, for `evidence quote`; the same question asked again answers it."""
     phrases: list[dict[str, Any]]
     """Each phrase with the documents the SEC's search counts for it and how many were not read."""
     companies_asked: int | None = None
     """How many companies and tickers of the list were asked about."""
     filings: list[dict[str, Any]] = Field(default_factory=list)
     """The filings found, the newest first: each one's company, form, day filed, moment accepted,
-    phrases and link. An amendment is its own filing."""
+    phrases and link. An amendment is its own filing. Of one company, those opened: each one's
+    form, day filed, period, link and `sentences`, a table's row under the table's heads."""
     filings_not_shown: int = 0
     """How many more were found than are shown."""
     left_out: dict[str, Any] = Field(default_factory=dict)
     """The companies the answer cannot speak for or leaves out: with no SEC number, with no filing
-    in the span, or that had said it before; and of those shown, which had filed nothing before."""
+    in the span, or that had said it before; and of those shown, which had filed nothing before.
+    Of one company, the years asked whose annual report does not hold the words."""
     claim_limit: str | None = None
     """What the answer does not show."""
-    next_action: str
-    """What to do with it."""
     next_requests: dict[str, dict[str, Any]] = Field(default_factory=dict)
     """The request that opens the filings found, or that asks the same question again."""
+    network_use: dict[str, Any] | None = None
+    """Under whose yes one company's filings were read just now."""
     attributed_goal_id: str | None = None
     """The open goal this request counted toward."""
 
@@ -1090,12 +1149,30 @@ class FilingSentencesAnswer(_Answer):
     """The tickers of the companies found of which no filing was opened: nothing is said of them."""
     opened_of: dict[str, int]
     """How many filings this search has opened, and the most it may."""
-    next_action: str
-    """What to do with it."""
     next_requests: dict[str, dict[str, Any]] = Field(default_factory=dict)
     """The request that names the sentences, once filings are open."""
     attributed_goal_id: str | None = None
     """The open goal this request counted toward."""
+
+
+class StrategyStandingAnswer(_Answer):
+    """A named strategy's current activation and the reason of its latest stop, if given."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, use_attribute_docstrings=True)
+    status: Literal["ACTIVE", "CLOSING", "MOVED", "INACTIVE"]
+    """Whether the strategy runs forward, is closing, moved, or is inactive."""
+    strategy_package_id: str
+    """The package named in the request."""
+    stop_reason: str | None = None
+    """The reason given when the inactive strategy was last stopped."""
+    stop_reason_by: Literal["PERSON", "AGENT"] | None = None
+    """Whose words the reason is in: the person's, or their agent's account of it."""
+    stop_record_id: str | None = None
+    """The completed stop's record, when it kept a reason."""
+    stopped_at: str | None = None
+    """The stop record's timestamp."""
+    read_request: dict[str, Any] | None = None
+    """The whole selection that a saved CLI answer can read again."""
 
 
 class StrategyDaysAnswer(_Answer):
@@ -1137,7 +1214,11 @@ class WatchedStrategy(_Answer):
     """`USUAL`, `BELOW_ITS_HISTORY`, `TOO_FEW_DAYS` or `NOT_READABLE`. The alarm alone decides
     between the first two: a healthy strategy stands outside its usual range on some days too."""
     below_since: str | None = None
-    """The day the change began, while the state is `BELOW_ITS_HISTORY`."""
+    """The estimated day the shortfall began, while the state is `BELOW_ITS_HISTORY`."""
+    warning: dict[str, str] | None = None
+    """Words for an active warning. `raised` names the first threshold crossing in the
+    settled results. `estimated_start` names an estimate. `recent_range` appears when the
+    last 21 counted sessions are within their usual range."""
     reason: dict[str, Any] | None = None
     """Why it is `NOT_READABLE`, and what to do."""
     benchmark: str | None = None
@@ -1160,7 +1241,8 @@ class WatchedStrategy(_Answer):
     deepest fall of its history."""
     alarm: dict[str, Any] | None = None
     """The running sum of what it fell short of its history, the bar it speaks above, which one
-    healthy strategy in ten reaches within a year, and the day it spoke, null while silent."""
+    healthy strategy in ten reaches within a year in the calibration, and the first threshold
+    crossing in the settled results of the active spell, null while silent."""
     course: list[dict[str, Any]] | None = None
     """For the one strategy named: each counted day with its excess since it went to work, the
     usual range so far along and its fall."""
@@ -1174,6 +1256,8 @@ class StrategyWatchAnswer(_Answer):
     """`WATCHED`."""
     strategies: list[WatchedStrategy]
     """Each strategy at work; none where nothing runs."""
+    in_words: list[str] | None = None
+    """What the warning means, and the detection and date errors observed in a simulated replay."""
 
 
 class EarlierStrategySource(_Answer):
@@ -1296,10 +1380,11 @@ class StrategySetAnswer(_Answer):
     """The set, by its id."""
     versions: VersionsJudged | None = None
     """Its table; absent until its versions are checked and entered."""
+    warnings: list[AnswerWarning] | None = None
+    """What became of a number of versions scripts compared, said with this request: taken for one
+    said before, or not counted until the set is entered."""
     detail: str | None = None
-    """What the open question the versions are of asks next."""
-    next_action: str | None = None
-    """`JUDGE_THE_NEXT_VERSION_OR_CLOSE` while that question is open."""
+    """Where the open question the versions are of stands."""
     next_commands: dict[str, str] | None = None
     """The commands that end that question: `close` writes its end to fill in, `send` sends it."""
     question_missing: str | None = None
@@ -1336,9 +1421,7 @@ class StrategyJudgeAnswer(_Answer):
     """What the request left unsaid that only its agent knows, by the option that says it. The file
     is judged all the same, and nobody can say it later."""
     detail: str | None = None
-    """How to say it with the next version; of a judged one, what its open question asks next."""
-    next_action: str | None = None
-    """`JUDGE_THE_NEXT_VERSION_OR_CLOSE` while the question of a judged version is open."""
+    """How to say it with the next version; of a judged one, where its open question stands."""
     next_commands: dict[str, str] | None = None
     """The commands that end that question: `close` writes its end to fill in, `send` sends it."""
     question_missing: str | None = None
@@ -1403,6 +1486,9 @@ class StrategyJudgeAnswer(_Answer):
     days_left_out: dict[str, int] | None = None
     """The days a model was not read on: `too_few_names` had a score and a return, or its scores
     had `no_order`."""
+    scores_without_a_return: int | None = None
+    """How many of a model's scores were set against no return, their names having no price at
+    the end: a company that failed among them is not counted. Absent from an older scorecard."""
     chance: dict[str, Any] | None = None
     """The chance it was given before it ran to beat holding its list, or for a model to rank
     above zero, and whether it came true, whatever the word. Its score is the square of how far
@@ -1411,9 +1497,33 @@ class StrategyJudgeAnswer(_Answer):
     """How many more sessions a span too short to tell needs before its lead gets a word."""
     files_tried: dict[str, Any] | None = None
     """How many files this machine had tried when it was judged and has now, and since when."""
+    claim: dict[str, Any] | None = None
+    """What the publisher of a strategy seen elsewhere said of it, as it was entered, and
+    `priced_again`: the `steps` from what the file earned here to how its publisher ran it, each
+    with the ones before it, what its list earned the same way, the steps `left_out` with why, and
+    how much of the publisher's figure is `not_explained`. Where that figure is over days that
+    were not judged here, `not_compared` names them and no part of the gap is laid to them. It is
+    no verdict. It stays as it was first told; the most versions ever told raise the mark."""
+    tries_borne: int | None = None
+    """For such a strategy, the most tries among which its lead would still pass: 0 where it does
+    not as the only one, and 100 for a hundred or more."""
+    direction: dict[str, Any] | None = None
+    """For a strategy: how far a year its lead is `short_by` of passing, the one or two `causes`
+    that hold it there, each with its points a year and the facts it was found by, the `changes`
+    known to answer them, with the tries each takes and how far `behind` its list it would still
+    stand with its trading and idle money won back, and all of it `in_words`. No verdict is moved
+    by it, and whether a change is worth a try is not said."""
+    question_tries: dict[str, Any] | None = None
+    """While the question is open: the `limit` of its tries, the person's own or twelve, how many
+    are `left`, the `nearest` to passing with its lead and its error, and that `in_words`."""
+    beside_its_average: dict[str, Any] | None = None
+    """For a file that gives every share itself, what holding its own average shares all the time
+    earned, how much of the book that kept `invested`, its `lead` over that with the error, and how
+    many `changes` of what it held it made."""
     kept_shut: dict[str, str] | None = None
-    """The last year, which it was not judged on: what of it anyone may read, whether its writer may
-    have known it, and the day it was opened, once the person has put the file to work."""
+    """The dates held back from judgement. The answer names when the judge opened them and their
+    current workspace reading, with the day and record ID of a question or export that could
+    have reached them."""
     opened_outside: str | None = None
     """Said when a day of the span was exported for research."""
     span: dict[str, Any] | None = None
@@ -1426,6 +1536,10 @@ class StrategyJudgeAnswer(_Answer):
     """The file's book: return, roughness, deepest fall, trading, costs and what it held."""
     held_list: dict[str, Any] | None = None
     """The same of holding its list in equal shares."""
+    sp500: dict[str, Any] | None = None
+    """The yearly return, the roughness and the deepest fall of an S&P 500 fund (SPY), dividends
+    included, over the same days. Where it has no price for some of them, `left_out` counts those,
+    and `strategy` and `list` are the same three over the `sessions` that are left."""
     years: list[dict[str, Any]] | None = None
     """Both returns in each calendar year, or a model's ranking in it."""
     learned: dict[str, Any] | None = None
@@ -1436,8 +1550,17 @@ class StrategyJudgeAnswer(_Answer):
     """On how many days the limit on one name cut what it asked for."""
     days_asked_again: int | None = None
     """How many days were asked again in another order and answered the same."""
-    costs: dict[str, int] | None = None
-    """What a trade cost."""
+    costs: dict[str, Any] | None = None
+    """What a trade cost, in `basis_points_a_side`. On another exchange, what that exchange charged
+    its paper book in all (`charges`) and the list held beside it (`list_charges`), the money it
+    began with (`paper_capital`), the cash left by order sizing, the `sizing` used on its last
+    simulated fill when known, and its `currency`."""
+    venue: str | None = None
+    """The exchange of a list that is not a US one."""
+    index: str | None = None
+    """The fund that stands for that exchange's market, by its code."""
+    annual_sessions: float | None = None
+    """How many sessions a year has there, which its yearly figures are counted by."""
     members_without_a_price: dict[str, int] | None = None
     """Each member that could not be bought on some of its days, and on how many."""
     judged_on: dict[str, Any] | None = None
@@ -1480,15 +1603,21 @@ class ExperienceRecallAnswer(_Answer):
 
     model_config = ConfigDict(extra="forbid")
     score_type: str
-    """How hits are scored: MEMORY_SCORE, the sum of the full-text and vector channels' fused
-    relevance, recency and importance, each scaled to 0-1 over the candidates; recall calls no
-    cross-encoder."""
+    """What the hits are ordered by: LIKENESS, how like the query what each review says is, or
+    RELEVANCE, the full-text channel's alone, while the vector channel did not run. Equal ones stand
+    by recency and importance; recall calls no cross-encoder."""
+    detail: str | None = None
+    """Said where no hit is clearly like the query: that nothing was tried here yet, or nothing
+    tried has a review yet, that the search found none, or that it cannot be
+    told, as between two languages. The hits are then only the nearest."""
     vector_half: dict[str, Any] | None
-    """None when both channels ran. Else the vector channel's state, NOT_INSTALLED: the relevance
-    is the full-text channel's alone, and it carries the words naming the missing model, the model
-    store, the pack install command and the consent it runs under."""
+    """None when both channels ran, or where nothing is there to search. Else the vector channel's
+    state, NOT_INSTALLED: the relevance is the full-text channel's alone, and it carries the words
+    naming the missing model, the model store, the pack install command and the consent it runs
+    under."""
     hits: list[dict[str, Any]]
-    """Each hit, best first: its experience_id, version, score, recency (0.995 per hour since it
+    """Each hit, best first: its experience_id, version, score, likeness (a cosine, null without the
+    vector channel) and in words how alike that is (alike), recency (0.995 per hour since it
     was known), importance (its verdict, failure first, and its trials), standing (CURRENT, or
     STALE after every current hit), stale (each fact a lesson cites that no longer stands: the
     fact, its mark, one of fact_unresolved, fact_collected, workspace_missing, workspace_deleted
@@ -1564,6 +1693,11 @@ class ExperienceWeighAnswer(_Answer):
     """The earlier lesson it says the same as and is read under; null where it stands by itself."""
     borne_out: int
     """How many later goals found the same or that it holds."""
+    counted: bool
+    """Whether the finding counts: the work that made it has ended with its result, and a session of
+    that work recorded it. One that does not is kept, and counts once that work has ended."""
+    detail: str | None
+    """Why the finding does not count; null where it does."""
 
 
 class DirectionRow(_Answer):
@@ -1589,6 +1723,8 @@ class DirectionKeepAnswer(DirectionRow):
     """`KEPT`, also where the same words stood before."""
     detail: str
     """What to tell the person."""
+    attributed_goal_id: str | None = None
+    """The open goal this request counted toward."""
 
 
 class DirectionTakeBackAnswer(DirectionRow):
@@ -1598,6 +1734,8 @@ class DirectionTakeBackAnswer(DirectionRow):
     """`TAKEN_BACK`, also where it was taken back before."""
     detail: str
     """What to tell the person."""
+    attributed_goal_id: str | None = None
+    """The open goal this request counted toward."""
 
 
 class GuardianEntry(_Answer):
@@ -1740,54 +1878,101 @@ def _declared(operation: str, row: dict[str, Any], purpose: str) -> type[BaseMod
     return model
 
 
-def _declared_answers() -> dict[str, type[BaseModel]]:
-    """Each row of `answers.json` as its operation's model, its purpose the registry's; a read's
-    model names, optional, the request the CLI's copy of its answer keeps (`named_read`, OP15)."""
-    from .operations import table
+def _forms(name: str, purpose: str, root: Any) -> type[BaseModel]:
+    """An answer that has one of several forms."""
+    model: type[BaseModel] = create_model(
+        name, __base__=RootModel, __doc__=purpose, root=(root, ...)
+    )
+    return model
 
-    contract = table()
-    rows: dict[str, dict[str, Any]] = json.loads(_DECLARED.read_text(encoding="utf-8"))
-    rows |= {operation: {"fields": list(fields)} for operation, fields in TOOL_ANSWERS.items()}
-    common = rows.pop("$defs")
-    for operation, row in rows.items():
-        row["fields"] = [*row["fields"], *common.values()]
-        if operation not in contract["reads"]:
-            continue
-        if "read_request" in {str(field["name"]) for field in row["fields"]}:
-            continue
-        row["fields"] = [
-            *row["fields"],
-            {
-                "name": "read_request",
-                "kind": "object|null",
-                "required": False,
-                "meaning": "The request this read sent, its whole selection, which the CLI's "
-                "copy of the answer keeps so `--from` reads the same read again.",
-            },
-        ]
-    models = {
-        operation: _declared(operation, row, contract["purposes"][operation])
-        for operation, row in rows.items()
-    }
-    models["STRATEGY_ACTIVATE"] = create_model(
-        "StrategyActivateForms",
-        __base__=RootModel,
-        __doc__="The completed activation, or the Task to follow when the request ends first.",
-        root=(models["STRATEGY_ACTIVATE"] | models["STRATEGY_ACTIVATE_RUN"], ...),
-    )
-    models["GOAL_TAKE"] = create_model(
-        "GoalTakeForms",
-        __base__=RootModel,
-        __doc__="The goal bound and where its work stands, or, named none, the works to take.",
-        root=(models["GOAL_TAKE"] | GoalsToTakeAnswer, ...),
-    )
-    models["STRATEGY_JUDGE"] = create_model(
-        "StrategyJudgeForms",
-        __base__=RootModel,
-        __doc__="A judged file's scorecard or its Task, or, of several versions, their table.",
-        root=(StrategyJudgeAnswer | StrategySetAnswer, ...),
-    )
-    return models
+
+def _declared_answers(operation: str, fields: list[dict[str, Any]]) -> type[BaseModel]:
+    """One declared operation's own form, its purpose the registry's; a read's names, optional,
+    the request the CLI's copy of its answer keeps (`named_read`, OP15)."""
+    from .operations import GRAMMAR  # lazy: written answers need no request grammar
+
+    contract = GRAMMAR[operation]
+    named = {str(field["name"]) for field in fields}
+    if contract.effect != "changes" and "read_request" not in named:
+        fields = [*fields, _READ_REQUEST]
+    return _declared(operation, {"fields": fields}, contract.purpose)
+
+
+class _Answers(Mapping[str, type[BaseModel]]):
+    """Each operation's model: those written here, and each row of `answers.json`, whose model is
+    made when it is first asked for and kept."""
+
+    def __init__(self, written: Mapping[str, type[BaseModel]]) -> None:
+        self._written = tuple(written)
+        self._made = dict(written)
+        self._read: dict[str, dict[str, Any]] | None = None
+
+    @property
+    def _rows(self) -> dict[str, dict[str, Any]]:
+        """Each declared operation's row, with the fields every one of them has; read once."""
+        if self._read is not None:
+            return self._read
+        rows: dict[str, dict[str, Any]] = json.loads(_DECLARED.read_text(encoding="utf-8"))
+        rows |= {operation: {"fields": list(fields)} for operation, fields in TOOL_ANSWERS.items()}
+        common = rows.pop("$defs")
+        for row in rows.values():
+            row["fields"] = [*row["fields"], *common.values()]
+        self._read = rows
+        return rows
+
+    def __iter__(self) -> Iterator[str]:
+        """Every operation the Host answers."""
+        yield from self._written
+        yield from self._rows
+
+    def __len__(self) -> int:
+        """How many there are."""
+        return len(self._written) + len(self._rows)
+
+    def __contains__(self, operation: object) -> bool:
+        """Whether the Host answers it; no model is made to know."""
+        return operation in self._made or operation in self._rows
+
+    def __getitem__(self, operation: str) -> type[BaseModel]:
+        """Its model.
+
+        Raises:
+            KeyError: The Host answers no such operation.
+        """
+        if (made := self._made.get(operation)) is None:
+            made = self._made.setdefault(operation, self._make(operation))
+        return made
+
+    def _make(self, operation: str) -> type[BaseModel]:
+        model = _declared_answers(operation, self._rows[operation]["fields"])
+        if operation == "RESEARCH_STRATEGY_READBACK":
+            return _forms(
+                "StrategyReadbackForms",
+                "A preparation Task or the activation standing of a named strategy.",
+                model | StrategyStandingAnswer,
+            )
+        if operation == "STRATEGY_ACTIVATE":
+            return _forms(
+                "StrategyActivateForms",
+                "The completed activation, or the Task to follow when the request ends first.",
+                model | self["STRATEGY_ACTIVATE_RUN"],
+            )
+        if operation == "GOAL_TAKE":
+            return _forms(
+                "GoalTakeForms",
+                "The goal bound and where its work stands, or, named none, the works to take.",
+                model | GoalsToTakeAnswer,
+            )
+        return model
+
+
+_READ_REQUEST: Final = {
+    "name": "read_request",
+    "kind": "object|null",
+    "required": False,
+    "meaning": "The request this read sent, its whole selection, which the CLI's "
+    "copy of the answer keeps so `--from` reads the same read again.",
+}
 
 
 class GoalProfileAnswer(_Answer):
@@ -1815,47 +2000,53 @@ class GoalProfileAnswer(_Answer):
     """The bilingual catalog note about bounded display and the complete output file."""
 
 
-ANSWERS: Final[dict[str, type[BaseModel]]] = {
-    "GOAL_PROFILE": GoalProfileAnswer,
-    "STATUS": TaskStatusAnswer,
-    "TASKS": TasksAnswer,
-    "TASK_RECOVERY": TaskRecoveryAnswer,
-    "TASK_GUARDIAN": TaskGuardianAnswer,
-    "EXPERIMENTS": ExperimentsAnswer,
-    "EXPERIMENT_READBACK": ExperimentReadbackAnswer,
-    "PENDING_DECISIONS": PendingDecisionsAnswer,
-    "ACTIVITY_REFUSALS": ActivityRefusalsAnswer,
-    "RESULTS": ResultsAnswer,
-    "RESEARCH_INPUTS": ResearchInputsAnswer,
-    "RESEARCH_HISTORY": ResearchHistoryAnswer,
-    "RECORD_LIST": RecordListAnswer,
-    "RECORD_SHOW": RecordEntryAnswer,
-    "RECORD_JUDGE": RecordJudgeAnswer,
-    "EXPERIENCE_READ": ExperienceAnswer,
-    "EXPERIENCE_BRIEF": ExperienceBriefAnswer,
-    "EXPERIENCE_CLASS": ExperienceClassAnswer,
-    "EXPERIENCE_RECALL": ExperienceRecallAnswer,
-    "EXPERIENCE_SQL": ExperienceSqlAnswer,
-    "DATA_SHOW": DataSurfaceAnswer,
-    "DATA_ASK": ExperienceSqlAnswer,
-    "DATA_FETCH": AskedPricesAnswer,
-    "DATA_TAKE": TakenTableAnswer,
-    "EXPERIENCE_RECORD": ExperienceRecordAnswer,
-    "EXPERIENCE_ABOUT": ExperienceAboutAnswer,
-    "EXPERIENCE_WEIGH": ExperienceWeighAnswer,
-    "DIRECTION_KEEP": DirectionKeepAnswer,
-    "DIRECTION_TAKE_BACK": DirectionTakeBackAnswer,
-    "EXPERIENCE_RESEARCH": ExperienceResearchAnswer,
-    "STRATEGY_DAYS": StrategyDaysAnswer,
-    "EVIDENCE_SEARCH": FilingSearchAnswer,
-    "EVIDENCE_QUOTE": FilingSentencesAnswer,
-    "STRATEGY_REPRODUCE": StrategyReproduceAnswer,
-    "STRATEGY_WATCH": StrategyWatchAnswer,
-    "STRATEGY_LIMITS": StrategyLimitsAnswer,
-    "STRATEGY_LIMITS_SET": StrategyLimitsAnswer,
-    "UPGRADE_OVERVIEW": UpgradeOverviewAnswer,
-    **_declared_answers(),
-}
+ANSWERS: Final[Mapping[str, type[BaseModel]]] = _Answers(
+    {
+        "GOAL_PROFILE": GoalProfileAnswer,
+        "STATUS": TaskStatusAnswer,
+        "TASKS": TasksAnswer,
+        "TASK_RECOVERY": TaskRecoveryAnswer,
+        "TASK_GUARDIAN": TaskGuardianAnswer,
+        "EXPERIMENTS": ExperimentsAnswer,
+        "EXPERIMENT_READBACK": ExperimentReadbackAnswer,
+        "PENDING_DECISIONS": PendingDecisionsAnswer,
+        "ACTIVITY_REFUSALS": ActivityRefusalsAnswer,
+        "RESULTS": ResultsAnswer,
+        "RESEARCH_INPUTS": ResearchInputsAnswer,
+        "RESEARCH_HISTORY": ResearchHistoryAnswer,
+        "RECORD_LIST": RecordListAnswer,
+        "RECORD_SHOW": RecordEntryAnswer,
+        "RECORD_JUDGE": RecordJudgeAnswer,
+        "EXPERIENCE_READ": ExperienceAnswer,
+        "EXPERIENCE_BRIEF": ExperienceBriefAnswer,
+        "EXPERIENCE_CLASS": ExperienceClassAnswer,
+        "EXPERIENCE_RECALL": ExperienceRecallAnswer,
+        "EXPERIENCE_SQL": ExperienceSqlAnswer,
+        "DATA_SHOW": DataSurfaceAnswer,
+        "DATA_ASK": ExperienceSqlAnswer,
+        "DATA_FETCH": AskedPricesAnswer,
+        "DATA_TAKE": TakenTableAnswer,
+        "EXPERIENCE_RECORD": ExperienceRecordAnswer,
+        "EXPERIENCE_ABOUT": ExperienceAboutAnswer,
+        "EXPERIENCE_WEIGH": ExperienceWeighAnswer,
+        "DIRECTION_KEEP": DirectionKeepAnswer,
+        "DIRECTION_TAKE_BACK": DirectionTakeBackAnswer,
+        "EXPERIENCE_RESEARCH": ExperienceResearchAnswer,
+        "STRATEGY_DAYS": StrategyDaysAnswer,
+        "EVIDENCE_SEARCH": FilingSearchAnswer,
+        "EVIDENCE_QUOTE": FilingSentencesAnswer,
+        "STRATEGY_REPRODUCE": StrategyReproduceAnswer,
+        "STRATEGY_WATCH": StrategyWatchAnswer,
+        "STRATEGY_LIMITS": StrategyLimitsAnswer,
+        "STRATEGY_LIMITS_SET": StrategyLimitsAnswer,
+        "UPGRADE_OVERVIEW": UpgradeOverviewAnswer,
+        "STRATEGY_JUDGE": _forms(
+            "StrategyJudgeForms",
+            "A judged file's scorecard or its Task, or, of several versions, their table.",
+            StrategyJudgeAnswer | StrategySetAnswer,
+        ),
+    }
+)
 """Each operation and the model of its answer: every operation the Host answers."""
 
 

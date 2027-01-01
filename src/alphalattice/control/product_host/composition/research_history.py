@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import asdict, dataclass
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from contextlib import suppress
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
 from typing import TYPE_CHECKING, Any, Final, Literal
 from uuid import UUID
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.runtime_resources import message_entries
 from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
 )
@@ -32,10 +34,14 @@ from alphalattice.control.product_host.publication.portfolio_research import (
 )
 from alphalattice.control.task_control.contracts import TaskLifecycle, TaskRecord
 from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.data_layer.history_forward_record import reviewed_publications
 from alphalattice.foundation.data_layer.reading import with_sealed_days
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.investment.portfolio_strategy_lab.application.advancement_task import (
     ADVANCEMENT_TASK_KIND,
+)
+from alphalattice.investment.portfolio_strategy_lab.application.file_book import (
+    PortfolioFileCheckpoint,
 )
 from alphalattice.investment.portfolio_strategy_lab.application.task import (
     PORTFOLIO_PUBLIC_TASK_KIND,
@@ -54,6 +60,9 @@ if TYPE_CHECKING:
     )
     from alphalattice.control.product_host.composition.research_experiments import (
         ResearchExperimentApplication,
+    )
+    from alphalattice.control.product_host.composition.research_workspace import (
+        ResearchWorkspaceDecisionUpdate,
     )
     from alphalattice.evidence.alternative_evidence.publication.artifacts import (
         AlternativeEvidenceArtifactStore,
@@ -145,8 +154,106 @@ def strategy_key(book: RunningBook) -> str:
     return str(getattr(book, "entry", None) or getattr(book, "book_task_id", None))
 
 
+def started_at(book: RunningBook) -> datetime | None:
+    """When a person's yes started this book, where its kind records that."""
+    at = getattr(book, "activated_at", None)
+    return at if isinstance(at, datetime) else None
+
+
+def longest_running(
+    rows: Iterable[ResearchWorkspaceDecisionUpdate],
+    running: Collection[str],
+    checkpoint: Callable[[str], RunningBook],
+) -> dict[str, RunningBook]:
+    """The running books by their strategy, the one that has run longest first: whoever tells one
+    of several whole tells the first, which another's later day does not change.
+
+    Args:
+        rows: The strategies one view of the manifest binds.
+        running: Which of them run.
+        checkpoint: The reader of a bound book.
+    """
+    books = {
+        row.strategy_package_id: checkpoint(row.checkpoint_hash)
+        for row in rows
+        if row.strategy_package_id in running
+    }
+    before_any = datetime.min.replace(tzinfo=UTC)
+    return dict(sorted(books.items(), key=lambda one: (started_at(one[1]) or before_any, one[0])))
+
+
+def at_work(operations: Any, history: ResearchHistory) -> dict[str, RunningBook]:
+    """The strategies at work by their running books, the one that has run longest first. A book's
+    `history_hash` is the strategy's account: one put to work again has another.
+
+    Args:
+        operations: The Host's operations owner: its activations and workspace manifest.
+        history: The reader of the bound books.
+    """
+    activations = operations.activations
+    if activations is None or not (running := activations.running()):
+        return {}
+    rows = operations.workspace_manifest.decision_updates or ()
+    return longest_running(rows, running, history.checkpoint)
+
+
+def lost_to(
+    listing: Mapping[str, Any],
+    accounts: Mapping[str, str],
+    checkpoint: Callable[[str], RunningBook],
+) -> dict[str, Any]:
+    """The listing as a day of these accounts is chosen from it: a record that cannot be read and
+    says it is another strategy's, or another account's of one of them, hides nothing.
+
+    Args:
+        listing: What `ResearchHistory.listing` answered.
+        accounts: Each strategy's account, by the history its book goes on from
+            (`history_hash`).
+        checkpoint: The reader of a bound book.
+    """
+
+    def its(one: Mapping[str, Any]) -> bool:
+        package = one.get("strategy_package_id")
+        if package is not None and package not in accounts:
+            return False
+        asked = accounts.values() if package is None else (accounts[package],)
+        try:
+            sealed = one.get("checkpoint_hash")
+            return sealed is None or checkpoint(sealed).history_hash in asked
+        except (ValueError, OSError, KeyError):
+            return True  # whose it is cannot be read either
+
+    return {**listing, "blocked_entries": [one for one in listing["blocked_entries"] if its(one)]}
+
+
+def damaged_days(listing: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Home's damaged updates and reviews, with their existing History read command."""
+    from alphalattice.interface.local_application.cli_contract import (  # lazy: repair
+        command,
+    )
+
+    rows = []
+    for lost in listing["blocked_entries"]:
+        if lost.get("kind") not in (*_UPDATES, "CRO_REVIEW") or not lost.get("entry_id"):
+            continue
+        rows.append(
+            {
+                "id": lost["record_id"],
+                "review": lost["kind"] == "CRO_REVIEW",
+                "ended_at": lost.get("ended_at"),
+                "dates": lost.get("positions_sessions", []),
+                "command": command(
+                    {"operation": "RESEARCH_HISTORY", "history_entry_id": lost["entry_id"]}
+                ),
+            }
+        )
+    return rows
+
+
 def refuse_unread(
-    listing: Mapping[str, Any], what: Literal["review", "update"], after: str | None = None
+    listing: Mapping[str, Any],
+    what: Literal["review", "update"],
+    after: str | None = None,
 ) -> None:
     """Refuse, by the record's own code, a choice the listing could not offer whole.
 
@@ -166,10 +273,40 @@ def refuse_unread(
     """
     kinds = ("CRO_REVIEW",) if what == "review" else _UPDATES
     for lost in listing["blocked_entries"]:
+        if lost.get("kind") not in kinds:
+            continue
         at = lost.get("ended_at")
-        older = after and at and datetime.fromisoformat(at) < datetime.fromisoformat(after)
-        if lost.get("kind") in kinds and not older:
+        if not (after and at and datetime.fromisoformat(at) < datetime.fromisoformat(after)):
             raise ValueError(lost["failure_code"])
+
+
+def _bind_unread_dates(
+    failures: list[dict[str, Any]],
+    rows: Mapping[str, HistoryEntry],
+    publications: Sequence[PortfolioReviewPublication],
+) -> None:
+    """Attach holding dates only from an intact review of the Task or an intact reviewed book."""
+    by_task: dict[str, set[str]] = {}
+    for publication in publications:
+        if subject := publication.update_subject:
+            by_task.setdefault(str(subject.update_task_id), set()).add(subject.entry_session)
+    by_publication = {
+        row.book.update_publication_hash: row.positions_session
+        for row in rows.values()
+        if row.kind == "CONTINUOUS_UPDATE" and row.book is not None and row.positions_session
+    }
+    unread_reviews = [row["record_id"] for row in failures if row.get("kind") == "CRO_REVIEW"]
+    reviewed: dict[str, str] = {}
+    if unread_reviews and by_publication and (held := history.opened_log()):
+        reviewed = reviewed_publications(*held, unread_reviews)
+    for lost in failures:
+        kind = lost.get("kind")
+        if (kind is None or kind in _UPDATES) and (dates := by_task.get(lost.get("task_id", ""))):
+            lost["positions_sessions"] = sorted(dates)
+        elif kind == "CRO_REVIEW":
+            publication_id = reviewed.get(lost["record_id"])
+            if publication_id and (session := by_publication.get(publication_id)):
+                lost["positions_sessions"] = [session]
 
 
 def sealed_record(
@@ -241,6 +378,10 @@ class HistoryEntry:
     """The checkpoint an update's plan sealed, which names the saved book it extends."""
     decision_sessions: tuple[date, ...] = ()
     """The sessions an update that has not brought its positions is to decide."""
+    producer_kind: str | None = None
+    """The task kind that supplies its exact publication reader."""
+    strategy_name: str | None = None
+    """What a strategy's file calls itself; None of an installed strategy or another kind's row."""
 
     def body(self, *, whole: bool = False) -> dict[str, Any]:
         """Serialize history metadata with an explicit timestamp and non-null book selector.
@@ -254,7 +395,7 @@ class HistoryEntry:
         value: dict[str, Any] = json.loads(json.dumps(asdict(self), default=str))
         value["recorded_at"] = self.recorded_at.isoformat()
         if not whole:
-            del value["checkpoint_hash"], value["decision_sessions"]
+            del value["checkpoint_hash"], value["decision_sessions"], value["producer_kind"]
         if value["book"] is not None:
             # Only a history row with a book needs the review selector projection.
             from .evidence_review_projection import (  # lazy: on use
@@ -524,19 +665,14 @@ class ResearchHistory:
                         "entry_id": failed_entry_id,
                         "record_id": identifier,
                         "kind": "INSTALLED_RESULT",
-                        "detail": (
-                            f"The saved result record {identifier} could not be verified. Its "
-                            "originating Task and whether the result can be read remain unknown. "
-                            "Read `workspace show` and `backup list`; if a listed verified "
-                            "generation holds it, restore that generation into a new directory "
-                            "with `alphalattice backup restore`. Give the directory with --dir, "
-                            "the verified hash with --generation, the workspace ID with "
-                            "--workspace-id and the backup root with --root. Then read it there."
-                        ),
+                        "detail": message_entries()["research_history.saved_result_unreadable"][
+                            "words"
+                        ]["en"].format(subject=identifier),
                         "next_requests": requests,
                     }
                 )
         for task in task_batch.records:
+            package, checkpoint = None, None
             try:
                 produced: list[HistoryEntry] = []
                 if task.task_kind == EXPERIMENT_TASK_KIND:
@@ -592,6 +728,7 @@ class ResearchHistory:
                     and (owner := self.research_updates()) is not None
                 ):
                     advance_plan = owner._plan_of(task, current=False)
+                    package, checkpoint = advance_plan.package_id, advance_plan.checkpoint_hash
                     if task.lifecycle is TaskLifecycle.SUCCEEDED:
                         # A successful update opens its selected publication model.
                         from ....investment.portfolio_strategy_lab.application import (  # lazy:row
@@ -638,6 +775,10 @@ class ResearchHistory:
                     and (updates := self.updates()) is not None
                 ):
                     update_plan = updates._plan_of(task, current=False)
+                    package, checkpoint = (
+                        update_plan.strategy_package_id,
+                        update_plan.checkpoint_hash,
+                    )
                     single_publication = (
                         updates._publication(
                             update_plan, self.checkpoint(update_plan.checkpoint_hash)
@@ -652,6 +793,7 @@ class ResearchHistory:
                                 update_plan.strategy_package_id,
                                 single_publication,
                                 update_plan.checkpoint_hash,
+                                producer_kind=PORTFOLIO_UPDATE_TASK_KIND,
                             )
                         )
                     else:
@@ -701,6 +843,8 @@ class ResearchHistory:
                         "status": "REFUSED",
                         "task_id": task_id_text,
                         "recorded_at": task.admitted_at.isoformat(),
+                        **({"strategy_package_id": package} if package is not None else {}),
+                        **({"checkpoint_hash": checkpoint} if checkpoint is not None else {}),
                         "ended_at": task.updated_at.isoformat()
                         if task.lifecycle in _ENDED
                         else None,
@@ -713,6 +857,7 @@ class ResearchHistory:
                         "next_requests": {"task": {"operation": "STATUS", "task_id": task_id_text}},
                     }
                 )
+        publications: tuple[PortfolioReviewPublication, ...] = ()
         if self.review_artifacts is not None:
             publications, unreadable_reviews = _review_metadata(self.review_artifacts)
             failures.extend(
@@ -766,6 +911,8 @@ class ResearchHistory:
                     review_publication_hash=publication.publication_hash,
                 )
                 rows[entry.entry_id] = entry
+        if limit is None and failures:
+            _bind_unread_dates(failures, rows, publications)
         specialized_tasks = {
             entry.task_id for entry in rows.values() if entry.kind != "TASK_RECORD"
         }
@@ -810,7 +957,11 @@ class ResearchHistory:
             if index is None:
                 raise ValueError("research_history.cursor_entry_unavailable")
             selected = selected[index + 1 :]
-        page = selected[:limit]
+        called = self._names(rows.values(), {v.strategy_package_id for v in selected[:limit]})
+        page = [
+            replace(v, strategy_name=called.get(v.strategy_package_id or ""))
+            for v in selected[:limit]
+        ]
         following = f"{query_hash}/{page[-1].entry_id}" if len(selected) > len(page) else None
         # One entry selected: its own requests are the answer's; a page offers the next.
         offered: dict[str, dict[str, Any]] = {}
@@ -842,6 +993,23 @@ class ResearchHistory:
             "verification": "METADATA_ONLY_SELECTED_READBACK_VERIFIES_DESCENDANTS",
         }
 
+    def _names(self, rows: Iterable[HistoryEntry], asked: Collection[str | None]) -> dict[str, str]:
+        """The name each strategy file asked for gave itself, by the newest book of its updates. A
+        book that cannot be read leaves its rows without one: the page is of all the others too."""
+        newest = {
+            v.strategy_package_id: v.checkpoint_hash
+            for v in sorted(rows, key=lambda v: (v.recorded_at, v.entry_id))
+            if v.checkpoint_hash is not None and v.strategy_package_id in asked
+        }
+        named: dict[str, str] = {}
+        if newest and self.updates() is not None:
+            for package, sealed in newest.items():
+                with suppress(ValueError, OSError):
+                    book = self.checkpoint(sealed)
+                    if isinstance(book, PortfolioFileCheckpoint):
+                        named[str(package)] = book.name
+        return named
+
     @staticmethod
     def _update_entry(
         task_id: UUID,
@@ -850,6 +1018,7 @@ class ResearchHistory:
         checkpoint_hash: str,
         *,
         final_delivery: bool = True,
+        producer_kind: str = ADVANCEMENT_TASK_KIND,
     ) -> HistoryEntry:
         # Each publication is dated by its own publication, never by its Task's
         # admission: a continuous Task publishes many, newest last.
@@ -872,6 +1041,7 @@ class ResearchHistory:
                 value.pending_proposal or value.book
             ).schedule.entry_session.isoformat(),
             checkpoint_hash=checkpoint_hash,
+            producer_kind=producer_kind,
         )
 
     @staticmethod

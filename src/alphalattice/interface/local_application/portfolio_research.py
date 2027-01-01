@@ -32,9 +32,12 @@ from uuid import UUID
 from pydantic import ConfigDict, create_model, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
-from alphalattice.interface.local_application.cli_contract import join, shell
+from alphalattice.interface.local_application.cli_contract import join, reconcile_sql, shell
 from alphalattice.interface.local_application.portfolio_export import PortfolioExportManifest
-from alphalattice.interface.local_application.portfolio_research_fields import field_contract
+from alphalattice.interface.local_application.portfolio_research_fields import (
+    field_contract,
+    judge_file_name,
+)
 from alphalattice.interface.local_application.questions import (
     PersonConfirmation as PersonConfirmation,
 )
@@ -78,7 +81,7 @@ if TYPE_CHECKING:
     )
 
     from .portfolio_request_fields.goals import CommitteeMessage as CommitteeMessage
-    from .portfolio_request_fields.portfolio import ConsideredIdea
+    from .portfolio_request_fields.portfolio import ConsideredIdea, StrategyClaim
     from .portfolio_request_fields.research import (
         FactorCurationChoice as FactorCurationChoice,
     )
@@ -294,6 +297,7 @@ class PortfolioResearchOperationRequest(ToolInputs):
     experience_query: str | None = None
     experience_limit: int | None = None
     experience_statement: str | None = None
+    sql: str | None = None
     companies: tuple[str, ...] | None = None
     table_names: str | None = None
     table_list: str | None = None
@@ -355,6 +359,7 @@ class PortfolioResearchOperationRequest(ToolInputs):
     strategy_name: str | None = None
     strategy_replaced: str | None = None
     strategy_beside: bool | None = None
+    strategy_off_schedule: bool | None = None
     largest_name: float | None = None
     largest_sector: float | None = None
     traded_a_day: float | None = None
@@ -439,9 +444,12 @@ class PortfolioResearchOperationRequest(ToolInputs):
     documents_page: int | None = None
     """The page of the workspace's retained documents (`EVIDENCE_DOCUMENTS`), from 1."""
     filing_question: dict[str, Any] | None = None
+    filing_phrases: tuple[str, ...] | None = None
+    filing_years: tuple[int, ...] | None = None
     filing_search_id: UUID | None = None
     filing_quotes: dict[str, str | None] | None = None
-    """What a list's filings are asked (`EVIDENCE_SEARCH`), and the sentences that answer it
+    """What a list's filings are asked (`EVIDENCE_SEARCH`), the words looked for in the filings of
+    the one company in `companies` and the years of its reports, and the sentences that answer it
     (`EVIDENCE_QUOTE`)."""
     citation_entity_id: str | None = None
     citation_unit_id: str | None = None
@@ -483,7 +491,9 @@ class PortfolioResearchOperationRequest(ToolInputs):
     strategy_trial: str | None = None
     strategy_change: str | None = None
     strategy_considered: tuple[ConsideredIdea, ...] | None = None
+    strategy_claim: StrategyClaim | None = None
     tried_in_scripts: int | None = None
+    another_comparison: bool | None = None
     search_overrun_reason: str | None = None
     automation_enabled: bool | None = None
     declared_capital_usd: float | None = None
@@ -549,6 +559,12 @@ class PortfolioResearchOperationRequest(ToolInputs):
 
     def __post_init__(self) -> None:
         """Validate operation fields and normalize delivery commentary."""
+        if self.experience_statement is not None and self.operation in ("DATA_ASK", "DATA_TAKE"):
+            statements = {"experience_statement": self.experience_statement}
+            if self.sql is not None:
+                statements["sql"] = self.sql
+            object.__setattr__(self, "sql", reconcile_sql(self.operation, statements)["sql"])
+            object.__setattr__(self, "experience_statement", None)
         if self.operation == "DECISION_ANSWER":
             if self.decision_id is not None and not isinstance(self.decision_id, UUID):
                 raise LocalApplicationError("door.decision_id_invalid")
@@ -603,6 +619,11 @@ class PortfolioResearchOperationRequest(ToolInputs):
                     portfolio.ConsideredIdea.model_validate(one) for one in self.strategy_considered
                 ),
             )
+        if self.strategy_claim is not None:
+            from .portfolio_request_fields import portfolio  # lazy: a judged file's entry
+
+            claim = portfolio.StrategyClaim.model_validate(self.strategy_claim)
+            object.__setattr__(self, "strategy_claim", claim)
         if self.person_confirmation is not None and not isinstance(
             self.person_confirmation, PersonConfirmation
         ):
@@ -751,9 +772,10 @@ class PortfolioResearchOperationRequest(ToolInputs):
             )
         ):
             raise LocalApplicationError("experience.recall_query_invalid")
-        if self.experience_statement is not None and (
-            type(self.experience_statement) is not str
-            or not 1 <= len(self.experience_statement) <= 8192
+        if any(
+            statement is not None
+            and (type(statement) is not str or not 1 <= len(statement) <= 8192)
+            for statement in (self.experience_statement, self.sql)
         ):
             raise LocalApplicationError("experience.sql_invalid")
         if self.companies is not None and (
@@ -782,6 +804,11 @@ class PortfolioResearchOperationRequest(ToolInputs):
         if self.experiment_yaml is not None and not isinstance(self.experiment_yaml, str):
             raise LocalApplicationError("research_experiment.yaml_not_text")
         required, allowed = self.field_contract(self.operation)
+        if self.operation == "RESEARCH_STRATEGY_READBACK":
+            if self.strategy_package_id is None:
+                required |= {"task_id"}
+            else:
+                allowed -= {"task_id"}
         supplied = {
             field.name
             for field in fields(self)
@@ -810,6 +837,16 @@ class PortfolioResearchOperationRequest(ToolInputs):
         return field_contract(operation, _RECOVERY_CONTEXT_OPERATIONS, PERSON_DECISIONS)
 
 
+def _read_aliases(value: object) -> object:
+    """Normalize unambiguous spellings before the request's field contract sees them."""
+    if isinstance(value, dict):
+        operation = value.get("operation")
+        if operation == "STRATEGY_JUDGE":
+            return judge_file_name(value)
+        return reconcile_sql(operation, value)
+    return value
+
+
 class _RequestDocument(RequestFieldModel):
     """Actor-neutral document; field docstrings feed `alphalattice schema show` (SC3)."""
 
@@ -817,6 +854,8 @@ class _RequestDocument(RequestFieldModel):
 
     operation: PortfolioResearchOperation
     """The operation asked for; `alphalattice schema show <name>` lists its fields."""
+
+    _aliases = model_validator(mode="before")(_read_aliases)
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def validate_operation_fields(self) -> Self:
@@ -844,6 +883,7 @@ def _request_document(fields_to_read: frozenset[str]) -> type[_RequestDocument]:
     for name, family in FIELD_OWNER.items():
         if name in fields_to_read:
             field = request_fields(family)[name]
+            assert field.annotation is not None
             definitions[name] = (field.annotation, deepcopy(field))
     return cast(
         type[_RequestDocument],
@@ -1416,6 +1456,9 @@ class LocalPortfolioResearchService:
         import numpy as np  # lazy: only this performance read evaluates the selected return window
 
         from alphalattice.capabilities.portfolio_backtesting import (  # lazy: performance metrics
+            active_metrics,
+        )
+        from alphalattice.capabilities.portfolio_backtesting import (  # lazy: performance metrics
             metrics as backtest_metrics,
         )
 
@@ -1490,7 +1533,7 @@ class LocalPortfolioResearchService:
                 "selected_end": window.selected_end.isoformat(),
                 "observation_count": int(net.size),
                 "return_unit": "FRACTION",
-                "annualization_sessions_per_year": 252,
+                "annualization_sessions_per_year": int(active_metrics.TRADING_SESSIONS_PER_YEAR),
                 "volatility_degrees_of_freedom": 1,
                 "sharpe_cash_return_per_session": 0.0,
                 "sortino_downside_threshold": 0.0,

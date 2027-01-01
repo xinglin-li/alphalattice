@@ -271,18 +271,13 @@ def run_sandbox(
             "verdict": "PASSED" if record.passed else "FAILED",
             "record": record.model_dump(mode="json"),
             "copy": str(copy) if keep else None,
-            "next_action": "MODEL_EXTENSIONS"
-            if record.passed
-            else "READ_THE_COPY_WITH_KEEP_AND_CORRECT_THE_MODEL",
             **(
                 {
-                    "detail": (
-                        "Read `model list` for this model's review packet, then ask the person "
-                        "to activate it."
-                    )
+                    "detail": "`model list` holds this model's review packet; only the person's "
+                    "yes activates it."
                 }
                 if record.passed
-                else {}
+                else {"next_action": "READ_THE_COPY_WITH_KEEP_AND_CORRECT_THE_MODEL"}
             ),
         }
     finally:

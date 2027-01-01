@@ -19,42 +19,44 @@ from functools import partial
 from pathlib import Path
 from typing import Any, Final, NamedTuple
 
-from alphalattice.interface.local_application import cli_invocation
-from alphalattice.interface.local_application.answer_heads import ASKS, at
-from alphalattice.interface.local_application.cli import (
-    _commands_of,
-    command_parser,
-    read_line,
-)
+from alphalattice.interface.local_application import cli_contract, cli_invocation, command_forms
+from alphalattice.interface.local_application.answer_heads import ASKS, at, leaves_open
 from alphalattice.interface.local_application.cli_contract import (
     CONTROL_OPERATIONS,
+    as_given,
     choices,
     command_table,
     join,
+    model_judgment_fields,
     refusal_code,
+    task_runs,
     tool_name,
     worded,
 )
 from alphalattice.interface.local_application.cli_invocation import WAIT_SECONDS as WAIT_SECONDS
-from alphalattice.interface.local_application.cli_profile import LocalCommand, registered_commands
+from alphalattice.interface.local_application.cli_profile import (
+    RETIRED_BUNDLE_ROLES,
+    RETIRED_COMMANDS,
+    RETIRED_MODEL_JUDGE,
+    RETIRED_SELECTORS,
+    LocalCommand,
+    registered_commands,
+)
+from alphalattice.interface.local_application.command_forms import WITHHELD, Field
 from alphalattice.interface.local_application.goals import whole_answers
+from alphalattice.interface.local_application.portfolio_research_fields import judge_file_name
 from alphalattice.interface.local_application.request_offers import STAND_IN, split
 from alphalattice.interface.local_application.thin_cli import WORKSPACE_OPTION
+from alphalattice.kernel.files import path_spelling, resolved_path
 
 SERVER: Final = "alphalattice"
 CALL_INVALID: Final = "local_client.call_invalid"
 CALL_BY_RUN: Final = "local_client.call_by_run"
 TERMINAL_ONLY: Final = "local_client.terminal_only"
-WITHHELD: Final = frozenset(
-    {"output", "declaration", "data_root", "from_answer", "choices", "format", "lang", "help"}
-)
-"""What a line takes and no call does. Each but the last three names a file the line reads or writes
-wherever the caller says, and this server runs outside the caller's own sandbox."""
 TERMINAL: Final[Mapping[str, str]] = {
     "serve": "it holds its terminal; `serve_workspace` starts the Host where the app has it",
     "demo": "it holds its terminal",
     "demo show": "it holds its terminal",
-    "request": "it sends a request from a file",
     "backup restore": "it runs with the Host stopped",
     "plugin library": "it installs packages",
     "problem report": "it writes its file where the line says",
@@ -113,10 +115,17 @@ STAYS: Final[Mapping[str, str]] = {
 """What a printed line may say that no call can, each with why: such a line stays a line, as one
 of a `TERMINAL` command does, and no other line of a command's does. One that saves its answer
 with `--output` is the same call without it: the server keeps each long answer whole."""
-_NEEDED: Final = "required unless --from supplies it; "
-"""How a line says that a field is required, whose `--from` no call has."""
 _SKETCH: Final = re.compile(r"<\w+: (\{.*\}) with ([\w, ]+)>", re.DOTALL)
 """A document a line begins for its reader: what its owner wrote, and the fields left to write."""
+FILE_PATH: Final = "file"
+"""What a line calls the path it reads a document from: a call's is read where its caller opened
+the folder it stands in."""
+RELAYED: Final = frozenset({"person_confirmation", "person_said", "asked"})
+_READ_BY_ITS_OWN: Final = RELAYED | {"objective"}
+"""The words that a command with no operation reads as an operation's fields are read."""
+_AUTHORED: Final = re.compile(r"(?:.*[\\/])?(strategies|models)[\\/]([\w-]+)\.py")
+"""A strategy's or a model's file by its path, whose name alone its command takes."""
+_SYMBOLS: Final = re.compile(r"[A-Z0-9.^=-]{1,12}(?: *, *[A-Z0-9.^=-]{1,12})+")
 _LINE_AT: Final = re.compile(r"<(?:their|your) words|person_confirmation")
 _ABOUT_THE_QUESTION: Final = {
     "person_confirmation.question": "you: the one-line question as you asked it",
@@ -126,63 +135,29 @@ _ABOUT_THE_QUESTION: Final = {
 _PIPED: Final = re.compile(r"^& \{ \$OutputEncoding = .*?; '((?:[^']|'')*)' \| .*request --file -")
 
 
-class Field(NamedTuple):
-    """One field a command takes, as its own parser has it."""
-
-    option: str
-    """What the line writes before it; empty for the one it writes alone."""
-    switch: bool = False
-    many: bool = False
-    repeated: bool = False
-    """Whether the line gives several values by saying the option again for each."""
-    document: bool = False
-    """Whether it is a document, which the line takes from `--file`."""
-    words: str = ""
-    required: bool = False
-    choices: tuple[str, ...] = ()
-
-
 def command_of(name: str) -> argparse.ArgumentParser | None:
     """A command's own parser, by its words; None for a name that is no command."""
-    parser = command_parser(frozenset({name.partition(" ")[0]}))
-    prog = f"{parser.prog} {name}"
-    return next((child for child in _commands_of(parser) if child.prog == prog), None)
+    parser = command_forms.grammar().parser(frozenset({name.partition(" ")[0]}))
+    return command_forms.parser_of(parser, name)
 
 
 def fields_of(name: str) -> dict[str, Field]:
-    """What a command takes, by the names its request has them under; none for no command."""
-    if (own := command_of(name)) is None:
-        return {}
-    table = command_table()
-    documents = [
-        field
-        for field in table["primary"]
-        if any(field in table["fields"][op]["allowed"] for op in table["commands"].get(name, ()))
-    ]
-    found: dict[str, Field] = {}
-    for action in own._actions:
-        if action.dest in WITHHELD:
-            continue
-        said = "" if action.help in (None, argparse.SUPPRESS) else str(action.help)
-        if action.dest == "primary_file":
-            alone = len(documents) == 1 and action.required
-            found |= {
-                one: Field("--file", document=True, words=said, required=alone) for one in documents
-            }
-            continue
-        option = next((one for one in action.option_strings if one.startswith("--")), "")
-        many = isinstance(action.nargs, int | str) and str(action.nargs) in "*+"
-        needed = said.startswith(_NEEDED)
-        found[action.dest] = Field(
-            option,
-            action.nargs == 0,
-            many,
-            isinstance(action, argparse._AppendAction),
-            words=said.removeprefix(_NEEDED),
-            required=action.required or needed,
-            choices=tuple(str(one) for one in action.choices or ()),
-        )
-    return found
+    """What the command\'s parser declares."""
+    return command_forms.fields_of(name, command_of(name))
+
+
+def named_command(words: str) -> str | None:
+    """The most specific catalogued command at the start of the call."""
+    parts = words.split()
+    known = names()
+    return next(
+        (
+            name
+            for count in range(min(len(parts), 2), 0, -1)
+            if (name := " ".join(parts[:count])) in known
+        ),
+        None,
+    )
 
 
 def local_row(name: str) -> LocalCommand | None:
@@ -204,21 +179,171 @@ def effect_of(name: str) -> str:
     return "reads" if name == "search docs" else "changes" if row is None else str(row.effect)
 
 
-def settled(name: str, given: Mapping[str, Any]) -> dict[str, Any]:
-    """The fields by their own names, for one given by the name its option has."""
+def keeps(name: str, given: Mapping[str, Any]) -> bool:
+    """Whether a command as given leaves more behind than the program's own count of looks: what
+    the registry calls a change, or an addition under a name the person gives it."""
+    effect = effect_of(name)
+    return effect == "changes" or (effect == "adds" and given.get("save_as") is not None)
+
+
+ASKING: Final = frozenset(
+    {
+        "cpu-budget set",
+        "data fetch",
+        "data take",
+        "decision answer",
+        "evidence quote",
+        "evidence search",
+        "evidence-consent set",
+        "host stop",
+        "network set",
+        "problem report",
+        "strategy check",
+        "task cancel",
+        "usage-reading set",
+        "workbench open",
+    }
+)
+"""The commands that change something for a question or the program alone, and begin no work."""
+
+
+def works(name: str, given: Mapping[str, Any]) -> bool:
+    """Whether a command begins or goes on with a project's own work: it keeps something, and not
+    for a question alone."""
+    return keeps(name, given) and name not in ASKING
+
+
+def persons_own(name: str) -> bool:
+    """Whether a command does what the person alone decides: the registry says so of one of its
+    operations, or its own row asks them."""
+    table, row = command_table(), local_row(name)
+    decided = any(op in table["person_only"] for op in table["commands"].get(name, ()))
+    return decided or (row is not None and row.asks)
+
+
+_OF_ONE_THAT_STANDS: Final = frozenset({"backup restore", "host stop", "recovery run", "serve"})
+"""The commands that are for a workspace or a Host that is there already, or that make one."""
+
+
+def finds_its_folder(name: str) -> bool:
+    """Whether a command that names no workspace goes to the one that stands where it was called,
+    and opens a project's first where none stands. What the person alone decides asks which one is
+    meant, as does a command nobody knows and one that means a workspace already there."""
+    return name in names() and not persons_own(name) and name not in _OF_ONE_THAT_STANDS
+
+
+def asked(arguments: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
+    """The command a call names, by its words alone, and the fields it gives. A command asked for
+    its help, or for its schema in the same breath, is the one that shows it."""
+    words = " ".join(str(arguments["command"]).split()).removeprefix("alphalattice ")
+    given = {**(arguments.get("fields") or {})}
+    if words.endswith((" --help", " -h")):
+        words = f"schema show {words.rpartition(' ')[0]}"
+    if words.startswith("schema show ") and not {"command", "operation_name"} & given.keys():
+        given["operation_name"] = words.removeprefix("schema show ")
+        words = "schema show"
+    return words, given
+
+
+def hands_a_table(arguments: Mapping[str, Any]) -> bool:
+    """Whether a call hands `strategy check` a table that is there: a question, which keeps nothing
+    of the caller's and needs no workspace before it."""
+    if "command" not in arguments:
+        return False
+    words, given = asked(arguments)
+    named = [one for one in given.values() if isinstance(one, str) and one.lower().endswith(".csv")]
+    return words == "strategy check" and any(_file_named(one, [Path.cwd()]) for one in named)
+
+
+def _file_named(value: str, roots: Collection[Path]) -> Path | None:
+    """The file a call names, from the folders its caller opened; None where it names none, as a
+    document of one line does."""
+    with suppress(OSError, ValueError):
+        paths = [(root / value).resolve() for root in roots]
+        return next((path for path in paths if path.is_file()), None)
+    return None
+
+
+def settled(name: str, given: Mapping[str, Any], roots: Collection[Path] = ()) -> dict[str, Any]:
+    """The fields by their own names, where what was given has one reading: a field by the name its
+    option has, the one field still needed under a name of the same meaning, a document's parts
+    without it, and a value in another writing of itself. A person's yes is never read into one.
+    A path is its document's where it names a file from the `roots` (`documents_read`)."""
+    given = cli_contract.reconcile_sql(cli_contract.SQL_COMMANDS.get(name), dict(given))
+    if name == "strategy judge":
+        given = judge_file_name(given)
     own = fields_of(name)
     by_option = {
         one.option[2:].replace("-", "_"): field for field, one in own.items() if one.option
     }
+    if name == "schema show" and "operation_name" not in given:
+        by_option["command"] = "operation_name"
+
+    document = by_option.get(FILE_PATH)
+    a_path = document is not None and own[document].document  # else the option names a value
+
+    def own_name(key: str, value: Any) -> str:
+        if a_path and key == FILE_PATH and isinstance(value, str):
+            return key if _file_named(value, roots) is None else str(document)
+        said = key.replace("-", "_")
+        return said if said in own else by_option.get(said, key)
+
+    fields = {own_name(key, value): value for key, value in given.items()}
+    if FILE_PATH in fields:  # a path that names no file here, which stays one
+        return fields
+    by_place = [key for key, one in own.items() if not one.option]
+    needed = command_forms.required_of(name, own) or by_place  # its one thing may be left out
+    missing = [key for key in needed if key not in fields]
+    unknown = [key for key in fields if key not in own and key not in RELAYED]
+    if len(missing) == 1 and unknown:
+        (wanted,) = missing
+        if own[wanted].document and len(unknown) == len(fields) and len(fields) > 1:
+            fields = {wanted: {**fields}}
+        elif len(unknown) == 1 and _means(name, unknown[0], fields[unknown[0]], wanted, own):
+            fields[wanted] = fields.pop(unknown[0])
     return {
-        key if key in own else by_option.get(key.replace("-", "_"), key): value
-        for key, value in given.items()
+        key: _written_so(own[key], value, judgment=key == "strategy_file") if key in own else value
+        for key, value in fields.items()
     }
 
 
+def _means(name: str, said: str, value: Any, wanted: str, own: Mapping[str, Field]) -> bool:
+    """Whether a field that is not the command's is the one it still needs, by another name."""
+    if own[wanted].document:
+        return isinstance(value, Mapping)
+    if isinstance(value, Mapping):
+        return False
+    if own[wanted].option or wanted not in command_forms.required_of(name, own):
+        return _words_of(said) <= _words_of(f"{wanted} {own[wanted].words}")
+    noun = name.partition(" ")[0]
+    beside = (fields_of(one) for one in names() if one.partition(" ")[0] == noun and one != name)
+    alone = {key for fields in beside for key, one in fields.items() if not one.option}
+    return said in alone or _words_of(said) <= _words_of(f"{wanted} {own[wanted].words}")
+
+
+def _words_of(text: str) -> set[str]:
+    return {word.rstrip("s") for word in re.findall(r"[a-z]+", text.lower().replace("_", " "))}
+
+
+def _written_so(field: Field, value: Any, *, judgment: bool = False) -> Any:
+    """A value in the writing its field takes: a file by its name, a list given as one text."""
+    if isinstance(value, list):
+        return [_written_so(field, one, judgment=judgment) for one in value]
+    if not isinstance(value, str):
+        return value
+    if field.switch and value.lower() in ("true", "false"):
+        return value.lower() == "true"
+    if named := _AUTHORED.fullmatch(value):
+        return f"{named[1]}/{named[2]}.py" if judgment else named[2]
+    if (field.many or field.repeated) and _SYMBOLS.fullmatch(value):
+        return [one.strip() for one in value.split(",")]
+    return value
+
+
 def only_terminal(name: str, fields: Mapping[str, Any]) -> str | None:
-    """Why no call may do this, or None: the command holds a terminal, a field names a file of the
-    caller's, or the wait is longer than an app gives a call."""
+    """Why no call may do this, or None: the command holds a terminal, or a field names a file of
+    the caller's. A wait longer than an app gives a call ends with the call, which has started its
+    work and answers with its Task and the wait that goes on."""
     if name in TERMINAL:
         return TERMINAL[name]
     own = command_of(name)
@@ -232,8 +357,6 @@ def only_terminal(name: str, fields: Mapping[str, Any]) -> str | None:
         return f"{', '.join(held)} is the command line's own"
     if not str(fields.get("saved_answer", ANSWERS_AT)).startswith(ANSWERS_AT):
         return STAYS["saved_answer"]
-    if (wait := wait_asked(fields)) is not None and wait > WAIT_SECONDS:
-        return f"a call waits {WAIT_SECONDS} seconds at most"
     return None
 
 
@@ -269,11 +392,20 @@ def line_of(name: str, fields: Mapping[str, Any], scratch: Path | None) -> list[
     own = fields_of(name)
     after: list[str] = []
     last: list[str] = []
+    printed = scratch is None and bool(command_table()["commands"].get(name))
+
+    def spelled(given: str, text: str) -> str:
+        """A text as a line that is typed gives it; a call's stands as it came (`Call.typed`)."""
+        named = printed or (scratch is None and given in _READ_BY_ITS_OWN)
+        return as_given(text) if named else text
+
     for given, value in fields.items():
         if value is None:
             continue
         if given == "person_confirmation" and isinstance(value, Mapping):
-            after += _relayed(value)
+            if printed and "words" in value and value["words"] is None:
+                value = {**value, "words": "<their words>"}
+            after += _relayed(value, spelled)
             continue
         one = own.get(given) or Field(f"--{given.replace('_', '-')}")
         if one.switch:
@@ -296,9 +428,9 @@ def line_of(name: str, fields: Mapping[str, Any], scratch: Path | None) -> list[
             after += [one.option, *texts] if one.option else []
             last += [] if one.option else texts
         elif one.option:
-            after.append(f"{one.option}={_text(value)}")
+            after.append(f"{one.option}={spelled(given, _text(value))}")
         else:
-            last.append(_text(value))
+            last.append(spelled(given, _text(value)))
     ends = ["--", *last] if any(one.startswith("-") for one in last) else last
     return [*name.split(), *after, *ends]
 
@@ -307,7 +439,7 @@ def _text(value: object) -> str:
     return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
 
 
-def _relayed(confirmation: Mapping[str, Any]) -> list[str]:
+def _relayed(confirmation: Mapping[str, Any], spelled: Callable[[str, str], str]) -> list[str]:
     """A person's yes as the line relays it: their words, and the question they answered."""
     told = {
         "--person-said": confirmation.get("words"),
@@ -316,7 +448,8 @@ def _relayed(confirmation: Mapping[str, Any]) -> list[str]:
         "--question-id": confirmation.get("question_id"),
         "--repeat": confirmation.get("nonce"),
     }
-    return [f"{option}={value}" for option, value in told.items() if value is not None]
+    said = {option: str(one) for option, one in told.items() if one is not None}
+    return [f"{option}={spelled('person_said', one)}" for option, one in said.items()]
 
 
 def run_line(
@@ -333,7 +466,7 @@ def run_line(
     counted from when that `arrived`."""
     out, err, whole = io.StringIO(), io.StringIO(), list[bytes]()
     named = {**environment, "ALPHALATTICE_SHELL": "posix"}
-    call = cli_invocation.Call(Path.cwd(), named, out, err, whole=whole)
+    call = cli_invocation.Call(Path.cwd(), named, out, err, whole=whole, typed=True)
     scope = cli_invocation.CLI_CALL.set(call.within(deadline, arrived))
     try:
         with suppress(SystemExit):  # a line refused as unreadable has printed its answer
@@ -381,20 +514,24 @@ class Door(NamedTuple):
     a `run`, which the app asks the person about."""
     goal: str | None = None
     """The goal the answered call named: a printed line says it again, and a bare request cannot."""
+    bound: bool = True
+    """Whether the session is bound to `default`; else it is what an unbound call falls back on,
+    which may be another by the time a wait goes on."""
 
-    def named(self, said: str | None) -> dict[str, str]:
+    def named(self, said: str | None, *, waits: bool = False) -> dict[str, str]:
         """The workspace a call names: the line's own, or this answer's, where a call without one
-        would go elsewhere."""
+        would go elsewhere, or where it `waits` on and no binding keeps it there."""
         at = self.acting if said is None else Path(said)
-        if at is None or (self.default and at.resolve() == self.default.resolve()):
+        falls = self.default if self.bound or not waits else None
+        if at is None or (falls and resolved_path(at) == resolved_path(falls)):
             return {}
         return {"workspace": str(at)}
 
 
 def turned(answer: Mapping[str, Any], door: Door) -> dict[str, Any]:
     """The answer with each next step a call can take in `next_requests`, as that call, in place of
-    the line or the request that said it, wherever in the answer it stands; a step no call can take
-    stays as it was. The work a workspace holds open is offered beside its list."""
+    the line or request that said it. A step no call can take stays as it was. A template still
+    awaiting the person's words keeps its place. Open work is offered beside its list."""
     told = {**answer}
     if told.get("failure_code") == TERMINAL_ONLY:
         return told  # its line is the way on
@@ -445,11 +582,20 @@ def turned(answer: Mapping[str, Any], door: Door) -> dict[str, Any]:
             order = sorted(
                 ways, key=lambda name: name not in _GOES_ON
             )  # its next one keeps its name
-            kept = {
-                name: ways[name]
-                for name in order
-                if not (name == "relay" in calls or moved(name, ways[name]))
-            }
+            kept = {}
+            for name in order:
+                if name == "relay" and name in calls:
+                    continue
+                call = _offered(ways[name], door)
+                if call is None:
+                    kept[name] = ways[name]
+                elif key == "next_templates" and any(
+                    field == "person_confirmation" or field.startswith("person_confirmation.")
+                    for field in (call.get("to_give") or ())
+                ):
+                    kept[name] = call
+                else:
+                    hold(name, call)
             told[key] = kept or None
     open_work = told.get("intents")
     for intent in open_work if isinstance(open_work, list) else ():
@@ -463,6 +609,7 @@ def turned(answer: Mapping[str, Any], door: Door) -> dict[str, Any]:
         if key not in _OFFERS:
             told[key] = _within(value, door, calls)
     if calls:
+        told.pop("their_words", None)  # what a shell does to a line, which a call never meets
         first = {name: calls[name] for name in _GOES_ON if name in calls}  # what it goes on by
         told["next_requests"] = {**first, **calls, **(told.get("next_requests") or {})}
     return told
@@ -484,7 +631,11 @@ def _within(value: Any, door: Door, above: Mapping[str, Any]) -> Any:
 def _goal_of(offer: Mapping[str, Any]) -> str | None:
     """The goal an offered call names; None where it goes to its session's own."""
     given = offer["mcp_tool"]["arguments"]
-    goal: str | None = (given.get("fields") or given.get("step") or given).get("goal")
+    goal: str | None
+    if "document" in given:
+        goal = given["document"].get("goal_id")
+    else:
+        goal = (given.get("fields") or given.get("step") or given).get("goal")
     return goal
 
 
@@ -498,7 +649,7 @@ def _same_step(call: Mapping[str, Any], said: Mapping[str, Any] | None) -> bool:
 
     def told(offer: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
         name, given = offer["mcp_tool"]["name"], offer["mcp_tool"]["arguments"]
-        if name in _ANY_COMMAND:
+        if name in _ANY_COMMAND and "command" in given:
             at = {"workspace": given["workspace"]} if "workspace" in given else {}
             name, given = tool_name(given["command"]), {**given.get("fields", {}), **at}
         if "step" in given:
@@ -546,12 +697,8 @@ def documents_read(
         one = own.get(field)
         if one is None or not one.document or not isinstance(value, str) or "\n" in value:
             continue
-        file = None
-        with suppress(OSError, ValueError):  # a document of one line names no file
-            paths = [(root / value).resolve() for root in roots]
-            file = next((path for path in paths if path.is_file()), None)
-        if file is not None:
-            if not any(file.is_relative_to(each.resolve()) for each in roots):
+        if (file := _file_named(value, roots)) is not None:
+            if not any(path_spelling(file).is_relative_to(resolved_path(each)) for each in roots):
                 return found, value
             from .client import _text  # lazy: a file-valued field, as a line reads it
 
@@ -696,25 +843,31 @@ def _offered(offer: Any, door: Door) -> dict[str, Any] | None:
         return as_call(offer, door)
     if not isinstance(offer, Mapping):
         return None
+    request = offer.get("request")
     if isinstance(line := offer.get("command"), str):
         call = as_call(line, door)
+        if call is None and isinstance(request, Mapping):
+            call = call_of(request, door)
     else:
-        request = offer.get("request")
         call = call_of(request if isinstance(request, Mapping) else offer, door)
     beside = {k: v for k, v in offer.items() if k in ("detail", "about", "when", "condition")}
     return None if call is None else {**beside, **call}
 
 
 def fitted(answer: Mapping[str, Any], leads: tuple[str, ...], room: int) -> dict[str, Any]:
-    """The answer with as many of its calls as `room` holds, those its command goes on by first,
-    and at least one; the others are counted."""
+    """The answer with as many of its calls as `room` holds, and at least one; the others are
+    counted. The wait of a Task that runs is held first, then a step it names as its own and the
+    person's reply, then those its command goes on by, or, where what may follow is a choice
+    (`leaves_open`), each by its name."""
     ways = answer.get("next_requests")
     if not isinstance(ways, Mapping):
         return {**answer}
-    first = (*_GOES_ON, "relay_yes", "relay_no")
-    order = {name: place for place, name in enumerate((*first, *leads))}
+    choice = leaves_open(answer, answer)
+    waits = ("wait",) if task_runs({**answer}) else ()
+    first = (*waits, *_GOES_ON, "relay_yes", "relay_no", *(() if choice else leads))
+    order = {name: place for place, name in enumerate(first)}
     kept: dict[str, Any] = {}
-    for name in sorted(ways, key=lambda one: order.get(one, len(order))):
+    for name in sorted(ways, key=lambda one: (order.get(one, len(order)), one if choice else "")):
         if not kept or len(json.dumps({**kept, name: ways[name]})) <= room:
             kept[name] = ways[name]
     left = len(ways) - len(kept)
@@ -732,19 +885,36 @@ def as_call(line: str, door: Door) -> dict[str, Any] | None:
     if parts is None:
         with suppress(ValueError):
             parts = shlex.split(line)
-    nouns = {name.partition(" ")[0] for name in names()}
+    nouns = {name.partition(" ")[0] for name in names() | RETIRED_COMMANDS.keys()}
     start = next((i for i, part in enumerate(parts or ()) if part in nouns), None)
     if parts is None or start is None:
         return None
     before, after = parts[:start], parts[start:]
+    pair = " ".join(after[:2])
+    old = pair if pair in RETIRED_COMMANDS else after[0]
+    if old in RETIRED_SELECTORS:
+        translated = retired_selector_line(old, before, after[2:])
+        if translated is None:
+            return None
+        successor, selected_fields, _ = translated
+        return _call(successor, selected_fields, door)
+    if replacement := RETIRED_COMMANDS.get(old):
+        if replacement.startswith("tool:"):
+            return None  # embedded legacy requests were read above; files belong to the caller
+        after = [*replacement.split(), *after[len(old.split()) :]]
+    if old == "goal schema":
+        after.insert(2, "goal")
     name = next((one for one in (" ".join(after[:2]), after[0]) if one in names()), "")
     if not name or name in TERMINAL:
         return None
     fields = _read_back(name, [*_options(before), *after])
     if fields is None:
         return None
+    if role := RETIRED_BUNDLE_ROLES.get(old):
+        fields["agent_role"] = role
+        fields.setdefault("bundle_directory", None)
     wait = wait_asked(fields)
-    return _call(name, fields, door) if wait is None or 0 < wait <= WAIT_SECONDS else None
+    return _call(name, fields, door) if wait is None or wait > 0 else None
 
 
 def names() -> set[str]:
@@ -765,7 +935,7 @@ def _options(before: list[str]) -> list[str]:
 def _read_back(name: str, line: list[str]) -> dict[str, Any] | None:
     """The fields of what a line says to its command, as that command's own parser reads it; None
     where it does not take the line, or the line reads a file."""
-    given = read_line(line)
+    given = command_forms.grammar().read_line(line)
     if given is None or (STAYS.keys() - {"primary_file"}) & given.keys():
         return None
     own = fields_of(name)
@@ -791,15 +961,76 @@ def _begun(document: str) -> dict[str, Any] | None:
     return {**json.loads(sketch[1]), **{name: f"<{name}>" for name in sketch[2].split(", ")}}
 
 
+def retired_selector_line(
+    old: str, before: list[str], arguments: list[str]
+) -> tuple[str, dict[str, Any], list[str]] | None:
+    """Read a retired selector with the surviving command's reader, keeping the line's scope."""
+    if old == "operation list":
+        remaining, selection = _retired_operation_options(arguments)
+        name, chosen = operation_list_replacement(selection)
+        argv = [*_options(before), *line_of(name, chosen, None), *remaining]
+    else:
+        name = RETIRED_COMMANDS[old]
+        argv = [*_options(before), *name.split(), *arguments]
+    fields = _read_back(name, argv)
+    if fields is None:
+        return None
+    if old == RETIRED_MODEL_JUDGE:
+        fields = model_judgment_fields(fields)
+        argv = line_of(name, fields, None)
+    return name, fields, argv
+
+
+def _retired_operation_options(arguments: list[str]) -> tuple[list[str], dict[str, str]]:
+    """Read the legacy operation list selectors, leaving the common options as printed."""
+    parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False, exit_on_error=False)
+    parser.add_argument("--schema-operation")
+    parser.add_argument("--package", dest="strategy_package_id")
+    try:
+        selected, remaining = parser.parse_known_args(arguments)
+    except argparse.ArgumentError:
+        return arguments, {}
+    return remaining, {key: value for key, value in vars(selected).items() if value is not None}
+
+
+def operation_list_replacement(request: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
+    """The named read for the selection an old operation list made."""
+    scope = {key: request[key] for key in command_forms.COMMON_FIELDS if key in request}
+    if selected := request.get("schema_operation"):
+        return "schema show", {**scope, "operation_name": [selected]}
+    if selected := request.get("operation_name"):
+        return "schema show", {**scope, "operation_name": selected}
+    if package := request.get("strategy_package_id") or request.get("package"):
+        return "strategy-book controls", {**scope, "strategy_package_id": package}
+    return "schema show", scope
+
+
 def call_of(request: Mapping[str, Any], door: Door) -> dict[str, Any] | None:
     """A request the owner offers as the call that sends it; None for one no command has."""
     if "mcp_tool" in request:
         return _placed(request, door)
     operation = request.get("operation")
+    if operation == "GOAL_SCHEMA":
+        return _call("schema show", {"operation_name": ["goal"]}, door)
+    if operation == "OPERATION_LIST":
+        name, fields = operation_list_replacement(request)
+        return _call(name, fields, door)
     named = {op: name for name, ops in command_table()["commands"].items() for op in ops}
     if operation not in named:
-        return None
-    fields = {key: value for key, value in request.items() if key != "operation"}
+        if operation not in command_table()["internal"]:
+            return None
+        return {
+            "mcp_tool": {
+                "server": SERVER,
+                "name": "run",
+                "arguments": {"document": dict(request), **door.named(None)},
+            }
+        }
+    fields = cli_contract.reconcile_sql(
+        operation, {key: value for key, value in request.items() if key != "operation"}
+    )
+    if operation == "STRATEGY_JUDGE" and fields.get("file_kind") == "model":
+        fields = model_judgment_fields(fields)
     if door.goal and "goal_id" not in fields and not named[str(operation)].startswith("goal "):
         fields["goal"] = door.goal
     for name, _, inner in (left.partition(".") for left in choices(dict(request))):
@@ -817,7 +1048,7 @@ def _placed(offer: Mapping[str, Any], door: Door) -> dict[str, Any]:
     if tool["name"] not in GOES_WHERE_NAMED:
         return {**offer}
     given = {**tool["arguments"]}
-    given |= door.named(given.pop("workspace", None))
+    given |= door.named(given.pop("workspace", None), waits=tool["name"] == "wait_task")
     return {**offer, "mcp_tool": {**tool, "arguments": given}}
 
 
@@ -840,25 +1071,27 @@ def _call(name: str, given: Mapping[str, Any], door: Door) -> dict[str, Any]:
         else:
             fields[key] = value
     table = command_table()
-    workspace = door.named(fields.pop("workspace", None))
+    of = fields.pop("workspace", None)
+    workspace, waits_at = door.named(of), door.named(of, waits=True)
     asked = {field.partition(".")[0] for field in to_give}
     own_tool = None if workspace else _listed(name, {*fields, *asked}, table)
     said = SEVERAL.get(name)
     # What a step leaves unsaid, a place to fill too, is its goal's: the line must name that goal.
     unsaid = {key for key in given if said and said.get(key) == ""} - {"max_wait"}
     goes_on = to_give.keys() <= unsaid and (not unsaid or "goal" in fields)
-    bound = wait_asked(fields) or WAIT_SECONDS  # the wait its line asks for is `wait_task`'s own
+    # The wait its line asks for is `wait_task`'s own, for as long as an app gives a call.
+    bound = min(wait_asked(fields) or WAIT_SECONDS, WAIT_SECONDS)
     if said and goes_on and fields.keys() <= said.keys() and (door.unasked or name == _WAITS):
         to_give = {}
         step = {said[field]: str(value) for field, value in fields.items() if said[field]}
         tool = "wait_task"
         said_so = {"command": name, **step}
-        arguments = {"step": said_so, "deadline_seconds": bound, **workspace}
+        arguments = {"step": said_so, "deadline_seconds": bound, **waits_at}
     elif (
         name == "activity wait" and "task_id" in fields and fields.keys() <= {"task_id", "max_wait"}
     ):
         tool = "wait_task"
-        arguments = {"task_id": fields["task_id"], "deadline_seconds": bound, **workspace}
+        arguments = {"task_id": fields["task_id"], "deadline_seconds": bound, **waits_at}
     elif own_tool:
         tool, arguments = own_tool, {**fields}
     else:

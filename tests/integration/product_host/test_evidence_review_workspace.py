@@ -15,6 +15,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from uuid import uuid4
 
 import pytest
 
@@ -43,7 +44,7 @@ from tests.structural.source_shape_samples import _OPTION_CASES
 
 @pytest.fixture
 def installer_universe(monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
-    """The installer's workspace universe, ticker to listing id, as each test sets it.
+    """The installer's workspace universe, listing id to ticker, as each test sets it.
 
     This module's one patch of the installer's universe: its real sources, a workspace's
     risk surface or a selected research input, are not built here (TE5).
@@ -51,7 +52,7 @@ def installer_universe(monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
     from alphalattice.control.product_host.composition import portfolio_result_context
 
     chosen: dict[str, str] = {}
-    monkeypatch.setattr(portfolio_result_context, "universe_listing_ids", lambda _workspace: chosen)
+    monkeypatch.setattr(portfolio_result_context, "listing_symbols", lambda _workspace: chosen)
     return chosen
 
 
@@ -126,7 +127,7 @@ def acquisition(monkeypatch: pytest.MonkeyPatch, installer_universe: dict[str, s
     from alphalattice.evidence.alternative_evidence.sources.admission import admit_official_source
     from tests.alternative_evidence_desk.sec_fixture_transport import SecFixtureTransport
 
-    installer_universe.update({"AAPL": "US-AAPL"})
+    installer_universe.update({"US-AAPL": "AAPL"})
     transport = SecFixtureTransport()
     transport.probes = []
     monkeypatch.setattr(
@@ -162,6 +163,45 @@ def test_the_running_host_installs_a_package_as_a_task_of_five_stages(tmp_path, 
     assert task.lifecycle.value == "SUCCEEDED", task.failure_code
     assert served == [True] and len(acquisition.calls) == 3
     assert after != before and after.startswith("authority/evidence-cro/")
+
+
+@pytest.mark.proves("product_host.a_quiet_stop_names_only_indexes_that_answered")
+def test_an_install_stopped_with_only_other_reports_filed_tells_each_of_them(
+    tmp_path, acquisition, monkeypatch
+):
+    """Every index answered and none names a report that is read here: the Task's way on tells the
+    form, the day and the address, as an installed package's answer does."""
+    from alphalattice.control.product_host.composition.evidence_review_application import (
+        EvidenceReviewApplication,
+    )
+    from alphalattice.control.workspace_runtime.network_access import set_network_access
+
+    set_network_access(tmp_path, enabled=True, now=datetime.now(UTC))
+    whole = acquisition.get
+
+    def abroad(url: str, *, maximum_bytes: int) -> Any:
+        served = whole(url, maximum_bytes=maximum_bytes)
+        content = served.content.replace(b'"8-K"', b'"6-K"')
+        return served.model_copy(update={"content": content}) if "/submissions/" in url else served
+
+    monkeypatch.setattr(acquisition, "get", abroad)
+    task, before, after = _install(tmp_path, served=[])
+    assert (task.lifecycle.value, before) == ("BLOCKED", after)
+    assert task.failure_code == (
+        "evidence_review.materialization_has_no_admitted_documents:"
+        "0 of 1 issuers filed nothing, 1 nothing read here, 0 failed"
+    )
+    registry = SimpleNamespace(task=lambda _id: task)
+    host = SimpleNamespace(
+        workspace=tmp_path,
+        default_selector=lambda _selector: None,
+        opened=lambda _book: None,
+        session=SimpleNamespace(task_control_registry=registry),
+    )
+    way = EvidenceReviewApplication.next_install(host, {}, task.task_id, task.failure_code)
+    ((name, told),) = way["issuer_coverage"].pop("unread").items()
+    assert (name, *way["issuer_coverage"].values()) == ("AAPL", [], [], [])
+    assert "a 6-K of 2026-08-01" in told and "/320193/000032019326000001/issuer-8k.htm" in told
 
 
 def test_a_request_while_the_install_publishes_needs_no_restart(tmp_path, acquisition):
@@ -376,6 +416,7 @@ def test_source_setup_preflights_acquires_and_preserves_prior_authority(
         ResearchWorkspaceArtifact,
         publish_research_workspace_manifest,
     )
+    from alphalattice.control.product_host.strategies import strategy_sources
     from alphalattice.evidence.alternative_evidence.sources.admission import admit_official_source
     from tests.alternative_evidence_desk.sec_fixture_transport import SecFixtureTransport
 
@@ -400,9 +441,9 @@ def test_source_setup_preflights_acquires_and_preserves_prior_authority(
     def load_authority(store, **options):
         assert store.root == root / "portfolio-strategy-lab"
         assert options == dict(
-            category=portfolio_result_context.CATEGORY,
+            category=strategy_sources.CATEGORY,
             content_hash=authority_hash,
-            model=portfolio_result_context.LifecyclePortfolioAuthority,
+            model=strategy_sources.LifecyclePortfolioAuthority,
             identity_field="authority_hash",
         )
         return SimpleNamespace(risk_return_surface_hash=risk_hash, sector_map_hash=sector_hash)
@@ -411,24 +452,15 @@ def test_source_setup_preflights_acquires_and_preserves_prior_authority(
         assert (store.root, content_hash) == (root / "data-operations/risk-returns", risk_hash)
         return surface
 
-    def load_sector(store, **options):
-        assert store.root == root / "feature-panel/closure"
-        assert options == dict(
-            category="sector-maps",
-            content_hash=sector_hash,
-            model=portfolio_result_context.SectorRevisionMap,
-        )
+    def load_sector(workspace, map_hash, **options):
+        assert (workspace, map_hash, options) == (tmp_path, sector_hash, {"root": root})
         return classification
 
-    monkeypatch.setattr(
-        portfolio_result_context.PortfolioResearchArtifactStore, "load", load_authority
-    )
+    monkeypatch.setattr(strategy_sources.PortfolioResearchArtifactStore, "load", load_authority)
     monkeypatch.setattr(
         portfolio_result_context.RiskReturnArtifactStore, "load_manifest", load_risk
     )
-    monkeypatch.setattr(
-        portfolio_result_context.PanelClosureArtifactStore, "load_model", load_sector
-    )
+    monkeypatch.setattr(portfolio_result_context, "named_map", load_sector)
     old_binding, _ = _package(tmp_path)
     original = ResearchWorkspaceManifest.create(
         workspace_id="source-setup",
@@ -436,8 +468,8 @@ def test_source_setup_preflights_acquires_and_preserves_prior_authority(
         default_score_source_mode="HISTORICAL_ARRAY_REPLAY",
         strategy_artifacts=(
             ResearchWorkspaceArtifact(
-                artifact_key=portfolio_result_context.ARTIFACT_KEY,
-                relative_path=f"installed-input/portfolio-strategy-lab/{portfolio_result_context.CATEGORY}/{blake3_filename(authority_hash)}.json",
+                artifact_key=strategy_sources.ARTIFACT_KEY,
+                relative_path=f"installed-input/portfolio-strategy-lab/{strategy_sources.CATEGORY}/{blake3_filename(authority_hash)}.json",
             ),
         ),
     ).with_bindings(evidence_review=old_binding)
@@ -472,7 +504,7 @@ def test_source_setup_preflights_acquires_and_preserves_prior_authority(
     redirected = original.strategy_artifacts[0].model_copy(
         update={
             "relative_path": original.strategy_artifacts[0].relative_path.replace(
-                portfolio_result_context.CATEGORY, "wrong-category"
+                strategy_sources.CATEGORY, "wrong-category"
             )
         }
     )
@@ -711,7 +743,7 @@ def test_recorded_source_conversion_does_not_claim_a_new_sec_capture(
             strategy_artifacts=(),
         ),
     )
-    installer_universe.update({"AAPL": "US-AAPL"})
+    installer_universe.update({"US-AAPL": "AAPL"})
     monkeypatch.setattr(
         setup,
         "store_capability",
@@ -765,11 +797,12 @@ CUTOFF = "2026-08-12T00:00:00+00:00"
 
 
 def _rr5f_book(
-    tmp_path, monkeypatch, capsys, universe, *, filed: int, quiet: int, failed: int
+    tmp_path, monkeypatch, capsys, universe, *, filed: int, quiet: int, failed: int, unread=()
 ) -> Any:
     """RR5f's first Evidence setup in small: a book whose `filed` holdings filed an 8-K
     inside the 30-day window before the cutoff, whose `quiet` ones filed a 10-Q a quarter
-    before it, and whose `failed` ones filed inside it a body the source fails to serve, the
+    before it, save the `unread` with a 6-K inside it, and whose `failed` ones filed inside it a
+    body the source fails to serve, the
     installer's universe set to them. The workspace, the holdings by kind, the transport, and
     the real setup entry run on argv."""
     from scripts import materialize_evidence_cro_authority as setup
@@ -795,6 +828,7 @@ def _rr5f_book(
     bodies: dict[str, bytes] = {}
     for ticker in tickers:
         on, form = ("2026-05-01", "10-Q") if ticker in kinds["quiet"] else ("2026-08-01", "8-K")
+        on, form = ("2026-08-01", "6-K") if ticker in unread else (on, form)
         cik = ciks[ticker]
         filing = ScenarioFiling(
             f"{cik}-26-000001", form, on, f"{on}T20:00:00.000Z", f"{ticker.casefold()}.htm"
@@ -824,7 +858,7 @@ def _rr5f_book(
         ),
     )
     universe.clear()
-    universe.update({ticker: f"US-{ticker}" for ticker in tickers})
+    universe.update({f"US-{ticker}": ticker for ticker in tickers})
     monkeypatch.setattr(
         setup,
         "store_capability",
@@ -868,16 +902,20 @@ def test_the_installer_leaves_quiet_holdings_out_of_its_floor_as_the_coverage_ru
 ):
     """The installer leaves quiet holdings out of its floor as the coverage run does."""
 
-    book = _rr5f_book(
-        tmp_path / "eight", monkeypatch, capsys, installer_universe, filed=4, quiet=4, failed=0
-    )
+    held = {"filed": 4, "quiet": 4, "failed": 0, "unread": ("QB08",)}
+    book = _rr5f_book(tmp_path / "eight", monkeypatch, capsys, installer_universe, **held)
     code, result = book.run(*book.acquire)
     assert code == 0, result
     assert result["installed"] and result["minimum_entity_coverage"] == 0.6
     assert result["admitted_document_count"] == 4
     standing = {
         "hold_a_document": list(book.kinds["filed"]),
-        "filed_nothing": list(book.kinds["quiet"]),
+        "filed_nothing": list(book.kinds["quiet"][:-1]),
+        "unread": {
+            "QB08": "reports filed and not read here in the last 30 days: 1, the newest a 6-K of "
+            "2026-08-01, shown at https://www.sec.gov/Archives/edgar/data/9108/000000910826000001/"
+            "qb08.htm by the SEC"
+        },
         "failed": [],
     }
     assert result["issuer_coverage"] == standing
@@ -905,6 +943,27 @@ def test_the_installer_leaves_quiet_holdings_out_of_its_floor_as_the_coverage_ru
     assert refused["next_action"] == "ACQUIRE_AGAIN_AT_THE_CUTOFF_OR_NAME_ISSUERS_THAT_FILED"
     # Acquiring again at the cutoff finds the same nothing: no acquisition is offered.
     assert set(refused["next_commands"]) == {"preflight"}
+    assert refused["issuer_coverage"]["filed_nothing"] == list(quiet.tickers)
+
+
+@pytest.mark.proves("product_host.a_quiet_stop_names_only_indexes_that_answered")
+@pytest.mark.parametrize("floor", ["0", "0.6"])
+def test_a_failed_acquisition_beside_quiet_holdings_is_never_told_as_nothing_filed(
+    tmp_path, monkeypatch, capsys, installer_universe, floor
+):
+    """No document is held and one issuer's failed: nobody knows what it filed, so the stop is no
+    quiet one, whatever floor was given, and the same acquisition is the way on."""
+    from alphalattice.control.product_host.composition.evidence_source_ways import found_quiet
+
+    book = _rr5f_book(tmp_path, monkeypatch, capsys, installer_universe, filed=0, quiet=5, failed=1)
+    code, refused = book.run(*book.acquire, "--minimum-entity-coverage", floor)
+    assert code == 2 and refused["failure_code"] == (
+        "evidence_review.materialization_issuer_coverage_incomplete:"
+        "0 of 1 counted issuers hold a document, 1 needed, 5 filed nothing, 1 failed"
+    )
+    assert not found_quiet(refused["failure_code"])
+    assert refused["issuer_coverage"]["failed"] == list(book.kinds["failed"])
+    assert set(refused["next_commands"]) == {"preflight", "acquire"}
 
 
 def test_a_failed_acquisition_counts_against_the_floor_and_its_refusal_offers_the_cutoff_again(
@@ -1085,7 +1144,7 @@ def test_every_option_the_setup_refuses_on_names_what_it_must_hold_from_the_offe
             strategy_artifacts=(),
         ),
     )
-    installer_universe.update({"AAPL": "US-AAPL"})
+    installer_universe.update({"US-AAPL": "AAPL"})
     monkeypatch.setattr(
         setup,
         "store_capability",
@@ -1153,7 +1212,7 @@ def test_listing_authority_admits_the_universe_and_rebinds_offline(
         (tmp_path / binding.relative_path).read_bytes()
     )
     before = {p: p.read_bytes() for p in (tmp_path / "authority").iterdir() if p.is_file()}
-    installer_universe.update({"AAPL": "US-AAPL", "ZZZZ": "US-ZZZZ", "brk.b": "US-BRKB"})
+    installer_universe.update({"US-AAPL": "AAPL", "US-ZZZZ": "ZZZZ", "US-BRKB": "brk.b"})
     monkeypatch.setattr(
         setup,
         "store_capability",
@@ -1228,7 +1287,7 @@ def test_listing_authority_admits_the_universe_and_rebinds_offline(
     assert kept["package_id"] == rebound["package_id"]
     # A universe that no longer names an acquired issuer's symbol is refused.
     installer_universe.clear()
-    installer_universe.update({"ZZZZ": "US-ZZZZ"})
+    installer_universe.update({"US-ZZZZ": "ZZZZ"})
     with pytest.raises(RuntimeError, match="universe_missing_admitted_ticker:AAPL"):
         setup.materialize(args)
 
@@ -1270,6 +1329,8 @@ def test_cli_selects_only_the_declared_local_retrieval_environment(tmp_path, mon
     interpreter = tmp_path / "declared-python.exe"
     interpreter.write_bytes(b"selector-test-only")
     monkeypatch.setattr(retrieval_environment, "interpreter_path", lambda: interpreter)
+    # A Mac with no OpenMP of its own would start this very process again.
+    monkeypatch.setattr(web_launcher, "openmp_search_is_late", lambda: False)
 
     monkeypatch.setattr(importlib.util, "find_spec", lambda _name: None)
     spawned = []
@@ -1510,12 +1571,14 @@ def test_a_quiet_install_offers_the_next_eight_holdings_by_weight(tmp_path, inst
     """requirement (a first-use run, 2026-10-15): the install is offered ready, the book's eight
     largest holdings first; one whose issuers all filed nothing offers the next eight."""
     from alphalattice.control.product_host.composition.evidence_source_ways import (
+        found_quiet,
         install_offer,
         quiet_install,
+        stopped_quiet,
     )
 
     held = [SimpleNamespace(listing_id=f"L{n:02}", ending_weight=1 - n / 50) for n in range(20)]
-    installer_universe.update({f"T{n:02}": f"L{n:02}" for n in range(20)})
+    installer_universe.update({f"L{n:02}": f"T{n:02}" for n in range(20)})
     book = SimpleNamespace(experiment_positions=held)
     first = install_offer(tmp_path, book, authored=False)["install"]
     issuers = first["evidence_setup"].split(" --")[1].split()[1:]
@@ -1524,6 +1587,18 @@ def test_a_quiet_install_offers_the_next_eight_holdings_by_weight(tmp_path, inst
     way = {"next_requests": {"recovery": {"operation": "TASK_RECOVERY"}}}
     after = quiet_install(way, tmp_path, book, None, stopped)
     nxt = after["next_requests"]["install"]["evidence_setup"].split(" --")[1].split()[1:]
+    quiet = "evidence_review.materialization_has_no_admitted_documents"
+    whole = f"{quiet}:8 of 8 issuers filed nothing, 0 failed"
+    # A code cut to its name may stand for failed indexes: the stop kept beside the Task says.
+    assert found_quiet(whole) and not found_quiet(quiet)
+    task = uuid4()
+    assert stopped_quiet(tmp_path, task, whole) and not stopped_quiet(tmp_path, task, quiet)
+    kept = tmp_path / "runtime/evidence-install" / f"{task}.json"
+    kept.parent.mkdir(parents=True)
+    kept.write_text(json.dumps({"stopped": {"failure_code": whole}}), encoding="utf-8")
+    assert stopped_quiet(tmp_path, task, quiet)
+    # An earlier version stopped with the same code where indexes failed.
+    assert not found_quiet(f"{quiet}:5 of 8 issuers filed nothing in the window, 3 failed")
     assert nxt == [f"T{n:02}" for n in range(8, 16)] and "recovery" in after["next_requests"]
     # Where an acquisition holds the SEC registry, a ticker it does not name is not offered.
     registries = tmp_path / "runtime/artifacts/alternative-evidence/registries"
@@ -1531,3 +1606,84 @@ def test_a_quiet_install_offers_the_next_eight_holdings_by_weight(tmp_path, inst
     known = [{"ticker": f"T{n:02}"} for n in range(20) if n != 1]
     (registries / "r.json").write_text(json.dumps({"entries": known}), encoding="utf-8")
     assert "T01" not in install_offer(tmp_path, book, authored=False)["install"]["evidence_setup"]
+
+
+@pytest.mark.proves("product_host.each_strategy_is_reviewed_from_its_own_inputs")
+def test_a_review_names_the_companies_of_every_strategy_by_their_listings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A review may be of any strategy at work. Two trained on other universes mean two listings by
+    one ticker, and each keeps its own; a file's come from the workspace's list, by its symbols. A
+    strategy whose record cannot be read leaves its own companies out and no other's."""
+    from alphalattice.control.product_host.composition import portfolio_result_context as context
+
+    trained = {"a": {"one": "ONE", "old": "TWO"}, "b": {"two": "TWO", "gone": "GONE"}, "lost": {}}
+    runs = ["STRATEGY_FILE"]
+    listed = [SimpleNamespace(provider_symbol="ONE.NEW", listing_id="one")]
+    mine = SimpleNamespace(listings=listed, profile=None)
+
+    def read(path: Path) -> tuple[Path, Any]:
+        if path.name == "lost":
+            raise ValueError("content_store.artifact_missing")
+        binding = SimpleNamespace(risk_return_surface_hash="s", sector_map_hash=path.name)
+        return path, binding
+
+    def classified(_workspace: Path, name: str, **_: Any) -> Any:
+        entries = [
+            SimpleNamespace(listing_id=listing, provider_symbol=symbol)
+            for listing, symbol in trained[name].items()
+        ]
+        return SimpleNamespace(entries=entries, manifest_revision="r")
+
+    surface = SimpleNamespace(
+        surface_hash="s", epoch=SimpleNamespace(universe_manifest_revision="r")
+    )
+    for name, stands in {
+        "read_research_workspace_manifest": lambda _: SimpleNamespace(
+            decision_updates=[SimpleNamespace(runs=one) for one in (None, *runs)],
+            runs_files_alone=False,
+        ),
+        "bound_authorities": lambda *_: [Path(one) for one in trained],
+        "read_authority": read,
+        "RiskReturnArtifactStore": lambda _: SimpleNamespace(load_manifest=lambda _: surface),
+        "named_map": classified,
+        "MarketDataRepository": lambda _: SimpleNamespace(
+            current_quality_filtered_research_manifest=lambda **_: mine
+        ),
+    }.items():
+        monkeypatch.setattr(context, name, stands)
+    monkeypatch.setattr(context.coverage, "every_listing", lambda *_: {"FILE": "the-files-own"})
+
+    both = trained["a"] | trained["b"]
+    beside = both | {"one": "ONE.NEW", "the-files-own": "FILE"}
+    assert context.listing_symbols(Path()) == beside
+    runs.clear()
+    assert context.listing_symbols(Path()) == both
+
+
+@pytest.mark.proves("product_host.each_strategy_is_reviewed_from_its_own_inputs")
+def test_a_strategys_statements_of_time_are_read_from_its_own_input(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A book is stated from the input it names; where that is no longer kept it says so, and no
+    other strategy's stands in for it."""
+    from alphalattice.control.product_host.composition import portfolio_result_context as context
+
+    kept = {"its-own": SimpleNamespace(input_binding_hash="its-own")}
+    monkeypatch.setattr(context, "installed_source", lambda _w, _m, name: kept.get(name))
+    monkeypatch.setattr(
+        context,
+        "binding_temporal_scope",
+        lambda _workspace, binding, **_: {"status": "RECORDED", "statements": [binding]},
+    )
+    day = datetime(2026, 8, 3, tzinfo=UTC).date()
+    manifest: Any = None
+
+    def stated(name: str) -> tuple[str, ...]:
+        return context.installed_temporal_statements(
+            Path(), manifest, day, day, authority_hash=name
+        )
+
+    assert stated("its-own") == ("its-own",)
+    gone = context.message_entries()["portfolio_results.saved_source_not_kept"]["words"]["en"]
+    assert stated("replaced-since") == (gone,)

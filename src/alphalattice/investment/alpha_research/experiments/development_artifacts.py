@@ -119,6 +119,7 @@ from alphalattice.investment.alpha_research.targets.total_return import (
     TotalReturnAlphaTargetEvidence,
     total_return_array_identity,
 )
+from alphalattice.kernel.files import path_spelling, resolved_path
 from alphalattice.kernel.identity import (
     BLAKE3_PATTERN,
     FileDigestTrust,
@@ -511,9 +512,9 @@ class AlphaDevelopmentArtifactStore:
     def _workspace_alpha_roots(workspace: Path) -> Iterator[Path]:
         yield workspace / "artifacts" / "alpha-research"
         experiments = workspace / "research-experiments"
-        if experiments.is_dir() and experiments.resolve() == experiments:
+        if experiments.is_dir() and resolved_path(experiments) == path_spelling(experiments):
             for experiment in sorted(experiments.iterdir()):
-                if experiment.is_dir() and experiment.resolve() == experiment:
+                if experiment.is_dir() and resolved_path(experiment) == path_spelling(experiment):
                     for kind in sorted(experiment.iterdir()):
                         yield kind / "alpha-research"
 
@@ -536,7 +537,8 @@ class AlphaDevelopmentArtifactStore:
             (
                 body
                 for root in self._lifecycle_peers
-                if (body := root / category / name).is_file() and body.resolve() == body
+                if (body := root / category / name).is_file()
+                and resolved_path(body) == path_spelling(body)
             ),
             None,
         )
@@ -555,7 +557,7 @@ class AlphaDevelopmentArtifactStore:
     @staticmethod
     def _peer_bound_to(peer: Path, root: Path) -> bool:
         manifest = peer / RESEARCH_WORKSPACE_MANIFEST_NAME
-        if not manifest.is_file() or manifest.resolve() != manifest:
+        if not manifest.is_file() or resolved_path(manifest) != path_spelling(manifest):
             return False
         try:
             bound = recorded_data_root(peer)
@@ -756,7 +758,8 @@ class AlphaDevelopmentArtifactStore:
         origin = source._path("current/" + category, content_hash, "bin")
         target = self._path("current/" + category, content_hash, "bin")
         if self._sharing_workspace is not None and not all(
-            path.resolve().is_relative_to(self._sharing_workspace) for path in (origin, target)
+            resolved_path(path).is_relative_to(path_spelling(self._sharing_workspace))
+            for path in (origin, target)
         ):
             raise self._packed_readback_error("alpha_research.shared_input_outside_workspace")
 
@@ -765,7 +768,7 @@ class AlphaDevelopmentArtifactStore:
             return self._publish_packed_bytes(
                 category="current/" + category, payload=payload, use=use
             )
-        if not origin.resolve().is_relative_to(source.root.parent):
+        if not resolved_path(origin).is_relative_to(path_spelling(source.root.parent)):
             raise self._packed_readback_error("alpha_research.frozen_input_path_outside_root")
 
         proved: Stamp | None

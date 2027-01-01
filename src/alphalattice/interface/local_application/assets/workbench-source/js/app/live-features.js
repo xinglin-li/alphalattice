@@ -98,13 +98,16 @@ const LiveFeatures = (() => {
   const inputWords=(binding)=>{ const v=Data.inputVersion(binding); return v ? `${v.id} · ${LiveViews.cutoffText(LiveViews.inputState(binding))}` : mono(binding); };
   const notice=()=>S.error ? refusal(S.errorBody || {message:S.error},TONE.attention,{word:t('The owner refused this step')}) : '';
   /* ---- the change being composed: a form page (PG5), its kinds a segmented choice (CT3) ---- */
+  /* What the chosen formula measures, beside it and never in the specification that is sent back; one whose statement was
+   * changed is no longer the product's own. */
+  const measured=()=>(S.controls.registered_formulas || []).some(v=>v.factor_id===S.selected && v.formula===S.spec.formula) ? factorSays(S.selected) : '';
   function field(key,label,type) {
     const id='featureField-'+key, held=S.busy ? ' disabled' : '';
     const input=type==='lines'
       ? html`<textarea id="${id}" class="ui-field" data-feature-field="${key}"${held}>${(S.spec[key] || []).join('\n')}</textarea>`
       : html`<input id="${id}" class="ui-field" type="${type}" data-feature-field="${key}" value="${S.spec[key] ?? ''}"${held}${key==='factor_id'&&!['CREATE','RENAME'].includes(S.operation)?' readonly aria-describedby="featureRenameNote"':''}>`;
     const note=key==='factor_id' && S.operation==='UPDATE' ? html`<small id="featureRenameNote">${t('Use Rename to change the identifier; an ordinary revision retains it.')}</small>`
-      : key==='formula' ? html`<small>${t('The formula statement participates in numerical identity. Use Sources / notes for description-only changes.')}</small>` : '';
+      : key==='formula' ? html`${measured() ? html`<small>${measured()}</small>` : ''}<small>${t('The formula statement participates in numerical identity. Use Sources / notes for description-only changes.')}</small>` : '';
     return html`<div class="field"><label for="${id}">${t(label)}</label>${input}${note}</div>`;
   }
   function editor() {

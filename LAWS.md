@@ -698,10 +698,10 @@ Every file-backed DuckDB connection declares whether it is read-only or permits 
 - *Source:* classic: single responsibility and mutual exclusion.
 - *Adapted:* Existing write owners; one complete manifest mutation gate.
 
-Feature writes use the closure coordinator, Alpha fits the Host-owned adapter, and manifest writes its owner, whose mutation gate spans read, change, publication and readback so concurrent changes survive. Not yet held: Market Data bootstrap changes Feature Panel lifecycle by SQL and writes Feature-owned `remediation_execution`; current-state migration copies only its named `WRITTEN_TABLES`, registered as its writes.
+A build's factor rows, the workspace's choices of them and the build's own record are written by one writer in one commit, Alpha fits the Host-owned adapter, and manifest writes its owner, whose mutation gate spans read, change, publication and readback so concurrent changes survive. Not yet held: Market Data bootstrap changes Feature Panel lifecycle by SQL and writes Feature-owned `remediation_execution`; current-state migration copies only its named `WRITTEN_TABLES`, registered as its writes.
 
 *Held by:*
-`private-test: test_production_feature_writes_cannot_bypass_the_closure_coordinator`,
+`test: tests/integration/feature_engine/test_feature_engine.py::test_a_build_stopped_after_its_rows_stood_is_finished_by_the_next`,
 `private-test: test_alpha_model_fits_cannot_bypass_the_host_owned_adapter`,
 `private-test: test_every_table_is_registered_and_written_by_its_owners`,
 `test: tests/structural/test_owner_source_shape.py::test_only_the_owner_writes_the_manifest`,

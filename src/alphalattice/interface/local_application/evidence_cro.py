@@ -25,6 +25,7 @@ from alphalattice.capabilities.domain_contracts.page_frame import (
     TITLE_SLOT,
     page_frame,
 )
+from alphalattice.interface.local_application.message_catalog import filled
 from alphalattice.oversight.chief_risk_officer.decision.portfolio_review import (
     MINIMUM_REVIEWED_ENDING_WEIGHT_COVERAGE,
     PortfolioReviewAssessmentSubmission,
@@ -347,6 +348,9 @@ class EvidenceCroCoverageProgress:
     """Holdings whose filing index at the cutoff held nothing in the window:
     named apart from the units, not prepared and never a finding of no risk."""
     nothing_filed_weight: str | None = None
+    issuers_unread: int = 0
+    """Holdings whose every filing in the window is on a form with no reading here:
+    not prepared, and named as not reviewed with the newest one's day and address."""
     issuers_carried: int = 0
     """Holdings with no new filing in the window, every filing read earlier:
     not prepared again, reviewed by what those readings found."""
@@ -627,10 +631,7 @@ REFRESH_EXPLANATION = (
     "and this workspace runs one task at a time, so a review admitted now would wait "
     "behind it."
 )
-READINGS_UNFILED_EXPLANATION = (
-    "The review is in progress: the book's Analysts are filing the readings it carries. "
-    "The book, its sources and its readings are shown; the review is read once they are filed."
-)
+READINGS_UNFILED_EXPLANATION = filled("evidence.readings_unfiled", {}, locale="en")
 
 AWAITING_EVIDENCE_EXPLANATION = (
     "No admitted Alternative Evidence analysis covers this book's issuers yet. "
@@ -1011,7 +1012,7 @@ def project_published_review(
         )
         summary_parts = [*open_parts.get(issuer.entity_id, ())]
         if issuer.entity_id in carried:
-            summary_parts.append((f"no new filing; read {carried[issuer.entity_id]}", ""))
+            summary_parts.append((_nothing_since(carried[issuer.entity_id]), ""))
         summary_parts.append((_holding_context(issuer.transition, summary), ""))
         rows.append(
             EvidenceCroIssuerRow(
@@ -1029,7 +1030,7 @@ def project_published_review(
                     + (
                         ""
                         if issuer.entity_id not in carried
-                        else f"no new filing; read {carried[issuer.entity_id]}: "
+                        else f"{_nothing_since(carried[issuer.entity_id])}: "
                     )
                 )
                 + _holding_context(issuer.transition, summary),
@@ -1048,21 +1049,17 @@ def project_published_review(
     in_scope = (
         "not recorded" if scope_projection is None else scope_projection.whole_book_reviewed_weight
     )
+    shares = {
+        "state": str(recommendation.review_state).capitalize(),
+        "in_scope": in_scope,
+        "read": read_weight,
+        "nothing": nothing_filed_weight or "not recorded",
+        "unread": unread_weight or "not recorded",
+    }
     return EvidenceCroProjection(
         scope_coverage=scope_projection,
         state="REVIEW_PUBLISHED",
-        explanation=(
-            f"{recommendation.review_state}. In scope: {in_scope}; read: {read_weight}; "
-            f"nothing filed: {nothing_filed_weight or 'not recorded'}; "
-            f"unread: {unread_weight or 'not recorded'}. "
-            "Each share uses the total ending weight of all book positions as its denominator. "
-            "When recorded, read + nothing filed + unread = the whole book; "
-            "in scope contains read and nothing filed. "
-            "In a legacy dossier, read equals in scope; it does not prove reading. "
-            "Nothing filed is not unread and is not a finding of no risk. "
-            "Read coverage does not mean every source passage was read. "
-            "This review changes no weight and grants no activation."
-        ),
+        explanation=filled("evidence_cro.weight_shares", shares, locale="en"),
         book=book,
         portfolio_report_link=dossier.portfolio_report_link,
         disposition=str(recommendation.route),
@@ -1198,7 +1195,7 @@ def _findings_summary(conclusion: str, *, findings: int, adverse: int) -> str:
     """
     concerns = "1 concern" if findings == 1 else f"{findings} concerns"
     if conclusion == "NOTHING_FILED":
-        return "nothing filed in the window"
+        return "no report to read in the window"
     if conclusion == "CONCERNS_NOT_ADJUDICATED":
         return f"{concerns} raised, none adjudicated"
     if conclusion == "NOT_EVALUATED":
@@ -1209,13 +1206,19 @@ def _findings_summary(conclusion: str, *, findings: int, adverse: int) -> str:
     return f"{concerns}, {adjudicated}"
 
 
+def _nothing_since(read_on: str) -> str:
+    """What is known of a holding whose earlier reading stands: when it was read, and that none of
+    the reports read here came since."""
+    return filled("evidence_cro.nothing_new_to_read", {"day": read_on}, locale="en")
+
+
 def _answered_findings_summary(conclusion: str, *, findings: int, named: int) -> str:
     """Summarize the issuer's findings in an answered review.
 
     Count findings read and cited by a named risk, never a clean bill.
     """
     if conclusion == "NOTHING_FILED":
-        return "nothing filed in the window"
+        return "no report to read in the window"
     if findings == 0:
         return (
             "no evidence could be read" if conclusion == "EVIDENCE_GAP" else "no finding reported"
@@ -1674,7 +1677,7 @@ def _coverage_facts(dossier: dict[str, Any]) -> str:
         "reviewed_absolute_change_coverage": "Whole-book reviewed absolute change",
         "selected_issuer_coverage": "Selected-issuer scope reviewed coverage",
         "nothing_filed_ending_weight_coverage": (
-            "Whole-book ending weight with nothing filed in the window (not a finding of no risk)"
+            "Whole-book ending weight with nothing to read in the window (not a finding of no risk)"
         ),
         "unreached_ending_weight_coverage": "Whole-book ending weight not read",
     }
@@ -2564,6 +2567,7 @@ def evidence_cro_body(projection: EvidenceCroProjection) -> dict[str, object]:
             "complete": projection.coverage_progress.complete,
             "issuers_nothing_filed": projection.coverage_progress.issuers_nothing_filed,
             "nothing_filed_weight": projection.coverage_progress.nothing_filed_weight,
+            "issuers_unread": projection.coverage_progress.issuers_unread,
             "issuers_carried": projection.coverage_progress.issuers_carried,
             "carried_weight": projection.coverage_progress.carried_weight,
             **(

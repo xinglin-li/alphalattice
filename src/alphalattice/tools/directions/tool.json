@@ -2,7 +2,7 @@
   "operation": "DIRECTION_LIST",
   "name": {
     "en": "Research directions",
-    "zh": "研究方针"
+    "zh": "长期要求"
   },
   "effect_mode": "READ_ONLY",
   "input_schema": {

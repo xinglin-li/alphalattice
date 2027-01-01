@@ -32,10 +32,6 @@ from alphalattice.control.observation_runtime.telemetry.process_metrics import B
 from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
 )
-from alphalattice.control.product_host.composition.first_start import (
-    FirstStart,
-    refusal_reason,
-)
 from alphalattice.control.product_host.composition.forward_prewarm import (
     PortfolioForwardPrewarm,
 )
@@ -512,8 +508,9 @@ class LocalPortfolioWebSession:
     upgrade: UpgradeRunner | None = field(default=None, kw_only=True)
     """A runner given in place of the first start's own (`FirstStart`); it finishes before the
     Host binds."""
-    first_start: FirstStart | None = field(default=None, init=False, repr=False)
-    """The upgrade this start owes: while it is not done, the Host serves only its routes."""
+    first_start: Any = field(default=None, init=False, repr=False)
+    """The upgrade this start owes (`upgrades.owed.OwedUpgrade`), or None: while it is not done,
+    the Host serves only its routes."""
     stop_host: Callable[[], dict[str, object]] | None = field(default=None, kw_only=True)
     """How `host stop` stops this Host, given to its operations when they compose."""
     _upgrading: Thread | None = field(default=None, init=False, repr=False)
@@ -664,7 +661,7 @@ class LocalPortfolioWebSession:
 
     def trim_idle(self, *, memory_pressure: bool = False) -> bool:
         """Trim stores at two idle minutes and models and workers at thirty or on pressure."""
-        if self.dispatcher is None:
+        if self.dispatcher is None or (not memory_pressure and self._sweep_first()):
             return False
         # What the tree holds once each trim has released what it releases.
         samples = MemorySamples(self.clock)
@@ -682,9 +679,24 @@ class LocalPortfolioWebSession:
         samples.keep(CpuBudgetStore(self.workspace / "runtime"))
         return light or deep
 
+    def _sweep_first(self) -> bool:
+        """Begin, on a Host quiet enough to trim or trimmed already, the check of the kept studies
+        a request cut."""
+        operations, began = self.operations, []
+        if operations is None or self.dispatcher is None or not operations.sweep_held_off():
+            return False
+        if self.dispatcher.quiet(120):  # admitted, it reads a suspended workspace open again
+            self.dispatcher.admit_idle(lambda: began.append(operations.sweep_if_due(quiet=True)))
+        return began == [True]
+
     def seconds_to_trim(self) -> float | None:
-        """Give the launcher the next trim deadline or wait for an idle signal."""
-        return None if self.dispatcher is None else self.dispatcher.seconds_to_trim(120, 1800)
+        """Give the launcher the next trim deadline, or that of a check a request cut on a Host
+        that memory pressure trimmed whole, or wait for an idle signal."""
+        if self.dispatcher is None:
+            return None
+        seconds: float | None = self.dispatcher.seconds_to_trim(120, 1800)
+        held_off = self.operations is not None and self.operations.sweep_held_off()
+        return 120.0 if seconds is None and held_off and self.dispatcher.quiet(0) else seconds
 
     def _drop_warm_work(self) -> None:
         from alphalattice.control.task_control.child import retire_idle_workers  # lazy: idle trim
@@ -735,24 +747,37 @@ class LocalPortfolioWebSession:
             binding = self.workspace_manifest.evidence_review
             assert binding is not None
             self.review_authority = self._workspace_authority(binding)
-        if self.upgrade is None:
-            first = FirstStart(data_root(), held(), self.workspace)
-            if first.plan is not None:
-                self.first_start = first
-                restricted = self._upgrade_web(first)
-                self.web = LocalWebService(application=restricted, port=self.port)
-                url = self.web.start()
-                self._publish_connection(restricted, url)
-                if first.state == "RUNNING":  # acknowledged when it started: it resumes
-                    self._upgrade_in_background()
-                return url
-        return self._compose()
+        if self.upgrade is not None:
+            return self._compose()
+        from ..upgrades.store_move import owed  # lazy: each start, before it composes
 
-    def _upgrade_web(self, first: FirstStart) -> LocalWebApplication:
+        restored = WorkspaceApplicationSession.take_in_restored(self.workspace)
+        try:
+            first = owed(data_root(), held(), self.workspace)
+            if first is None:
+                return self._compose(restored)
+        finally:
+            if restored is not None and self.session is None:
+                restored.writer_lease.close()
+        self.first_start = first
+        restricted = self._upgrade_web()
+        self.web = LocalWebService(application=restricted, port=self.port)
+        url = self.web.start()
+        self._publish_connection(restricted, url)
+        if first.state == "RUNNING":  # acknowledged when it started: it resumes
+            self._upgrade_in_background()
+        return url
+
+    def _owed(self) -> Any:
+        """The upgrade the restricted Host shows: one run may be followed by another."""
+        assert self.first_start is not None
+        return self.first_start
+
+    def _upgrade_web(self) -> LocalWebApplication:
         """The Host while its upgrade is owed: the Workbench's assets, /api/session, the plan and
         its progress on /api/upgrade, and its acknowledgement, which the CLI's `upgrade show` and
-        `upgrade acknowledge` reach through /api/client/operations. Every other path and
-        operation refuses `upgrade.in_progress` with the progress."""
+        `upgrade acknowledge` reach through /api/client/operations. The same authenticated
+        client can stop a Host waiting on acknowledgement. Other calls read the upgrade refusal."""
         web = workspace_web(self.workspace, self.host_instance)
         web.workspace_purpose = self.workspace_manifest.purpose
         serve_assets(web, ASSET_ROOT, workspace=self.workspace)
@@ -765,7 +790,7 @@ class LocalPortfolioWebSession:
         routes["UPGRADE_ACKNOWLEDGE"] = ("POST", "/api/upgrade/acknowledge")
         web.withheld = lambda: {
             "failure_code": "upgrade.in_progress",
-            "upgrade": first.view()["first_start"],
+            "upgrade": self._owed().view()["first_start"],
         }
 
         @web.route("GET", "/api/session", session=True)
@@ -779,20 +804,23 @@ class LocalPortfolioWebSession:
                 "session_token": web.session_token,
                 "instance": web.external_instance,
                 "workspace_serve_command": workspace_serve_command,
-                "upgrade": first.view()["first_start"],
+                "upgrade": self._owed().view()["first_start"],
                 "routes": {op: {"method": m, "path": path} for op, (m, path) in routes.items()},
             }
 
         @web.route(*routes["UPGRADE_OVERVIEW"])
         def _overview(_query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
-            return first.view()
+            return self._owed().view()
 
         @web.route(*routes["UPGRADE_ACKNOWLEDGE"], mutates=True, traced=False)
         def _acknowledge(_query: Mapping[str, list[str]], payload: dict[str, Any]) -> object:
             with self._admitting:
-                first.admit(payload.get("upgrade_set_hash"))
+                if self.stop_requested():
+                    code = "local_application.dispatcher_closed"
+                    return refused(code) | refusal_words(code)
+                self._owed().admit(payload.get("upgrade_set_hash"))
                 self._upgrade_in_background()
-            return first.view()
+            return self._owed().view()
 
         @web.route(
             "POST", "/api/client/operations", mutates=True, external_client=True, traced=False
@@ -806,12 +834,23 @@ class LocalPortfolioWebSession:
             operation = request.to_operation_request()
             try:
                 if operation.operation == "UPGRADE_OVERVIEW":
-                    return first.view()
+                    return self._owed().view()
                 if operation.operation == "UPGRADE_ACKNOWLEDGE":
                     return _acknowledge(query, {"upgrade_set_hash": operation.upgrade_set_hash})
+                if operation.operation == "HOST_STOP":
+                    with self._admitting:
+                        if self._owed().state in {"PENDING", "ENDED"}:
+                            if (stop := self.stop_host) is None:
+                                return refused("local_web.host_stop_unavailable", for_stop=True)
+                            return stop()
             except DataError as error:
                 return refused(error.failure.code)
-            return refused("upgrade.in_progress") | {"upgrade": first.view()["first_start"]}
+            code = "upgrade.in_progress"
+            return (
+                refused(code)
+                | refusal_words(code)
+                | {"upgrade": self._owed().view()["first_start"]}
+            )
 
         return web
 
@@ -821,7 +860,7 @@ class LocalPortfolioWebSession:
         """Publish the connection the CLI reads to reach this Host's `web` at `url`."""
         version, code = host_build()
         connection = LocalResearchConnection(
-            workspace=str(self.workspace.resolve()),
+            workspace=str(self.workspace),
             workspace_id=self.workspace_id,
             url=url,
             instance=web.external_instance,
@@ -831,20 +870,28 @@ class LocalPortfolioWebSession:
             build_stamp=host_build_stamp(),
             launch="detached" if self.launched_detached else "foreground",
         )
-        publish_client_connection(connection, serving_host=serving_host)
-        self.client_connection = connection
+        self.client_connection = publish_client_connection(connection, serving_host=serving_host)
 
     def _upgrade_in_background(self) -> None:
         """Run the acknowledged upgrade off the request thread, then compose and serve in full."""
+
+        from ..upgrades.store_move import owed  # lazy: each start, before it composes
 
         def finish() -> None:
             first = self.first_start
             assert first is not None and first.plan is not None
             try:
                 first.run()
+                # what this start owes next is a plan of its own, to acknowledge or go on with
+                while (after := owed(data_root(), held(), self.workspace)) is not None:
+                    self.first_start = first = after
+                    if first.state != "RUNNING":
+                        return
+                    first.run()
                 self._compose()
             except Exception as error:  # kept for /api/upgrade; the Host stays restricted
-                first.state, first.failure = "FAILED", first.failure or refusal_reason(error)
+                if first.failure is None:
+                    first.record_failure(error)
 
         self._upgrading = Thread(target=finish, name="first-start-upgrade", daemon=False)
         self._upgrading.start()
@@ -864,7 +911,7 @@ class LocalPortfolioWebSession:
             self.plugins = PluginRegistry(self.workspace)
         return self.plugins
 
-    def _compose(self) -> str:
+    def _compose(self, restored: WorkspaceApplicationSession.RestoredOpening | None = None) -> str:
         from .native_usage_reader import attach_native_usage  # lazy: full Host only
         from .operation_route_families import host_door  # lazy: full Host only
         from .portfolio_research_operations import (  # lazy: full Host only
@@ -876,7 +923,7 @@ class LocalPortfolioWebSession:
         assert instance is not None
         plugins = self._plugin_registry()
         session = WorkspaceApplicationSession.acquire(
-            self.workspace, self.upgrade, host_instance=instance
+            self.workspace, self.upgrade, host_instance=instance, restored=restored
         ).__enter__()
         self.session = session
         # The one holder of the workspace manifest every application reads; the operations
@@ -1109,7 +1156,6 @@ class LocalPortfolioWebSession:
         self.operations.go_on_behind()
         self.operations.supervisor.start()
         self.forward_prewarm.start()
-        self.operations.goal_ends.start()
         self.operations.work_notes.start()
         # Older renderer versions are refreshed after the full Host starts serving.
         render_in_background()
@@ -1126,11 +1172,20 @@ class LocalPortfolioWebSession:
         """
         if self.dispatcher is None:
             return ()
+        operations = self.operations
+
+        def refusal(task: TaskRecord) -> str | None:
+            refused = self.resume_refusal(task)
+            # One a person asked for by name is theirs to end.
+            if refused is not None and only_task_id is None and operations is not None:
+                operations.sweep.end_unfit(task)
+            return refused
+
         return self.dispatcher.resume(
             self._recovery_commands,
             only_task_id=only_task_id,
             expected_task_hash=expected_task_hash,
-            refusal=self.resume_refusal,
+            refusal=refusal,
             stopping=self.stop_requested,
         )
 
@@ -1432,7 +1487,6 @@ class LocalPortfolioWebSession:
             self.operations.supervisor.stop()
             quiet = self.operations.stop_file_scrub(remaining()) and quiet
             quiet = self.operations.stop_first_use_packs(remaining()) and quiet
-            quiet = self.operations.goal_ends.close(remaining()) and quiet
             quiet = self.operations.work_notes.close(remaining()) and quiet
             for behind in (self.operations._years_behind, self.operations._reported_figures):
                 quiet = (behind is None or behind.close(remaining())) and quiet
@@ -1855,7 +1909,14 @@ def read_workbench_portfolio(
     caller: OperationCaller = "HUMAN",
 ) -> dict[str, Any]:
     """Translate the browser's exact selectors into the shared Portfolio read."""
-    if set(query) - {"task_id", "portfolio_session", "performance", "scope", "update_task_id"}:
+    if set(query) - {
+        "task_id",
+        "portfolio_session",
+        "performance",
+        "scope",
+        "update_task_id",
+        "update_publication_hash",
+    }:
         raise LocalWebError("workbench.query_field_unknown")
     task = _optional(query, "task_id")
     if task is None:
@@ -1867,6 +1928,9 @@ def read_workbench_portfolio(
     if scope not in {None, "holdings"}:
         raise LocalWebError("local_web.query_parameter_invalid:scope")
     session, update = (_optional(query, name) for name in ("portfolio_session", "update_task_id"))
+    publication = _optional(
+        query, "update_publication_hash", publication_task_field="update_task_id"
+    )
     request = PortfolioResearchOperationRequest(
         operation="PORTFOLIO_READBACK",
         task_id=UUID(task),
@@ -1882,13 +1946,18 @@ def read_workbench_portfolio(
     def read() -> dict[str, Any]:
         if update is not None:
             # The page's own read of an earlier day: the book as that update left it.
-            return read_portfolio(operations, request, update_task_id=_task_uuid(update))
+            return read_portfolio(
+                operations,
+                request,
+                update_task_id=_task_uuid(update),
+                update_publication_hash=publication,
+            )
         if caller == "HUMAN":
             return cast(dict[str, Any], operations.execute(request))
         return cast(dict[str, Any], operations.execute(request, caller=caller))
 
     with operations.dispatcher.serving_request():
-        asked = (task, session, request.performance, scope, update)
+        asked = (task, session, request.performance, scope, update, publication)
         body = kept_portfolio(operations, asked, read)
     refused = (returned_status(body) or "").startswith("REFUSED")
     if caller == "SERVICE_AUTOMATION" and refused:
@@ -2112,6 +2181,12 @@ def build_local_web_application(
 
         return read_workbench_words(operations, query)
 
+    @web.route("GET", "/api/workbench/lessons")
+    def _workbench_lessons(query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
+        from ..evaluation.learned import read_workbench_lessons  # lazy: the works' own lessons
+
+        return read_workbench_lessons(operations, query)
+
     @web.route("GET", "/api/workbench/team")
     def _workbench_team(query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
         from .workbench_team import read_workbench_team  # lazy: the kept versions, on use
@@ -2123,6 +2198,18 @@ def build_local_web_application(
         from .workbench_plugins import read_workbench_plugins  # lazy: every owner's list, on use
 
         return read_workbench_plugins(operations, query)
+
+    @web.route("GET", "/api/workbench/tool-counts")
+    def _workbench_tool_counts(query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
+        from ..counts.pages import read_tool_counts  # lazy: the log's calls, on use
+
+        return read_tool_counts(operations, query)
+
+    @web.route("GET", "/api/workbench/work-counts")
+    def _workbench_work_counts(query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
+        from ..counts.pages import read_work_counts  # lazy: the works' records, on use
+
+        return read_work_counts(operations, query)
 
     @web.route("GET", "/api/workbench/process")
     def _workbench_process(query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
@@ -2356,10 +2443,14 @@ def _maintenance_routes(web: LocalWebApplication, operations: PortfolioResearchO
     def _research_update_readback(
         query: Mapping[str, list[str]], _payload: dict[str, Any]
     ) -> object:
+        task = _optional(query, "task_id")
         return operations.execute(
             PortfolioResearchOperationRequest(
                 operation="RESEARCH_UPDATE_READBACK",
-                task_id=UUID(_one(query, "task_id")) if query.get("task_id") else None,
+                task_id=UUID(task) if task else None,
+                update_publication_hash=_optional(
+                    query, "update_publication_hash", publication_task_field="task_id"
+                ),
                 strategy_package_id=_one(query, "strategy_package_id")
                 if query.get("strategy_package_id")
                 else None,
@@ -2403,10 +2494,14 @@ def _planning_routes(web: LocalWebApplication, operations: PortfolioResearchOper
     def _portfolio_update_readback(
         query: Mapping[str, list[str]], _payload: dict[str, Any]
     ) -> object:
+        task = _optional(query, "task_id")
         return operations.execute(
             PortfolioResearchOperationRequest(
                 operation="PORTFOLIO_UPDATE_READBACK",
-                task_id=UUID(_one(query, "task_id")) if query.get("task_id") else None,
+                task_id=UUID(task) if task else None,
+                update_publication_hash=_optional(
+                    query, "update_publication_hash", publication_task_field="task_id"
+                ),
                 strategy_package_id=_one(query, "strategy_package_id")
                 if query.get("strategy_package_id")
                 else None,
@@ -2773,10 +2868,7 @@ def _native_session_routes(
                 usage=request.usage,
             )
         except NativeBridgeError as error:
-            if (
-                provenance.vendor == "codex"
-                and str(error) == "native_bridge.project_declaration_missing"
-            ):
+            if native_setup.workspace_binding_on_missing(provenance.vendor, error):
                 # Its sandbox keeps a declaration from being written: the bind, and its usage
                 # choice, is kept where its first research request would bind it.
                 return native_setup.workspace_binding(workspace, request)

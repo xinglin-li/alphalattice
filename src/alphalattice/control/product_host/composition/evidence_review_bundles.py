@@ -58,6 +58,7 @@ from alphalattice.interface.local_application.questions import (
     ANALYST_SESSION_BYTES as ANALYST_SESSION_BYTES,
 )
 from alphalattice.kernel.config import one_agent
+from alphalattice.kernel.files import path_spelling, resolved_path
 from alphalattice.kernel.identity import BLAKE3_TAG, is_blake3
 from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (
     BookSelector,
@@ -240,7 +241,10 @@ def agent_bundle_refusal(
     elif code == "agent_bundle.seal_bound_exceeded":
         way = {"bounds": [dict(value) for value in bounds], "next_action": "TELL_YOUR_LEAD"}
     elif code == "agent_bundle.answer_settled":
-        way = {"next_action": "RETURN_THE_RECEIPT_TO_YOUR_LEAD"}
+        way = {
+            "next_action": "RETURN_THE_RECEIPT_TO_YOUR_LEAD",
+            "detail": worded("evidence_review.receipt.continue_review"),
+        }
     elif code.partition(":")[0] in PACKET_SELECTOR_CODES:
         way = {"next_action": "GIVE_THE_PACKETS_TASK_AND_UNIT"}
     else:
@@ -591,7 +595,7 @@ class EvidenceReviewBundles:
             carried = (
                 None
                 if dispatcher is None
-                else self.app._carry_forward(dossier, dispatcher=dispatcher)
+                else self.app._carry_forward(dossier, scope=resolved.scope, dispatcher=dispatcher)
             )
             if carried is not None:
                 # Nothing the CRO read has changed: its review carries forward, and there is
@@ -600,6 +604,7 @@ class EvidenceReviewBundles:
                 return replace(
                     carried,
                     disposition="REVIEW_CARRIED_FORWARD",
+                    review_selector=chosen.request_fields(),
                     next_requests={
                         **dict(carried.next_requests or {}),
                         **(
@@ -773,7 +778,9 @@ class EvidenceReviewBundles:
         held = self.agent_bundle(directory)
         origin = bundle_workspace_location(Path(directory))
         if (
-            origin is not None and origin.resolve() != self.app.workspace.resolve() and held is None
+            origin is not None
+            and resolved_path(origin) != resolved_path(self.app.workspace)
+            and held is None
         ) or (
             held is not None
             and held.bundle_directory != bundle_directory_key(directory)
@@ -896,7 +903,7 @@ class EvidenceReviewBundles:
             return self._binding[1]
         path = Path(directory)
         origin = bundle_workspace_location(path)
-        if origin is not None and origin.resolve() != self.app.workspace.resolve():
+        if origin is not None and resolved_path(origin) != resolved_path(self.app.workspace):
             return relocated_agent_bundle(path, self.app.workspace, self._slot, origin=origin)
         slot = bundle_slot(directory)
         if self.app.artifacts.exists(BUNDLE_CATEGORY, slot):
@@ -936,7 +943,7 @@ class EvidenceReviewBundles:
     ) -> str:
         """Place a road's old bundle only where the new workspace holds its sealed record."""
         path, workspace = Path(directory), self.app.workspace.resolve()
-        if not path.is_absolute() or path.resolve().is_relative_to(workspace):
+        if not path.is_absolute() or resolved_path(path).is_relative_to(path_spelling(workspace)):
             return directory
         try:
             record = self._slot(bundle_slot(directory) if reference is None else reference)

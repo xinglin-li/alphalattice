@@ -51,16 +51,18 @@ class _Tasks(Protocol):
 
 def restore_owed(
     registry: DuckDbWorkspaceMaintenanceRegistry,
+    market: MarketDataRepository,
     tasks: _Tasks,
     derived: Callable[[str], str | None] | None = None,
 ) -> bool:
     """Whether `restore_orphaned_membership` has a cancelled Task's membership to return."""
-    owed = _unpublished_bind(registry, derived)
+    owed = _unpublished_bind(registry, market, derived)
     return owed is not None and _lifecycle(tasks, owed.owner) == "CANCELLED"
 
 
 def restore_orphaned_membership(
     registry: DuckDbWorkspaceMaintenanceRegistry,
+    market: MarketDataRepository,
     tasks: _Tasks,
     observed_at: datetime,
     derived: Callable[[str], str | None] | None = None,
@@ -72,10 +74,10 @@ def restore_orphaned_membership(
     Task (0.2.3 and earlier): a plan passes it, and a bind it cannot prove is refused by name. A
     cancel passes none: it restores only a proved owner's bind, and never refuses.
     """
-    owed = _unpublished_bind(registry, derived)
+    owed = _unpublished_bind(registry, market, derived)
     if owed is None or _lifecycle(tasks, owed.owner) != "CANCELLED":
         return {}
-    before, market, record = owed.before, owed.market, owed.record
+    before, record = owed.before, owed.record
     profile = record.market_profile_id
     details = {
         "reason": RESTORED,
@@ -113,17 +115,21 @@ def restore_orphaned_membership(
 
 
 def list_holder(
-    registry: DuckDbWorkspaceMaintenanceRegistry, derived: Callable[[str], str | None] | None
+    registry: DuckDbWorkspaceMaintenanceRegistry,
+    market: MarketDataRepository,
+    derived: Callable[[str], str | None] | None,
 ) -> str | None:
     """The Task whose end gives back the stock list it left active, by its id."""
-    owed = _unpublished_bind(registry, derived)
+    owed = _unpublished_bind(registry, market, derived)
     return None if owed is None else owed.owner
 
 
-def stopped_holder(registry: DuckDbWorkspaceMaintenanceRegistry, tasks: _Tasks) -> Any | None:
+def stopped_holder(
+    registry: DuckDbWorkspaceMaintenanceRegistry, market: MarketDataRepository, tasks: _Tasks
+) -> Any | None:
     """The stopped Task whose cancel would return the membership it left active: the restore's own
     proof, of a Task that is blocked and not yet cancelled. None where no cancel would."""
-    owed = _unpublished_bind(registry, None)
+    owed = _unpublished_bind(registry, market, None)
     if owed is None or _lifecycle(tasks, owed.owner) != "BLOCKED":
         return None
     return tasks.task(UUID(owed.owner))
@@ -139,7 +145,6 @@ class _Unpublished(NamedTuple):
     """The list the cycle made active or was about to."""
     before: str
     owner: str
-    market: MarketDataRepository
     panel: PanelStateRepository
     record: Any
     events: tuple[MembershipEvent, ...]
@@ -151,7 +156,9 @@ class _Unpublished(NamedTuple):
 
 
 def _unpublished_bind(
-    registry: DuckDbWorkspaceMaintenanceRegistry, derived: Callable[[str], str | None] | None
+    registry: DuckDbWorkspaceMaintenanceRegistry,
+    market: MarketDataRepository,
+    derived: Callable[[str], str | None] | None,
 ) -> _Unpublished | None:
     binds, work = registry.working_binds(), registry.membership_work()
     steps: list[WorkingManifestBind | MembershipWork] = [*binds, *work]
@@ -160,7 +167,6 @@ def _unpublished_bind(
         return None
     cycle = registry.cycle(last.cycle_id)
     profile, before = cycle.request.market_profile_id, cycle.request.membership_revision
-    market = MarketDataRepository(registry.database_path.parent)
     record = market.readiness.load(profile)
     state = PanelStateRepository(market.database, market_data=market)
     panel = state.feature_panel_snapshot_for_active(profile)
@@ -193,7 +199,6 @@ def _unpublished_bind(
         last.manifest_revision if active == before else str(active),
         before,
         str(owners.pop()),
-        market,
         state,
         record,
         events,

@@ -1,0 +1,14 @@
+{
+  "name": "factor-rows",
+  "factory": "alphalattice.foundation.feature_engine.storage.factor_rows_move:moved_family",
+  "tables": [
+    "feature_daily_current",
+    "feature_daily_revision",
+    "feature_catalog_current",
+    "feature_input_cutoff_set",
+    "feature_ineligibility_run",
+    "feature_materialization_receipt"
+  ],
+  "bytes_per_row": 480,
+  "seconds_per_million_rows": 70
+}

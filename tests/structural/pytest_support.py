@@ -57,7 +57,6 @@ def pytest_checkout(tmp_path: Path, source: Path) -> tuple[Path, dict[str, str]]
         publish_research_workspace_manifest,
     )
     from alphalattice.control.product_host.plugins.registry import BUILTIN_NATIVE_HOSTS
-    from alphalattice.control.product_host.publication.goals import GoalStore
     from alphalattice.interface.local_application.goals import (
         Goal,
         GoalCompletion,
@@ -66,6 +65,7 @@ def pytest_checkout(tmp_path: Path, source: Path) -> tuple[Path, dict[str, str]]
     )
     from alphalattice.interface.local_application.native_setup import declare_project
     from alphalattice.interface.local_application.native_usage import native_host_scope
+    from tests._support.goal_stores import goal_store
     from tests._support.identity_fixtures import fixture_digest
 
     checkout = tmp_path / "checkout"
@@ -156,7 +156,7 @@ def pytest_checkout(tmp_path: Path, source: Path) -> tuple[Path, dict[str, str]]
         ),
         completion=GoalCompletion(checked_at=now, request_count=0),
     )
-    GoalStore(workspace / "artifacts", manifest.workspace_id).publish(goal, None)
+    goal_store(workspace / "artifacts", manifest.workspace_id).publish(goal, None)
     external = tmp_path / "system-temp"
     external.mkdir()
     environment = child_environment(

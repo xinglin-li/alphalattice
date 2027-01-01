@@ -70,6 +70,7 @@ from alphalattice.capabilities.knowledge.hybrid_contracts import (
 from alphalattice.kernel.config import current as process_config
 from alphalattice.kernel.config import data_root, pinned_root
 from alphalattice.kernel.egress import EgressPort, EgressTransportError, HttpEgress, HttpSource
+from alphalattice.kernel.files import resolved_path
 from alphalattice.kernel.identity import (
     FileDigestTrust,
     Stamp,
@@ -250,6 +251,8 @@ RETRIEVAL_STORE_PACKS: tuple[PackDefinition, PackDefinition] = (STATIC_ENCODER, 
 upstream at its pinned revision; the retrieval measurement chose them."""
 RETRIEVAL_STORE: Final = "retrieval-store"
 """The name the pack installer takes for RETRIEVAL_STORE_PACKS, beside the recipes'."""
+WORKSPACE_RETRIEVAL_DIRECTORY: Final = f"evidence-cro-authority/semantic-model-{RETRIEVAL_STORE}"
+"""The workspace links rebuilt from the application's installed retrieval packs."""
 PACKS: tuple[PackDefinition, ...] = (
     MINILM_ENCODER,
     MSMARCO_RERANKER,
@@ -657,7 +660,7 @@ def install_pack(
                 admitted[name] = stamp, seal
                 continue
             fetched = fetch(pack, name, staging)
-            if fetched.resolve() != destination.resolve():
+            if resolved_path(fetched) != resolved_path(destination):
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(fetched, destination)
             with destination.open("rb") as handle:

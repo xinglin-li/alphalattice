@@ -1,0 +1,11 @@
+{
+  "name": "list-sectors",
+  "factory": "alphalattice.foundation.market_data_ops.storage.company_sectors_move:told_family",
+  "tables": [
+    "sector_reference_receipt",
+    "sector_reference_progress",
+    "sector_reference_staging"
+  ],
+  "bytes_per_row": 900,
+  "seconds_per_million_rows": 6500
+}

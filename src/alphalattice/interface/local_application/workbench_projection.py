@@ -7,9 +7,7 @@ from collections import defaultdict
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, Final, Literal, TypedDict
 
-from alphalattice.capabilities.portfolio_backtesting.active_metrics import (
-    TRADING_SESSIONS_PER_YEAR,
-)
+from alphalattice.capabilities.quant.level_paths import YEAR_OF_SESSIONS
 from alphalattice.interface.local_application.person_report import Move, day_counts, moved
 from alphalattice.investment.portfolio_strategy_lab.application.contracts import (
     HELD_WEIGHT_EPSILON,
@@ -388,7 +386,7 @@ def portfolio_view(body: dict[str, Any], sectors: dict[str, Any] | None = None) 
         )
 
     absences = dict(body.get("selected_window_metric_absences") or {})
-    if len(body["series"]) < TRADING_SESSIONS_PER_YEAR:
+    if len(body["series"]) < YEAR_OF_SESSIONS:
         yearly = _YEARLY & result.keys()
         result = {name: value for name, value in result.items() if name not in yearly}
         absences |= dict.fromkeys(yearly, _UNDER_A_YEAR)

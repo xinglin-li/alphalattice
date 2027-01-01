@@ -1,0 +1,123 @@
+{
+ "id": "lightgbm-boosting",
+ "version": 1,
+ "name": {
+  "en": "LightGBM with strong penalties",
+  "zh": "强惩罚的 LightGBM"
+ },
+ "question": {
+  "en": "Which boosted trees does a study fit for a large list?",
+  "zh": "面对大股票池，研究使用哪种提升树？"
+ },
+ "asks": {
+  "en": [
+   "LightGBM",
+   "lgbm",
+   "GBDT",
+   "boosted trees for a large list"
+  ],
+  "zh": [
+   "LightGBM",
+   "lgbm",
+   "GBDT",
+   "大股票池的树模型"
+  ]
+ },
+ "gives": {
+  "en": "A score for each stock from boosted trees whose small groups are held back twice, by a threshold and by a divisor.",
+  "zh": "由提升树给出的每只股票得分，小组的影响受到门槛和除数两重限制。"
+ },
+ "how": {
+  "en": "Trees are added one after another as in gradient boosting. A group moves the score only when what it leaves unexplained passes a threshold, and the more stocks it holds, the more of that it may add. Each tree sees a random part of the factors. Training stops after at most {most} trees.",
+  "zh": "与梯度提升一样逐棵累加。每组尚未解释的部分超过门槛才会改变得分，组内样本越多，可计入的比例越高。每棵树只使用随机抽取的一部分因子，最多训练 {most} 棵。"
+ },
+ "formulas": [
+  {
+   "gives": {
+    "en": "Score after each tree",
+    "zh": "逐棵树累加的得分"
+   },
+   "tex": "\\hat y_i^{(k)} = \\hat y_i^{(k-1)} + \\eta\\, \\frac{\\operatorname{sign}(R) \\max(|R| - \\lambda_1,\\, 0)}{|L_k(i)| + \\lambda_2}, \\qquad R = \\sum_{l \\in L_k(i)} \\left( y_l - \\hat y_l^{(k-1)} \\right)",
+   "where": {
+    "en": "$y_l$ is the return that followed row $l$, one stock on one day. $L_k(i)$ holds the rows that tree $k$ puts into one group with row $i$, and $|L_k(i)|$ counts them. $R$ is what the trees before left unexplained in that group. $\\lambda_1$ is the threshold, $\\lambda_2$ the divisor's penalty and $\\eta$ the step. $\\hat y_i^{{(0)}}$ is the mean return, and $\\hat y_i^{{(k)}}$ the score after $k$ trees. Where each tree also sees a random part of the rows, the sums run over that part. $\\operatorname{{sign}}$ is $1$ above zero and $-1$ below it.",
+    "zh": "一行对应某只股票的某一天，$y_l$ 为第 $l$ 行之后的收益率。$L_k(i)$ 为第 $k$ 棵树中与第 $i$ 行同组的样本，$|L_k(i)|$ 为其行数。$R$ 为该组中前面各棵树尚未解释的部分。$\\lambda_1$ 为门槛，$\\lambda_2$ 为分母中的惩罚，$\\eta$ 为步长。$\\hat y_i^{{(0)}}$ 为平均收益率，$\\hat y_i^{{(k)}}$ 为累加 $k$ 棵树后的得分。若每棵树只抽取部分样本，则只对抽到的样本求和。 $\\operatorname{{sign}}$ 在数值为正时取 $1$，为负时取 $-1$。"
+   },
+   "source": "ke17"
+  }
+ ],
+ "numbers": {
+  "most": "alphalattice.capabilities.alpha_modeling.adapters.lightgbm_dynamic_panel:DYNAMIC_PANEL_LIGHTGBM_MAXIMUM_ITERATIONS"
+ },
+ "sources": [
+  "ke17"
+ ],
+ "ours": {
+  "en": "The penalties are far above the library's own, since returns are mostly noise. On made-up panels of 400 stocks it found two factors that matter only together in 45% of the runs at a planted correlation of 0.03, against 32% for histogram boosting. A straight effect of that size it found in 52%, against 90% for ridge regression.",
+  "zh": "收益率大多是噪声，因此惩罚远高于该库的默认值。在人工构造的数据中（400 只股票），两个因子共同起作用、植入相关系数为 0.03 时，识别率为 45%，直方图梯度提升为 32%。同样强度的线性作用，识别率为 52%，岭回归为 90%。"
+ },
+ "why": {
+  "en": "With hundreds of stocks a day over years, a study has rows enough for trees, and noise enough to need holding them back.",
+  "zh": "数百只股票、多年逐日数据足以训练树模型，噪声也多到必须加以限制。"
+ },
+ "aside": {
+  "en": "The library's default settings, which follow noise in returns.",
+  "zh": "该库的默认参数：容易拟合收益率中的噪声。"
+ },
+ "assumes": {
+  "en": "The shape found in the past holds on in the years that follow.",
+  "zh": "历史上找到的形状在之后的年份仍然成立。"
+ },
+ "fails": {
+  "when": {
+   "en": "The effect is weak and straight.",
+   "zh": "作用较弱且呈线性。"
+  },
+  "seen": {
+   "en": "Ridge regression ranks the same days as well or better.",
+   "zh": "在相同日期上，岭回归的排序同样好或更好。"
+  },
+  "then": {
+   "en": "Keep the linear model.",
+   "zh": "采用线性模型。"
+  }
+ },
+ "needs": {
+  "en": "A study fits it. A model file of one's own cannot open this library; histogram gradient boosting is the nearest there.",
+  "zh": "由研究拟合。自行编写的模型文件无法使用该库，可改用相近的直方图梯度提升。"
+ },
+ "example": {
+  "given": {
+   "en": "A group of 100 stocks leaves a total of 30 points unexplained. The threshold is 10, the penalty in the divisor 100 and the step 0.05.",
+   "zh": "一组 100 只股票，尚未解释的部分合计 30 个百分点。门槛为 10，分母中的惩罚为 100，步长为 0.05。"
+  },
+  "run": [
+   "total, stocks = 30.0, 100",
+   "soft, extra, step = 10, 100, 0.05",
+   "leaf = max(total - soft, 0) / (stocks + extra)",
+   "print(f\"{total / stocks:.2f}\")",
+   "print(f\"{leaf:.2f}\")",
+   "print(f\"{step * leaf:.3f}\")"
+  ],
+  "prints": [
+   "0.30",
+   "0.10",
+   "0.005"
+  ],
+  "means": {
+   "en": "Without penalties the group would call for 0.30 points a stock. The penalties leave 0.10, of which this tree adds 0.005.",
+   "zh": "没有惩罚时，每只股票应调整 0.30 个百分点。惩罚后为 0.10，这棵树实际计入 0.005。"
+  }
+ },
+ "checked": [
+  {
+   "against": {
+    "en": "The product's own fit and this formula give the same scores.",
+    "zh": "产品的拟合结果与公式逐项计算的得分一致。"
+   },
+   "test": "tests/integration/alpha_modeling/test_adapters.py::test_a_models_formula_gives_what_its_fit_gives"
+  }
+ ],
+ "code": [
+  "alphalattice.capabilities.alpha_modeling.adapters.lightgbm_dynamic_panel:DynamicPanelLightGBMAdapter"
+ ]
+}

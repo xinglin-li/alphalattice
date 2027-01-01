@@ -401,7 +401,8 @@ def test_a_kill_inside_an_append_leaves_the_log_whole(root, point):
 
 @pytest.mark.proves("data_layer.one_host_writes_the_data_root")
 def test_a_second_host_is_refused_by_name_and_others_attach_read_only(root, template, monkeypatch):
-    """The Host is the only writer, and its root holds one reader across committed batches."""
+    """The Host is the only writer, and a worker of its root holds one reader across committed
+    batches."""
     monkeypatch.setattr(host, "data_root", lambda: root)
     opens = []
 
@@ -411,6 +412,15 @@ def test_a_second_host_is_refused_by_name_and_others_attach_read_only(root, temp
         return result
 
     monkeypatch.setattr(host, "attach", opened)
+    HostLog.open(root, now_us=T0).close()
+    with read_committed_log(root) as outer:  # any other process keeps none between two reads
+        with read_committed_log(root) as inner:
+            assert inner is outer
+        assert outer.execute("SELECT 1").fetchone()[0] == 1
+    with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+        outer.execute("SELECT 1")
+    opens.clear()
+    host.record_worker(root, host=os.getpid())
     with HostLog.open(root, batch=1000, seconds=60, now_us=T0) as writer:
         with pytest.raises(DataError, match=f"pid {os.getpid()}") as refused:
             HostLog.open(root, now_us=T0)

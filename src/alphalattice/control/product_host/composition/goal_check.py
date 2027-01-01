@@ -21,7 +21,6 @@ from alphalattice.control.product_host.publication.goals import (
     GoalRefusal,
     GoalStore,
     opened_by_host,
-    session_work_operation,
 )
 from alphalattice.interface.local_application import goal_history
 from alphalattice.interface.local_application.cli_contract import refusal_words, worded
@@ -40,7 +39,6 @@ from alphalattice.interface.local_application.goals import (
     GoalKind,
     GoalReferenceRequest,
     GoalSession,
-    GoalStatement,
     GoalSubmission,
     GoalTaskFact,
     goal_delegation,
@@ -261,11 +259,11 @@ READING_GOAL_REFERENCE: ContextVar[bool] = ContextVar("reading_goal_reference", 
 WAITING = frozenset({"DEFERRED", "REVIEW_PENDING", "BLOCKED", "RECOVERY_REQUIRED"})
 
 
-def end_owes(declaration: GoalDeclaration, caller: str) -> tuple[str, ...]:
+def end_owes(declaration: GoalDeclaration, caller: str, *, by_host: bool) -> tuple[str, ...]:
     """The answers a goal's end will be asked for beyond its declaration, fixed as it opens. A
     research an agent opens says what it considered and did not run, and what it taught; one the
     Host opens for a Session's first request, a guided first use and other work owe none."""
-    own = declaration.kind == "RESEARCH" and session_work_operation(declaration) is None
+    own = declaration.kind == "RESEARCH" and not by_host
     return tuple(UNANSWERED) if own and caller != "HUMAN" else ()
 
 
@@ -598,34 +596,6 @@ def evidence_words(
     return refusal_words(NOTHING_TRIED)
 
 
-def submission_grammar(reference_operations: Mapping[str, tuple[str, ...]]) -> dict[str, Any]:
-    """The words a submission is checked in, short enough to show whole in a compact view.
-
-    Args:
-        reference_operations: Each read a reference may cite, with the stages it may stand for.
-
-    Returns:
-        The reference id grammar, a problem's fields and each stage's admitted reads.
-    """
-    stage_reads: dict[str, list[str]] = {}
-    for operation, stages in reference_operations.items():
-        for stage in stages:
-            stage_reads.setdefault(stage, []).append(operation)
-    (pattern,) = (m.pattern for m in GoalReferenceRequest.model_fields["reference_id"].metadata)
-    return {
-        "reference_id": f"{pattern}: an id of the goal's own, never a Task or result id; "
-        "attach a stage's read under it first, or declare it in the submission's references.",
-        "deliverable": str(worded("goal.delivery.default_slot")),
-        "problem": {
-            "problem_id": "An id in the reference_id grammar.",
-            "text": "What stayed unresolved.",
-            "task_ids": "The whole Task ids it accounts for (`goal show --view full`); a stop a "
-            "later Task continued and finished needs none.",
-        },
-        "stage_reads": stage_reads,
-    }
-
-
 def resubmit(
     goal: Goal,
     submission: GoalEnding,
@@ -771,7 +741,7 @@ def completion_template(goal: Goal, references: Sequence[dict[str, Any]] = ()) -
         references: Exact owner-selected reads to submit inline.
 
     Returns:
-        The request's YAML text, `request --file` sends it once filled.
+        The request's YAML text, `goal submit --file` sends it once filled.
     """
 
     def said(text: str) -> str:
@@ -787,7 +757,7 @@ def completion_template(goal: Goal, references: Sequence[dict[str, Any]] = ()) -
     lines = [
         f"# The completion of goal {quoted(said(declared.title))}, revision {goal.revision}: your",
         "# judgment only; the Host adds its own facts (sessions, Tasks, requests). Replace each",
-        "# <...>, then pass this file to `request` with --file to complete this revision.",
+        "# <...>, then give this file to `goal submit` with this goal ID and revision.",
         "# A later revision refuses it (read the goal again). Use the reference ID for evidence:",
         *(f"#   {ref.reference_id}: {said(ref.label)} ({ref.stage})" for ref in goal.references),
         "# A read the goal does not hold yet goes under `references:` with its own id.",
@@ -858,27 +828,6 @@ def completion_template(goal: Goal, references: Sequence[dict[str, Any]] = ()) -
     if references:
         lines += ["  references:", *(f"  - {json.dumps(ref)}" for ref in references)]
     return "\n".join(lines) + "\n"
-
-
-def goal_schema(operations: Mapping[str, tuple[str, ...]], template: object) -> dict[str, Any]:
-    """The existing declaration and submission schema, composed beside its grammar."""
-    return {
-        "status": "AVAILABLE",
-        "detail": worded("goal.schema.language"),
-        "grammar": submission_grammar(operations),
-        "schemas": {
-            "declaration": GoalDeclaration.model_json_schema(),
-            "reference": GoalReferenceRequest.model_json_schema(),
-            "statement": GoalStatement.model_json_schema(),
-            "submission": GoalEnding.model_json_schema(),
-        },
-        "reference_operations": operations,
-        "template": GoalDeclaration.model_validate(template).model_dump(
-            mode="json", exclude_defaults=True
-        ),
-        "claim": "Contracts and declared budgets are not permission grants; the Host "
-        "checks a submission against its own record, never the truth of its summary.",
-    }
 
 
 def _left_open(part: Any) -> Any:

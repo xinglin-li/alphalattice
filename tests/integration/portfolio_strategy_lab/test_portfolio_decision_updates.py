@@ -59,6 +59,7 @@ from alphalattice.investment.portfolio_strategy_lab.reporting.static import (
 )
 from alphalattice.kernel.identity import blake3_filename
 from tests._support.identity_fixtures import fixture_digest
+from tests._support.portfolio_book_fixtures import entry_book_without_paper
 from tests.portfolio_strategy_lab.local_web_support import TEST_PACKAGE
 from tests.portfolio_strategy_lab.synthetic_numerical import (
     HASH,
@@ -658,6 +659,16 @@ def test_unheld_ineligible_coverage_needs_no_price_but_held_exposure_still_does(
     quiet = quoted((axis[sold], stopped))
     assert quiet.entry.weights[sold] == expected.pretrade_weights[sold] > 0
     assert quiet.entry.weights[chosen] == 0
+    excluded = frozenset((axis[sold], stopped))
+    held = make_proposal(**kwargs, observed=full_close, do_not_trade=excluded)
+    assert held.estimated_weights[sold] == held.close_weights[sold] > 0
+    assert held.estimated_weights[chosen] == 0
+
+    kept = settle_entry(
+        checkpoint=n.checkpoint, proposal=full, observed=full_entry, do_not_trade=excluded
+    )
+    assert kept.entry.weights[sold] == kept.pretrade_weights[sold] > 0
+    assert kept.entry.weights[chosen] == 0
     assert quiet.missed_executions == expected.missed_executions + 2
     for names, fault in ((axis[sold], {"open": 0.0}), (axis, {})):  # unread, or nobody at all
         with pytest.raises(ValueError, match="held_return_missing"):
@@ -1166,7 +1177,11 @@ def _assert_shared_continuation_reads(numerical, tmp_path, monkeypatch):
     monkeypatch.setattr(
         store,
         "load_running_book",
-        lambda _: SimpleNamespace(history_hash="history", content_hash="checkpoint"),
+        lambda _: SimpleNamespace(
+            history_hash="history",
+            content_hash="checkpoint",
+            initial_book=entry_book_without_paper(published.through),
+        ),
         raising=False,
     )
     monkeypatch.setattr(store, "load_html", lambda _: None, raising=False)
@@ -1177,6 +1192,8 @@ def _assert_shared_continuation_reads(numerical, tmp_path, monkeypatch):
     advancement._parent = lambda _: previous
     advancement._input = lambda _: "input"
     heads.clear()
+    assert app.publication_manifest_revision(value) == today.source_hash != published.source_hash
+    assert not heads
     with store.task_observation_reads(keep=2):
         app.verify_continued_market(today, previous)
         assert len(heads) == 2, heads
@@ -1278,6 +1295,7 @@ def test_exact_reuse_revalidates_observation_and_html_children(
 
 @pytest.mark.proves("portfolio_strategy_lab.a_book_on_an_unsettled_session_keeps_its_name")
 def test_captured_prefix_and_tail_first_publication(numerical, tmp_path):
+    from alphalattice.control.product_host.composition import decision_advancement
     from alphalattice.control.product_host.composition.portfolio_result_context import (
         position_rows,
     )
@@ -1342,7 +1360,19 @@ def test_captured_prefix_and_tail_first_publication(numerical, tmp_path):
         ):
             store.load_decision_update(value.review_name)
     store.publish_decision_update(branch[0])
-    assert store.decision_history(n.checkpoint.content_hash) == tuple(branch)
+    history = store.decision_history(n.checkpoint.content_hash)
+    assert history == tuple(branch)
+    task = uuid4()
+    newest = decision_advancement._days_replaced(task, history[-1], history, history)
+    earliest = decision_advancement._days_replaced(task, history[0], history, history)
+    assert earliest["entry_session"] == newest["entry_session"]
+    assert earliest["replaced"] == newest["replaced"][:1]
+    assert (
+        earliest["replaced"][0]["review_selector"]["update_publication_hash"]
+        == history[0].review_name
+    )
+    assert earliest["replaced"][0]["entry_session"] != earliest["entry_session"]
+    assert not decision_advancement._days_replaced(task, history[0], history[1:], history)
     unrelated = store.content.artifact_path(
         category="decision-updates", content_hash=branch[0].content_hash
     )

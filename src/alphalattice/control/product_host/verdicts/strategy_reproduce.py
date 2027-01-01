@@ -13,6 +13,7 @@ from __future__ import annotations
 import shutil
 from collections.abc import Mapping
 from datetime import UTC, datetime
+from functools import partial
 from typing import TYPE_CHECKING, Any, Final
 
 from alphalattice.capabilities.data.errors import DataError
@@ -20,7 +21,6 @@ from alphalattice.control.product_host.composition import strategy_documents
 from alphalattice.control.product_host.composition.plain_refusals import refused
 from alphalattice.control.product_host.composition.strategy_judge_task import (
     KEPT_IN,
-    MACHINES,
     Declared,
     Judge,
     StrategyJudgeCommand,
@@ -39,6 +39,7 @@ from alphalattice.control.task_control.contracts import (
     TaskReplan,
     TaskSafeProjection,
 )
+from alphalattice.control.task_control.strategy_child import MACHINES
 from alphalattice.control.task_control.strategy_file import STRATEGY
 from alphalattice.control.task_control.strategy_guard import StrategyRefused
 from alphalattice.control.workspace_runtime.paths import make_confined_parents, resolve_confined
@@ -52,6 +53,7 @@ from alphalattice.foundation.data_layer.history_file_results import (
 )
 from alphalattice.foundation.data_layer.history_file_tries import (
     ended,
+    entry_of,
     ledger,
 )
 from alphalattice.foundation.feature_engine.runtime.strategy_days import lived_days
@@ -150,17 +152,18 @@ class StrategyReproduceCommand(StrategyJudgeCommand):
         known = {"known_at": datetime.fromtimestamp(moment / 1e6, UTC).isoformat()}
         try:
             file = kept(resolve_confined(workspace, kind.checked), scorecard["file"], kind)
-            entered = ended(log, held, trial)
+            entered = entry_of(log, trial)
             again = judge.judge(
                 workspace,
                 catalog,
                 file,
                 entered,
+                partial(ended, log, held, trial),
                 folder,
                 now_us=moment,
                 lived=lived_days(history.read_forward_record()),
                 keep=strategy_documents.name_of,
-                **tables_of(workspace, file, entered.tables),
+                **tables_of(workspace, file, entered.params.get("tables", {})),
             )
         except DataError as error:
             shutil.rmtree(folder)
@@ -175,9 +178,14 @@ class StrategyReproduceCommand(StrategyJudgeCommand):
         left_out = []
         if "before_it" in scorecard:
             again |= self._before(log, trial, again, {})
-            if again["before_it"] != scorecard["before_it"] and self._lost(log, trial):
-                again["before_it"] = scorecard["before_it"]
-                why = "a result judged before it is not in this workspace"
+            kept_part, why = scorecard["before_it"], None
+            if again["before_it"] != kept_part:
+                if self._lost(log, trial):
+                    why = "a result judged before it is not in this workspace"
+                elif "days" in again["before_it"].keys() - kept_part.keys():
+                    why = "it was kept before only the days both were judged on were compared"
+            if why is not None:
+                again["before_it"] = kept_part
                 left_out.append({"field": "before_it", "why": why})
         differs, unsaid = held_against(scorecard, again)
         words = {
@@ -270,7 +278,7 @@ def _word(judge: Judge, scorecard: Mapping[str, Any], standing: StandingResult) 
     result = judge.result(dict(scorecard), standing.scorecard)
     read = judge.read_try(
         scorecard,
-        TryResult(standing.scorecard, result.lead, result.error),
+        TryResult(standing.scorecard, result.lead, result.error, told=standing.told),
         files_then=standing.files_then,
         files_now=standing.files_now,
     )

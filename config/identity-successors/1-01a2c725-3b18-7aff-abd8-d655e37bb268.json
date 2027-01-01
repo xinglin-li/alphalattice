@@ -1,0 +1,27 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alternative_evidence.acquisition_binding",
+   "predecessor": "blake3:67cb8bc946b84183910300c2ef9aaa732af03e14d44553163d489f8d023f9193",
+   "successor": "blake3:edee01318bc8bd4513376ad100345ef10ace1d32fa9a15ae0edc2e1ae3d85fb1",
+   "change": "A review reads the report a company files on the day it moves to a new SEC number, and names the reports it cannot read",
+   "reason": "The two 8-K12 forms are read by the rules of an 8-K, and reports on 6-K, 20-F, 40-F, 10-KT and 10-QT are counted and named. Filings read before keep their bytes and their reading."
+  },
+  {
+   "role": "alternative_evidence.analysis_policy",
+   "predecessor": "blake3:5306e42a5563240994c7cce45d6218b586a0d5209a2682d6ac8fe6634fd25335",
+   "successor": "blake3:053e01335ce834555c25cebf486071c6debac522d32885c41c23d0e76d3226de",
+   "change": "A review reads the report a company files on the day it moves to a new SEC number, and names the reports it cannot read",
+   "reason": "The two 8-K12 forms are read by the rules of an 8-K, and reports on 6-K, 20-F, 40-F, 10-KT and 10-QT are counted and named. Filings read before keep their bytes and their reading."
+  },
+  {
+   "role": "alternative_evidence.canonicalization_binding",
+   "predecessor": "blake3:d663c6930b4e3e4039d37ecab919fc71283622ef7d11c48639e7b62640a7aa65",
+   "successor": "blake3:a19456a27b048659010d47746905eb511d6843c31000b7d77ea4cef4a851252a",
+   "change": "A review reads the report a company files on the day it moves to a new SEC number, and names the reports it cannot read",
+   "reason": "The two 8-K12 forms are read by the rules of an 8-K, and reports on 6-K, 20-F, 40-F, 10-KT and 10-QT are counted and named. Filings read before keep their bytes and their reading."
+  }
+ ]
+}

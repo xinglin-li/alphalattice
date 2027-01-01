@@ -37,13 +37,13 @@ REGISTER: dict[tuple[str, str, str], str] = {
     ): "a road's given Task that only its own way on moves; an interrupted one is resumed by the "
     "road's run, and a cancelled one ends the road",
     (
-        "control/product_host/composition/record_operations.py",
+        "control/product_host/goals/standing.py",
         "_HELD_UP",
         "BLOCKED,RECOVERY_REQUIRED",
     ): "stopped until a command goes on with it, so the record says where, why and that command; "
     "a cancelled Task was dropped and owes no way on, and a deferred one has its own time",
     (
-        "control/product_host/composition/record_operations.py",
+        "control/product_host/goals/standing.py",
         "_TASK_ENDS",
         "CANCELLED,SUCCEEDED",
     ): "ended: nothing works on its goal any more, which the record leaves open unless it moved "
@@ -76,6 +76,12 @@ REGISTER: dict[tuple[str, str, str], str] = {
         "YearsBehind.go_on",
         "BLOCKED,CANCELLED",
     ): "the stops of the years behind that nothing takes up again, once a pause was told apart",
+    (
+        "control/product_host/composition/years_behind_task.py",
+        "_GOES_ON",
+        "QUEUED,RECOVERY_REQUIRED,RUNNING,SUCCEEDED",
+    ): "a stopped judgement waits on the Task that brings its years, has just brought them or is "
+    "taken up again; a paused one is told apart, and one that was ended brings none",
     (
         "control/product_host/composition/years_behind_task.py",
         "YearsBehind._judged",
@@ -131,6 +137,12 @@ REGISTER: dict[tuple[str, str, str], str] = {
         "BLOCKED,RECOVERY_REQUIRED",
     ): "a stopped update holds work, so the one in its place names itself in it and never ends it",
     (
+        "control/product_host/composition/strategy_activation_task.py",
+        "StrategyActivationCommand._blocked_first_use",
+        "BLOCKED,CANCELLED,RECOVERY_REQUIRED",
+    ): "a stopped retry, including one that lost its writer, leaves the earlier held-file stop "
+    "owed a continuation until an exact successor is live or succeeds",
+    (
         "control/product_host/composition/task_recovery.py",
         "task_facts",
         "BLOCKED,CANCELLED",
@@ -165,7 +177,7 @@ REGISTER: dict[tuple[str, str, str], str] = {
     ): "an evidence refresh still owed; evidence Tasks never defer, and a cancelling one is not",
     (
         "control/product_host/composition/evidence_review_application.py",
-        "EvidenceReviewApplication.prepare_tryout",
+        "EvidenceReviewApplication._prepare_tryout",
         "QUEUED,RUNNING",
     ): "the Goal's retained preparation is in flight only while queued or running; in every "
     "other state its recorded Task still owns the trial's review",
@@ -397,6 +409,12 @@ REGISTER: dict[tuple[str, str, str], str] = {
         "BLOCKED,CANCELLED",
     ): "an ended unsuccessful preparation offers its verified durable declaration for a "
     "new preview; a succeeded one is read back and an interrupted one is recoverable",
+    (
+        "control/product_host/maintenance/data_update.py",
+        "WorkspaceDataUpdateApplication.admit",
+        "QUEUED,RUNNING",
+    ): "a second request for a list's update joins the one under way; one owed its recovery or "
+    "deferred is that update too, but does nothing now, so its admission says how it goes on",
     (
         "control/product_host/maintenance/data_update.py",
         "bind_existing_data_workspace",

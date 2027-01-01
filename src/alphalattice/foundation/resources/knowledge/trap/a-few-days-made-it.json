@@ -1,0 +1,98 @@
+{
+ "title": {
+  "en": "A few days made the whole return",
+  "zh": "少数几天贡献了全部收益"
+ },
+ "names": {
+  "en": [
+   "concentration of returns",
+   "outliers",
+   "without the best days",
+   "one lucky trade"
+  ],
+  "zh": [
+   "收益集中度",
+   "异常值",
+   "去掉最好的几天"
+  ]
+ },
+ "asks": {
+  "en": [
+   "Does the result hang on one single trade?",
+   "What is left of the profit without its best days?",
+   "Most of the gain came in one week, is that a problem?",
+   "Is the average carried by a few outliers?",
+   "One stock made nearly all the money, does the strategy itself work?",
+   "Without one good month the year would have been flat.",
+   "Nearly the whole gain came from one position.",
+   "If I had missed the best days there would be no profit.",
+   "One big winner hides many small losers.",
+   "The result falls apart when I leave out one name."
+  ],
+  "zh": [
+   "去掉最好的一笔交易就不赚钱了，说明什么？",
+   "收益主要来自那几天，算不算运气？",
+   "平均值是不是被几个极端值拉高的？",
+   "去年的收益几乎全靠一只股票，策略还算有效吗？",
+   "少了那一个月，全年就没赚钱。",
+   "错过最好的几天就不赚钱了。"
+  ]
+ },
+ "lookups": {
+  "en": [
+   "What were its ten best days?",
+   "On which day did it rise the most?",
+   "Which stock contributed most to the gain?",
+   "List my largest trades.",
+   "Show the worst day of the year."
+  ],
+  "zh": [
+   "涨得最多的是哪一天？",
+   "哪只股票对收益贡献最大？",
+   "列出我最大的几笔交易。",
+   "今年最差的一天是哪天？"
+  ]
+ },
+ "claim": {
+  "en": "A return can come from a handful of days or from one trade. Where a result hangs on them, what remains without them is what the span shows.",
+  "zh": "收益可能只来自少数几天或一笔交易。若结果取决于它们，去掉之后剩下的部分，才是这段区间所能说明的。",
+  "by": [
+   "measured"
+  ]
+ },
+ "ignored": {
+  "en": "An average over years is told as a habit of the strategy, and it was one event.",
+  "zh": "多年平均被当作策略的常态，其实只是一次事件。"
+ },
+ "instead": {
+  "en": "Give the result whole, then without its best days and without as many of its worst ones. Do the same with trades and with names, and say what the largest one brought.",
+  "zh": "先给出完整结果，再分别去掉最好的若干天和同样多的最差的若干天；对交易和个股同样处理，并说明贡献最大的一项占多少。"
+ },
+ "fails": {
+  "en": "A rule made for rare large moves, as one that follows trends: few days are its nature, and it needs more years instead.",
+  "zh": "专门捕捉罕见大行情的规则（如趋势跟踪）不适用：收益集中是其本性，需要的是更长的区间。"
+ },
+ "against": {
+  "en": "Every share depends on its best days: this shows what hangs on them, and proves no fault.",
+  "zh": "任何股票都依赖最好的几天：去掉后变差只说明依赖程度，并不说明策略有错。"
+ },
+ "enough": {
+  "en": "Leaving out days that gained makes any record look worse, so it proves nothing by itself; leave out as many of the worst too. The test is made on all the days: the mean over its block standard error against the bar for the tries made, 1.66 for one over nine years. Large days widen that error, but a result that hangs on a few of them may pass all the same. Under the bar it is undecided. On either side of it, say what the largest day, trade and name brought: whether such a day can come again is not in the record.",
+  "zh": "只去掉上涨的几天，任何记录都会变差，单凭这一点说明不了问题；应同时去掉同样多的最差几天。检验要用全部交易日：均值除以区块标准误，与按尝试次数计算的临界值比较，九年样本单次为 1.66。单日大幅波动会使标准误变大，但依赖少数几天的结果仍有可能通过。低于临界值属尚无定论。无论是否通过，都应说明最大的一天、一笔交易和一只股票各贡献多少：这样的日子会不会再来，记录本身无法说明。"
+ },
+ "measured": {
+  "en": "The fund SPY returned 278% in the ten years to 22 December 2026, and 99% without its ten best of 2,512 sessions. Of 472 companies of an index list 6% lost money over the ten years; without the ten best sessions of each, 42% would have. This is no estimate of the error.",
+  "zh": "截至 2026 年 12 月 22 日的十年中，SPY 上涨 278%；去掉 2,512 个交易日中最好的十天，只剩 99%。某指数名单的 472 家公司中，十年亏损的占 6%；若各去掉最好的十天，则为 42%。这并非误差估计。",
+  "when": "2026-12-31"
+ },
+ "use": [
+  "data ask"
+ ],
+ "call": {
+  "command": "data ask",
+  "fields": {
+   "sql": "SELECT product(1 + total_return) - 1 AS whole, product(1 + total_return) FILTER (best > 10) - 1 AS without_ten_best, product(1 + total_return) FILTER (worst > 10) - 1 AS without_ten_worst FROM (SELECT total_return, row_number() OVER (ORDER BY total_return DESC) AS best, row_number() OVER (ORDER BY total_return) AS worst FROM price WHERE symbol = 'SPY' AND day > '2016-12-22' AND day <= '2026-12-22' AND total_return IS NOT NULL)"
+  }
+ },
+ "checked": "2026-12-31"
+}

@@ -1,0 +1,41 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:58f491ad4a0b25a6153e452d3911a000e399a88ae844450c9dcf2d88f3fb706e",
+   "successor": "blake3:26510fa34658277129474b462b70213849acdca51b66ae3c080dd5c8b36c1894",
+   "change": "Each payout that is added later is told in an answer over its days, and one left out as a repeat is named in the unit of the prices, with what it means for the return",
+   "reason": "Each payout that is added later is told in an answer over its days, and one left out as a repeat is named in the unit of the prices, with what it means for the return"
+  },
+  {
+   "role": "product_host.strategy_file_daily",
+   "predecessor": "blake3:6a1f388f48daf922e111cbfd1a6ce289eec26e8a3aa8aaf9eb175fc55eb92409",
+   "successor": "blake3:20963d2a8d92cd7161f22b0391c31935ab71ae4c430c5043c9f977148abf4355",
+   "change": "Each payout that is added later is told in an answer over its days, and one left out as a repeat is named in the unit of the prices, with what it means for the return",
+   "reason": "Each payout that is added later is told in an answer over its days, and one left out as a repeat is named in the unit of the prices, with what it means for the return"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:30a5c1604112eb4ec8c779f1e2b962447dbeeba1af1bae6aee80b57a96abc16e",
+   "successor": "blake3:be483190a1043d794961e69e42b350eae8db6acbe87fd2bf95937ed5846becdb",
+   "change": "Each payout that is added later is told in an answer over its days, and one left out as a repeat is named in the unit of the prices, with what it means for the return",
+   "reason": "Each payout that is added later is told in an answer over its days, and one left out as a repeat is named in the unit of the prices, with what it means for the return"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:4732149aa04fceeb5974dfe1c8ed996849cc1d37ce936cced3b7f8f067aa1f3f",
+   "successor": "blake3:d7fbb346c2130786f6f1d8042269a001c4d6c284da22bce89e6839afdaeef069",
+   "change": "Each payout that is added later is told in an answer over its days, and one left out as a repeat is named in the unit of the prices, with what it means for the return",
+   "reason": "Each payout that is added later is told in an answer over its days, and one left out as a repeat is named in the unit of the prices, with what it means for the return"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:6ad895c373aff1887482239ee2bfa41f1e3ba231484bc045cb70a117b0f87480",
+   "successor": "blake3:2e37d114d1cb7a4035f999e3961c74b3766fba2f7e33aad1d00c1fa0b3945bd6",
+   "change": "Each payout that is added later is told in an answer over its days, and one left out as a repeat is named in the unit of the prices, with what it means for the return",
+   "reason": "Each payout that is added later is told in an answer over its days, and one left out as a repeat is named in the unit of the prices, with what it means for the return"
+  }
+ ]
+}

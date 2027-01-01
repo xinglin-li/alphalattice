@@ -82,6 +82,7 @@ from alphalattice.interface.local_application.call_span import (
     tool_fields,
 )
 from alphalattice.interface.local_application.cli_contract import (
+    ANSWER_LANGUAGE,
     BINDING_NOTICE,
     BROWSER_LANGUAGE,
     CLIENT_HEADER,
@@ -99,11 +100,11 @@ from alphalattice.interface.local_application.cli_contract import (
     RequestProvenance,
     command_table,
     error_projection,
-    refusal_words,
     refused,
     request_provenance,
     with_binding_notice,
     worded,
+    worded_refusal,
 )
 from alphalattice.interface.local_application.failure_codes import (
     bound_failure_details,
@@ -116,7 +117,7 @@ from alphalattice.interface.local_application.native_usage import (
     native_host_scope,
 )
 from alphalattice.interface.local_application.shown_pages import PAGE_HEADER, PAGE_SAYS
-from alphalattice.kernel.config import AGENT_HOSTS, consume_secret
+from alphalattice.kernel.config import AGENT_HOSTS, agent_app, consume_secret
 from alphalattice.kernel.door import (
     CLI_OPERATION,
     OPERATIONS_PATH,
@@ -321,7 +322,7 @@ class AdmittedRequest:
     otlp_type: str = "application/json"
     otlp_encoding: str = "identity"
     """The W3C `traceparent` and `baggage` headers the client sent, for its step's span."""
-    language: Literal["en", "zh"] = "en"
+    language: Literal["en", "zh"] | None = None
     browser_language: Literal["en", "zh"] | None = None
     call: CallSpan | None = None
     """The CLI invocation an external request comes from, whose span its step is under."""
@@ -350,6 +351,9 @@ def _step(
     if not traced:
         yield
         return
+    from alphalattice.foundation.data_layer.calls import (  # lazy: Host call state
+        tracking_price_reads,
+    )
     from alphalattice.foundation.data_layer.history import step  # lazy: the Host's, never the CLI's
     from alphalattice.foundation.data_layer.history_runtime import (  # lazy: Host call state
         remember_call_inputs,
@@ -361,7 +365,11 @@ def _step(
     else:
         named = "unknown" if operation is not None or route.path == OPERATIONS_PATH else route.path
     who = admitted.provenance or RequestProvenance()
-    fields = {telemetry.OPERATION: named, telemetry.ROUTE: f"{route.method} {route.path}"}
+    fields = {
+        telemetry.OPERATION: named,
+        telemetry.ROUTE: f"{route.method} {route.path}",
+        telemetry.PRICE_READ_TRACKED: "1",
+    }
     app = admitted.app if admitted.call is None else None
     command = "" if admitted.call is None else admitted.call.command
     observes = app is not None or named in table["commands"].get(command, ())
@@ -374,13 +382,16 @@ def _step(
             telemetry.AGENT_APP: who.vendor or app,
             telemetry.COMMAND: command or named,
         }
-    with step(
-        telemetry.SPAN_HOST_REQUEST,
-        dict(admitted.trace),
-        caller=None if who.session is None else ("agent", who.session),
-        goal=who.goal_id,
-        **fields,
-    ) as attribute:
+    with (
+        step(
+            telemetry.SPAN_HOST_REQUEST,
+            dict(admitted.trace),
+            caller=None if who.session is None else ("agent", who.session),
+            goal=who.goal_id,
+            **fields,
+        ) as attribute,
+        tracking_price_reads() as prices,
+    ):
         resolved: dict[str, Any] = {}
         try:
             if observes:
@@ -389,6 +400,9 @@ def _step(
             else:
                 yield
         finally:
+            if attribute is not None and prices.days is not None:
+                attribute(telemetry.PRICE_READ_FIRST, prices.days[0].isoformat())
+                attribute(telemetry.PRICE_READ_LAST, prices.days[1].isoformat())
             if resolved or (app is not None and attribute is not None):
                 from alphalattice.foundation.data_layer.admit import secrets_in  # lazy: policy
 
@@ -494,15 +508,15 @@ class LocalWebApplication:
         default=nullcontext, repr=False
     )
     native_hosts: NativeHostProfileReader | None = field(default=None, repr=False)
-    wake_delivery: Callable[[str], dict[str, object] | None] | None = field(
+    wake_delivery: Callable[[str, str | None], dict[str, object] | None] | None = field(
         default=None, repr=False
     )
-    session_asking: Callable[[str], AbstractContextManager[None]] | None = field(
+    session_asking: Callable[[str, str | None], AbstractContextManager[None]] | None = field(
         default=None, repr=False
     )
     """Held around each request of a Codex session until its answer is sent."""
-    session_told: Callable[[str, dict[str, Any]], Callable[[], None] | None] | None = field(
-        default=None, repr=False
+    session_told: Callable[[str, dict[str, Any], str | None], Callable[[], None] | None] | None = (
+        field(default=None, repr=False)
     )
     """What an answer tells the Codex session that asked, to settle once it is sent."""
     person_words: (
@@ -848,11 +862,7 @@ class LocalWebApplication:
         key = secrets.token_urlsafe(32)
         self.offer_keys.add(key)
         url = f"http://{host}{LAUNCH_PATH}?key={key}"
-        offer = {
-            "next_action": "OPEN_THE_WORKBENCH",
-            "launch_url": url,
-            "words": OPEN_THE_WORKBENCH,
-        }
+        offer = {"launch_url": url, "words": OPEN_THE_WORKBENCH}
         if closing is not None:
             offer["launch_url"] += "#" + urlencode({"follow": "goal:" + str(closing["goal_id"])})
             offer["goal_hash"] = closing["goal_hash"]
@@ -1008,25 +1018,27 @@ class LocalWebApplication:
                 self.ingress.release()
 
     @staticmethod
-    def _codex_session(admitted: AdmittedRequest) -> str | None:
+    def _tracked_session(admitted: AdmittedRequest) -> tuple[str, str] | None:
         """The Codex session whose own request this is; its telemetry and call records are not."""
         route, who = admitted.route, admitted.provenance
         if route is None or route.path == CALL_PATH or route.otlp or who is None:
             return None
-        return who.session if who.vendor == "codex" else None
+        if who.vendor and who.session and agent_app(who.vendor).behavior.track_session_requests:
+            return who.session, who.vendor
+        return None
 
     def asking(self, admitted: AdmittedRequest) -> AbstractContextManager[None]:
         """The session's request, from its arrival until its answer is sent."""
-        session = self._codex_session(admitted)
+        session = self._tracked_session(admitted)
         if session is None or self.session_asking is None:
             return nullcontext()
-        return self.session_asking(session)
+        return self.session_asking(*session)
 
     def _dispatch_route(
         self, admitted: AdmittedRequest, route: Route, payload: dict[str, Any], operation: Any
     ) -> LocalWebResponse:
         scope = REQUEST_PROVENANCE.set(admitted.provenance)
-        language = REQUEST_LANGUAGE.set(admitted.language)
+        language = REQUEST_LANGUAGE.set(admitted.language or ANSWER_LANGUAGE.get())
         browser_language = BROWSER_LANGUAGE.set(admitted.browser_language)
         page_says = PAGE_SAYS.set(admitted.page_says)
         called = REQUEST_CALL.set(admitted.call)
@@ -1045,11 +1057,11 @@ class LocalWebApplication:
                 not reflection_read
                 and self.wake_delivery is not None
                 and who is not None
-                and who.vendor == "codex"
+                and agent_app(who.vendor).behavior.track_session_requests
                 and who.session is not None
                 and route.path != CALL_PATH
                 and not route.otlp
-                and (delivery := self.wake_delivery(who.session)) is not None
+                and (delivery := self.wake_delivery(who.session, who.vendor)) is not None
             ):
                 wake_fields["wake_delivery"] = delivery
             action = partial(route.handler, admitted.query, payload)
@@ -1152,9 +1164,9 @@ class LocalWebApplication:
             )
 
             answer = {**answer, "yaml": rewrite_in_declaration_dialect(answer["yaml"])}
-        session, settled = self._codex_session(admitted), None
+        session, settled = self._tracked_session(admitted), None
         if session is not None and self.session_told is not None and isinstance(answer, dict):
-            settled = self.session_told(session, answer)
+            settled = self.session_told(session[0], answer, session[1])
         steps = [step for step in (settled, recorded) if step is not None]
         return LocalWebResponse(
             HTTPStatus.OK,
@@ -1177,16 +1189,14 @@ class LocalWebApplication:
             body["operation"] = door.operation
             if door.module is not None:
                 body["family_module"] = door.module
-        # A raised refusal carries its code's words and way on, as a returned one does (OP4).
-        words = refusal_words(reason)
-        if next_action is not None or words:
-            body.update(
-                status="REFUSED",
-                failure_code=reason,
-                **({"detail": words["detail"]} if words else {}),
-                **({"next_requests": words["next_requests"]} if words.get("next_requests") else {}),
-                next_action=next_action or words["next_action"],
-            )
+        body.update(status="REFUSED", failure_code=reason)
+        if next_action is not None:
+            body["next_action"] = next_action
+        language = ANSWER_LANGUAGE.set(BROWSER_LANGUAGE.get() or REQUEST_LANGUAGE.get())
+        try:
+            body = worded_refusal(body, workspace=self.workspace)
+        finally:
+            ANSWER_LANGUAGE.reset(language)
         if reason == "local_application.dispatcher_closed" and self.workspace is not None:
             try:
                 prefix = command_prefix()

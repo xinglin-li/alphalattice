@@ -71,12 +71,14 @@ try:
 except script.Refused as refused:
     print(refused.code, "|", refused.next_step)
 days = "DATE '2024-01-01' + range::INTEGER AS day"
-table = script.data_take(f"SELECT {days}, range AS x, 2 * range + 1 AS y FROM range(1500)")
+long = f"SELECT {days}, range AS x, 2 * range + 1 AS y FROM range(1500)"
+table = script.data_take(long)
 slope = round(np.polyfit(table["x"], table["y"], 1)[0], 6)
 kept = script.data_ask(
     "SELECT DATE '2025-01-02' AS day, '2025-02-30' AS label, count(*) AS n FROM experience"
 )
-print(table["day"].dtype.kind, len(table), slope, kept["day"].dtype.kind, kept["label"][0])
+same = script.data_ask(long).equals(table)
+print(table["day"].dtype.kind, len(table), same, slope, kept["day"].dtype.kind, kept["label"][0])
 print(sys.argv[1:], "KEY", file=sys.stderr)
 """
 SPREAD = """
@@ -114,12 +116,12 @@ def test_a_scripts_calls_are_steps_under_its_own(
     assert done.returncode == 0, done.stderr
     refused, last = done.stdout.splitlines()
     assert refused == "analysis.name_unknown | ASK_AGAIN_WITH_A_NEAREST_NAME"
-    assert last == "M 1500 2.0 M 2025-02-30"
+    assert last == "M 1500 True 2.0 M 2025-02-30"
     printed, answer = done.stderr.splitlines()
     assert printed == f"['--first', 'two words'] {KEY}"
     assert json.loads(answer)["data"] == {"file": str(file), "exit_code": 0}
     (run,) = ran(session)
-    assert (run["name"], run["exit_code"], run["calls"]) == ("whole.py", 0, 3)
+    assert (run["name"], run["exit_code"], run["calls"]) == ("whole.py", 0, 4)
     assert last in run["printed"] and "[redacted]" in run["printed"]
     assert "analyze_look" in run["code"] and KEY not in run["code"] + run["printed"]
     assert {one for one in output.rglob("*") if one.is_file()} == taken

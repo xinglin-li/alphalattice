@@ -11,8 +11,9 @@ with its line, its day and what to change. The bytes that pass are kept under th
 those bytes ever run.
 
 The made-up days hold what a real one does and what trips a file: a hundred names that change
-from day to day, missing values, a name with no sector and one with a short history. Their
-numbers have the right signs and sizes, and no meaning.
+from day to day, missing values, a name with no sector and one with a short history. A file that
+wrote its list by hand may ask for a name of it, so its days hold those names, the same on each.
+The numbers have the right signs and sizes, and no meaning.
 """
 
 from __future__ import annotations
@@ -139,8 +140,7 @@ def write_new(
         kind.noun: name,
         "file": kind.shown(name),
         "factors": dict(factors),
-        "next_action": f"WRITE_{kind.asks}_THEN_{kind.noun}_CHECK".upper(),
-        "next": f"write {kind.asks}(day) in {kind.shown(name)}, then `{kind.noun} check {name}`",
+        "detail": f"The platform calls {kind.asks}(day) in {kind.shown(name)}, once for each day.",
     }
 
 
@@ -163,12 +163,10 @@ def check_file[F: AuthoredFile](
         file = kind.read(source_of(workspace, kind, name))
         found = passed(workspace, kind, file, exam)
     except StrategyRefused as refused:
-        return {
-            "status": "FAILED",
-            kind.noun: name,
-            "failed": refusal_words(refused, kind.shown(name), kind),
-            "next_action": "CHANGE_THE_FILE_THEN_CHECK_AGAIN",
-        }
+        finding = {kind.noun: name, "failed": refusal_words(refused, kind.shown(name), kind)}
+        if kind.noun == "strategy":
+            return {"status": "FAILED", **finding}
+        return {"status": "FAILED", **finding, "next_action": "CHANGE_THE_FILE_THEN_CHECK_AGAIN"}
     return {
         "status": "PASSED",
         kind.noun: name,
@@ -176,11 +174,8 @@ def check_file[F: AuthoredFile](
         "universe": file.universe,
         "hash": file.hash,
         **found,
-        "next_action": "JUDGE_IT_ON_ITS_PAST",
-        "next": f"`{kind.noun} judge {name}` runs these exact bytes over their past and answers "
-        "with a scorecard; made-up days say nothing of what it earns. "
-        f"`{kind.noun} judge --help` names what to write down first. An edit makes another "
-        f"{kind.noun}, which is checked again",
+        "detail": "It ran on made-up days, which say nothing of what it earns. The check stands "
+        f"for these exact bytes: an edit makes another {kind.noun}.",
     }
 
 
@@ -264,6 +259,8 @@ def asked_twice(
             "seconds": round(fits.fit_seconds, 1),
             "kilobytes": round(len(fits.model or b"") / 1e3, 1),
         }
+        if (tuning := getattr(fits, "fit_tuning", None)) is not None:
+            cost["fit"]["tuning"] = tuning
     if not first.memory_held:
         cost["unproved"] = {
             "memory": f"this system only watches a {file.kind.noun}'s memory, so a short rise past "
@@ -290,6 +287,10 @@ def _fitted_twice(
                 made.append(fitting)
         if made[0].model != made[1].model:
             raise StrategyRefused(REMEMBERS, "it learns something else when its fit is made again")
+        if getattr(made[0], "fit_tuning", None) != getattr(made[1], "fit_tuning", None):
+            raise StrategyRefused(
+                REMEMBERS, "it reports different settings when its fit is repeated"
+            )
     except StrategyRefused as refused:
         refused.day = day.day
         raise
@@ -302,21 +303,25 @@ def sample_days(
     *,
     scores: Sequence[str] = (),
     tables: Mapping[str, Sequence[str]] = MappingProxyType({}),
+    written: Sequence[str] = (),
 ) -> list[DayTable]:
-    """`count` made-up days of a hundred names, the same on every machine, with a column for each
-    of `scores` and of each of the `tables`, where one name in ten has no row."""
+    """`count` made-up days of a hundred names, or of those `written` by hand, the same on every
+    machine, with a column for each of `scores` and of each of the `tables`, where one name in ten
+    has no row."""
     rng = np.random.default_rng(20260101)
-    pool = [f"NAME{number:03d}" for number in range(_NAMES + count // 3)]
+    size = len(written) or _NAMES
+    pool = list(written) or [f"NAME{number:03d}" for number in range(_NAMES + count // 3)]
     sectors = [("Energy", "Health", "Industrials", "Technology")[n % 4] for n in range(len(pool))]
     returns = rng.normal(0.0004, 0.015, size=(_RETURNS + count, len(pool)))
-    returns[:200, 5] = np.nan  # a young name
+    returns[:200, 5:6] = np.nan  # a young name
     sessions = _weekdays(date(2023, 1, 2), _RETURNS + count)
     days = []
     kept = np.random.default_rng(20260104)
     for number in range(count):
-        first = number // 3  # every third day a name leaves the list and another joins it
-        on = range(first, first + _NAMES)
-        values = np.column_stack([_values(rng, factor) for factor in factors])
+        # every third day a name leaves the list and another joins it
+        first = 0 if written else number // 3
+        on = range(first, first + size)
+        values = np.column_stack([_values(rng, factor, size) for factor in factors])
         values[rng.random(values.shape) < 0.02] = np.nan
         sector = [None if n == 9 else sectors[n] for n in on]
         until = number + _RETURNS
@@ -333,9 +338,9 @@ def sample_days(
                 factors=values,
                 ranks=sector_ranks(values, measured_sectors(sector)),
                 sessions=tuple(sessions[number:until]),
-                returns=returns[number:until, first : first + _NAMES],
+                returns=returns[number:until, first : first + size],
                 score_ids=tuple(scores),
-                scores=rng.normal(size=(_NAMES, len(scores))),
+                scores=rng.normal(size=(size, len(scores))),
                 tables=tuple(told),
             )
         )
@@ -378,12 +383,12 @@ def sample_past(learns: Learns, day: DayTable) -> PastDays:
     )
 
 
-def _values(rng: np.random.Generator, factor: str) -> FloatArray:
+def _values(rng: np.random.Generator, factor: str, size: int) -> FloatArray:
     low, high = next(
         ((low, high) for words, low, high in _BETWEEN if any(word in factor for word in words)),
         (-0.5, 0.5),
     )
-    return rng.uniform(low, high, size=_NAMES)
+    return rng.uniform(low, high, size=size)
 
 
 def _weekdays(day: date, count: int) -> list[date]:

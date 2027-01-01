@@ -33,6 +33,7 @@ from alphalattice.control.task_control.file_exam import (
     sample_days,
     write_new,
 )
+from alphalattice.control.task_control.file_list import read_list
 from alphalattice.control.task_control.strategy_child import StrategyChild
 from alphalattice.control.task_control.strategy_day import DayTable
 from alphalattice.control.task_control.strategy_file import (
@@ -337,7 +338,10 @@ def _exam(
     """Ask the file for each of its parts in turn, each told what it holds by then."""
     # Every part has its turn, and the first is asked again with what it holds.
     count = max(DAYS, strategy.parts + 1)
-    days = sample_days(factors, count, scores=SCORES, tables=strategy.tables)
+    of = read_list(strategy.universe)
+    days = sample_days(
+        factors, count, scores=SCORES, tables=strategy.tables, written=of.names if of else ()
+    )
     held = [PartShares({}, {})] * strategy.parts
     given = [held[0]]
     cut = 0

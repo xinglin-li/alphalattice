@@ -13,7 +13,7 @@ from datetime import datetime
 from functools import partial
 from pathlib import Path
 from threading import Lock
-from typing import Any, BinaryIO
+from typing import Any, BinaryIO, Final
 from uuid import uuid4
 
 from alphalattice.capabilities.data.errors import DataError
@@ -93,13 +93,13 @@ from alphalattice.foundation.data_layer.history_surfaces import (
     ALPHA_SELECTED_SCORE,
 )
 from alphalattice.foundation.data_layer.upgrade import UpgradeRunner
+from alphalattice.foundation.feature_engine.storage import carried_values
 from alphalattice.foundation.market_data_ops.storage import market_snapshots, world, world_backup
 from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE
 from alphalattice.interface.local_application.thin_cli import (
     ABORT_INSTANCE_PREFIX,
-    ended_path,
     host_abort_path,
-    host_end,
+    host_end_receipt,
 )
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.execution import KeptWorkerAdmission, install_kept_worker_admission
@@ -270,7 +270,9 @@ def verify_upgrade_backups(
     machine_generation: Path,
     workspace_backups: tuple[WorkspaceBackups, ...],
 ) -> dict[str, Any]:
-    """The production seam verifies the exact pre-upgrade roots without publishing backups.
+    """The production seam verifies the exact pre-upgrade roots without publishing backups, and
+    marks each workspace's generation as one to keep for good; a mark that is refused is said, and
+    stops nothing.
 
     The Host binds generation/repositories with functools.partial. Missing, mismatched or
     damaged backups refuse through their existing owners before any family step begins.
@@ -316,6 +318,7 @@ def verify_upgrade_backups(
         )
         generations.append(
             dict(
+                kept_for_good=value.keep_for_good(chosen),
                 workspace=str(path),
                 workspace_id=value.workspace_id,
                 root=str(value.root),
@@ -425,9 +428,68 @@ def carried_result_checks() -> dict[str, CarriedCheck]:
     }
 
 
+_RESTORED: Final = (
+    carried_record.FOLDER,
+    *world_backup.FOLDERS.values(),
+    world_backup.MEMBERS,
+    carried_tables.FOLDER,
+    carried_values.FOLDER,
+)
+"""The folders a restore leaves in a workspace, for the first Host that opens it."""
+
+
+def _publish_market_writes(root: Path, workspace_id: str) -> None:
+    """Publish committed writes left by an earlier Task or written outside the Host."""
+    for store in (WORKSPACE_MARKET_DATA_DATABASE_FILENAME, ASKED_NAMES_DATABASE_FILENAME):
+        world.publish_pending(root / store, workspace_id)
+
+
+def _open_records(
+    root: Path,
+    gate: WorkspaceMutationGate,
+    workspace_id: str | None,
+    *,
+    before_upgrade: bool = False,
+) -> DuckDbTaskControlRegistry:
+    """Open Tasks and admit the restored records around them under the caller's lease.
+
+    Before planning an upgrade, take in the market rows the backup carried. Ordinary pending
+    market writes wait until the serving session opens, after planning has read the file bytes.
+    """
+    if workspace_id is not None:
+        # A restored workspace's prices come first, then its record with its Tasks, as their
+        # registry opens; the record is refused before any of it is written.
+        carried_record.refuse_unfit(root / carried_record.FOLDER, history.data_root())
+        world_backup.admit(root, workspace_id)
+    registry = DuckDbTaskControlRegistry(
+        resolve_task_control_database(root),
+        gate=gate,
+        submitted_by=_submitting_agent,
+        workspace_id=workspace_id,
+    )
+    if workspace_id is not None:
+        if not before_upgrade:
+            _publish_market_writes(root, workspace_id)
+        # after the prices, or each table would read as older than its own market
+        carried_tables.admit(root, workspace_id)
+        carried_values.admit(root, workspace_id)
+        runtime = root / "runtime"
+        evidence_world.admit(runtime / "artifacts", runtime / "evidence-knowledge", workspace_id)
+    return registry
+
+
 @dataclass
 class WorkspaceApplicationSession:
     """The one lease, gate, Task registry, and the runners' runtime file."""
+
+    @dataclass(frozen=True, slots=True)
+    class RestoredOpening:
+        """The records and writer authority opened before a restored Host checks its upgrade."""
+
+        writer_lease: WorkspaceWriterLease
+        mutation_gate: WorkspaceMutationGate
+        task_control_registry: DuckDbTaskControlRegistry
+        workspace_id: str | None
 
     workspace: Path
     writer_lease: WorkspaceWriterLease
@@ -712,6 +774,23 @@ class WorkspaceApplicationSession:
             framework_identity_hash=self.execution_identity(workflow),
         )
 
+    @staticmethod
+    def take_in_restored(workspace: Path) -> WorkspaceApplicationSession.RestoredOpening | None:
+        """Take in a restore before asking which upgrade is owed. The caller takes the lease
+        and records together, so a start with no upgrade can serve from this opening."""
+        root = workspace.resolve()
+        if not any((root / folder).is_dir() for folder in _RESTORED):
+            return None
+        lease = WorkspaceWriterLease.acquire(root)
+        try:
+            gate = WorkspaceMutationGate()
+            workspace_id = named_workspace_id(root)
+            registry = _open_records(root, gate, workspace_id, before_upgrade=True)
+            return WorkspaceApplicationSession.RestoredOpening(lease, gate, registry, workspace_id)
+        except BaseException:
+            lease.close()
+            raise
+
     @classmethod
     def acquire(
         cls,
@@ -719,6 +798,7 @@ class WorkspaceApplicationSession:
         upgrade: UpgradeRunner | None = None,
         *,
         host_instance: str | None = None,
+        restored: WorkspaceApplicationSession.RestoredOpening | None = None,
     ) -> WorkspaceApplicationSession:
         """Acquire one writer lease and reconcile/rebuild durable task state under that authority.
 
@@ -727,6 +807,7 @@ class WorkspaceApplicationSession:
             upgrade: The first 0.2.8 start's machine-log runner, before any task or serving
                 application is constructed. Its caller holds the machine writer for the Host's
                 lifetime. No real family is registered by this mechanism card.
+            restored: The lease and records already opened for this workspace's restored start.
 
         Returns:
             Session with retained writer lease, mutation gate, task registry and public runtime
@@ -744,7 +825,7 @@ class WorkspaceApplicationSession:
         processor = platform.processor() or platform.machine()
         root = workspace.resolve()
         runtime = root / "runtime"
-        lease = WorkspaceWriterLease.acquire(root)
+        lease = WorkspaceWriterLease.acquire(root) if restored is None else restored.writer_lease
         try:
             if upgrade is not None:
                 if root not in {path.resolve() for path in upgrade.workspaces}:
@@ -754,33 +835,13 @@ class WorkspaceApplicationSession:
                         code="upgrade.refused",
                     )
                 upgrade.run()
-            workspace_id = named_workspace_id(root)
-            if workspace_id is not None:
-                # A restored workspace's prices come first, then its record with its Tasks, as their
-                # registry opens; the record is refused before any of it is written.
-                carried_record.refuse_unfit(root / carried_record.FOLDER, history.data_root())
-                world_backup.admit(root, workspace_id)
-            gate = WorkspaceMutationGate()
-            registry = DuckDbTaskControlRegistry(
-                resolve_task_control_database(root),
-                gate=gate,
-                submitted_by=_submitting_agent,
-                workspace_id=workspace_id,
-            )
-            if workspace_id is not None:  # a Host's open publishes its market data and documents
-                # before it answers: what a stage wrote and committed before a crash, or what was
-                # written outside a Host since its last publish (world.publish_pending)
-                for store in (
-                    WORKSPACE_MARKET_DATA_DATABASE_FILENAME,
-                    ASKED_NAMES_DATABASE_FILENAME,
-                ):
-                    world.publish_pending(root / store, workspace_id)
-                world.admit_sectors(root / "market-data.duckdb", workspace_id)
-                # after the prices, or each table would read as older than its own market
-                carried_tables.admit(root, workspace_id)
-                evidence_world.admit(
-                    runtime / "artifacts", runtime / "evidence-knowledge", workspace_id
-                )
+            if restored is None:
+                gate = WorkspaceMutationGate()
+                registry = _open_records(root, gate, named_workspace_id(root))
+            else:
+                gate, registry = restored.mutation_gate, restored.task_control_registry
+                if restored.workspace_id is not None:
+                    _publish_market_writes(root, restored.workspace_id)
             _reconcile_host_stop(root, registry)
             scratch_epoch = str(uuid4())
             session = cls(
@@ -939,13 +1000,12 @@ def _reconcile_host_stop(root: Path, registry: DuckDbTaskControlRegistry) -> Non
     """Use the last Host's recorded cause when the exclusive writer proves it has gone: a Task
     it left running is owed a recovery under that cause, which settles each readiness it had
     entered (`RESUMED_READINESS`)."""
-    ended, tree = host_end(root)  # one read: the cause and the ended tree's holders
+    ended, tree, receipt = host_end_receipt(root)
     registry.reconcile_after_writer_acquisition(
         observed_at=utc_now(), interrupted_by=ended or "TASK_WRITER_INTERRUPTED", ended_tree=tree
     )
-    if ended:
-        ended_path(root).unlink(missing_ok=True)
-        host_abort_path(root).unlink(missing_ok=True)
+    if receipt is not None:
+        receipt.unlink(missing_ok=True)
 
 
 def _submitting_agent() -> SubmittingAgent | None:

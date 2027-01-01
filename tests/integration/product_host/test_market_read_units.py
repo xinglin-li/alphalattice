@@ -38,6 +38,7 @@ from alphalattice.control.product_host.maintenance.data_update import (
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.foundation.feature_engine.storage.repositories import FeatureStateRepository
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from tests._support.history_fixtures import workspace_recorded
 from tests.workspace_task_runner.lock_order import LockOrder, lock_order
 
 __all__ = ["lock_order"]  # the fixture, used below by name: no pair of locks in both orders
@@ -134,7 +135,10 @@ def test_the_divergence_preflight_holds_nothing_a_writer_waits_with(
 def test_the_data_issue_readiness_holds_nothing_a_writer_waits_with(
     monkeypatch, workspace, lock_order: LockOrder
 ):
-    with WorkspaceApplicationSession.acquire(workspace) as session:
+    with (
+        workspace_recorded("units", workspace),
+        WorkspaceApplicationSession.acquire(workspace) as session,
+    ):
         issues = WorkspaceDataIssueApplication(session, lambda: datetime.now(UTC))
         expected = issues.current_decisions_ready()
         ready = _unit_lets_the_writer_in(

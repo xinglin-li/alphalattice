@@ -39,6 +39,7 @@ if TYPE_CHECKING:
     import pyarrow as pa
 
     from alphalattice.control.task_control.strategy_day import DayTable, FloatArray
+    from alphalattice.foundation.data_layer.log import HostLog
     from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
 
 EXPORTED: Final = "strategy_days.exported"
@@ -81,7 +82,8 @@ def export_days(
     shut_after = open_until(sessions_held(workspace)[1])
     if last > shut_after:
         raise DataError(
-            f"the last year judges a strategy once, so an export ends by {shut_after.isoformat()}",
+            "the last year is held back for a strategy's test, so an export ends by "
+            f"{shut_after.isoformat()}",
             code="strategy_days.year_kept_shut",
         )
     days = closed_sessions(first, last, known_us=now_us) if first <= last else ()
@@ -133,6 +135,20 @@ def was_exported(first: date, last: date) -> bool:
             (EXPORTED, last.isoformat(), first.isoformat()),
         )
     )
+
+
+def export_record(log: HostLog, workspace: str, first: date, last: date) -> tuple[date, str] | None:
+    """The latest record of a strategy-days export overlapping a workspace's held dates."""
+    rows = log.read(
+        "SELECT occurred_us, event_id FROM event WHERE type = ? AND subject_id = ?"
+        " AND json_extract(attrs, '$.first') <= ? AND json_extract(attrs, '$.last') >= ?"
+        " ORDER BY seq DESC LIMIT 1",
+        (EXPORTED, workspace, last.isoformat(), first.isoformat()),
+    )
+    if not rows:
+        return None
+    at, identity = rows[0]
+    return datetime.fromtimestamp(at // 1_000_000, UTC).date(), str(identity)
 
 
 @contextmanager

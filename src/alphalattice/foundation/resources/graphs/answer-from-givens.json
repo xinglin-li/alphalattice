@@ -1,0 +1,97 @@
+{
+ "question": {
+  "en": "all of it is given in the question",
+  "zh": "所需内容均已在问题中给出"
+ },
+ "such_as": {
+  "en": [
+   "A loan is repaid in equal parts: how much of the third payment is interest?",
+   "Which of the two clauses quoted lets the buyer walk away?"
+  ],
+  "zh": [
+   "一笔贷款等额偿还，第三期还款中利息是多少？",
+   "引用的两项条款中，哪一项允许买方退出？"
+  ]
+ },
+ "not_for": {
+  "en": "A figure that the question names and does not give (find-a-fact).",
+  "zh": "问题只提到、并未给出的数字（find-a-fact）。"
+ },
+ "nodes": {
+  "read-what-is-given": {
+   "settles": {
+    "en": "Which values, terms and units stand there, and what form the answer is to have.",
+    "zh": "给出了哪些数值、条款和单位，答案应采用什么形式。"
+   },
+   "gives": {
+    "en": "The givens in one unit, and the one thing asked for.",
+    "zh": "单位统一的已知量，以及唯一的所求。"
+   },
+   "sure": {
+    "en": "Each value is copied from the question and none comes from memory.",
+    "zh": "每个数值都取自问题本身，而非记忆。"
+   },
+   "commands": []
+  },
+  "settle-what-is-missing": {
+   "settles": {
+    "en": "Whether a gap is closed by a usual convention, or only from outside.",
+    "zh": "缺口可按通行惯例补足，还是只能从外部取得。"
+   },
+   "gives": {
+    "en": "The convention, named; or a question of another kind.",
+    "zh": "所用惯例及其名称；或转为另一类问题。"
+   },
+   "commands": []
+  },
+  "work-it-out": {
+   "settles": {
+    "en": "The result.",
+    "zh": "结果。"
+   },
+   "needs": {
+    "en": "The givens and any convention.",
+    "zh": "已知量与所用惯例。"
+   },
+   "gives": {
+    "en": "The result and the steps it rests on.",
+    "zh": "结果及其推导步骤。"
+   },
+   "sure": {
+    "en": "Units come out right, and a rough count or a second way agrees.",
+    "zh": "单位正确，且与粗略估算或另一种算法相符。"
+   },
+   "commands": []
+  },
+  "say": {
+   "settles": {
+    "en": "How it is told.",
+    "zh": "如何答复。"
+   },
+   "gives": {
+    "en": "The answer in the form asked for, then what it rests on.",
+    "zh": "按要求的形式给出答案，再说明依据。"
+   },
+   "commands": []
+  }
+ },
+ "ways": [
+  {
+   "from": "read-what-is-given",
+   "to": "settle-what-is-missing",
+   "when": {
+    "en": "Something it needs is not there",
+    "zh": "缺少必要条件"
+   }
+  }
+ ],
+ "wrong": {
+  "en": "A figure from memory put in place of the one given. A percent used as a share of one. A yearly rate used on a month. More looked up than the question needs.",
+  "zh": "用记忆中的数字代替题目给出的数字；把百分数当作小数使用；把年利率直接用于一个月；查找了问题并不需要的内容。"
+ },
+ "joins": {
+  "en": "It needs no command of AlphaLattice; a long sum is safer in a few lines of your own code. What is missing makes a find-a-fact.",
+  "zh": "无需使用 AlphaLattice 的命令；较长的计算用几行自写代码更稳妥。缺少的数据转为 find-a-fact。"
+ },
+ "examples": []
+}

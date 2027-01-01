@@ -414,13 +414,13 @@ def test_service_authority_admits_only_retained_forward_reads(live, monkeypatch)
         calls.append((request.operation, request.task_id, caller))
         return absent("task_control.task_not_found")
 
-    def update(_owner, task_id):
-        calls.append(("PORTFOLIO_UPDATE_READBACK", task_id))
-        return absent("portfolio_update.artifact_missing")
-
     monkeypatch.setattr(type(operations), "report", report)
     monkeypatch.setattr(type(operations.experiments), "operate", experiment)
-    monkeypatch.setattr(type(operations.updates), "readback", update)
+    monkeypatch.setattr(
+        type(operations.updates),
+        "readback",
+        lambda _owner, task: calls.append(("PORTFOLIO_UPDATE_READBACK", task)),
+    )
     monkeypatch.setattr(
         "alphalattice.control.product_host.composition.committee.floor_of",
         lambda _store, task: calls.append(("COMMITTEE", task)),
@@ -436,7 +436,7 @@ def test_service_authority_admits_only_retained_forward_reads(live, monkeypatch)
         (
             "portfolio_research.result_not_found",
             "task_control.task_not_found",
-            "portfolio_update.artifact_missing",
+            "task_control.task_not_found",
         ),
         strict=True,
     ):
@@ -445,8 +445,7 @@ def test_service_authority_admits_only_retained_forward_reads(live, monkeypatch)
     assert calls == [
         ("REPORT", "a" * 64, None),
         ("EXPERIMENT_READBACK", task_id, "SERVICE_AUTOMATION"),
-        ("PORTFOLIO_UPDATE_READBACK", task_id),
-    ]
+    ]  # an update no Task of this workspace made is answered before its owner reads
     refused = r"research_update\.automation_operation_not_admitted"
     for request in (
         PortfolioResearchOperationRequest(operation="RUN", spec={}),
@@ -474,7 +473,7 @@ def test_service_authority_admits_only_retained_forward_reads(live, monkeypatch)
         stands = operation in admitted
         with nullcontext() if stands else pytest.raises(ValueError, match=refused):
             require_service_operation(operation, "SERVICE_AUTOMATION")
-    assert len(calls) == 3
+    assert len(calls) == 2
     assert tuple(live.session.task_control_registry.tasks()) == before
 
 

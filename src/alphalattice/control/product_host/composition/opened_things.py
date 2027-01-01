@@ -21,6 +21,7 @@ from alphalattice.control.product_host.research_authoring.feature_activations im
 )
 from alphalattice.foundation.feature_engine.storage.repositories import FeatureStateRepository
 from alphalattice.interface.local_application.cli_contract import BROWSER_LANGUAGE
+from alphalattice.interface.local_application.message_catalog import factor_formula
 from alphalattice.interface.local_application.web import LocalWebError
 
 if TYPE_CHECKING:
@@ -69,7 +70,7 @@ def read_workbench_factor(
     if factor not in catalog.factor_ids:
         raise LocalWebError("local_web.query_parameter_invalid:factor")
     formula = next(one.formula for one in catalog.factors if one.factor_id == factor)
-    said: dict[str, object] = {"factor": factor, "formula": formula}
+    said: dict[str, object] = {"factor": factor, "formula": factor_formula(factor, formula)}
     nothing = {"status": "NO_VALUES", **said}
     record = market.readiness.load(_PROFILE)
     if record is None or record.active_manifest_revision is None:
@@ -87,9 +88,7 @@ def read_workbench_factor(
     days = state.feature_sessions(**of, start=held[1] - _LOOKBACK, end=held[1])
     if not days:
         return nothing
-    rows = state.feature_rows(
-        **of, factor_ids=(factor,), include_lineage=False, start=days[-1], end=days[-1]
-    )
+    rows = state.feature_rows(**of, factor_ids=(factor,), start=days[-1], end=days[-1])
     names = rows["listing_id"].to_numpy(zero_copy_only=False).astype(str)
     values = rows[factor].to_numpy(zero_copy_only=False).astype(float)
     held_by = np.flatnonzero(~np.isnan(values))

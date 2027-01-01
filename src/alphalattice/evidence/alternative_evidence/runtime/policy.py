@@ -8,6 +8,7 @@ run is read from, is the one it asks for now (moved from the Host).
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
@@ -25,6 +26,7 @@ from alphalattice.evidence.alternative_evidence.contracts import (
     MATTER_SELECTION_PRODUCTION,
     AlternativeEvidenceAdmission,
     AlternativeEvidenceClass,
+    AlternativeEvidenceIssuerNumbers,
     AlternativeEvidenceMode,
     AlternativeEvidenceReadFiling,
     AlternativeEvidenceRequest,
@@ -41,6 +43,7 @@ from alphalattice.evidence.alternative_evidence.retrieval.session import (
 from alphalattice.evidence.alternative_evidence.runtime.coverage import (
     AlternativeEvidenceCoverageRun,
 )
+from alphalattice.evidence.alternative_evidence.sources.issuer_numbers import numbers_since
 
 REINSTALL_INTEGRATED_SELECTION = (
     "scripts/materialize_evidence_cro_authority.py --workspace <workspace> "
@@ -59,6 +62,23 @@ RETIRED_SELECTION_EXPLANATION = (
     "readable. Re-install the authority under the integrated selection, then "
     "preview again."
 )
+
+
+def issuer_numbers(
+    entities: Iterable[str],
+    ciks: Mapping[str, str],
+    evidence_as_of: datetime,
+    policy: AlternativeEvidenceSourcePolicy,
+) -> tuple[AlternativeEvidenceIssuerNumbers, ...]:
+    """The issuers that moved to a new SEC number in a request's window, each with every number it
+    filed under there; `ciks` holds the one the registry gives each."""
+    first = (evidence_as_of - timedelta(days=policy.sec_recent_8k_days)).date()
+    found = ((entity, numbers_since(ciks[entity], first)) for entity in entities if entity in ciks)
+    return tuple(
+        AlternativeEvidenceIssuerNumbers(entity_id=entity, ciks=several)
+        for entity, several in found
+        if len(several) > 1
+    )
 
 
 def _integrated_selection() -> MatterSelectionPolicy:
@@ -106,6 +126,7 @@ class AdmittedEvidencePolicy:
         ordered_entity_ids: tuple[str, ...],
         evidence_as_of: datetime,
         read_filings: tuple[AlternativeEvidenceReadFiling, ...] = (),
+        ciks: Mapping[str, str] | None = None,
     ) -> AlternativeEvidenceRequest:
         """Seal the request this policy asks for one unit's issuers at one cutoff.
 
@@ -115,6 +136,8 @@ class AdmittedEvidencePolicy:
                 after it.
             read_filings: What an earlier analysis read of these issuers, so only what
                 is new is read.
+            ciks: The SEC number the registry gives each issuer; one that moved to a new number
+                in the window is asked for under each.
 
         Returns:
             The sealed request, under this policy's classes, source policy, TTL, mode
@@ -133,6 +156,11 @@ class AdmittedEvidencePolicy:
             mode=self.mode,
             matter_selection=self.matter_selection,
             read_filings=read_filings,
+            issuer_numbers=(
+                issuer_numbers(ordered_entity_ids, ciks or {}, evidence_as_of, self.source_policy)
+                if self.mode is AlternativeEvidenceMode.LIVE_OFFICIAL
+                else ()
+            ),
         )
 
     @property
@@ -259,7 +287,9 @@ class AdmittedEvidencePolicy:
         if run.units:
             return run.units[0].request
         return self.request(
-            ordered_entity_ids=((*run.carried, *run.nothing_filed)[0],),
+            ordered_entity_ids=(
+                (*run.carried, *run.nothing_filed, *(o.entity_id for o in run.unread_alone))[0],
+            ),
             evidence_as_of=run.evidence_as_of,
         )
 

@@ -14,6 +14,7 @@ import threading
 from pathlib import Path
 from types import EllipsisType
 from typing import Any
+from uuid import uuid4
 
 import psutil
 import pytest
@@ -26,6 +27,12 @@ from alphalattice.control.task_control.strategy_authoring import STARTS
 from alphalattice.control.task_control.strategy_child import StrategyChild
 from alphalattice.control.task_control.strategy_guard import StrategyRefused
 from alphalattice.control.task_control.strategy_learning import Learns
+from alphalattice.kernel.resources import (
+    ResourceAmounts,
+    ResourceLease,
+    task_resource_lifetime,
+    use_resource_lease,
+)
 from tests._support.process_end import process_end
 
 TEST_SOURCE = "src/alphalattice/control/task_control/strategy_child.py"
@@ -125,14 +132,21 @@ def test_every_way_a_file_opens_something_is_heard(tmp_path: Path) -> None:
     }
 
 
-def _kill_once_written(pid: int, scratch: Path) -> None:
-    """End a child in the middle of its day; one that wrote nothing is left to its limit."""
-    waits.wait_until(
-        lambda _: any(half.stat().st_size for half in scratch.rglob("half.txt")),
-        timeout=20,
-        what="the file the child writes",
-    )
-    psutil.Process(pid).kill()
+def _kill_each_once_written(started: list[int], scratch: Path) -> None:
+    """End a child in the middle of its day, and the one started after it too; one that wrote
+    nothing is left to its limit."""
+    for nth in range(2):
+        waits.wait_until(
+            lambda _, nth=nth: (
+                len(started) > nth
+                and any(half.stat().st_size for half in scratch.rglob("half.txt"))
+            ),
+            timeout=20,
+            what="the file the child writes",
+        )
+        process = psutil.Process(started[nth])
+        process.kill()
+        process.wait(20)
 
 
 @pytest.mark.proves("task_control.a_strategys_child_ends_whole")
@@ -142,7 +156,7 @@ def _kill_once_written(pid: int, scratch: Path) -> None:
         pytest.param("while True: pass", "strategy_too_slow", "more than 1 s", None, id="hangs"),
         pytest.param(
             "half = open('half.txt', 'w'); half.write('1'); half.flush()\n    while True: pass",
-            *("strategy_unanswered", "ended without an answer", None),
+            *("strategy_ended", "it ended at .*, and again there", None),
             id="killed-in-the-middle",
         ),
         pytest.param(
@@ -166,8 +180,8 @@ def test_a_child_at_fault_leaves_no_process_and_no_file(
     line: int | EllipsisType | None,
 ) -> None:
     """A real child that hangs, is killed while it writes, needs too much memory or opens a file
-    and goes on as if it had not is refused by name, and once its owner has the refusal the
-    process and its folder are gone."""
+    and goes on as if it had not is refused by name, under a Task as it is judged, and once its
+    owner has the refusal the process and its folder are gone."""
     monkeypatch.setattr(strategy_child, "DAY_SECONDS", 1.0 if "slow" in code else 30.0)
     monkeypatch.setattr(strategy_child, "MEMORY_BYTES", 1_000_000_000)
     source = (
@@ -183,17 +197,46 @@ def test_a_child_at_fault_leaves_no_process_and_no_file(
 
     monkeypatch.setattr(spawn.InteractiveSession, "start", start)
     child = StrategyChild(source.encode(), tmp_path)
-    with child, process_end(started[0], reaped=True) as ended:
-        if code == "strategy_unanswered":  # someone ends it once it has written
-            threading.Thread(target=_kill_once_written, args=(started[0], tmp_path)).start()
+    task = ResourceLease(uuid4(), ResourceAmounts(workers=1))
+    with (
+        use_resource_lease(task),
+        task_resource_lifetime(strict=True),
+        child,
+        process_end(started[0], reaped=True) as ended,
+    ):
+        if code == "strategy_ended":  # someone ends it once it has written
+            threading.Thread(target=_kill_each_once_written, args=(started, tmp_path)).start()
         with pytest.raises(StrategyRefused, match=code) as refused:
             child.shares(DAY, {})
-        assert ended() and len(started) == 1
+        assert ended() and len(started) == (2 if code == "strategy_ended" else 1)
 
     # of too much memory either may tell first: its owner, or the file's own failed line
     assert re.search(words, refused.value.detail)
     assert line is ... or refused.value.line == line
     assert not list(tmp_path.iterdir()) and child.peak_bytes > 0
+
+
+@pytest.mark.proves("task_control.a_strategys_child_ends_whole")
+def test_a_child_someone_ended_is_started_again_and_its_day_answered(tmp_path: Path) -> None:
+    """The file is asked the same day by a process of its own again, and the asker is told
+    nothing of the first."""
+    source = b"def positions(day):\n    return {name: 0.1 for name in day.names[:2]}\n"
+    task = ResourceLease(uuid4(), ResourceAmounts(workers=1))
+    with (
+        use_resource_lease(task),
+        task_resource_lifetime(strict=True),
+        StrategyChild(source, tmp_path) as child,
+    ):
+        before = child.shares(DAY, {})
+        assert child._session is not None and child._session.child is not None
+        first = psutil.Process(child._session.child.pid)
+        first.kill()
+        first.wait(20)
+        again = child.shares(DAY, {})
+        assert child._session.child.pid != first.pid
+
+    assert again == before and len(before) == 2
+    assert not list(tmp_path.iterdir())
 
 
 @pytest.mark.proves("task_control.a_strategys_child_ends_whole")

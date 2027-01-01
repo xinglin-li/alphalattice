@@ -46,6 +46,19 @@ def test_the_tool_folder_follows_uvs_order_and_a_relative_override_is_the_caller
     )
 
 
+@pytest.mark.proves("domain_contracts.uv_tool_folder_read_as_uv_reads_it")
+def test_the_cache_is_the_one_uv_would_name(tmp_path):
+    """UV_CACHE_DIR first, relative to the caller's directory; else uv's place for the system."""
+    home, local = tmp_path / "home", tmp_path / "local"
+    values = {"HOME": str(home), "LOCALAPPDATA": str(local)}
+    assert layout.uv_cache({"UV_CACHE_DIR": "cache", **values}, tmp_path) == tmp_path / "cache"
+    own = local / "uv/cache" if os.name == "nt" else home / ".cache/uv"
+    assert layout.uv_cache({"UV_CACHE_DIR": "", **values}, tmp_path) == own
+    assert layout.uv_cache({"XDG_CACHE_HOME": "relative", **values}, tmp_path) == own
+    shared = layout.uv_cache({"XDG_CACHE_HOME": str(tmp_path / "xdg"), **values}, tmp_path)
+    assert shared == (own if os.name == "nt" else tmp_path / "xdg/uv")
+
+
 @pytest.mark.proves("domain_contracts.installation_kind_read_from_its_record")
 @pytest.mark.parametrize(
     ("direct_url", "prefix", "kind"),
@@ -484,10 +497,12 @@ def test_an_unbound_workspace_requires_a_choice_for_redirected_windows_appdata(
     tmp_path, monkeypatch, platform, local, profile, given, recorded, expected, offered
 ):
     """Resolve an unbound default before startup while respecting a deliberate root."""
-    from alphalattice.kernel.config import Change, override, port
+    from alphalattice.kernel.config import Change, data_paths, override, port
 
-    monkeypatch.setattr(layout, "os", SimpleNamespace(name=platform))
-    monkeypatch.setattr(port, "os", SimpleNamespace(name=platform))
+    platform_os = SimpleNamespace(name=platform)
+    monkeypatch.setattr(layout, "os", platform_os)
+    monkeypatch.setattr(port, "os", platform_os)
+    monkeypatch.setattr(data_paths, "os", platform_os)
     monkeypatch.setattr(Path, "home", classmethod(lambda _cls: tmp_path / "home"))
     (tmp_path / "kept").mkdir()
     roots = {

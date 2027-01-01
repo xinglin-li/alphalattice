@@ -7,9 +7,12 @@ the exchange's calendar and the workspace's store.
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping, Sequence
-from datetime import date, timedelta
+from dataclasses import replace
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
+from unittest.mock import Mock
 
 import numpy as np
 import pytest
@@ -19,7 +22,12 @@ from alphalattice.control.task_control.strategy_day import DayTable
 from alphalattice.control.task_control.strategy_learning import Learns
 from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
 from alphalattice.foundation.feature_engine.runtime import strategy_training
-from alphalattice.foundation.feature_engine.runtime.strategy_days import DayRevisions, StrategyDay
+from alphalattice.foundation.feature_engine.runtime.strategy_days import (
+    DayRevisions,
+    StrategyDay,
+    closed_sessions,
+)
+from alphalattice.markets import market
 
 TEST_SOURCE = "src/alphalattice/foundation/feature_engine/runtime/strategy_training.py"
 
@@ -47,7 +55,7 @@ def reads(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, int]]:
     def listed(_: Path, days: Sequence[date], **__: object) -> dict[date, tuple[str, ...]]:
         return dict.fromkeys(days, tuple(name.lower() for name in NAMES))
 
-    def returns(_: Path, listings: Sequence[str], days: Sequence[date], *, known_us: int) -> Any:
+    def returns(_, listings, days, *, known_us, of=None):
         assert tuple(listings) == ("a", "b", "gone")
         return np.array([paid(day, known_us) for day in days])
 
@@ -73,7 +81,9 @@ def reads(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, int]]:
             yield StrategyDay(table, ("a", "b", "gone"), read)
 
     monkeypatch.setattr(strategy_training, "RETURNS", 5)
-    monkeypatch.setattr(strategy_training, "sessions_held", lambda _: (SESSIONS[0], SESSIONS[-1]))
+    monkeypatch.setattr(
+        strategy_training, "sessions_held", lambda _, **__: (SESSIONS[0], SESSIONS[-1])
+    )
     monkeypatch.setattr(
         strategy_training,
         "closed_sessions",
@@ -82,7 +92,7 @@ def reads(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, int]]:
     monkeypatch.setattr(
         strategy_training,
         "known_at",
-        lambda _, days, *, now_us, lived: {day: lived.get(day, now_us) for day in days},
+        lambda _, days, *, now_us, lived, of=None: {day: lived.get(day, now_us) for day in days},
     )
     monkeypatch.setattr(strategy_training, "listed", listed)
     monkeypatch.setattr(strategy_training, "open_returns", returns)
@@ -91,14 +101,14 @@ def reads(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, int]]:
 
 
 def learned(
-    folder: Path, *fits: int, lived: Mapping[date, int] | None = None
+    folder: Path, *fits: int, lived: Mapping[date, int] | None = None, learns: Learns = LEARNS
 ) -> list[tuple[str, int, int, dict[tuple[int, int], float], str]]:
     """Each fit's digest, its rows, those left out, what followed each session and name, and
     which versions it was read from."""
     given = strategy_training.past_days(
         folder,
         FeatureCatalog.load(),
-        LEARNS,
+        learns,
         [SESSIONS[at] for at in fits],
         folder,
         now_us=NOW,
@@ -118,12 +128,19 @@ def learned(
 
 
 @pytest.mark.proves("feature_engine.a_fit_learns_only_what_its_day_knew")
+@pytest.mark.parametrize(
+    "hong_kong",
+    [pytest.param(False, id="as-of-window"), pytest.param(True, id="hong-kong-holidays")],
+)
 def test_what_followed_a_day_ends_by_the_fits_own_open(
-    reads: list[tuple[int, int]], tmp_path: Path
+    reads: list[tuple[int, int]], tmp_path: Path, monkeypatch, hong_kong: bool
 ) -> None:
     """A fit on session 19 that looks two sessions ahead learns from sessions 13 to 16: each
     return runs from the next open to the second after it, and the last ends on the fit's day.
     The name with no price on session 19 is left out of the last day, and counted."""
+    if hong_kong:
+        _hong_kong_fit_reads_its_own_holidays(tmp_path, monkeypatch)
+        return
     ((_, rows, left_out, followed, _),) = learned(tmp_path, 19)
 
     assert sorted({at for at, _ in followed}) == [13, 14, 15, 16]
@@ -131,6 +148,13 @@ def test_what_followed_a_day_ends_by_the_fits_own_open(
     assert followed[16, 0] == pytest.approx(1.18 * 1.19 - 1)
     assert (16, 2) not in followed and followed[15, 2] == pytest.approx(1.02**2 - 1)
     assert (rows, left_out) == (11, 1) and reads == [(7, NOW)]
+    ((_, rows, left_out, followed, _),) = learned(
+        tmp_path, 19, learns=replace(LEARNS, uses_folds=True)
+    )
+    assert sorted({at for at, _ in followed}) == [12, 13, 14, 15]
+    assert followed[15, 0] == pytest.approx(1.17 * 1.18 - 1)
+    assert followed[15, 2] == pytest.approx(1.02**2 - 1)
+    assert (rows, left_out) == (12, 0) and reads == [(7, NOW), (8, NOW)]
     assert not list(tmp_path.iterdir())
 
 
@@ -190,3 +214,37 @@ def test_a_fit_with_too_little_before_it_is_refused(
 
     assert refused.value.failure.code == "strategy_days.too_little_to_learn_from"
     assert not list(tmp_path.iterdir()) and len(reads) == 1
+
+
+def _hong_kong_fit_reads_its_own_holidays(tmp_path, monkeypatch) -> None:
+    venue, fit = market("XHKG"), date(2024, 7, 10)
+    cutoff = int(datetime(2024, 7, 10, 12, tzinfo=UTC).timestamp() * 1_000_000)
+    known = Mock(return_value={fit: cutoff})
+    held = Mock(return_value=(date(2024, 6, 3), fit))
+    returns = Mock(side_effect=EOFError("end of test prices"))
+    monkeypatch.setattr(strategy_training, "closed_sessions", closed_sessions)
+    monkeypatch.setattr(strategy_training, "known_at", known)
+    monkeypatch.setattr(strategy_training, "sessions_held", held)
+    monkeypatch.setattr(strategy_training, "open_returns", returns)
+    monkeypatch.setattr(
+        strategy_training,
+        "named_list",
+        lambda _, selection, days, **kw: SimpleNamespace(members=dict.fromkeys(days, ("0700.HK",))),
+    )
+    fits = strategy_training.past_days(
+        tmp_path,
+        None,
+        Learns("quarter", 8, 1),
+        (fit,),
+        tmp_path,
+        now_us=cutoff,
+        lived={},
+        of=SimpleNamespace(venue=venue),
+    )
+    with pytest.raises(EOFError, match="end of test prices"):
+        next(fits)
+    known.assert_called_once_with(tmp_path, (fit,), now_us=cutoff, lived={}, of=venue)
+    held.assert_called_once_with(tmp_path, of=venue)
+    (_, listings, days), kwargs = returns.call_args
+    assert listings == ("0700.HK",) and kwargs == {"of": venue, "known_us": cutoff}
+    assert date(2024, 7, 4) in days and date(2024, 7, 1) not in days

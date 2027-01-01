@@ -41,6 +41,7 @@ from alphalattice.control.product_host.research_authoring.factor_inputs import (
     confined,
     factor_input_paths,
     input_absent,
+    input_files_absent,
     read_factor_bundle,
 )
 from alphalattice.control.task_control.contracts import TaskLifecycle
@@ -160,16 +161,17 @@ def describe_archived_input_source(
 def _describe_input_source(
     root: Path, binding: WorkspaceDataUpdateBinding, value: WorkspaceInputStatus
 ) -> ResearchInputSource:
-    if value.readiness_status != "RESEARCH_READY":
+    panel_hash, panel_through = value.panel_hash, value.panel_through
+    if value.readiness_status != "RESEARCH_READY" or panel_hash is None or panel_through is None:
         raise ValueError("research_input.qualified_data_update_required")
     market = MarketDataRepository(root)
     resolver = ArtifactResolver(root / "artifacts")
-    panel_ref = resolver.feature_panel_manifest_uri(value.panel_hash)
+    panel_ref = resolver.feature_panel_manifest_uri(panel_hash)
     panel = resolver.load_feature_panel_manifest(panel_ref)
     manifest = market.load_universe_manifest_revision(panel_source_manifest_revision(panel))
     watermark = market.execution_source_watermark(
         manifest,
-        through=value.panel_through,
+        through=panel_through,
         listing_ids=FeaturePanelReader(resolver).listing_axis(panel_ref),
     )
     recipe = build_installed_execution_outcome_method_catalog().resolve(ONE_SESSION_RECIPE_ID)
@@ -181,8 +183,8 @@ def _describe_input_source(
         binding_hash=binding.content_hash,
         manifest_revision=value.manifest_revision,
         data_revision_hash=value.data_revision_hash,
-        panel_snapshot_hash=value.panel_hash,
-        panel_through=value.panel_through,
+        panel_snapshot_hash=panel_hash,
+        panel_through=panel_through,
         outcome_watermark_hash=str(watermark["watermark_hash"]),
         outcome_recipe_hash=recipe.recipe_hash,
         outcome_policy_hash=policy.policy_hash,
@@ -682,5 +684,5 @@ class ResearchInputRevisions:
             "start": str(bundle.sessions[0]),
             "end": str(bundle.sessions[-1]),
             "lifecycle": lifecycle,
-            "available": all((source / name).is_file() for name, _digest in bundle.files),
+            "available": not input_files_absent(source, bundle),
         }

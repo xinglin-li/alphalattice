@@ -8,8 +8,6 @@ deterministic.
 
 from __future__ import annotations
 
-import ast
-import importlib.util
 import json
 import math
 import os
@@ -18,10 +16,9 @@ import sys
 from collections.abc import Callable
 from contextlib import suppress
 from datetime import date, timedelta
-from pathlib import Path, PureWindowsPath
+from pathlib import Path
 from typing import Any
 
-import duckdb
 import numpy as np
 import pandas as pd
 import psutil
@@ -423,404 +420,6 @@ def test_source_availability_is_owned_per_authority_not_per_factor(monkeypatch) 
     )
 
 
-def test_the_panel_driver_never_deletes_a_development_workspace(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The panel driver never deletes a development workspace."""
-
-    scripts = Path(__file__).resolve().parents[3] / "scripts"
-    path = scripts / "run_feature_observation_clock_panel.py"
-    spec = importlib.util.spec_from_file_location("run_feature_observation_clock_panel", path)
-    assert spec is not None and spec.loader is not None
-    driver = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(driver)
-
-    # The capability is gone from the module, not merely unreachable from the CLI.
-    # Names in the syntax tree, not text: the module's own docstring says the word
-    # while explaining why it no longer does the thing.
-
-    source = (tmp_path / "source").resolve()
-    source.mkdir()
-    repo_root = Path(__file__).resolve().parents[3]
-
-    def admit(output: Path) -> str:
-        return str(driver._admit_output_workspace(source=source, output=output.resolve()))
-
-    for output, code in (
-        (source, "output_workspace_is_source_workspace"),
-        (source / "nested", "output_workspace_inside_source"),
-        (source.parent, "output_workspace_contains_source"),
-        (repo_root, "output_workspace_is_protected_root"),
-        (Path(source.anchor), "output_workspace_contains_source"),
-    ):
-        with pytest.raises(driver.DevelopmentWorkspaceRefused, match=code):
-            admit(output)
-
-    # A separate Windows drive root is a root even when this test runs on POSIX.
-    with pytest.raises(driver.DevelopmentWorkspaceRefused, match="filesystem_root"):
-        driver._admit_output_workspace(
-            source=PureWindowsPath("C:/source"), output=PureWindowsPath("D:/")
-        )
-
-    assert admit(tmp_path / "not-yet-created") == "CREATED"
-    empty = tmp_path / "empty"
-    empty.mkdir()
-    assert admit(empty) == "ADOPTED_EMPTY"
-
-    # Non-empty and unmarked is exactly the shape of a workspace holding someone
-    # else's published Panel. It is refused, and its contents survive.
-    foreign = tmp_path / "foreign"
-    foreign.mkdir()
-    (foreign / "published.parquet").write_bytes(b"artifact")
-    with pytest.raises(driver.DevelopmentWorkspaceRefused, match="not_owned_by_this_driver"):
-        admit(foreign)
-    assert (foreign / "published.parquet").read_bytes() == b"artifact"
-
-    owned = tmp_path / "owned"
-    owned.mkdir()
-    (owned / "market-data.duckdb").write_bytes(b"prior build")
-    marker = owned / driver.WORKSPACE_OWNER_MARKER
-    marker.write_text(
-        json.dumps(
-            {
-                "owner": driver.WORKSPACE_OWNER_ID,
-                "source_workspace": str(source),
-                "output_workspace": str(owned.resolve()),
-            }
-        ),
-        encoding="utf-8",
-    )
-    # Resuming our own workspace keeps every byte that was already there.
-    assert admit(owned) == "RESUMED"
-    assert (owned / "market-data.duckdb").read_bytes() == b"prior build"
-
-    marker.write_text(
-        json.dumps(
-            {
-                "owner": driver.WORKSPACE_OWNER_ID,
-                "source_workspace": str(tmp_path),
-                "output_workspace": str(owned.resolve()),
-            }
-        ),
-        encoding="utf-8",
-    )
-    with pytest.raises(driver.DevelopmentWorkspaceRefused, match="seeded_from_another_source"):
-        admit(owned)
-
-    # ------------------------------------------------------------------
-    # The public route, twice. Classifying a workspace as RESUMED was never the
-    # defect; proceeding to seed it was. `seed` initializes a copy, and
-    # initializing means dropping the derived plane the copy inherited -- which
-    # against an already-seeded workspace means dropping a published Panel's
-    # `active_feature_panel_binding` and `feature_panel_snapshot_manifest`. It
-    # did exactly that for one revision, and reported zero destructive
-    # operations in the same payload that listed what it had dropped.
-    #
-    # Driven through `seed` rather than `_admit_output_workspace`, because the
-    # admission call was already correct in isolation and the damage was in what
-    # the caller did with its answer.
-    fixture = tmp_path / "isolated-source"
-    fixture.mkdir()
-    with duckdb.connect(str(fixture / "market-data.duckdb")) as connection:
-        # One retained qualified input and two derived objects, which is enough
-        # to tell "initialized" from "destroyed".
-        connection.execute("CREATE TABLE raw_daily_bar_current (listing_id VARCHAR)")
-        connection.execute("INSERT INTO raw_daily_bar_current VALUES ('L0')")
-        connection.execute("CREATE TABLE feature_daily_current (listing_id VARCHAR)")
-        connection.execute("CREATE TABLE active_feature_panel_binding (snapshot_hash VARCHAR)")
-        connection.execute("CREATE TABLE feature_panel_snapshot_manifest (snapshot_hash VARCHAR)")
-
-    output = tmp_path / "isolated-output"
-    first = driver.seed(source=fixture, output=output)
-    evidence = driver._write_evidence(output, "seed.json", first)
-    assert evidence.parent == output / "preparation-evidence"
-    assert json.loads(evidence.read_text(encoding="utf-8")) == first
-    assert not (fixture / "preparation-evidence").exists()
-
-    # The first seed is the admitted initialization, and it reports what it did
-    # to the copy rather than calling the whole operation non-destructive.
-    assert first["output_workspace_admission"] == "CREATED"
-    assert first["source_destructive_operations"] == 0
-    assert first["source_writes"] == 0
-    removed = list(first["output_derived_objects_removed_names"])  # type: ignore[call-overload]
-    assert first["output_derived_objects_removed"] == len(removed)
-    assert {"feature_daily_current", "active_feature_panel_binding"} <= set(removed)
-    assert "destructive_operations" not in first
-
-    # Now the workspace looks like one that has been built and published into.
-    seeded_db = output / "market-data.duckdb"
-    with duckdb.connect(str(seeded_db)) as connection:
-        connection.execute("CREATE TABLE active_feature_panel_binding (snapshot_hash VARCHAR)")
-        connection.execute("INSERT INTO active_feature_panel_binding VALUES ('published')")
-    published_artifact = output / "artifacts" / "feature-panel" / "chunks" / "2024.parquet"
-    published_artifact.parent.mkdir(parents=True, exist_ok=True)
-    published_artifact.write_bytes(b"published chunk bytes")
-
-    marker_before = (output / driver.WORKSPACE_OWNER_MARKER).read_bytes()
-    database_before = seeded_db.read_bytes()
-    artifact_before = published_artifact.read_bytes()
-    mtime_before = seeded_db.stat().st_mtime_ns
-
-    with pytest.raises(driver.DevelopmentWorkspaceRefused, match="output_workspace_already_seeded"):
-        driver.seed(source=fixture, output=output)
-
-    # Bytes, not timestamps: an open-for-write that dropped nothing would still
-    # rewrite the database header, so comparing content is what proves the
-    # refusal landed before the connection rather than after it.
-    assert seeded_db.read_bytes() == database_before
-    assert seeded_db.stat().st_mtime_ns == mtime_before
-    assert (output / driver.WORKSPACE_OWNER_MARKER).read_bytes() == marker_before
-    assert published_artifact.read_bytes() == artifact_before
-    with duckdb.connect(str(seeded_db), read_only=True) as connection:
-        held = {
-            str(row[0])
-            for row in connection.execute("SELECT table_name FROM duckdb_tables()").fetchall()
-        }
-        assert "active_feature_panel_binding" in held
-        assert connection.execute(
-            "SELECT count(*) FROM active_feature_panel_binding"
-        ).fetchone() == (1,)
-
-    # ------------------------------------------------------------------
-    # Guarding `seed` guarded one entrance. Every stage that opens or writes the
-    # output workspace takes `--output-workspace` too, so a caller could skip
-    # seeding entirely -- `--stage build --output-workspace <the read-only
-    # source>` reached `MarketDataRepository` and `WorkspaceRuntime.create`
-    # against the dogfood source with nothing in the way.
-    write_stages = {
-        "bind_sector": lambda path: driver.bind_sector(output=path),
-        "build": lambda path: driver.build(output=path, history_start=date(2016, 8, 1), as_of=None),
-        "publish": lambda path: driver.publish(
-            output=path, history_start=date(2016, 8, 1), as_of=None
-        ),
-        "verify": lambda path: driver.verify(output=path, snapshot_hash="a" * 64),
-        "replay": lambda path: driver.replay(output=path, snapshot_hash="a" * 64),
-    }
-
-    # Every opener the stages reach for, replaced by a tripwire. If a refusal
-    # arrives *after* one of these, the counter says so; a test that only checked
-    # the exception could not tell the difference between refusing early and
-    # refusing after opening the source database read-write.
-    opened: list[str] = []
-
-    def tripwire(name: str):  # type: ignore[no-untyped-def]
-        def _fail(*_args: object, **_kwargs: object) -> object:
-            opened.append(name)
-            raise AssertionError(f"{name} was reached before the workspace was admitted")
-
-        return _fail
-
-    hostile = tmp_path / "hostile"
-    hostile.mkdir()
-    (hostile / "market-data.duckdb").write_bytes(b"not this driver's")
-
-    relocated = tmp_path / "relocated"
-    relocated.mkdir()
-    (relocated / driver.WORKSPACE_OWNER_MARKER).write_text(
-        json.dumps(
-            # A marker rewritten so the workspace claims to have been seeded from
-            # itself. The boundary rules must be re-run against what the marker
-            # says, not assumed to have held once at seed time.
-            {
-                "owner": driver.WORKSPACE_OWNER_ID,
-                "source_workspace": str(relocated),
-                "output_workspace": str(relocated.resolve()),
-            },
-            sort_keys=True,
-        ),
-        encoding="utf-8",
-    )
-
-    foreign_owner = tmp_path / "foreign-owner"
-    foreign_owner.mkdir()
-    (foreign_owner / driver.WORKSPACE_OWNER_MARKER).write_text(
-        json.dumps({"owner": "some/other/driver.py", "source_workspace": str(fixture)}),
-        encoding="utf-8",
-    )
-
-    malformed = tmp_path / "malformed"
-    malformed.mkdir()
-    (malformed / driver.WORKSPACE_OWNER_MARKER).write_text("{ not json", encoding="utf-8")
-
-    refusals = {
-        # The source workspace itself: the case that motivated this. It carries
-        # no marker, so it is refused at the marker rather than at the path
-        # comparison -- earlier and stricter than the rule that would have caught
-        # it anyway. The `relocated` case below is what proves the path relations
-        # are still re-derived for a workspace that does carry one.
-        "source": (fixture, "output_workspace_not_seeded"),
-        "unmarked": (hostile, "output_workspace_not_seeded"),
-        "absent": (tmp_path / "never-existed", "output_workspace_not_seeded"),
-        "foreign_owner": (foreign_owner, "output_workspace_not_owned_by_this_driver"),
-        "malformed_marker": (malformed, "output_workspace_marker_unreadable"),
-        "relocated": (relocated, "output_workspace_is_source_workspace"),
-    }
-
-    for stage_name, call in write_stages.items():
-        for label, (workspace, code) in refusals.items():
-            opened.clear()
-            with monkeypatch.context() as patched:
-                for attribute in (
-                    "MarketDataRepository",
-                    "WorkspaceRuntime",
-                    "ArtifactResolver",
-                    "PanelClosureArtifactStore",
-                    "ArtifactOnlyPanelRematerializer",
-                    "FeaturePanelObservationClockVerifier",
-                    "connect_duckdb",
-                ):
-                    patched.setattr(driver, attribute, tripwire(attribute), raising=True)
-                with pytest.raises(driver.DevelopmentWorkspaceRefused, match=code):
-                    call(workspace)
-            assert opened == [], f"{stage_name}/{label} reached {opened} before refusing"
-
-    # The source workspace was named as an output five times and is untouched.
-    assert sorted(item.name for item in fixture.iterdir()) == ["market-data.duckdb"]
-
-    # ------------------------------------------------------------------
-    # The marker-copy attack, which every one of the hostile cases above misses.
-    # They all fail on something *inside* the marker -- wrong owner, malformed
-    # JSON, a source that is the output. A marker copied verbatim out of a
-    # workspace this runner really did seed has none of those problems: the owner
-    # is right, the JSON is right, and the source is the real source. Before the
-    # marker bound its own location, that copy made any directory answer as a
-    # seeded workspace and the stages behind it opened whatever database was
-    # sitting there.
-    stolen = tmp_path / "stolen"
-    stolen.mkdir()
-    (stolen / driver.WORKSPACE_OWNER_MARKER).write_bytes(
-        (output / driver.WORKSPACE_OWNER_MARKER).read_bytes()
-    )
-    # Made to look worth opening, so a stage that got past admission would have
-    # something to do rather than failing on an empty directory by luck.
-    with duckdb.connect(str(stolen / "market-data.duckdb")) as connection:
-        connection.execute("CREATE TABLE raw_daily_bar_current (listing_id VARCHAR)")
-    stolen_artifact = stolen / "artifacts" / "feature-panel" / "manifests" / "x.json"
-    stolen_artifact.parent.mkdir(parents=True, exist_ok=True)
-    stolen_artifact.write_bytes(b'{"kind": "not ours"}')
-
-    def _fingerprint(root: Path) -> dict[str, tuple[bytes, int]]:
-        return {
-            item.relative_to(root).as_posix(): (item.read_bytes(), item.stat().st_mtime_ns)
-            for item in sorted(root.rglob("*"))
-            if item.is_file()
-        }
-
-    stolen_before = _fingerprint(stolen)
-
-    # A marker that records a location it is not in, and the variants a careless
-    # reader might accept: no location at all, a relative one, one naming a
-    # different workspace, and ones naming the source and a protected root.
-    def _marker(directory: Path, **overrides: object) -> Path:
-        payload = json.loads((output / driver.WORKSPACE_OWNER_MARKER).read_text(encoding="utf-8"))
-        payload.update(overrides)
-        target = directory
-        target.mkdir(parents=True, exist_ok=True)
-        (target / driver.WORKSPACE_OWNER_MARKER).write_text(
-            json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8"
-        )
-        (target / "market-data.duckdb").write_bytes(b"unrelated database")
-        return target
-
-    location_cases = {
-        # The verbatim copy: every field correct except the one that says where
-        # this marker belongs.
-        "copied": (stolen, "output_workspace_marker_location_mismatch"),
-        # A marker written before locations were bound. Refused, never completed
-        # from the directory it was found in -- inferring it from the file's own
-        # location is exactly what the copy would satisfy.
-        "historic_no_location": (
-            _marker(tmp_path / "historic-marker", output_workspace=None),
-            "output_workspace_marker_location_absent",
-        ),
-        "empty_location": (
-            _marker(tmp_path / "empty-location", output_workspace=""),
-            "output_workspace_marker_location_absent",
-        ),
-        # Relative: what it names depends on the working directory, so it is not
-        # a canonical location even if it happens to resolve here.
-        "relative_location": (
-            _marker(tmp_path / "relative-location", output_workspace="./relative-location"),
-            "output_workspace_marker_location_mismatch",
-        ),
-        "another_workspace": (
-            _marker(tmp_path / "another-workspace", output_workspace=str(output)),
-            "output_workspace_marker_location_mismatch",
-        ),
-        "names_the_source": (
-            _marker(tmp_path / "names-source", output_workspace=str(fixture)),
-            "output_workspace_marker_location_mismatch",
-        ),
-        "names_protected_root": (
-            _marker(tmp_path / "names-protected", output_workspace=str(repo_root)),
-            "output_workspace_marker_location_mismatch",
-        ),
-    }
-
-    for stage_name, call in write_stages.items():
-        for label, (workspace, code) in location_cases.items():
-            opened.clear()
-            with monkeypatch.context() as patched:
-                for attribute in (
-                    "MarketDataRepository",
-                    "WorkspaceRuntime",
-                    "ArtifactResolver",
-                    "PanelClosureArtifactStore",
-                    "ArtifactOnlyPanelRematerializer",
-                    "FeaturePanelObservationClockVerifier",
-                    "connect_duckdb",
-                ):
-                    patched.setattr(driver, attribute, tripwire(attribute), raising=True)
-                with pytest.raises(driver.DevelopmentWorkspaceRefused, match=code):
-                    call(workspace)
-            assert opened == [], f"{stage_name}/{label} reached {opened} before refusing"
-
-    # Bytes and mtime: the copied workspace was named as an output by five
-    # stages and nothing in it was read open, written or touched.
-    assert _fingerprint(stolen) == stolen_before
-
-    # The workspace the marker was stolen *from* still admits, so the location
-    # binding refuses the copy rather than invalidating the original.
-    assert driver._require_owned_seeded_workspace(output) == output
-
-    # And a legitimately seeded workspace still gets through admission into the
-    # stage's own logic -- proven by the tripwire firing, which is the first
-    # thing past the gate rather than a refusal.
-    with monkeypatch.context() as patched:
-        patched.setattr(driver, "ArtifactResolver", tripwire("ArtifactResolver"), raising=True)
-        with pytest.raises(AssertionError, match="ArtifactResolver was reached"):
-            driver.verify(output=output, snapshot_hash="a" * 64)
-
-    # ------------------------------------------------------------------
-    # There is no default output workspace, and there should not be one. The
-    # constant that used to be here named the round-two workspace and went stale
-    # as soon as a later round seeded a different one, so a bare `--stage verify`
-    # refused at a path nobody used any more -- a failure that reads like a
-    # broken Panel rather than a stale default. Replacing it with today's
-    # absolute path would only restart the same clock.
-    assert not hasattr(driver, "DEFAULT_OUTPUT")
-
-    # argparse refuses the omission, and it does so before the capacity binding
-    # and before any workspace is read: `parse_args` is the statement above it.
-    with monkeypatch.context() as patched:
-        patched.setattr(
-            sys, "argv", ["run_feature_observation_clock_panel.py", "--stage", "verify"]
-        )
-        for attribute in (
-            "MarketDataRepository",
-            "WorkspaceRuntime",
-            "ArtifactResolver",
-            "connect_duckdb",
-        ):
-            patched.setattr(driver, attribute, tripwire(attribute), raising=True)
-        patched.setattr(driver, "apply_process_affinity", tripwire("apply_process_affinity"))
-        opened.clear()
-        with pytest.raises(SystemExit) as exit_info:
-            driver.main()
-    assert exit_info.value.code == 2
-    assert opened == []
-
-
 @pytest.mark.skipif(
     sys.platform == "darwin" or (os.name != "nt" and not hasattr(os, "sched_setaffinity")),
     reason="pins processor affinity, which this system does not offer",
@@ -828,17 +427,8 @@ def test_the_panel_driver_never_deletes_a_development_workspace(
 @pytest.mark.proves(
     "observation_runtime.process_is_held_to_half_the_machine_or_its_narrower_allowance"
 )
-def test_the_runner_is_capacity_bounded_before_any_stage(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The runner is capacity bounded before any stage."""
-
-    scripts = Path(__file__).resolve().parents[3] / "scripts"
-    path = scripts / "run_feature_observation_clock_panel.py"
-    spec = importlib.util.spec_from_file_location("run_feature_observation_clock_panel", path)
-    assert spec is not None and spec.loader is not None
-    driver = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(driver)
+def test_a_process_is_held_to_its_allowance(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A process is held to its allowance, which no later request widens."""
 
     detected = os.cpu_count() or 1
     # This case narrows the affinity of the pytest process itself and the bound
@@ -861,7 +451,6 @@ def test_the_runner_is_capacity_bounded_before_any_stage(
         _assert_capacity_ceiling_holds(
             detected,
             monkeypatch,
-            runner=path,
             allowed=len(restore_processors),
         )
     finally:
@@ -1187,7 +776,7 @@ def test_process_resource_monitor_reports_a_time_aligned_live_child_tree(
 
 
 def _assert_capacity_ceiling_holds(
-    detected: int, monkeypatch: pytest.MonkeyPatch, *, runner: Path, allowed: int
+    detected: int, monkeypatch: pytest.MonkeyPatch, *, allowed: int
 ) -> None:
     """The ceiling body, split out so the caller can restore process state."""
 
@@ -1238,34 +827,6 @@ def _assert_capacity_ceiling_holds(
             patched.setattr(os, "sched_setaffinity", lambda pid, cpus: None)
         with pytest.raises(ProcessCapacityError, match="logical_processor_bound_unenforceable"):
             apply_process_affinity(1)
-
-    # Applied before any stage dispatches, so no copy, connection or numerical
-    # call can precede it.
-    source = ast.parse(runner.read_text(encoding="utf-8"))
-    body = next(
-        node.body
-        for node in ast.walk(source)
-        if isinstance(node, ast.FunctionDef) and node.name == "main"
-    )
-    calls = [
-        index
-        for index, node in enumerate(body)
-        if any(
-            isinstance(inner, ast.Call)
-            and getattr(inner.func, "id", "") == "apply_process_affinity"
-            for inner in ast.walk(node)
-        )
-    ]
-    dispatch = [
-        index
-        for index, node in enumerate(body)
-        if isinstance(node, ast.If)
-        and any(
-            isinstance(inner, ast.Call) and getattr(inner.func, "id", "") in {"seed", "build"}
-            for inner in ast.walk(node)
-        )
-    ]
-    assert calls and dispatch and max(calls) < min(dispatch)
 
     # Operational authority, never methodology: the bound must not have reached
     # any identity the catalog quotes.

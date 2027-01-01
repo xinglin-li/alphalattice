@@ -1,0 +1,41 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:c61a1d5486e5fe54bc7a379727c2fb8ea0da87c7548bab59043d1cfb3cc75f77",
+   "successor": "blake3:f4b174b8ec517ddf45f32c4f9039c7d817142b0675710c195776b92aa0ea5729",
+   "change": "After an index changes its members, the data update no longer asks about companies whose prices are right.",
+   "reason": "A company's kept adjusted prices take the scale of a later read by the store's rule for a dividend. No recorded result is worked out another way: the development replay gives equal answers on both sides."
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:3be098c31121fe07429ff25f0b2e56ffd1d54a95756dd4cce2c55cc2ebb5fea0",
+   "successor": "blake3:43df108ce3d018085d83def24700385406c940e8e01a08463e9058ddc7edc56e",
+   "change": "After an index changes its members, the data update no longer asks about companies whose prices are right.",
+   "reason": "A company's kept adjusted prices take the scale of a later read by the store's rule for a dividend. No recorded result is worked out another way: the development replay gives equal answers on both sides."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:45a71e38aa1488a44a1b9265c61a570106dab3f583bbdd295c4fa2229b0f146b",
+   "successor": "blake3:7381657d43a5efe55809dba0f88922d353126fba545065e6a479b866ef110c1a",
+   "change": "After an index changes its members, the data update no longer asks about companies whose prices are right.",
+   "reason": "A company's kept adjusted prices take the scale of a later read by the store's rule for a dividend. No recorded result is worked out another way: the development replay gives equal answers on both sides."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:01723a190d2fddac53f820a2c997fa73e30985f30b79a4253fbcf733416cecf4",
+   "successor": "blake3:aba62dd38f35d033159d01acc2df4bcc3ba7e702cd3ba135f70100357b1fd8bf",
+   "change": "After an index changes its members, the data update no longer asks about companies whose prices are right.",
+   "reason": "A company's kept adjusted prices take the scale of a later read by the store's rule for a dividend. No recorded result is worked out another way: the development replay gives equal answers on both sides."
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:ff0594c1a3d7f1115860bc9a4cc2731f966cda477b416860295d8a603adbe6d5",
+   "successor": "blake3:8051576bd935c38cd84a91588ed9db1a7a561cc552b6e71a1aafc0727209575f",
+   "change": "After an index changes its members, the data update no longer asks about companies whose prices are right.",
+   "reason": "A company's kept adjusted prices take the scale of a later read by the store's rule for a dividend. No recorded result is worked out another way: the development replay gives equal answers on both sides."
+  }
+ ]
+}

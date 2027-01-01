@@ -15,7 +15,6 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Iterable, Sequence
-from contextlib import closing
 from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
 from alphalattice.capabilities.data.errors import DataError
@@ -61,6 +60,10 @@ _ALL: Final = (
 _HANDED: Final = (
     "SELECT subject_id FROM event WHERE type = 'direction.handed'"
     " AND json_extract(attrs, '$.goal') = ?"
+)
+_TIMES_HANDED: Final = (
+    "SELECT subject_id, count(DISTINCT json_extract(attrs, '$.goal')) FROM event"
+    " WHERE type = 'direction.handed' GROUP BY subject_id"
 )
 _OF_A_GOAL: Final = (
     "SELECT a.subject_id, w.text, json_extract(a.attrs, '$.followed'), y.text FROM event a"
@@ -180,6 +183,11 @@ def handed(log: HostLog, workspace: str, goal: str) -> tuple[Direction, ...]:
     return tuple(one for one in every(log, workspace) if one.id in ids) if ids else ()
 
 
+def times_handed(log: HostLog) -> dict[str, int]:
+    """How many goals' works were handed each direction, by its whole id."""
+    return {str(row[0]): int(row[1]) for row in log.read(_TIMES_HANDED)}
+
+
 def answer(
     log: HostLog,
     direction: str,
@@ -196,73 +204,20 @@ def answer(
         _record(log, con, ANSWERED, direction, said, why, workspace=workspace, actor=actor)
 
 
-def prepare_end(
-    con: sqlite3.Connection,
-    workspace: str,
-    goal: str,
-    revision: str,
-    answers: Iterable[tuple[str, bool, str | None]],
-    *,
-    host: str | None,
-    model: str | None,
-) -> None:
-    """Replace the previous unpublished attempt in the caller's durable log unit."""
-    con.execute(
-        "INSERT INTO goal_end_pending VALUES (?, ?, ?, ?, ?)"
-        " ON CONFLICT(workspace_id, goal_id) DO UPDATE SET"
-        " revision = excluded.revision, host = excluded.host, model = excluded.model",
-        (workspace, goal, revision, host, model),
-    )
-    con.execute(
-        "DELETE FROM goal_direction_pending WHERE workspace_id = ? AND goal_id = ?",
-        (workspace, goal),
-    )
-    con.executemany(
-        "INSERT INTO goal_direction_pending VALUES (?, ?, ?, ?, ?, ?, ?)",
-        (
-            (workspace, goal, revision, pos, direction, followed, why)
-            for pos, (direction, followed, why) in enumerate(answers)
-        ),
-    )
-
-
-def take_end(
-    con: sqlite3.Connection, workspace: str, goal: str, revision: str
-) -> dict[str, str] | None:
-    """Take the closing session's facts for this revision inside the end's log unit."""
-    with closing(
-        con.execute(
-            "DELETE FROM goal_end_pending WHERE workspace_id = ? AND goal_id = ? AND revision = ?"
-            " RETURNING host, model",
-            (workspace, goal, revision),
-        )
-    ) as rows:
-        row = next(rows, None)
-    if row is None:
-        return None
-    return {key: row[key] for key in ("host", "model") if row[key] is not None}
-
-
-def finish_end(
+def answered(
     log: HostLog,
     con: sqlite3.Connection,
+    said: Iterable[tuple[str, bool, str | None]],
+    *,
     workspace: str,
     goal: str,
-    revision: str,
     actor: tuple[str, str],
 ) -> None:
-    """Consume this Goal's staged answers in the transaction that records its published end."""
-    rows = con.execute(
-        "DELETE FROM goal_direction_pending WHERE workspace_id = ? AND goal_id = ?"
-        " RETURNING revision, position, direction_id, followed, why",
-        (workspace, goal),
-    )
-    for draft, _, direction, followed, why in sorted(rows, key=lambda row: row[1]):
-        if draft == revision:
-            _record(
-                log, con, ANSWERED, direction, {"goal": goal, "followed": bool(followed)}, why,
-                workspace=workspace, actor=actor,
-            )  # fmt: skip
+    """Record in the unit of a goal's end what it says of each direction it was handed: its id,
+    whether it was followed, and why not."""
+    for direction, followed, why in said:
+        attrs = {"goal": goal, "followed": followed}
+        _record(log, con, ANSWERED, direction, attrs, why, workspace=workspace, actor=actor)
 
 
 def answers(log: HostLog, goal: str) -> tuple[Answer, ...]:
@@ -294,15 +249,14 @@ __all__ = [
     "Answer",
     "Direction",
     "answer",
+    "answered",
     "answers",
     "every",
-    "finish_end",
     "fitting",
     "hand",
     "handed",
     "keep",
-    "prepare_end",
     "standing",
     "take_back",
-    "take_end",
+    "times_handed",
 ]

@@ -1,0 +1,62 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:2a2b18c815c99d2a8f71881181f0de2361a67a30298a99ee92c936f011436ff8",
+   "successor": "blake3:92cced911d8a2d618ffc95f34a29096a2e44907985f379943a2c0547fd071bda",
+   "change": "The Hong Kong workbook is given by the person, and a corrected calendar changes no frozen rerun",
+   "reason": "Both replays read all equal"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:9971b398609e06f2112091c9408fad68a10c57e98ca073692df8d312e13cd988",
+   "successor": "blake3:e9ef5889c7f04d684cdc249419321ed5682923c19c9ca647d162dbf4e46d7637",
+   "change": "The Hong Kong workbook is given by the person, and a corrected calendar changes no frozen rerun",
+   "reason": "Both replays read all equal"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:2a0b6978c4dae7ce5e7932619d6991fc32da4bcd043af462e89ef72205ff95d1",
+   "successor": "blake3:793498b8d1c4e8f832374283b0e29510640188332b6a0c668accf238ce8bace5",
+   "change": "The Hong Kong workbook is given by the person, and a corrected calendar changes no frozen rerun",
+   "reason": "Both replays read all equal"
+  },
+  {
+   "role": "product_host.strategy_file_daily",
+   "predecessor": "blake3:d5835eb98f7643d1d777a9c9e4c00b10e2f8b57995439830783449f798760354",
+   "successor": "blake3:52df999c934d14bbbc4a6aaa01e3f976f6b05a4fd646fbcb947cb77b7f3f3766",
+   "change": "The Hong Kong workbook is given by the person, and a corrected calendar changes no frozen rerun",
+   "reason": "Both replays read all equal"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:58bf12cbe3aff570cb9f4a9562bdf74739005a87e7d14835b176cf1940146114",
+   "successor": "blake3:f5011848a48429ad1301a011526f8fadbd39bea879652e37b588182703c274c4",
+   "change": "The Hong Kong workbook is given by the person, and a corrected calendar changes no frozen rerun",
+   "reason": "Both replays read all equal"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:67789ebc23d9e16cf360335b168313ad2833ab5ac9ce514133dd0e411bfb7d8e",
+   "successor": "blake3:897a13b2df7136c4c2e520d00e28bff926230c5096121463606311960f0cecec",
+   "change": "The Hong Kong workbook is given by the person, and a corrected calendar changes no frozen rerun",
+   "reason": "Both replays read all equal"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:2f0a8a1be7d1da48af6b246b54c7a1a6c944c3d875e704869802552ff000efb5",
+   "successor": "blake3:67b72287338a0523eece9a50b518e75b8239b34e2668e5a067b039048710fe82",
+   "change": "The Hong Kong workbook is given by the person, and a corrected calendar changes no frozen rerun",
+   "reason": "Both replays read all equal"
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:243d5f6324af498f4a1cfa650566b42146b50c4bbdfbf67a22005f41517ee46a",
+   "successor": "blake3:fb6b05c50b1f051d507ff64854d273a9890381414bb63d47344834dbbd764907",
+   "change": "The Hong Kong workbook is given by the person, and a corrected calendar changes no frozen rerun",
+   "reason": "Both replays read all equal"
+  }
+ ]
+}

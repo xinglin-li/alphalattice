@@ -1,0 +1,27 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:093918143e5fdf0d5ddbf25cf3aacf04954b64d9dbc2e324a3375cb99f952562",
+   "successor": "blake3:3c3ce8f627e7e9b93ec04817fe011936ae2aafd0139e3354560bf09b1cb53998",
+   "change": "Read the Daily exclusion at the recorded UTC instant",
+   "reason": "The clean development replay found every record and listing family equal. The restored opening and Sector read stay with their owners."
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:17704384c6f4cc99d2ec79df3bd4fbd462070a220b0de8172460aef117755b2a",
+   "successor": "blake3:43546afd233cf500ef1554f4e4078a0bb3db43830d4ec4536e122e00e669dba7",
+   "change": "Read the Daily exclusion at the recorded UTC instant",
+   "reason": "The clean development replay found every record and listing family equal. The restored opening and Sector read stay with their owners."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:ce52eea8b1847b11ae55a6a0fc4b3e2d66f0c4b489c226892c450012c3a7c792",
+   "successor": "blake3:0e6ebbe24295b1d58d540d94fac3a4e92b6990e424e6d2a56c50d4ba46c9c21a",
+   "change": "Read the Daily exclusion at the recorded UTC instant",
+   "reason": "The clean development replay found every record and listing family equal. The restored opening and Sector read stay with their owners."
+  }
+ ]
+}

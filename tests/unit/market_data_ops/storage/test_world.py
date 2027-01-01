@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from typing import Any
 
-import pyarrow as pa
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
@@ -12,9 +11,11 @@ from alphalattice.foundation.data_layer.store import lag_rule
 from alphalattice.foundation.market_data_ops.storage import world
 from alphalattice.foundation.market_data_ops.storage.world import (
     admissions,
+    market_of,
     world_action,
     world_listing,
 )
+from alphalattice.markets import MARKETS, market
 
 TEST_SOURCE = "src/alphalattice/foundation/market_data_ops/storage/world.py"
 AAPL = "listing-aapl"
@@ -92,18 +93,15 @@ def test_reference_rows_are_known_from_their_valid_date_and_bars_from_their_clos
     assert read == {world.MARKET_CLOSE: (0, "close"), world.MARKET_OBSERVED: (0, "valid")}
 
 
-@pytest.mark.proves("market_data_ops.sector_change_mark_preserves_multiplicity")
-@pytest.mark.parametrize(
-    ("left", "right", "equal"),
-    [
-        pytest.param([0, 1], [0, 1, 0, 0], False, id="add-two-equal-rows"),
-        pytest.param([0, 1, 0, 0], [0, 1], False, id="remove-two-equal-rows"),
-        pytest.param([0, 1, 0, 0], [1, 0, 0, 0], True, id="reorder-and-rebatch"),
-    ],
-)
-def test_a_sector_change_mark_counts_each_row_in_any_order(left, right, equal):
-    """A repeated typed row still contributes to the mark, regardless of storage order."""
-    rows = pa.table({"sector": ["Energy", None], "source_second": [10, 11]})
-    original = rows.take(left)
-    split = pa.concat_tables([rows.take(right[:1]), rows.take(right[1:])])
-    assert (world._sector_change_mark(original) == world._sector_change_mark(split)) is equal
+@pytest.mark.proves("market_data_ops.a_list_is_of_the_market_its_calendar_names")
+@pytest.mark.parametrize("calendar", ["XNYS", "XNYS_XNAS", "XNAS+XNYS"])
+def test_a_list_is_of_the_market_its_calendar_names(calendar: str) -> None:
+    """One exchange or two of one file, in either spelling."""
+    assert market(market_of(calendar)) is MARKETS["XNYS"]
+
+
+@pytest.mark.proves("market_data_ops.a_list_is_of_the_market_its_calendar_names")
+def test_a_list_on_a_calendar_with_no_file_is_refused_by_name() -> None:
+    """It is never laid on New York's days."""
+    with pytest.raises(ValueError, match=r"market\.undeclared: XSAU"):
+        market(market_of("XSAU_XDFM"))

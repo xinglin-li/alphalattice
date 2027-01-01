@@ -7,7 +7,6 @@ from collections.abc import Iterable, Mapping
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Protocol
 
-from alphalattice.control.product_host.composition import committee
 from alphalattice.control.product_host.composition.company_name_display import (
     company_names,
     page_companies,
@@ -74,6 +73,8 @@ def process_of(
     kept = steps_kept(log, ident, sorted({call["trace_id"] for call in calls}))
     kept["scripts"] = _ran(log, workspace, calls, code=False)
     kept["refused"] = [one | {"category": _category(one["code"])} for one in kept["refused"]]
+    from alphalattice.control.product_host.composition import committee  # lazy: a work's own steps
+
     floors = [
         floor
         for thread in kept["floors"]

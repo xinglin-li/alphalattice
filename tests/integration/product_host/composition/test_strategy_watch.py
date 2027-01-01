@@ -16,10 +16,11 @@ import pytest
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.control.product_host.composition import (
-    day_facts,
     strategy_documents,
     strategy_watch,
 )
+from alphalattice.control.product_host.verdicts import index_days
+from alphalattice.interface.local_application.cli_contract import ANSWER_LANGUAGE, worded
 from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
     PortfolioDecisionCheckpoint,
 )
@@ -74,7 +75,7 @@ class Desk:
         )
         monkeypatch.setattr(PortfolioLedgerStore, "load_running_book", lambda *_: self.book)
         monkeypatch.setattr(strategy_watch, "book_cost", lambda *_: "5")
-        monkeypatch.setattr(day_facts, "closed_sessions", every_day)
+        monkeypatch.setattr(index_days, "closed_sessions", every_day)
         monkeypatch.setattr(strategy_watch, "index_returns", self._index)
 
     def _index(self, _: Path, days: Sequence[dict[str, Any]]) -> dict[str, float]:
@@ -158,6 +159,50 @@ def test_only_the_forward_days_count_and_every_other_is_said(desk: Desk) -> None
         if day["day"] not in {day_of(at) for at in (6, 11, 12)}
     ]
     assert "course" not in desk.one() and desk.one()["state"] == "USUAL"
+
+
+@pytest.mark.proves("product_host.a_strategy_at_work_is_read_by_the_page_and_the_agent_alike")
+def test_warning_tells_its_raised_day_estimated_start_and_recent_range(desk: Desk) -> None:
+    """After a bad month the range can recover while the original warning is still active."""
+    desk.days = [
+        forward(
+            i, -0.02 if 18 <= i < 39 else 0.0005, status="NO_REVIEW" if i in {52, 57} else "FORWARD"
+        )
+        for i in range(65)
+    ]
+    during = desk.days
+    desk.days = during[:39]
+    shortfall = desk.one("trend")
+    desk.days = during
+    answer = desk.ask("trend")
+    (said,) = answer["strategies"]
+
+    assert said["state"] == shortfall["state"] == "BELOW_ITS_HISTORY"
+    raised = said["alarm"]["spoke_on"]
+    assert raised == shortfall["alarm"]["spoke_on"] and raised != said["below_since"]
+    assert shortfall["warning"].get("recent_range") is None
+    assert said["last_month"]["days"] == 21
+    assert (said["last_month"]["from"], said["days"]["last"]) == (day_of(43), day_of(65))
+    start = said["below_since"]
+    assert said["warning"] == {
+        "raised": f"Warning threshold first crossed on {raised} in settled results",
+        "estimated_start": worded("workbench.page.watch_estimated_start", slots={"day": start}),
+        "recent_range": worded("workbench.page.watch_recent_in_range"),
+    }
+    assert answer["in_words"] == [
+        worded("workbench.page.watch_warning_evidence"),
+        worded("workbench.page.watch_estimate_evidence"),
+    ]
+
+    token = ANSWER_LANGUAGE.set("zh")
+    try:
+        chinese = desk.one()
+        assert chinese["warning"]["raised"] == worded(
+            "workbench.page.watch_below", slots={"day": raised}
+        )
+        assert chinese["warning"]["recent_range"] == worded("workbench.page.watch_recent_in_range")
+    finally:
+        ANSWER_LANGUAGE.reset(token)
 
 
 @pytest.mark.proves("product_host.a_strategy_at_work_is_read_by_the_page_and_the_agent_alike")
@@ -336,3 +381,28 @@ def test_what_cannot_be_read_is_said_with_its_reason(
     assert desk.ask("another")["failure_code"] == "strategy_watch.not_at_work"
     desk.refused = {"another": {"outcome": {}}, "trend": {"outcome": {"failure_code": "a.b"}}}
     assert desk.one("trend") == said | {"refused_day": desk.refused["trend"]}  # its day's own
+
+
+@pytest.mark.proves("product_host.a_strategy_at_work_is_read_by_the_page_and_the_agent_alike")
+def test_a_strategy_is_asked_for_by_the_name_it_was_given(
+    desk: Desk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A running file goes by its name and the start of its bytes' hash, and its name alone finds
+    it, or its place; one that only stands here is told how it goes to work."""
+    runs_as = "mine-0123456789ab"
+    operations = desk.operations()
+    operations.activations.running = lambda: ("mine-again-0123456789ab", runs_as)
+    (row,) = operations.activations.manifest().decision_updates
+    row.strategy_package_id = runs_as
+    monkeypatch.setattr(desk, "operations", lambda: operations)
+    for name in ("mine", "strategies/mine.py", runs_as):
+        assert desk.one(name)["strategy_package_id"] == runs_as
+
+    file = desk.workspace / "strategies" / "idle.py"
+    file.parent.mkdir(exist_ok=True)
+    file.write_text("", encoding="utf-8")
+    idle = desk.ask("idle")
+    assert idle["failure_code"] == "strategy_watch.file_not_at_work:idle"
+    assert idle["next_commands"]["put_to_work"].endswith("strategy deploy idle")
+    for nobody in ("min", "../idle", "0123456789ab"):
+        assert desk.ask(nobody)["failure_code"] == "strategy_watch.not_at_work"

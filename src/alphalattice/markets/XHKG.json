@@ -1,0 +1,135 @@
+{
+  "id": "XHKG",
+  "name": {"en": "Hong Kong", "zh-CN": "香港"},
+  "mics": ["XHKG"],
+  "calendar": "XHKG",
+  "zone": "Asia/Hong_Kong",
+  "currency": "HKD",
+  "quote_scale": 1,
+  "annual_sessions": 247,
+  "year_sessions": 247,
+  "reference": "2800.HK",
+  "paper_capital": 1000000,
+  "listing_terms": "https://www.hkex.com.hk/eng/services/trading/securities/securitieslists/ListOfSecurities.xlsx",
+  "sources": {
+    "yfinance": {
+      "suffix": ".HK",
+      "class_mark": "-",
+      "prices": "split_adjusted",
+      "half_day_before_auction": true,
+      "page": "https://help.yahoo.com/kb/SLN28256.html"
+    }
+  },
+  "rules": {
+    "lot": [
+      {
+        "value": null,
+        "since": null,
+        "page": "https://www.hkex.com.hk/Global/Exchange/FAQ/Securities-Market/Trading/Securities-Market-Operations?sc_lang=en",
+        "why": "The issuer sets the board lot for each security. The listing's lot is required."
+      }
+    ],
+    "band": [
+      {
+        "value": null,
+        "since": null,
+        "page": "https://www.hkex.com.hk/Global/Exchange/FAQ/Securities-Market/Trading/VCM?sc_lang=en",
+        "why": "The book trades at the exchange's recorded open. It does not model auction price limits."
+      }
+    ],
+    "settlement_days": [
+      {
+        "value": 2,
+        "since": null,
+        "page": "https://www.hkex.com.hk/Services/Clearing/Securities/Overview/Settlement?sc_lang=en"
+      }
+    ],
+    "half_day_settlement": [
+      {
+        "value": 0,
+        "since": null,
+        "page": "https://www.hkex.com.hk/-/media/HKEX-Market/Services/Circulars-and-Notices/Participant-and-Members-Circulars/HKSCC/2024/ce_HKSCC_SET_049_2024.pdf#page=3"
+      },
+      {
+        "value": 1,
+        "since": "2027-01-29",
+        "page": "https://www.hkex.com.hk/-/media/HKEX-Market/Services/Circulars-and-Notices/Participant-and-Members-Circulars/HKSCC/2026/ce_HKSCC_SET_044_2026.pdf"
+      }
+    ],
+    "venue_fee": [
+      {
+        "value": 5e-05,
+        "since": null,
+        "page": "https://www.hkex.com.hk/News/Market-Communications/2022/221101news?sc_lang=en"
+      },
+      {
+        "value": 5.65e-05,
+        "since": "2023-01-01",
+        "page": "https://www.hkex.com.hk/Services/Rules-and-Forms-and-Fees/Fees/Securities-%28Hong-Kong%29/Trading/Transaction?sc_lang=en"
+      }
+    ],
+    "venue_tariff": [
+      {
+        "value": 0.5,
+        "since": null,
+        "page": "https://www.hkex.com.hk/News/Market-Communications/2022/221101news?sc_lang=en"
+      },
+      {
+        "value": 0,
+        "since": "2023-01-01",
+        "page": "https://www.hkex.com.hk/News/Market-Communications/2022/221101news?sc_lang=en"
+      }
+    ],
+    "securities_levy": [
+      {
+        "value": 2.7e-05,
+        "since": "2014-11-01",
+        "page": "https://www.hkex.com.hk/Services/Rules-and-Forms-and-Fees/Fees/Securities-%28Hong-Kong%29/Trading/Transaction?sc_lang=en"
+      }
+    ],
+    "financial_reporting_levy": [
+      {
+        "value": 0,
+        "since": null,
+        "page": "https://www.hkex.com.hk/Services/Rules-and-Forms-and-Fees/Fees/Securities-%28Hong-Kong%29/Trading/Transaction?sc_lang=en"
+      },
+      {
+        "value": 1.5e-06,
+        "since": "2022-01-01",
+        "page": "https://www.hkex.com.hk/Services/Rules-and-Forms-and-Fees/Fees/Securities-%28Hong-Kong%29/Trading/Transaction?sc_lang=en"
+      }
+    ],
+    "standard_stock_stamp_duty": [
+      {
+        "value": 0.001,
+        "since": "2001-09-01",
+        "page": "https://www.ird.gov.hk/eng/pdf/sd_stock_rates.pdf"
+      },
+      {
+        "value": 0.0013,
+        "since": "2021-08-01",
+        "page": "https://www.ird.gov.hk/eng/pdf/sd_stock_rates.pdf"
+      },
+      {
+        "value": 0.001,
+        "since": "2023-11-17",
+        "page": "https://www.ird.gov.hk/eng/ppr/archives/23111501.htm"
+      }
+    ],
+    "fee_rounding_cent": [
+      {
+        "value": 0.01,
+        "since": null,
+        "page": "https://www.hkex.com.hk/Services/Rules-and-Forms-and-Fees/Fees/Securities-%28Hong-Kong%29/Trading/Transaction?sc_lang=en"
+      }
+    ],
+    "stamp_duty_rounding_up": [
+      {
+        "value": 1,
+        "since": "1998-07-01",
+        "page": "https://www.ird.gov.hk/eng/pdf/sd_stock_rates.pdf"
+      }
+    ]
+  },
+  "reach": "held"
+}

@@ -1,0 +1,1438 @@
+{
+ "release": "0.3.4",
+ "log_version": 18,
+ "log": {
+  "action_audit": "c749fd17",
+  "action_audit_newest": "df58fa6f",
+  "action_audit_no_delete": "a159c364",
+  "action_audit_no_update": "4401bfee",
+  "admission": "70798648",
+  "artifact": "0a3d71c1",
+  "artifact_body": "bc3c52f5",
+  "artifact_body_state_moves": "d4ffd85e",
+  "artifact_content": "bdf39621",
+  "artifact_no_delete": "d67b570d",
+  "artifact_recipe": "bceb656a",
+  "artifact_trial": "209ae344",
+  "artifact_type": "5a1a6056",
+  "book": "6ffa8323",
+  "book_state_moves": "8b310e68",
+  "cache_entry": "f6abdfa3",
+  "cache_entry_digest": "726a3f99",
+  "cache_root": "5ee1229b",
+  "chain_checkpoint": "4174d123",
+  "chain_checkpoint_no_delete": "1a9a09e6",
+  "chain_checkpoint_no_update": "9ece19ed",
+  "chain_head": "7dd91c09",
+  "company_audit": "deda0563",
+  "company_audit_newest": "84eda7c4",
+  "company_audit_of_session": "d338bb5b",
+  "company_audit_receipt": "cc0b4e56",
+  "daily_span": "a1c92a8f",
+  "decision": "aeb06074",
+  "definition": "3a7033bf",
+  "definition_current": "ee5f846f",
+  "definition_frozen": "7a201d23",
+  "definition_lineage": "46576708",
+  "definition_lineage_frozen": "90b214e5",
+  "definition_lineage_no_delete": "0d0082f3",
+  "definition_name": "2e8ecd73",
+  "definition_name_no_delete": "374ea5a1",
+  "definition_name_no_update": "5deb53bc",
+  "definition_no_delete": "6108afc4",
+  "definition_ref": "f67a29d2",
+  "definition_ref_registered": "fab43dfb",
+  "definition_version": "9b4ec9f1",
+  "definition_version_status_moves": "24497c29",
+  "definition_versions_in_order": "b912200e",
+  "deletion_queue": "0c5b236c",
+  "event": "98eab385",
+  "event_artifact": "7d78c2ae",
+  "event_artifact_by_artifact": "b80d96f9",
+  "event_command": "73472a39",
+  "event_command_hash": "bd90b2b5",
+  "event_execution": "d2776676",
+  "event_execution_thread": "73e3d792",
+  "event_no_delete": "942e03fb",
+  "event_no_update": "85f6e96c",
+  "event_span_end": "51c90b1c",
+  "event_span_start": "e843e070",
+  "event_subject": "b23142f8",
+  "event_task_note": "a945d9ee",
+  "event_task_note_place": "421d75e1",
+  "event_text": "77e89735",
+  "event_text_bound": "ac702804",
+  "event_text_no_update": "cbd73375",
+  "event_trace": "7e9bc573",
+  "event_type": "d3f9fa37",
+  "event_type_name": "342e1460",
+  "event_type_registered": "eaf09b2c",
+  "event_type_subject": "fc541afa",
+  "event_workspace": "9b9baada",
+  "experience_made": "995bae4f",
+  "experience_task": "c7afa0d1",
+  "experience_version": "86fb8866",
+  "feature_panel": "58661a1e",
+  "feature_panel_in_use": "dabd3376",
+  "feature_panel_snapshot": "8dbaa01f",
+  "feature_panel_snapshot_state_moves": "27255fff",
+  "feedback": "f545ed0b",
+  "foundation_rebuild": "d2a607bc",
+  "foundation_rebuild_lifecycle_moves": "bd04eece",
+  "foundation_rebuild_of_list": "956a68ff",
+  "goal": "4afadc1c",
+  "goal_state_moves": "2a6ac7a1",
+  "hypothesis": "86c9393e",
+  "hypothesis_scope": "a03668ed",
+  "hypothesis_standing_moves": "621c3045",
+  "input_admission": "c08722b1",
+  "input_admission_from": "a4fcd7aa",
+  "input_admission_list": "6e43969f",
+  "input_admission_no_delete": "fbc40ad2",
+  "input_admission_no_update": "589d2fdd",
+  "input_candidate": "a71fd84a",
+  "input_grant": "1483e1f7",
+  "input_question": "b056d872",
+  "input_question_list": "b3eb6241",
+  "input_question_status_moves": "9ef4e902",
+  "input_source_deferral": "132afad3",
+  "input_source_deferral_list": "759019ab",
+  "knowledge_chunk": "60e8a003",
+  "knowledge_chunk_source": "7a1401c0",
+  "knowledge_embedding": "ef162f8d",
+  "knowledge_embedding_batch": "7367b5b9",
+  "knowledge_fts": "a36fe201",
+  "knowledge_fts_config": "81f9f34f",
+  "knowledge_fts_data": "697e200d",
+  "knowledge_fts_docsize": "895ca9f8",
+  "knowledge_fts_idx": "4fbe7f2b",
+  "knowledge_model": "145b9676",
+  "knowledge_recipe": "7dc16f49",
+  "knowledge_snapshot": "e988c797",
+  "knowledge_snapshot_revision": "332380f5",
+  "knowledge_source": "bc866d66",
+  "knowledge_source_version": "863ad3b7",
+  "knowledge_workspace_source": "435a2393",
+  "knowledge_workspace_version": "b3eaf660",
+  "ledger_by_book": "ae55a0b4",
+  "ledger_entry": "73e753df",
+  "ledger_no_delete": "a3788ffd",
+  "ledger_no_update": "89d886c2",
+  "ledger_unbalanced": "4d9e4a83",
+  "list_change": "ffe4ae2e",
+  "list_change_lifecycle_moves": "18db1df0",
+  "list_change_of_market": "7af2f067",
+  "list_reading": "7264795f",
+  "list_reading_newest": "47b60046",
+  "list_waiting": "4c4cf709",
+  "list_work": "20b88a75",
+  "list_work_company": "c417397b",
+  "list_work_company_state_moves": "546bcff0",
+  "list_work_lifecycle_moves": "8853efa6",
+  "list_work_newest": "737bfc2b",
+  "list_work_put_off": "74e4ec38",
+  "listing_set_aside": "e818afbf",
+  "listing_set_aside_company": "cb4a0a08",
+  "live_ref": "c1571064",
+  "maintenance_cycle": "28c1ed3e",
+  "maintenance_cycle_status_moves": "9522eb1e",
+  "measure": "101b7cf1",
+  "measure_by_metric": "654a84b1",
+  "measure_no_delete": "09191e8d",
+  "measure_no_update": "81de7447",
+  "method": "94c0ebf8",
+  "metric": "062f0ef8",
+  "operation_file": "6d81a5b3",
+  "operation_file_state_moves": "f90fa321",
+  "position": "aabe1a2c",
+  "prediction": "c06764de",
+  "prediction_due": "318556e3",
+  "provisional_bar": "eb106994",
+  "recipe": "b6a8c5c3",
+  "recipe_method": "3c20f9e8",
+  "recipe_no_update": "8e1a2a4f",
+  "recipe_upstream": "844bf2bf",
+  "research_note": "766c2c43",
+  "selection": "c1333a22",
+  "selection_no_update": "caf5bd87",
+  "selection_window": "0e8d052e",
+  "setting": "08a1d8bb",
+  "sqlite_sequence": "d62985d2",
+  "status_refusal": "84fd3db1",
+  "tag": "09d2a354",
+  "tag_lookup": "771860d2",
+  "task": "0d6c6428",
+  "task_admission": "3338de82",
+  "task_admission_order": "0226f3f3",
+  "task_goal": "1158aa3b",
+  "task_lifecycle": "0387947b",
+  "task_lifecycle_moves": "b13a6f0a",
+  "task_open": "067c84b0",
+  "task_parent": "20a53214",
+  "task_scope": "12106022",
+  "task_state_moves": "71ee5805",
+  "task_step": "1727ce61",
+  "task_workspace": "034ddb96",
+  "trial": "a9d181f1",
+  "trial_experience": "3fa79e13",
+  "trial_experience_by_experience": "0bf75b75",
+  "trial_hypothesis": "371f73af",
+  "trial_recipe": "5d51970b",
+  "trial_scope": "cbef76be",
+  "trial_state_moves": "a8212599",
+  "trial_task": "1e88eec9",
+  "wait": "fd255f31",
+  "wait_heartbeat": "982e4a2c",
+  "wait_open": "5e162d4f",
+  "workspace": "fc1c8749",
+  "workspace_status_moves": "5318ee9b",
+  "workspace_task": "a75a5d69",
+  "workspace_task_command": "a1a9dda2",
+  "workspace_task_event": "d50bb80d",
+  "workspace_task_execution": "36b89273",
+  "workspace_task_heartbeat": "a7329488",
+  "workspace_task_heartbeat_at": "9241cfe0",
+  "workspace_task_projection": "a004d416",
+  "workspace_task_stage_receipt": "cf4b80f7",
+  "workspace_task_work_item": "2f7f1e4d"
+ },
+ "catalog": {
+  "CREATE TABLE world.market": "874f9996",
+  "CREATE TABLE world.listing": "04ffcd8c",
+  "CREATE TABLE world.provider_symbol": "761fe503",
+  "CREATE TABLE world.universe_member": "aaef711b",
+  "CREATE TABLE world.sector": "2a7ca478",
+  "CREATE TABLE world.raw_bar": "d5306b1d",
+  "ALTER TABLE world.raw_bar SET PARTITIONED BY": "9e6b9250",
+  "CREATE TABLE world.corporate_action": "2d4399be",
+  "CREATE TABLE world.session": "57b261e8",
+  "CREATE TABLE world.evidence_doc": "90bc7fb3",
+  "CREATE TABLE world.superseded": "343bd1a7",
+  "CREATE TABLE world.rewritten": "a46740c4",
+  "CREATE TABLE derived.training_sample": "829bd24f",
+  "CREATE TABLE derived.factor_cov": "d7dcb4da",
+  "CREATE TABLE derived.factor_loading": "2a1466bc",
+  "CREATE TABLE derived.specific_risk": "b8f71470",
+  "CREATE TABLE results.alpha_score": "0fcf5361",
+  "CREATE TABLE results.holding": "5c48ca63",
+  "CREATE TABLE results.series": "0bb89c34",
+  "CREATE TABLE results.sector_evaluation": "aa71eb35",
+  "CREATE TABLE results.execution_outcome": "5ea9540b",
+  "CREATE TABLE results.risk_covariance_cell": "34147d0b",
+  "CREATE TABLE results.risk_covariance_order": "0b51f4a2",
+  "CREATE TABLE results.breakdown": "d0fc20b6",
+  "CREATE TABLE results.validation_receipt": "04beafcd"
+ },
+ "tables": {
+  "company_sector": {
+   "version": 1,
+   "columns": {
+    "scheme_id": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "listing_id": [
+     "UUID",
+     true,
+     true,
+     false
+    ],
+    "valid_from": [
+     "DATE",
+     true,
+     true,
+     false
+    ],
+    "observed_at": [
+     "TIMESTAMP WITH TIME ZONE",
+     true,
+     true,
+     false
+    ],
+    "sector": [
+     "VARCHAR",
+     false,
+     true,
+     false
+    ],
+    "sector_key": [
+     "VARCHAR",
+     false,
+     false,
+     false
+    ],
+    "kind": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "source_symbol": [
+     "VARCHAR",
+     false,
+     false,
+     false
+    ],
+    "payload_hash": [
+     "VARCHAR",
+     false,
+     false,
+     false
+    ],
+    "evidence_hash": [
+     "VARCHAR",
+     false,
+     false,
+     false
+    ]
+   },
+   "key": [
+    "scheme_id",
+    "listing_id",
+    "valid_from",
+    "observed_at"
+   ],
+   "known_from": "valid_from",
+   "lag_seconds": 0,
+   "judged_by": "observed_at",
+   "source": "sector-answers",
+   "checks": {
+    "unknown_kind": "kind IN ('first', 'changed', 'corrected', 'lost')",
+    "lost_with_a_sector": "kind <> 'lost' OR sector IS NULL"
+   },
+   "keep": "forever",
+   "market_close": true
+  },
+  "filing_notice": {
+   "version": 2,
+   "columns": {
+    "issuer_id": [
+     "UUID",
+     true,
+     true,
+     false
+    ],
+    "accession": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "form": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "items": [
+     "VARCHAR",
+     false,
+     true,
+     false
+    ],
+    "period_end": [
+     "DATE",
+     false,
+     true,
+     false
+    ],
+    "accepted_at": [
+     "TIMESTAMP WITH TIME ZONE",
+     true,
+     true,
+     false
+    ],
+    "filed_on": [
+     "DATE",
+     true,
+     true,
+     false
+    ],
+    "public_at": [
+     "TIMESTAMP WITH TIME ZONE",
+     true,
+     true,
+     false
+    ],
+    "fetched_at": [
+     "TIMESTAMP WITH TIME ZONE",
+     true,
+     false,
+     false
+    ]
+   },
+   "key": [
+    "issuer_id",
+    "accession"
+   ],
+   "known_from": "public_at",
+   "lag_seconds": 0,
+   "judged_by": "fetched_at",
+   "source": "SEC_EDGAR",
+   "checks": {
+    "public_before_accepted": "public_at >= accepted_at",
+    "not_a_companys_report": "regexp_full_match(form, '(10-KT?|10-QT?|8-K(12B|12G3)?|6-K|20-F|40-F)(/A)?|(PRE|DEF)[AMR ]14A')"
+   },
+   "keep": "forever"
+  },
+  "issuer_binding": {
+   "version": 1,
+   "columns": {
+    "scheme": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "value": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "bound_from": [
+     "DATE",
+     true,
+     true,
+     false
+    ],
+    "issuer_id": [
+     "UUID",
+     true,
+     true,
+     false
+    ],
+    "fetched_at": [
+     "TIMESTAMP WITH TIME ZONE",
+     true,
+     false,
+     false
+    ]
+   },
+   "key": [
+    "scheme",
+    "value",
+    "bound_from"
+   ],
+   "known_from": "bound_from",
+   "lag_seconds": 0,
+   "judged_by": "fetched_at",
+   "source": "SEC_EDGAR",
+   "checks": {
+    "unknown_scheme": "scheme IN ('listing', 'cik')"
+   },
+   "keep": "forever"
+  },
+  "listing_issuer": {
+   "version": 1,
+   "columns": {
+    "listing_id": [
+     "UUID",
+     true,
+     true,
+     false
+    ],
+    "issuer_id": [
+     "UUID",
+     true,
+     true,
+     false
+    ],
+    "instrument_figi": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "evidence": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "observed_at": [
+     "TIMESTAMP WITH TIME ZONE",
+     true,
+     false,
+     false
+    ]
+   },
+   "key": [
+    "listing_id"
+   ],
+   "known_from": "observed_at",
+   "lag_seconds": 0,
+   "judged_by": "observed_at",
+   "source": "issuer-register",
+   "checks": {},
+   "keep": "forever"
+  },
+  "listing_quality": {
+   "version": 1,
+   "columns": {
+    "workspace_id": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "listing_id": [
+     "UUID",
+     true,
+     true,
+     false
+    ],
+    "judgement": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "summary": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "observed_at": [
+     "TIMESTAMP WITH TIME ZONE",
+     true,
+     false,
+     false
+    ]
+   },
+   "key": [
+    "workspace_id",
+    "listing_id"
+   ],
+   "known_from": "observed_at",
+   "lag_seconds": 0,
+   "judged_by": "observed_at",
+   "source": "workspace-checks",
+   "checks": {
+    "unknown_judgement": "judgement IN ('READY', 'DATA_UNREADY', 'QUALITY_INELIGIBLE', 'LISTING_REQUIRES_REVIEW')"
+   },
+   "keep": "forever"
+  },
+  "listing_terms": {
+   "version": 1,
+   "columns": {
+    "listing_id": [
+     "UUID",
+     true,
+     true,
+     false
+    ],
+    "workbook_on": [
+     "DATE",
+     true,
+     true,
+     false
+    ],
+    "workbook_digest": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "refreshed_session": [
+     "DATE",
+     true,
+     true,
+     false
+    ],
+    "board_lot": [
+     "INTEGER",
+     false,
+     true,
+     false
+    ],
+    "stamp_duty": [
+     "BOOLEAN",
+     false,
+     true,
+     false
+    ],
+    "read_on": [
+     "DATE",
+     true,
+     true,
+     false
+    ],
+    "observed_at": [
+     "TIMESTAMP WITH TIME ZONE",
+     true,
+     false,
+     false
+    ]
+   },
+   "key": [
+    "listing_id",
+    "workbook_on"
+   ],
+   "known_from": "observed_at",
+   "lag_seconds": 0,
+   "judged_by": "observed_at",
+   "source": "HKEX",
+   "checks": {
+    "invalid_board_lot": "board_lot IS NULL OR board_lot > 0"
+   },
+   "keep": "forever"
+  },
+  "panel_availability": {
+   "version": 1,
+   "columns": {
+    "workspace_id": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "cross_section_identity": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "catalog_hash": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "policy_hash": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "session_date": [
+     "DATE",
+     true,
+     true,
+     false
+    ],
+    "factor_id": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "universe_size": [
+     "INTEGER",
+     true,
+     true,
+     false
+    ],
+    "computed_count": [
+     "INTEGER",
+     true,
+     true,
+     false
+    ],
+    "coverage": [
+     "DOUBLE",
+     true,
+     true,
+     false
+    ],
+    "sector_counts_json": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "winsor_lower": [
+     "DOUBLE",
+     false,
+     true,
+     false
+    ],
+    "winsor_upper": [
+     "DOUBLE",
+     false,
+     true,
+     false
+    ],
+    "residual_median": [
+     "DOUBLE",
+     false,
+     true,
+     false
+    ],
+    "residual_mad": [
+     "DOUBLE",
+     false,
+     true,
+     false
+    ],
+    "judgement": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "reason": [
+     "VARCHAR",
+     false,
+     true,
+     false
+    ],
+    "small_sector_warning": [
+     "BOOLEAN",
+     true,
+     true,
+     false
+    ],
+    "small_sector_names_json": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "panel_binding_hash": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "availability_hash": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "materialization_receipt_hash": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "measured_at": [
+     "TIMESTAMP WITH TIME ZONE",
+     true,
+     false,
+     false
+    ]
+   },
+   "key": [
+    "workspace_id",
+    "cross_section_identity",
+    "catalog_hash",
+    "policy_hash",
+    "session_date",
+    "factor_id"
+   ],
+   "known_from": "measured_at",
+   "lag_seconds": 0,
+   "judged_by": "measured_at",
+   "source": "workspace-panels",
+   "checks": {},
+   "keep": "forever"
+  },
+  "price_rebase": {
+   "version": 1,
+   "columns": {
+    "workspace_id": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "listing_id": [
+     "UUID",
+     true,
+     true,
+     false
+    ],
+    "provider": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "ex_date": [
+     "DATE",
+     true,
+     true,
+     false
+    ],
+    "observed_at": [
+     "TIMESTAMP WITH TIME ZONE",
+     true,
+     true,
+     false
+    ],
+    "known_as": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "receipt_hash": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "first_session": [
+     "DATE",
+     true,
+     true,
+     false
+    ],
+    "last_session": [
+     "DATE",
+     true,
+     true,
+     false
+    ],
+    "price_factor": [
+     "DOUBLE",
+     true,
+     true,
+     false
+    ],
+    "volume_factor": [
+     "DOUBLE",
+     true,
+     true,
+     false
+    ],
+    "largest_difference": [
+     "DOUBLE",
+     true,
+     true,
+     false
+    ],
+    "ingestion_id": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ]
+   },
+   "key": [
+    "workspace_id",
+    "listing_id",
+    "provider",
+    "ex_date",
+    "observed_at"
+   ],
+   "known_from": "observed_at",
+   "lag_seconds": 0,
+   "judged_by": "observed_at",
+   "source": "workspace-updates",
+   "checks": {},
+   "keep": "forever"
+  },
+  "quality_measure": {
+   "version": 2,
+   "columns": {
+    "workspace_id": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "onboarding_id": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "listing_id": [
+     "UUID",
+     true,
+     true,
+     false
+    ],
+    "known_as": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "eligible": [
+     "BOOLEAN",
+     true,
+     true,
+     false
+    ],
+    "expected_sessions": [
+     "INTEGER",
+     true,
+     true,
+     false
+    ],
+    "observed_sessions": [
+     "INTEGER",
+     true,
+     true,
+     false
+    ],
+    "missing_sessions": [
+     "INTEGER",
+     true,
+     true,
+     false
+    ],
+    "missing_ratio": [
+     "DOUBLE",
+     true,
+     true,
+     false
+    ],
+    "maximum_consecutive_gap": [
+     "INTEGER",
+     true,
+     true,
+     false
+    ],
+    "reasons_json": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "observed_at": [
+     "TIMESTAMP WITH TIME ZONE",
+     true,
+     false,
+     false
+    ],
+    "measured_at": [
+     "TIMESTAMP WITH TIME ZONE",
+     false,
+     true,
+     false
+    ]
+   },
+   "key": [
+    "workspace_id",
+    "onboarding_id",
+    "listing_id"
+   ],
+   "known_from": "observed_at",
+   "lag_seconds": 0,
+   "judged_by": "observed_at",
+   "source": "workspace-checks",
+   "checks": {},
+   "keep": "forever"
+  },
+  "reference_reading": {
+   "version": 1,
+   "columns": {
+    "workspace_id": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "reference_id": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "listing_id": [
+     "UUID",
+     true,
+     true,
+     false
+    ],
+    "known_as": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "provider": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "symbol": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "revision_hash": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "action_audit_receipt_hash": [
+     "VARCHAR",
+     false,
+     true,
+     false
+    ],
+    "latest_session": [
+     "DATE",
+     false,
+     true,
+     false
+    ],
+    "observed_at": [
+     "TIMESTAMP WITH TIME ZONE",
+     true,
+     false,
+     false
+    ]
+   },
+   "key": [
+    "workspace_id",
+    "reference_id"
+   ],
+   "known_from": "observed_at",
+   "lag_seconds": 0,
+   "judged_by": "observed_at",
+   "source": "workspace-updates",
+   "checks": {},
+   "keep": "forever"
+  },
+  "reported_figure": {
+   "version": 1,
+   "columns": {
+    "issuer_id": [
+     "UUID",
+     true,
+     true,
+     false
+    ],
+    "figure": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "period_start": [
+     "DATE",
+     true,
+     true,
+     false
+    ],
+    "period_end": [
+     "DATE",
+     true,
+     true,
+     false
+    ],
+    "rule": [
+     "INTEGER",
+     true,
+     true,
+     false
+    ],
+    "value": [
+     "DOUBLE",
+     true,
+     true,
+     false
+    ],
+    "unit": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "tag": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "accession": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "form": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "derived": [
+     "BOOLEAN",
+     true,
+     true,
+     false
+    ],
+    "public_at": [
+     "TIMESTAMP WITH TIME ZONE",
+     true,
+     true,
+     false
+    ],
+    "fetched_at": [
+     "TIMESTAMP WITH TIME ZONE",
+     true,
+     false,
+     false
+    ]
+   },
+   "key": [
+    "issuer_id",
+    "figure",
+    "period_start",
+    "period_end",
+    "rule"
+   ],
+   "known_from": "public_at",
+   "lag_seconds": 0,
+   "judged_by": "public_at",
+   "source": "SEC_EDGAR",
+   "checks": {
+    "ends_before_it_starts": "period_start <= period_end",
+    "no_number": "isfinite(value)"
+   },
+   "keep": "forever"
+  },
+  "series_revision": {
+   "version": 1,
+   "columns": {
+    "workspace_id": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "listing_id": [
+     "UUID",
+     true,
+     true,
+     false
+    ],
+    "provider": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "observed_at": [
+     "TIMESTAMP WITH TIME ZONE",
+     true,
+     true,
+     false
+    ],
+    "known_as": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "receipt_hash": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "prior_series_hash": [
+     "VARCHAR",
+     false,
+     true,
+     false
+    ],
+    "next_series_hash": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "scope_start": [
+     "DATE",
+     true,
+     true,
+     false
+    ],
+    "scope_end": [
+     "DATE",
+     true,
+     true,
+     false
+    ],
+    "full_history": [
+     "BOOLEAN",
+     true,
+     true,
+     false
+    ],
+    "changed_value_count": [
+     "INTEGER",
+     true,
+     true,
+     false
+    ],
+    "changed_return_sessions_json": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "session_set_changed": [
+     "BOOLEAN",
+     true,
+     true,
+     false
+    ],
+    "uniform_rescale": [
+     "BOOLEAN",
+     true,
+     true,
+     false
+    ],
+    "source_receipt_hash": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "disclosed_json": [
+     "VARCHAR",
+     false,
+     true,
+     false
+    ]
+   },
+   "key": [
+    "workspace_id",
+    "listing_id",
+    "provider",
+    "observed_at"
+   ],
+   "known_from": "observed_at",
+   "lag_seconds": 0,
+   "judged_by": "observed_at",
+   "source": "workspace-updates",
+   "checks": {},
+   "keep": "forever"
+  }
+ },
+ "commands": {
+  "activity list": "ACTIVITY_LIST",
+  "activity notify": "WAKE_REGISTER",
+  "activity recent": "ACTIVITY_RECENT",
+  "activity refusals": "ACTIVITY_REFUSALS",
+  "analyst-reads set": "ANALYST_READS_SET",
+  "analyst-reads show": "ANALYST_READS",
+  "analyze compare": "ANALYZE_COMPARE",
+  "analyze foretell": "ANALYZE_FORETELL",
+  "analyze gap": "ANALYZE_GAP",
+  "analyze look": "ANALYZE_LOOK",
+  "analyze relate": "ANALYZE_RELATE",
+  "analyze table": "ANALYZE_TABLE",
+  "automation set": "RESEARCH_UPDATE_AUTOMATION_CONFIGURE",
+  "automation show": "RESEARCH_UPDATE_AUTOMATION_READBACK",
+  "backup list": "WORKSPACE_BACKUPS",
+  "backup run": "WORKSPACE_BACKUP",
+  "book draft": "EXPERIMENT_PORTFOLIO_DRAFT",
+  "book export": "EXPERIMENT_DELIVERY_EXPORT",
+  "bundle prepare": "AGENT_BUNDLE_PREPARE",
+  "bundle submit": "AGENT_ANSWER_SUBMIT",
+  "calibration plan": "STRATEGY_CALIBRATION_PLAN",
+  "calibration run": "STRATEGY_CALIBRATION_RUN",
+  "calibration show": "STRATEGY_CALIBRATION_READBACK",
+  "candidate compare": "EXPERIMENT_ALPHA_COMPARE",
+  "committee ask-daily": "COMMITTEE_DAILY_ASK",
+  "committee daily": "COMMITTEE_DAILY_SET",
+  "committee open": "COMMITTEE_OPEN",
+  "committee show": "COMMITTEE_READ",
+  "committee submit": "COMMITTEE_SUBMIT",
+  "cpu-budget set": "CPU_BUDGET_SET",
+  "cpu-budget show": "CPU_BUDGET_SHOW",
+  "curation show": "EXPERIMENT_CURATION",
+  "curation submit": "EXPERIMENT_CURATE",
+  "data ask": "DATA_ASK",
+  "data fetch": "DATA_FETCH",
+  "data show": "DATA_SHOW",
+  "data take": "DATA_TAKE",
+  "data-update confirm": "DATA_CHANGE_CONFIRM",
+  "data-update plan": "DATA_UPDATE_PLAN",
+  "data-update run": "DATA_UPDATE_RUN",
+  "data-update show": "DATA_UPDATE_READBACK",
+  "decision answer": "DECISION_ANSWER",
+  "decision list": "PENDING_DECISIONS",
+  "declaration convert": "EXPERIMENT_DECLARATION_CONVERT",
+  "direction keep": "DIRECTION_KEEP",
+  "direction list": "DIRECTION_LIST",
+  "direction take-back": "DIRECTION_TAKE_BACK",
+  "event declare": "EVENT_DECLARE",
+  "evidence continue": "EVIDENCE_CONTINUE",
+  "evidence documents": "EVIDENCE_DOCUMENTS",
+  "evidence export": "EVIDENCE_CRO_EXPORT",
+  "evidence install": "EVIDENCE_INSTALL",
+  "evidence ledger": "EVIDENCE_LEDGER",
+  "evidence packet": "EVIDENCE_PACKET",
+  "evidence preview": "EVIDENCE_PREVIEW",
+  "evidence quote": "EVIDENCE_QUOTE",
+  "evidence refresh": "EVIDENCE_REFRESH",
+  "evidence run": "EVIDENCE_PREPARE",
+  "evidence search": "EVIDENCE_SEARCH",
+  "evidence select": "EVIDENCE_SELECT",
+  "evidence show": "EVIDENCE_CRO",
+  "evidence submit": "EVIDENCE_ANALYSIS_SUBMIT",
+  "evidence-consent set": "EVIDENCE_CONSENT_SET",
+  "evidence-consent show": "EVIDENCE_CONSENT",
+  "experience about": "EXPERIENCE_ABOUT",
+  "experience brief": "EXPERIENCE_BRIEF",
+  "experience class": "EXPERIENCE_CLASS",
+  "experience list": "EXPERIENCE_READ",
+  "experience recall": "EXPERIENCE_RECALL",
+  "experience record": "EXPERIENCE_RECORD",
+  "experience research": "EXPERIENCE_RESEARCH",
+  "experience sql": "EXPERIENCE_SQL",
+  "experience weigh": "EXPERIENCE_WEIGH",
+  "feature activate": "FEATURE_ACTIVATE",
+  "feature controls": "FEATURE_CATALOG_CONTROLS",
+  "feature deactivate": "FEATURE_DEACTIVATE",
+  "feature list": "FEATURE_EXTENSIONS",
+  "feature plan": "FEATURE_CATALOG_PLAN",
+  "feature review": "FEATURE_REVIEW",
+  "feature run": "FEATURE_CATALOG_BUILD",
+  "feature show": "FEATURE_CATALOG_BUILD_READBACK",
+  "foundation draft": "EXPERIMENT_FOUNDATION_DRAFT",
+  "foundation export": "EXPERIMENT_FOUNDATION_EXPORT",
+  "foundation list": "EXPERIMENT_FOUNDATIONS",
+  "foundation preview": "EXPERIMENT_FOUNDATION_PREVIEW",
+  "foundation seal": "EXPERIMENT_FOUNDATION_SEAL",
+  "foundation show": "EXPERIMENT_FOUNDATION_READBACK",
+  "foundation summary": "EXPERIMENT_FOUNDATION_SUMMARY",
+  "goal abandon": "GOAL_ABANDON",
+  "goal attach": "GOAL_ATTACH",
+  "goal continue": "GOAL_CONTINUE",
+  "goal export": "GOAL_EXPORT",
+  "goal list": "GOAL_LIST",
+  "goal narrative": "GOAL_NARRATIVE",
+  "goal note": "GOAL_NOTE",
+  "goal open": "GOAL_OPEN",
+  "goal profile": "GOAL_PROFILE",
+  "goal reference": "GOAL_REFERENCE",
+  "goal revise": "GOAL_REVISE",
+  "goal schema": "GOAL_SCHEMA",
+  "goal show": "GOAL_SHOW",
+  "goal submit": "GOAL_SUBMIT",
+  "goal take": "GOAL_TAKE",
+  "handoff preview": "EXPERIMENT_HANDOFF_PREVIEW",
+  "history list": "RESEARCH_HISTORY",
+  "host stop": "HOST_STOP",
+  "incident list": "TASK_INCIDENTS",
+  "incident remediate": "TASK_REMEDIATE",
+  "input confirm": "RESEARCH_INPUT_CONFIRM",
+  "input list": "RESEARCH_INPUTS",
+  "input plan": "RESEARCH_INPUT_PLAN",
+  "input show": "RESEARCH_INPUT_READBACK",
+  "issue confirm": "DATA_ISSUE_CONFIRM",
+  "issue delegate": "DATA_ISSUE_DELEGATE",
+  "issue list": "DATA_ISSUES",
+  "issue preview": "DATA_ISSUE_PREVIEW",
+  "issue reopen": "DATA_ISSUE_REOPEN",
+  "issue revoke": "DATA_ISSUE_REVOKE",
+  "model activate": "MODEL_ACTIVATE",
+  "model deactivate": "MODEL_DEACTIVATE",
+  "model list": "MODEL_EXTENSIONS",
+  "network set": "NETWORK_ACCESS_SET",
+  "network show": "NETWORK_ACCESS",
+  "operation list": "OPERATION_LIST",
+  "plugin list": "PLUGIN_LIST",
+  "plugin run": "PLUGIN_INVOKE",
+  "portfolio risk": "BOOK_RISK",
+  "portfolio show": "PORTFOLIO_READBACK",
+  "portfolio-update plan": "PORTFOLIO_UPDATE_PLAN",
+  "portfolio-update run": "PORTFOLIO_UPDATE_RUN",
+  "portfolio-update show": "PORTFOLIO_UPDATE_READBACK",
+  "preparation confirm": "WORKSPACE_PREPARE_CONFIRM",
+  "preparation plan": "WORKSPACE_PREPARE_PLAN",
+  "preparation preview": "PREPARATION_PREVIEW",
+  "preparation show": "WORKSPACE_PREPARE_READBACK",
+  "record judge": "RECORD_JUDGE",
+  "record list": "RECORD_LIST",
+  "record show": "RECORD_SHOW",
+  "recovery list": "TASK_GUARDIAN",
+  "recovery run": "RECOVER",
+  "recovery show": "TASK_RECOVERY",
+  "reflection read": "REFLECTION_READ",
+  "release freeze": "FREEZE",
+  "release show": "FINALIZATION",
+  "research-update plan": "RESEARCH_UPDATE_PLAN",
+  "research-update run": "RESEARCH_UPDATE_RUN",
+  "research-update show": "RESEARCH_UPDATE_READBACK",
+  "result compare": "COMPARE",
+  "result export": "EXPORT",
+  "result list": "RESULTS",
+  "result show": "REPORT",
+  "review dossier": "CRO_REVIEW_DOSSIER",
+  "review finding": "CRO_REVIEW_FINDING",
+  "review request": "CRO_REVIEW",
+  "review submit": "CRO_REVIEW_SUBMIT",
+  "risk-link add": "EXPERIMENT_LINK_RISK",
+  "risk-link export": "EXPERIMENT_RISK_EXPORT",
+  "risk-link list": "EXPERIMENT_RISK_LINKS",
+  "road cancel": "ROAD_CANCEL",
+  "road propose": "ROAD_PROPOSE",
+  "road run": "ROAD_RUN",
+  "score plan": "STRATEGY_SCORE_PLAN",
+  "score run": "STRATEGY_SCORE_RUN",
+  "score show": "STRATEGY_SCORE_READBACK",
+  "session usage": "SESSION_USAGE_READ",
+  "storage cap": "STORAGE_CAP_SHOW",
+  "storage confirm": "STORAGE_CONFIRM",
+  "storage pin": "STORAGE_PIN",
+  "storage plan": "STORAGE_PLAN",
+  "storage rebuild": "STORAGE_EVIDENCE_REBUILD",
+  "storage set": "STORAGE_CAP_SET",
+  "storage show": "STORAGE_READBACK",
+  "strategy activate": "STRATEGY_ACTIVATE",
+  "strategy activate-run": "STRATEGY_ACTIVATE_RUN",
+  "strategy controls": "RESEARCH_STRATEGY_CONTROLS",
+  "strategy days": "STRATEGY_DAYS",
+  "strategy deactivate": "STRATEGY_DEACTIVATE",
+  "strategy deploy": "STRATEGY_DEPLOY",
+  "strategy install": "RESEARCH_STRATEGY_INSTALL",
+  "strategy judge": "STRATEGY_JUDGE",
+  "strategy limits": "STRATEGY_LIMITS",
+  "strategy plan": "RESEARCH_STRATEGY_PLAN",
+  "strategy reproduce": "STRATEGY_REPRODUCE",
+  "strategy run": "RESEARCH_STRATEGY_PREPARE",
+  "strategy set-limit": "STRATEGY_LIMITS_SET",
+  "strategy show": "RESEARCH_STRATEGY_READBACK",
+  "strategy watch": "STRATEGY_WATCH",
+  "strategy-book controls": "CONTROLS",
+  "strategy-book preview": "PLAN",
+  "strategy-book run": "RUN",
+  "study compare": "EXPERIMENT_COMPARE",
+  "study continue": "EXPERIMENT_CONTINUE",
+  "study controls": "EXPERIMENT_CONTROLS",
+  "study draft": "EXPERIMENT_DRAFT",
+  "study export": "EXPERIMENT_EXPORT",
+  "study list": "EXPERIMENTS",
+  "study plan": "EXPERIMENT_PLAN",
+  "study promote": "EXPERIMENT_PROMOTE",
+  "study run": "EXPERIMENT_RUN",
+  "study show": "EXPERIMENT_PREVIEW_READBACK",
+  "study summary": "EXPERIMENT_SUMMARY",
+  "study verify": "EXPERIMENT_REPLAY",
+  "study verify-all": "EXPERIMENT_VERIFY_ALL",
+  "task cancel": "CANCEL",
+  "task list": "TASKS",
+  "task show": "STATUS",
+  "training plan": "MODEL_TRAINING_INPUT_PLAN",
+  "training run": "MODEL_TRAINING_INPUT_PREPARE",
+  "training show": "MODEL_TRAINING_INPUT_READBACK",
+  "trial list": "FEATURE_TRIALS",
+  "trial run": "FEATURE_TRIAL",
+  "trial show": "FEATURE_TRIAL_READBACK",
+  "upgrade acknowledge": "UPGRADE_ACKNOWLEDGE",
+  "upgrade show": "UPGRADE_OVERVIEW",
+  "usage-reading set": "USAGE_READING_SET",
+  "usage-reading show": "USAGE_READING",
+  "workspace show": "WORKSPACE_SHOW"
+ }
+}

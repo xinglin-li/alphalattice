@@ -9,10 +9,10 @@ import pytest
 
 from alphalattice.control.product_host.composition import goals as composition
 from alphalattice.control.product_host.composition.goals import GoalApplication
-from alphalattice.control.product_host.publication.goals import GoalStore
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest as Request,
 )
+from tests._support.goal_stores import goal_store
 from tests._support.identity_fixtures import fixture_digest
 from tests._support.workspace_reporting import report_workspace
 
@@ -59,7 +59,7 @@ def goal_app(tmp_path, monkeypatch):
         return deepcopy(body)
 
     app = GoalApplication(
-        GoalStore(tmp_path, "workspace"),
+        goal_store(tmp_path, "workspace"),
         lambda: NOW,
         read,
         lambda _: NOW + timedelta(seconds=10),

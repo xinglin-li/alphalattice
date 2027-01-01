@@ -28,6 +28,7 @@ from alphalattice.control.product_host.composition.research_workspace import (
 )
 from alphalattice.control.product_host.maintenance.data_update import bind_existing_data_workspace
 from alphalattice.control.workspace_runtime.storage.readiness import WorkspaceReadinessRepository
+from alphalattice.foundation.data_layer.history_runtime import held
 from alphalattice.foundation.feature_engine.contracts import (
     FeatureBuildOutcome,
     FeatureBuildRequest,
@@ -72,6 +73,7 @@ from tests.workspace_maintenance.local_data_provider import (
     recording_provider,
     unchanged_membership_source,
 )
+from tests.workspace_maintenance.registries import registry_of
 
 # Each case writes its own database, while the immutable Parquet seed is shared.
 pytestmark = pytest.mark.private_data
@@ -108,9 +110,7 @@ def _killed(*_args: object, **_named: object) -> None:
 
 
 def _registry(live: LocalPortfolioWebSession) -> DuckDbWorkspaceMaintenanceRegistry:
-    return DuckDbWorkspaceMaintenanceRegistry(
-        live.workspace / "market-data.duckdb", gate=live.session.mutation_gate
-    )
+    return registry_of(live.workspace / "market-data.duckdb")
 
 
 def _change_source(market: MarketDataRepository, prior, restated: date):  # type: ignore[no-untyped-def]
@@ -264,6 +264,8 @@ def test_a_stopped_membership_change_resumes_through_the_membership_its_cycle_ma
     task_id, journal = stopped_change.task_id, stopped_change.journal
     stop = seen["stop"]
     assert stop["latest_failure_code"] == "feature.panel_coverage_not_ready", stop
+    # Its joiner has no sector. It stood on no list before, so the update did not leave it out.
+    assert "left_out" not in stop and "left_out" not in seen["readback"], stop
     # The floor is missed by the leavers' disclosed tails: AAA's rejected last row and CCC's
     # source that stopped short, which admitted nothing and no longer stops the update.
     tails = seen["readback"]["removed_member_tails"]
@@ -309,7 +311,11 @@ def test_a_working_membership_names_the_task_whose_cycle_bound_it(stopped_change
     """A cycle's working membership names the Task whose stage bound it; another writer's bind of
     the same membership on that cycle is recorded after it, never folded into the first."""
     workspace = copy_workspace(stopped_change.workspace, tmp_path / "workspace", link_parquet=True)
-    sample = next(stopped_change.workspace.rglob("*.parquet"))
+    # Its record and its Panels are what a copy is given anew.
+    found = stopped_change.workspace.rglob("*.parquet")
+    sample = next(
+        one for one in found if "held-state" not in one.parts and "record" not in one.parts
+    )
     assert os.path.samefile(sample, workspace / sample.relative_to(stopped_change.workspace))
     assert not os.path.samefile(
         stopped_change.workspace / "market-data.duckdb", workspace / "market-data.duckdb"
@@ -346,7 +352,7 @@ def test_a_cancelled_tasks_orphaned_candidate_list_returns_to_its_panels_own(
         workspace, stopped_change.binding, stopped_change.provider, stopped_change.source
     ) as live:
         registry, market = _registry(live), MarketDataRepository(workspace)
-        assert restore_orphaned_membership(registry, tasks, CHANGED_AT) == {}
+        assert restore_orphaned_membership(registry, market, tasks, CHANGED_AT) == {}
         held, record = (
             registry.cycle(stopped_change.cycle_id).request,
             market.readiness.load(PROFILE),
@@ -394,7 +400,7 @@ def test_a_cancelled_tasks_orphaned_candidate_list_returns_to_its_panels_own(
             with pytest.raises(ValueError, match=f"membership_owner_unproved:{cycle}"):
                 live.operations.data_update.plan()
         # the next plan offers a stopped Task's cancel, and only one that would give the list back
-        assert stopped_holder(registry, tasks) is (task if owner == "BLOCKED" else None)
+        assert stopped_holder(registry, market, tasks) is (task if owner == "BLOCKED" else None)
         # A plain plan finds the stopped Task while a rerun resumes it and it holds the list.
         holds = live.operations.data_update.holds_list
         stored = live.session.task_control_registry.task(UUID(stopped_change.task_id))
@@ -404,11 +410,11 @@ def test_a_cancelled_tasks_orphaned_candidate_list_returns_to_its_panels_own(
             with monkeypatch.context() as dying:
                 dying.setattr(WorkspaceReadinessRepository, "save", _killed)
                 with pytest.raises(KeyboardInterrupt):
-                    restore_orphaned_membership(registry, tasks, later)
+                    restore_orphaned_membership(registry, market, tasks, later)
             assert market.readiness.load(PROFILE).active_manifest_revision == candidate
-        restored = restore_orphaned_membership(registry, tasks, later)
+        restored = restore_orphaned_membership(registry, market, tasks, later)
         assert holds(stopped) is (owner in {"BLOCKED", "DEFERRED"})
-        again = restore_orphaned_membership(registry, tasks, later)
+        again = restore_orphaned_membership(registry, market, tasks, later)
         active = market.readiness.load(PROFILE)
         events = market.membership_events(PROFILE)[len(earlier) :]
         standing = {item.quarantine_hash for item in _standing(market, panel, entrant)}
@@ -565,7 +571,7 @@ def test_a_stop_between_an_entry_and_its_bind_is_finished_by_the_cancel(
         own, foreign = _set_aside(market, panel, entrant, later)
         if not unsaid:
             says(cycle, **named, listings=[entrant], quarantines=[own])
-        assert stopped_holder(registry, tasks) is None  # it has changed nothing yet
+        assert stopped_holder(registry, market, tasks) is None  # it has changed nothing yet
         _let_in(market, own, foreign, qualified, later)
         if stop != "before-the-journal":
             change = _changes(market, (*members[1:], entrant), candidate, later, qualified)
@@ -578,10 +584,10 @@ def test_a_stop_between_an_entry_and_its_bind_is_finished_by_the_cancel(
             )
             named["observed_at"] = later + timedelta(minutes=5)
             says(cycle, **named, listings=[entrant], quarantines=[])
-        assert stopped_holder(registry, tasks) is task
+        assert stopped_holder(registry, market, tasks) is task
         task.lifecycle.value = "CANCELLED"
-        restored = restore_orphaned_membership(registry, tasks, later)
-        assert restore_orphaned_membership(registry, tasks, later) == {}
+        restored = restore_orphaned_membership(registry, market, tasks, later)
+        assert restore_orphaned_membership(registry, market, tasks, later) == {}
         events = market.membership_events(PROFILE)
         assert restored["restored_membership"]["restored_revision"] == panel
         assert journal_members(market.universe_bootstrap(PROFILE), events) == members
@@ -612,24 +618,15 @@ def test_a_cycle_record_naming_another_membership_is_refused_by_name(stopped_cha
 
 
 def test_a_change_stopped_before_the_cycle_record_is_adopted_through_its_admission(
-    stopped_change, tmp_path
+    stopped_change, tmp_path, monkeypatch
 ):
     """compatibility (retire in 0.2): a change stopped part-way by 0.1.3, which kept no cycle
     record, resumes as the same Task, its membership adopted only when the run has verified it
     through the gateway's admission."""
-    import duckdb
-
     workspace = copy_workspace(stopped_change.workspace, tmp_path / "workspace", link_parquet=True)
-    events = "SELECT kind, details_json FROM workspace_maintenance_event WHERE cycle_id = ?"
-    connection = duckdb.connect(str(workspace / "market-data.duckdb"))
-    try:
-        # A 0.1.3 cycle wrote no working-membership record.
-        connection.execute(
-            "DELETE FROM workspace_maintenance_event WHERE kind = ?",
-            ["workspace_maintenance.working_manifest"],
-        )
-    finally:
-        connection.close()
+    # A 0.1.3 cycle wrote no working-membership record: asked by this name, the log holds none.
+    since = "workspace_maintenance.working_manifest.since"
+    monkeypatch.setattr(DuckDbWorkspaceMaintenanceRegistry, "WORKING_MANIFEST_EVENT", since)
     with _host(
         workspace, stopped_change.binding, stopped_change.provider, stopped_change.source
     ) as live:
@@ -641,17 +638,13 @@ def test_a_change_stopped_before_the_cycle_record_is_adopted_through_its_admissi
         live.dispatcher.drain_for_tests(timeout=300)
         resumed = _json(live, f"/api/status?task_id={stopped_change.task_id}")
         assert _registry(live).working_manifest(stopped_change.cycle_id) == stopped_change.active
+        kept = held().read(
+            "SELECT text FROM event JOIN event_text USING (seq) WHERE type = 'maintenance.noted'"
+            " AND subject_id = ? AND json_extract(attrs, '$.kind') = ? ORDER BY seq",
+            (stopped_change.cycle_id, since),
+        )
     assert resumed["latest_failure_code"] == "feature.panel_coverage_not_ready", resumed
-    connection = duckdb.connect(str(workspace / "market-data.duckdb"), read_only=True)
-    try:
-        kept = connection.execute(events, [stopped_change.cycle_id]).fetchall()
-    finally:
-        connection.close()
-    adopted = [
-        json.loads(details)
-        for kind, details in kept
-        if kind == "workspace_maintenance.working_manifest"
-    ]
+    adopted = [json.loads(details) for (details,) in kept]
     assert [(row["manifest_revision"], row["authority"][:8]) for row in adopted] == [
         (stopped_change.active, "adopted:")
     ]

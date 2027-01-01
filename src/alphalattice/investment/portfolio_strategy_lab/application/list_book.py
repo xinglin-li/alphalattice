@@ -14,8 +14,9 @@ and only a renewal buys the name back. Nothing here is stored and no price is es
 from __future__ import annotations
 
 from collections.abc import Callable, Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
+from decimal import Decimal
 from itertools import pairwise
 from typing import Final, Literal, NamedTuple, cast
 
@@ -24,6 +25,9 @@ import numpy.typing as npt
 import pyarrow as pa
 
 from alphalattice.capabilities.alpha_modeling.contracts import alpha_model_array_content_hashes
+from alphalattice.capabilities.portfolio_backtesting.active_metrics import (
+    TRADING_SESSIONS_PER_YEAR,
+)
 from alphalattice.capabilities.portfolio_backtesting.clocks import ScoredFormationClock
 from alphalattice.capabilities.portfolio_backtesting.contracts import (
     PortfolioBacktestWorkspace,
@@ -55,16 +59,32 @@ from alphalattice.foundation.causal_outcomes.execution.methods import (
     build_one_session_recipe,
 )
 from alphalattice.foundation.causal_outcomes.execution.readers import planned_local_qa_schedule
-from alphalattice.foundation.feature_engine.runtime.strategy_days import ListOver
+from alphalattice.foundation.data_layer.calls import record_price_read
+from alphalattice.foundation.feature_engine.runtime.strategy_days import (
+    ListOver,
+    workspace_manifest,
+)
 from alphalattice.foundation.market_data_ops.returns.execution import (
     admitted_open_to_open_simple_returns,
 )
 from alphalattice.foundation.market_data_ops.sources.contracts import CorporateActionEvent
+from alphalattice.foundation.market_data_ops.storage import coverage, world_reads
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.foundation.market_data_ops.storage.listing_terms import listing_terms_history
+from alphalattice.foundation.market_data_ops.storage.market_moments import markets_at
 from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
     SESSIONS_WITHOUT_A_BAR,
 )
+from alphalattice.investment.portfolio_strategy_lab.application.lot_execution import (
+    LotSchedule,
+    OrderSizing,
+    PaperBook,
+    PaperMarket,
+    PaperPrices,
+    PaperWalk,
+)
 from alphalattice.kernel.identity import identity_blake3, tagged_blake3
+from alphalattice.markets import Market
 
 type FloatArray = npt.NDArray[np.float64]
 type BoolArray = npt.NDArray[np.bool_]
@@ -116,11 +136,20 @@ class ListMarket:
     """These lanes, the method and the rule that made them, as one identity."""
     over: ListOver | None = None
     """The list these are, over the sessions decided on; None on a side made for one day."""
+    paper: PaperMarket | None = None
+    reference: FloatArray | None = None
 
     @property
     def formation_sessions(self) -> tuple[date, ...]:
         """The sessions at whose closes the book decides or holds."""
         return tuple(point.formation_session for point in self.points)
+
+    @property
+    def annual_sessions(self) -> float:
+        """How many sessions a figure a year is measured by: those of its exchange."""
+        if self.paper is None:
+            return TRADING_SESSIONS_PER_YEAR
+        return float(self.paper.venue.session_count("annual_sessions"))
 
     @property
     def equal_weight_sector_exposure(self) -> FloatArray:
@@ -145,6 +174,10 @@ def list_market(
     bars: Mapping[str, pa.Table],
     actions: Mapping[str, Sequence[CorporateActionEvent]],
     revision: str,
+    venue: Market | None = None,
+    lots: Mapping[str, LotSchedule] | None = None,
+    capital: Decimal | None = None,
+    settlement_us: int | None = None,
 ) -> ListMarket:
     """The market side of a list whose `members` are named for each decision of `points`.
 
@@ -199,9 +232,31 @@ def list_market(
             (member, tradable, available, returns, leaves, moves, *days_held)
         ),
     ]
+    paper = None
+    if venue is not None and venue.paper_capital is not None:
+        held_lots = lots or {}
+        prices = {
+            name: PaperPrices.of(bars[name], actions.get(name, ()), split_adjusted=True)
+            for name in listings
+            if name in bars and bars[name].num_rows
+        }
+        paper = PaperMarket(
+            venue,
+            listings,
+            points,
+            prices,
+            held_lots,
+            capital,
+            settlement_us,
+            frozen=settlement_us is not None,
+        )
+        made_from.extend((venue.id, str(capital or venue.paper_capital)))
+        if settlement_us is not None and "half_day_settlement" in venue.rules:
+            made_from.append(str(settlement_us))
+        made_from.extend(f"{name} {held_lots.get(name)}" for name in listings)
     content_hash = tagged_blake3(identity_blake3("\n".join(made_from).encode("utf-8")))
     over = ListOver.of(universe, members, [point.formation_session for point in points])
-    return ListMarket(points, listings, *lanes, content_hash, over)
+    return ListMarket(points, listings, *lanes, content_hash, over, paper)
 
 
 def _priced(bars: ExecutionOpenColumns) -> BoolArray:
@@ -299,11 +354,13 @@ def _over_windows(
     return can_enter, returns, leaves, newest, unread
 
 
-def formation_points(first: date, through: date) -> tuple[CausalExecutionSchedulePoint, ...]:
+def formation_points(
+    first: date, through: date, *, of: Market | None = None
+) -> tuple[CausalExecutionSchedulePoint, ...]:
     """The decisions from `first` on, each holding ended by `through`."""
     return tuple(
         point
-        for point in planned_local_qa_schedule(first, through)
+        for point in planned_local_qa_schedule(first, through, of=of)
         if first <= point.formation_session and point.holding_end_session <= through
     )
 
@@ -316,16 +373,44 @@ def read_list_market(
     universe: str,
     first: date,
     through: date,
+    venue: Market | None = None,
+    known_us: int | None = None,
 ) -> ListMarket:
     """Read each day's list and prices for members and opening holdings from `store`.
 
     Decide from `first` on, with each holding ended by `through`."""
-    points = formation_points(first, through)
+    points = formation_points(first, through, of=venue)
     named = {p.formation_session: members(p.formation_session) for p in points}
     listings = {name for day in named.values() for name in day}
     listings.update(held)
-    snapshot = store.raw_market(sorted(listings), first=first, through=through)
-    return list_market(
+    scope = sorted(listings)
+    reference = None
+    if venue is not None and venue.paper_capital is not None and venue.reference:
+        manifest = workspace_manifest(store, of=venue)
+        reference = coverage.tickers(store, manifest).get(venue.reference)
+        if reference is None:
+            raise ListBookRefused(f"No reference price is held for {venue.reference}.")
+    read = scope if reference is None else sorted({*listings, reference})
+    snapshot = store.raw_market(read, first=first, through=through)
+    # The loaded bars include the earlier sessions that initialized the holdings.
+    # The store orders each table by session, so the observed bounds need no second read.
+    days = [bars.column("session_date") for bars in snapshot.bars.values() if bars.num_rows]
+    if days:
+        record_price_read(
+            (min(axis[0].as_py() for axis in days), max(axis[-1].as_py() for axis in days))
+        )
+    lots = None
+    if venue is not None and venue.paper_capital is not None:
+        if known_us is None:
+            raise ValueError("No held time was supplied for the native board lots.")
+        named_at = markets_at(store.path, [known_us], scope, through, through)
+        symbols = {} if named_at is None else named_at[0].symbols
+        by_symbol = {symbols.get(name, name): name for name in scope}
+        terms = listing_terms_history(
+            by_symbol, known_us, workspace=world_reads.workspace(store.path)
+        )
+        lots = {name: terms[symbol] for symbol, name in by_symbol.items() if symbol in terms}
+    loaded = list_market(
         universe=universe,
         points=points,
         members=named,
@@ -333,7 +418,25 @@ def read_list_market(
         bars=snapshot.bars,
         actions=snapshot.actions,
         revision=snapshot.revision,
+        venue=venue,
+        lots=lots,
+        settlement_us=known_us,
     )
+    if reference is None:
+        return loaded
+    assert venue is not None and venue.reference is not None
+    indexed = list_market(
+        universe=venue.reference,
+        points=points,
+        members=dict.fromkeys(named, (reference,)),
+        bars=snapshot.bars,
+        actions=snapshot.actions,
+        revision=snapshot.revision,
+    )
+    returns = indexed.realized_simple_returns[:, 0]
+    if not np.isfinite(returns).all():
+        raise ListBookRefused(f"The reference {venue.reference} has an unreadable holding price.")
+    return replace(loaded, reference=returns)
 
 
 @dataclass(frozen=True, slots=True)
@@ -345,9 +448,16 @@ class BookPath:
     executed_weights: FloatArray
     lost_all: date | None = None
     """The entry at which nothing was left of the book: it holds and earns nothing from there."""
+    net_native: FloatArray | None = None
+    paper: PaperBook | None = None
+    native_charges: Decimal | None = None
+    cash_left_by_lots: Decimal | None = None
+    order_sizing: OrderSizing | None = None
 
-    def net_simple_returns(self, bps_per_side: int) -> FloatArray:
+    def net_simple_returns(self, bps_per_side: Decimal | int) -> FloatArray:
         """The returns after costs, on the convention every strategy is measured by."""
+        if self.net_native is not None:
+            return self.net_native
         rate = PortfolioPerSideCostAssumption.from_bps_per_side(bps_per_side).platform_cost_bps
         return np.asarray(
             PortfolioCostPolicy().net_simple_returns(
@@ -374,26 +484,36 @@ class HeldList:
     """Each member that could not be bought on some of its days, and on how many."""
 
 
-def _equal_shares(market: ListMarket) -> PortfolioDecisionProvider:
-    """Every member that can be traded in equal shares of what is not stuck in a name without a
-    bar; on any other day the book as it is."""
+def _renewed_to(aim: Callable[[int, FloatArray], FloatArray]) -> PortfolioDecisionProvider:
+    """A book that goes to what `aim` answers for a renewal's row and what it holds by then, and
+    on any other day stays as it is."""
 
     def decide(
         *,
         formation_index: int,
         pretrade_weights: FloatArray,
         decision_mode: Literal["REBALANCE", "HOLD"],
-        **_unread: FloatArray,  # what the book was worth, which equal shares never ask
+        **_unread: FloatArray,  # what the book was worth, which no such book asks
     ) -> PortfolioTargetDecision:
-        target = pretrade_weights
-        if decision_mode == "REBALANCE":
-            tradable = market.tradable[formation_index]
-            wanted = market.member[formation_index] & tradable
-            target = np.where(tradable, 0.0, pretrade_weights)
-            target[wanted] = (1.0 - float(target.sum())) / np.count_nonzero(wanted)
+        renews = decision_mode == "REBALANCE"
+        target = aim(formation_index, pretrade_weights) if renews else pretrade_weights
         return PortfolioTargetDecision(target, None, decision_mode, requires_risk_forecast=False)
 
     return decide
+
+
+def _equal_shares(market: ListMarket) -> PortfolioDecisionProvider:
+    """Every member that can be traded in equal shares of what is not stuck in a name without a
+    bar."""
+
+    def aim(row: int, held: FloatArray) -> FloatArray:
+        tradable = market.tradable[row]
+        wanted = market.member[row] & tradable
+        target = np.where(tradable, 0.0, held)
+        target[wanted] = (1.0 - float(target.sum())) / np.count_nonzero(wanted)
+        return target
+
+    return _renewed_to(aim)
 
 
 def hold_the_list(market: ListMarket) -> HeldList:
@@ -404,14 +524,7 @@ def hold_the_list(market: ListMarket) -> HeldList:
         ListBookRefused: A renewal finds nobody to hold, or a name the book would hold has a bar
             that cannot be read; the first such day and name are said before any day is walked.
     """
-    sessions = market.formation_sessions
-    renewals = tuple(
-        row
-        for row, day in enumerate(sessions)
-        if not row
-        or (day.year, day.month) != (sessions[row - 1].year, sessions[row - 1].month)
-        or bool((market.member[row] != market.member[row - 1]).any())
-    )
+    sessions, renewals = market.formation_sessions, _renewals(market)
     _require_inputs(market, frozenset(renewals))
     clock, shares = ScoredFormationClock(renewals), _equal_shares(market)
     held, exits = walk_with_exits(market, shares, clock)
@@ -431,6 +544,35 @@ def hold_the_list(market: ListMarket) -> HeldList:
             if count
         },
     )
+
+
+def _renewals(market: ListMarket) -> tuple[int, ...]:
+    """The rows a list is renewed on: the first session of each month, and each change of it."""
+    sessions = market.formation_sessions
+    return tuple(
+        row
+        for row, day in enumerate(sessions)
+        if not row
+        or (day.year, day.month) != (sessions[row - 1].year, sessions[row - 1].month)
+        or bool((market.member[row] != market.member[row - 1]).any())
+    )
+
+
+def hold_shares(market: ListMarket, shares: FloatArray) -> BookPath:
+    """Hold each name at one share of the book all the time, the rest in cash, renewed when the
+    list is: what a book that never chose a day would have been. A name that cannot be traded at a
+    renewal keeps what is held of it, and its share waits in cash until it can."""
+
+    def aim(row: int, held: FloatArray) -> FloatArray:
+        tradable = market.tradable[row]
+        target = np.where(tradable, shares, held)
+        room = 1.0 - float(target[~tradable].sum())
+        if (asked := float(target[tradable].sum())) > room:
+            target = np.where(tradable, target * (room / asked), target)
+        return target
+
+    path, _ = walk_with_exits(market, _renewed_to(aim), ScoredFormationClock(_renewals(market)))
+    return path
 
 
 def _require_inputs(market: ListMarket, renewals: Collection[int]) -> None:
@@ -475,6 +617,7 @@ def walk_with_exits(
     exits_pay: float = 1.0,
     entry_observer: Callable[[int, FloatArray, float], None] | None = None,
     after: Filled | None = None,
+    paper_book: PaperBook | None = None,
 ) -> tuple[BookPath, tuple[ListExit, ...]]:
     """Walk a book over `market` on the engine, from empty at its first row or on from the entry
     `after`. What it holds of a name that leaves is cash from that entry on, at `exits_pay` of its
@@ -488,17 +631,43 @@ def walk_with_exits(
     The walk reads no mandate, no volume and no average return, which a list's market side does
     not have."""
     first, state = 0, initial_portfolio_walk_forward_state(len(market.ordered_listing_ids))
-    if after is not None:
-        held, cash, _ = drift_holdings(
-            weights=after.weights,
-            cash=after.cash,
-            returns=market.realized_simple_returns[after.row],
+    paper = (
+        None
+        if market.paper is None
+        else PaperWalk(
+            market.paper,
+            book=paper_book,
+            after=None if after is None else after.row,
+            leaves={
+                row: tuple(market.ordered_listing_ids[i] for i in np.flatnonzero(gone))
+                for row, gone in enumerate(market.leaves)
+                if gone.any()
+            },
+            exits_pay=exits_pay,
         )
+    )
+    if after is not None:
+        if paper is None:
+            held, cash, _ = drift_holdings(
+                weights=after.weights,
+                cash=after.cash,
+                returns=market.realized_simple_returns[after.row],
+            )
+        else:
+            assert market.paper is not None
+            if paper_book is None:
+                raise ListBookRefused("The kept book has no native shares or settlement cash.")
+            day = market.points[after.row].holding_end_session
+            held, cash = market.paper.weights(paper.before(day), day)
         first = after.row + 1
         state = PortfolioWalkForwardState(held, cash, after.weights, after.cash)
     leaving: npt.NDArray[np.intp] = np.flatnonzero(market.leaves.any(axis=1)) + 1
     stops = sorted({*leaving[leaving > first].tolist(), len(market.points)})
-    told = None if entry_observer is None else _without_exits(market, entry_observer)
+    told = (
+        None
+        if entry_observer is None
+        else _without_exits(market, entry_observer, pays=exits_pay if paper is not None else 1.0)
+    )
     gross: list[float] = []
     turnovers: list[float] = []
     weights: list[tuple[float, ...]] = []
@@ -513,12 +682,14 @@ def walk_with_exits(
             initial_state=state,
             rebalance_clock=clock,
             entry_observer=told,
+            market_entry=None if paper is None else paper.entry,
         )
         gross += walked.gross_simple_returns
         turnovers += walked.one_way_turnovers
         weights += walked.executed_weights
         state = walked.final_state
-        left = np.flatnonzero(market.leaves[stop - 1] & (state.pretrade_weights > TOLERANCE))
+        prior = state.pretrade_weights if paper is None else np.asarray(walked.executed_weights[-1])
+        left = np.flatnonzero(market.leaves[stop - 1] & (prior > TOLERANCE))
         if not left.size:
             continue
         exits += [
@@ -531,30 +702,47 @@ def walk_with_exits(
             for at in left
         ]
         weights[-1] = tuple(np.where(market.leaves[stop - 1], 0.0, weights[-1]).tolist())
-        lost = float(state.pretrade_weights[left].sum()) * (1.0 - exits_pay)
-        gross[-1] = (1.0 + gross[-1]) * (1.0 - lost) - 1.0
+        if paper is None:
+            lost = float(state.pretrade_weights[left].sum()) * (1.0 - exits_pay)
+            gross[-1] = (1.0 + gross[-1]) * (1.0 - lost) - 1.0
+        else:
+            lost = 1.0 if paper.net[-1] == -1.0 else 0.0
         if 1.0 - lost <= TOLERANCE:
             lost_all, rest = market.points[stop - 1].entry_session, len(market.points) - stop
             gross += [0.0] * rest
             turnovers += [0.0] * rest
             weights += [(0.0,) * len(market.ordered_listing_ids)] * rest
+            if paper is not None:
+                paper.net += [0.0] * rest
             break
+        if paper is not None:
+            continue
         state = PortfolioWalkForwardState(
             *_paid_out(state.pretrade_weights, state.pretrade_cash, left, exits_pay),
             *_paid_out(state.optimizer_reference, state.optimizer_reference_cash, left, exits_pay),
         )
-    path = BookPath(np.asarray(gross), np.asarray(turnovers), np.asarray(weights), lost_all)
+    path = BookPath(
+        np.asarray(gross),
+        np.asarray(turnovers),
+        np.asarray(weights),
+        lost_all,
+        None if paper is None else np.asarray(paper.net),
+        None if paper is None else paper.book,
+        None if paper is None else paper.charges,
+        None if paper is None else paper.cash_left_by_lots,
+        None if paper is None else paper.sizing,
+    )
     return path, tuple(exits)
 
 
 def _without_exits(
-    market: ListMarket, observer: Callable[[int, FloatArray, float], None]
+    market: ListMarket, observer: Callable[[int, FloatArray, float], None], *, pays: float
 ) -> Callable[[int, FloatArray, float], None]:
     """`observer`, told what an entry held of a name that left there as the cash it is."""
 
     def told(row: int, executed: FloatArray, cash: float) -> None:
         left = market.leaves[row]
-        observer(row, np.where(left, 0.0, executed), cash + float(executed[left].sum()))
+        observer(row, np.where(left, 0.0, executed), cash + pays * float(executed[left].sum()))
 
     return told
 

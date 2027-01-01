@@ -31,6 +31,11 @@ def question_codes_for(operation: str) -> tuple[str, ...]:
     return tuple(code for code, entry in _catalog().items() if operation in entry["operations"])
 
 
+def question_asked_by(code: str) -> tuple[str, ...]:
+    """The operations whose answer puts this catalog question, with the id its answer names."""
+    return tuple(_catalog()[code]["ask_operations"])
+
+
 def person_question(code: str, *, operation: str | None = None) -> dict[str, Any]:
     """Read an explicit catalog code; a reply code cannot cover another operation."""
     entry = _catalog().get(code)

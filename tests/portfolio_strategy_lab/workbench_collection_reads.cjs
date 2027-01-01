@@ -441,22 +441,24 @@ async function exampleAddress() {
   assert.deepEqual(['en','zh'].map(lang=>made({days:{},reads:{}},lang)),['en','zh-CN']);assert.equal(made(undefined,'zh'),null);
 }
 /* In the example a control whose press would change the workspace stands in its place and its state, unavailable, and says why, whichever
- * builder draws it; one that only reads is as anywhere. On a Host's own page neither is held. */
+ * builder draws it, a link to where a new study is written among them; one that only reads is as anywhere. On a Host's own page neither
+ * is held. */
 async function exampleHolds() {
   const drawn=(example,lang='en')=>{const c=makeContext({realData:true,example});return JSON.parse(vm.runInContext(`I18N.set('${lang}');JSON.stringify({
     changes:['task-cancel','today-day','verdict-desk'].map(a=>[btn('x',a),btnAttrs('x',a,'','row'),typedBtn('x',a),typedBtn('x',a,'','button','Busy'),segBtn('x',a,'',true),menuRow({word:'x',action:a})].map(String)),
-    on:String(switchRow('researchUpdate',true,'Daily update')),look:String(switchRow('focusSetting',true,'Focus')),
+    links:['lab','portfolio'].map(page=>String(link('x',page))),on:String(switchRow('researchUpdate',true,'Daily update')),look:String(switchRow('focusSetting',true,'Focus')),
     unknown:[...CHANGE_ACTIONS,...HOST_ACTIONS].filter(a=>!Object.hasOwn(PRODUCT_ACTIONS,a) && !['networkAccess','usageReading','researchUpdate'].includes(a))})`,c));};
   const example={days:{en:'2026-12-23',zh:'2026-12-23'},reads:{}};
   for(const [lang,why,left] of [['en','The example is read-only.','Not included in the example.'],['zh','示例为只读。','示例未收录此项。']]){
-    const {changes:[held,free,desk],on,look,unknown}=drawn(example,lang),says=`aria-disabled="true" data-tip="${why}"`;
-    for(const one of held)assert.ok(one.includes(says),one);
+    const {changes:[held,free,desk],links:[begins,opens],on,look,unknown}=drawn(example,lang),says=`aria-disabled="true" data-tip="${why}"`;
+    for(const one of [...held,begins])assert.ok(one.includes(says)&&!one.includes('href='),one);
+    assert.match(opens,/href="#page=portfolio/);
     for(const one of free)assert.ok(!one.includes(why),one);
     for(const one of desk)assert.ok(one.includes(`aria-disabled="true" data-tip="${left}"`),one);
     assert.match(on,/ checked disabled /);assert.equal(on.split(`data-tip="${why}"`).length,3,'the row and its switch say why');
     assert.ok(look.includes(' checked') && !look.includes('disabled'),look);assert.deepEqual(unknown,[],'each name is an action or a switch of a page');
   }
-  const own=drawn(null);assert.ok(!JSON.stringify([own.changes,own.on]).includes('read-only'));assert.ok(!own.on.includes('disabled'));
+  const own=drawn(null);assert.ok(!JSON.stringify([own.changes,own.links,own.on]).includes('read-only'));assert.match(own.links[0],/href="#page=lab/);assert.ok(!own.on.includes('disabled'));
 }
 async function failedTextRetry() {
   const e=environment(),url='/api/fixture/text-failure';

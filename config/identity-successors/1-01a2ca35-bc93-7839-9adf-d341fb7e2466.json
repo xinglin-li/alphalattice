@@ -1,0 +1,20 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.strategy_file_daily",
+   "predecessor": "blake3:9c6011d4fdfd51470bb253ab0095be6c325f21b85f80db82743ada231304da66",
+   "successor": "blake3:551886dc9f94fceac22d27fd0c67dee84d4d3d96995fcd0b2d51c5007527edfd",
+   "change": "A strategy on a Hong Kong list is judged and run in a workspace that holds that list alone.",
+   "reason": "Which names have factors is asked of the market the file's list is of, and a file's kept tables are aged by that market's sessions; a list of the workspace's own market reads as before."
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:f90c8b0b225bea02cfac4000a08cdf2ff82474ba5989663a8de260ff6166aa18",
+   "successor": "blake3:ec7ec3195f6b1e3206b42c8a981e6ccbe71d09840b5269cfff618e5752ebe5b8",
+   "change": "A strategy on a Hong Kong list is judged and run in a workspace that holds that list alone.",
+   "reason": "Preparing a workspace reads the module that asks which names have factors, and that question now names the list's market: what it prepares is the same."
+  }
+ ]
+}

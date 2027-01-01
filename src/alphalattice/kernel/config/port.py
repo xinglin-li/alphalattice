@@ -13,6 +13,8 @@ from types import MappingProxyType
 from typing import Protocol, overload
 
 from .agent_hosts import AGENT_HOSTS
+from .data_paths import DATA_ROOT_ENV as DATA_ROOT_ENV
+from .data_paths import default_data_root
 
 CPU_SHARE = "OMP_NUM_THREADS"
 NETWORK_DISABLED = "ALPHALATTICE_NETWORK_DISABLED"
@@ -53,10 +55,12 @@ _PUBLIC_NAMES = frozenset(
         "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT",
         "PATH",
         "PROGRAMDATA",
+        "PWD",
         "SEC_USER_AGENT",
         "TRACEPARENT",
         "UV",
         "USERPROFILE",
+        "UV_CACHE_DIR",
         "UV_RUN_RECURSION_DEPTH",
         "UV_TOOL_BIN_DIR",
         "VIRTUAL_ENV",
@@ -139,6 +143,8 @@ class Change:
 
     kind: str
     values: Mapping[str, str | None] = field(repr=False)
+    by_default: bool = False
+    """Whether the program chose the values, where the person named none."""
 
 
 @dataclass(frozen=True)
@@ -166,6 +172,8 @@ class Config:
     public: Mapping[str, str] = field(init=False, repr=False)
     settings: Settings = field(init=False)
     event: ConfigEvent | None = None
+    defaults: frozenset[str] = frozenset()
+    """The names whose value the program chose itself (`Change.by_default`)."""
 
     def __post_init__(self) -> None:
         """Hold independent raw values and their public projection."""
@@ -207,7 +215,16 @@ class Config:
                 values.pop(name, None)
             else:
                 values[name] = value
-        return Config(values, event=ConfigEvent(change.kind, tuple(sorted(change.values))))
+        changed = frozenset(change.values)
+        return Config(
+            values,
+            event=ConfigEvent(change.kind, tuple(sorted(changed))),
+            defaults=self.defaults | changed if change.by_default else self.defaults - changed,
+        )
+
+    def named(self, name: str) -> bool:
+        """Whether the person, or whoever started this process, gave this setting its value."""
+        return name in self.public and name not in self.defaults
 
 
 _scoped: ContextVar[Config | None] = ContextVar("alphalattice_config")
@@ -300,23 +317,17 @@ def pinned_root(name: str) -> Path | None:
     return Path(named)
 
 
-DATA_ROOT_ENV = "ALPHALATTICE_DATA_ROOT"
-"""Names the folder of this process's data root; unset, the application data folder."""
-
-
 def data_root() -> Path:
     """The process's data root: `ALPHALATTICE_DATA_ROOT`, else the application data folder.
 
     It is read here, with the standard library alone, so the console's thin path can find the
     data root's Host (kernel.data_layer.root re-exports it for the data layer)."""
-    if (pinned := pinned_root(DATA_ROOT_ENV)) is not None:
-        return pinned
-    values = current()
-    if os.name == "nt":
-        local = values.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
-        return Path(local) / "AlphaLattice"
-    data = values.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
-    return Path(data) / "alphalattice"
+    return pinned_root(DATA_ROOT_ENV) or users_data_root()
+
+
+def users_data_root() -> Path:
+    """The user's application data folder, which is the data root wherever none was named."""
+    return default_data_root(current().public)
 
 
 CACHE_ROOT_ENV = "ALPHALATTICE_CACHE_ROOT"
@@ -431,7 +442,8 @@ def process_override(change: Change, *, native: bool = False) -> Iterator[Config
         yield changed
     finally:
         prior = {name: before._values.get(name) for name in change.values}
-        declare(Change("restore-" + change.kind, prior), native=native)
+        restored = Change("restore-" + change.kind, prior, before.defaults >= prior.keys())
+        declare(restored, native=native)
 
 
 @contextmanager

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from alphalattice.foundation.feature_engine.panels.closure_files import FolderFiles
+from alphalattice.foundation.data_layer.named_files import FolderFiles
 
 TEST_SOURCE = "src/alphalattice/foundation/feature_engine/panels/closure_files.py"
 

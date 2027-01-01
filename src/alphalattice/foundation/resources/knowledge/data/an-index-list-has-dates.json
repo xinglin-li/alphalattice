@@ -8,28 +8,50 @@
    "index members",
    "constituents",
    "S&P 500 list",
-   "holdings report"
+   "holdings report",
+   "historical constituents",
+   "past index members",
+   "point-in-time membership"
   ],
   "zh": [
    "指数成分",
    "成分股变动",
-   "基金持仓"
+   "基金持仓",
+   "历史成分股",
+   "往年名单"
+  ]
+ },
+ "asks": {
+  "en": [
+   "Who was in the Nasdaq-100 on a past day?",
+   "Who was in the index in June 2020?",
+   "The index's companies as they stood on several past dates.",
+   "The constituents of the index on a date years ago.",
+   "What stocks made up the index back then?",
+   "Take the Nasdaq-100 as it was at each date and buy the ten that rose most."
+  ],
+  "zh": [
+   "纳斯达克 100 在过去某一天有哪些公司？",
+   "2020 年 6 月的指数成分股是哪些？",
+   "我要过去好几个日期当时的成分股名单。",
+   "几年前某天指数里有哪些股票？",
+   "按各个日期当时的指数名单，选涨得最多的十家。"
   ]
  },
  "claim": {
-  "en": "Who belonged to an index is known day by day only where changes were recorded as they came. A fund's report shows it for one day, weeks later.",
-  "zh": "只有逐次记录变动，才能知道某日的指数成分；基金报告仅反映某一天，且数周后才公开。",
+  "en": "The Nasdaq-100 as it stood on a past date is held here since June 2019, as a fund that follows it held it, with a price for each member, also of those that have left the market. The price is of the fund filing's own date, which may be months before the one asked.",
+  "zh": "这里存有 2019 年 6 月以来纳斯达克 100 在过去某天的名单，取自一只跟踪它的基金的持仓；每家公司都带价格，包括已经退市的。价格属于基金那份持仓文件自己的日期，可能比所问的日期早几个月。",
   "by": [
    "measured"
   ]
  },
  "ignored": {
-  "en": "Members are used from the report's date, before it was public, or a change is dated a whole quarter wrong.",
-  "zh": "成分股自报告日起使用，而当时尚未公开；或变动日期偏差整整一个季度。"
+  "en": "An older list stands in for the day's own, or a change is dated a whole quarter wrong; or the fund's shares and values are used before they were public.",
+  "zh": "用旧名单代替当天的名单，或把变动日期错开整整一个季度；或在基金的股数和金额公开之前就使用它们。"
  },
  "instead": {
-  "en": "Use the day a list became public. Date a change between two reports as a range, until the index's own notice gives the day.",
-  "zh": "以名单公开日为准；两份报告之间的变动只标注区间，直到指数公告给出确切日期。"
+  "en": "Test a rule on the list of the day, at the reports' own days, each quarter's end: the index announces a change before it takes effect, so its members were public then. The fund's shares and values came out weeks later: a rule that uses those adds basis = 'known'. Date a change between two reports as a range, until the index's own notice gives the day.",
+  "zh": "检验规则时，用当天的名单，日期取报告日，即每个季度末：指数会在变动生效前公布，所以当天有哪些公司是公开的。基金的股数和金额要晚数周才公开，用到这两项的规则请加上 basis = 'known'。两份报告之间的变动只标注区间，直到指数公告给出确切日期。"
  },
  "fails": {
   "en": "Lists that the product recorded while it ran hold their changes by the day.",
@@ -47,8 +69,15 @@
   "zh": "某指数基金 1993 至 2026 年的公告中，132 个季度末仅有 110 个可得持仓名单。",
   "when": "2026-12-23"
  },
+ "call": {
+  "command": "data take",
+  "fields": {
+   "sql": "SELECT day, symbol, name, filed_usd_per_share, filed_on FROM member WHERE list = 'NASDAQ100' AND day IN ('2020-06-30', '2020-09-30', '2020-12-31') ORDER BY day, symbol"
+  }
+ },
  "use": [
+  "data take",
   "data ask"
  ],
- "checked": "2026-12-25"
+ "checked": "2026-12-31"
 }

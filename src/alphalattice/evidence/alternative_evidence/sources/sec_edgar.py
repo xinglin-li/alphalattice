@@ -10,12 +10,13 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from typing import Literal, Protocol, Self
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, JsonValue, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.runtime_resources import message_entries
 from alphalattice.capabilities.domain_contracts.spans import active_ledger, span
 from alphalattice.capabilities.domain_contracts.waits import pause
 from alphalattice.evidence.live_evidence.errors import LiveEvidenceError
@@ -42,14 +43,17 @@ from ..contracts import (
 from ..documents.canonicalization import full_filing_markdown
 from .campaign import SecCampaignLedger
 from .contracts import (
+    MATERIAL_FORMS,
     AcquiredEvidenceDocument,
     AcquiredEvidenceSourceDeferral,
     SecFilingInventoryEntry,
     SecFilingSelectionDeferral,
     SecFilingSelectionPlan,
     companyfact_witnesses,
+    joined_submissions,
     sec_submission_fields,
     signal_rank,
+    unread_filings,
 )
 from .sec_observations import (
     SEC_SOURCE_ID,
@@ -69,10 +73,12 @@ _SEC_DATA = "https://data.sec.gov"
 _SEC_ARCHIVES = "https://www.sec.gov/Archives/edgar/data"
 _REGISTRY_URL = "https://www.sec.gov/files/company_tickers.json"
 _ALLOWED_MIME = {"application/json", "text/json", "text/plain", "text/html"}
+_SEARCHED = "|".join(quote(form) for form in MATERIAL_FORMS)
 _FULL_TEXT_SEARCH = re.compile(
     r"https://efts\.sec\.gov/LATEST/search-index\?(?:q=%22[A-Za-z0-9%._~-]+%22&)?"
     r"dateRange=custom&startdt=\d{4}-\d\d-\d\d&enddt=\d{4}-\d\d-\d\d"
-    r"&forms=(?:10-K|10-Q|8-K)(?:,(?:10-K|10-Q|8-K))*&ciks=\d{10}(?:,\d{10})*(?:&from=[1-9]00)?"
+    rf"&forms=(?:{_SEARCHED})(?:,(?:{_SEARCHED}))*"
+    r"&ciks=\d{10}(?:,\d{10})*(?:&from=[1-9]00)?"
 )
 """The SEC's own full-text search, asked only in `filing_search.address`'s form."""
 
@@ -247,8 +253,10 @@ class HttpxSecOfficialTransport:
         maximum_total_attempts: int | None = None,
         maximum_total_response_bytes: int | None = None,
         ledger: SecCampaignLedger | None = None,
+        admitted: Callable[[], bool] | None = None,
     ) -> None:
-        """Configure the official client, rate limit, and campaign budgets."""
+        """Configure the official client, rate limit, and campaign budgets. `admitted` says
+        whether its owner's yes still holds; it is read as each request leaves, a retry's too."""
         if "@" not in user_agent:
             raise ValueError("alternative_evidence.sec_user_agent_invalid")
         if ledger is not None:
@@ -292,6 +300,7 @@ class HttpxSecOfficialTransport:
             headers={"User-Agent": self._user_agent, "Accept-Encoding": "gzip"},
             transport=transport,
             per_second=requests_per_second,
+            admitted=admitted,
             # A supplied transport reaches no host, so it takes no turn from one that does.
             pace=PACE if transport is None else Pace(monotonic),
             sleep=sleeper,
@@ -469,6 +478,7 @@ class SecHeldResponse:
     accessions: frozenset[str] | None = None
     read_earlier: frozenset[str] = frozenset()
     kind: Literal["submissions", "companyfacts"] = "submissions"
+    former_ciks: tuple[str, ...] = ()
 
 
 class SecEdgarSource:
@@ -712,7 +722,8 @@ class SecEdgarSource:
         accession_scope: frozenset[str] | None = None,
         read_earlier: frozenset[str] | None = None,
     ) -> SecHeldResponse:
-        """Fetch one admitted submissions index before the batched plan."""
+        """Fetch one admitted submissions index before the batched plan: of an issuer that moved
+        to a new SEC number in the window, those of every number the request names, as one."""
         if AlternativeEvidenceClass.SEC_FILING not in request.evidence_classes:
             raise ValueError("alternative_evidence.sec_filing_not_requested")
         if entity_id not in request.ordered_entity_ids:
@@ -725,18 +736,34 @@ class SecEdgarSource:
         entry = entries.get(entity_id)
         if entry is None:
             raise ValueError("alternative_evidence.issuer_not_in_registry")
-        url = f"{_SEC_DATA}/submissions/CIK{entry.cik}.json"
-        with span("network", "sec_submissions"):
-            response = self._get(url, maximum_bytes=request.source_policy.maximum_document_bytes)
+        ciks = request.ciks(entity_id, entry.cik)
+        urls = [f"{_SEC_DATA}/submissions/CIK{cik}.json" for cik in ciks]
+        cap = request.source_policy.maximum_document_bytes
+        responses: list[SecOfficialResponse] = []
+        for cik, url in zip(ciks, urls, strict=True):
+            try:
+                with span("network", "sec_submissions"):
+                    responses.append(self._get(url, maximum_bytes=cap))
+            except (RuntimeError, ValueError) as error:
+                if len(ciks) == 1:
+                    raise
+                # One list of several is not the issuer's: it is unread, by the number unanswered.
+                raise RuntimeError(f"{error}: SEC number {cik}") from error
+        lists = [_json_object(response.content) for response in responses]
         return SecHeldResponse(
             request=request,
             registry_version=registry.registry_hash,
             entity_id=entry.entity_id,
-            cik=entry.cik,
-            url=url,
-            retrieved_at=response.retrieved_at,
-            content_bytes=len(response.content),
-            payload=_json_object(response.content),
+            cik=ciks[0],
+            former_ciks=ciks[1:],
+            url=" ".join(urls),
+            retrieved_at=max(response.retrieved_at for response in responses),
+            content_bytes=sum(len(response.content) for response in responses),
+            payload=(
+                lists[0]
+                if len(ciks) == 1
+                else joined_submissions(tuple(zip(ciks, lists, strict=True)))
+            ),
             policy_budget=self.documents_per_issuer(request),
             accessions=accession_scope,
             read_earlier=(
@@ -899,6 +926,7 @@ class SecEdgarSource:
             cik=held.cik,
             payload=held.payload,
             accessions=None if held.accessions is None else tuple(sorted(held.accessions)),
+            former_ciks=held.former_ciks,
         )
 
     def acquire_entity_selection(
@@ -1031,7 +1059,7 @@ class SecEdgarSource:
         for offset, filing in enumerate(entries):
             if (
                 filing.entity_id != entity_id
-                or filing.cik != registry_entry.cik
+                or filing.cik not in request.ciks(entity_id, registry_entry.cik)
                 or filing.accepted_at > request.evidence_as_of
             ):
                 raise ValueError("alternative_evidence.selected_filing_authority_invalid")
@@ -1076,19 +1104,17 @@ class SecEdgarSource:
                 # request's: deferred by that record's name, no transfer.
                 record(
                     "DEFERRED",
-                    detail=(
-                        f"known oversize: {known.observed_bytes:,}+ bytes observed on "
-                        f"{known.observed_at.date().isoformat()} under a "
-                        f"{known.admitted_cap_bytes:,}-byte cap; not transferred again under "
-                        f"this request's {cap:,}-byte cap, and not read: the SEC shows it under "
-                        "its accession number"
+                    detail=message_entries()["evidence.oversize.known"]["words"]["en"].format(
+                        observed=f"{known.observed_bytes:,}",
+                        date=known.observed_at.date().isoformat(),
+                        cap=f"{known.admitted_cap_bytes:,}",
+                        limit=f"{cap:,}",
                     ),
                 )
                 continue
             try:
                 document = self._fetch_filing(
                     request=request,
-                    registry_entry=registry_entry,
                     entity_id=entity_id,
                     filing=filing,
                     handle=handle,
@@ -1122,7 +1148,6 @@ class SecEdgarSource:
         self,
         *,
         request: AlternativeEvidenceRequest,
-        registry_entry: SecIssuerRegistryEntry,
         entity_id: str,
         filing: SecFilingInventoryEntry,
         handle: str,
@@ -1130,7 +1155,7 @@ class SecEdgarSource:
         accession = filing.accession
         primary = filing.primary_document
         accession_compact = accession.replace("-", "")
-        cik_compact = str(int(registry_entry.cik))
+        cik_compact = str(int(filing.cik))
         locator = f"{_SEC_ARCHIVES}/{cik_compact}/{accession_compact}/{primary}"
         filing_response = self.read(locator, request.source_policy.maximum_document_bytes)
         if filing_response.content_type not in {"text/html", "text/plain"}:
@@ -1165,7 +1190,7 @@ class SecEdgarSource:
                     "content_hex": filing_response.content.hex(),
                 }
             ),
-            source_cik=registry_entry.cik,
+            source_cik=filing.cik,
             source_document_name=primary,
         )
 
@@ -1265,7 +1290,7 @@ def _check_filing_outcome(read: SecSubmissionsRead, outcome: SecFilingOutcome) -
     prior = frozenset(request.read_revisions[read.entity_id])
     if (
         plan.entity_id != read.entity_id
-        or plan.cik != read.cik
+        or (plan.cik, plan.former_ciks) != (read.cik, read.former_ciks)
         or plan.evidence_as_of != request.cutoff
         or plan.event_window_days != request.event_window_days
         or plan.policy_budget != request.issuer_budget
@@ -1281,8 +1306,10 @@ def _check_filing_outcome(read: SecSubmissionsRead, outcome: SecFilingOutcome) -
     outside = sum(row["accepted_at"] < start for row in rows) if not scope else 0
     accounted = {entry.accession for entry in plan.selected}
     accounted.update(entry.accession for entry in plan.deferred)
+    unread = unread_filings(read.payload, cik=read.cik, evidence_as_of=request.cutoff, since=start)
     if (
-        outside != plan.outside_window_event_count
+        plan.unread != (None if scope else unread)
+        or outside != plan.outside_window_event_count
         or set(observed) != accounted
         or (not scope and plan.required)
         or (not scope and len(plan.events) != min(plan.capacity, len(observed.keys() - prior)))
@@ -1290,7 +1317,7 @@ def _check_filing_outcome(read: SecSubmissionsRead, outcome: SecFilingOutcome) -
         raise ValueError("alternative_evidence.source_outcomes_incomplete")
     for entry in plan.selected:
         if entry != SecFilingInventoryEntry(
-            entity_id=read.entity_id, cik=read.cik, **observed[entry.accession]
+            **{"entity_id": read.entity_id, "cik": read.cik, **observed[entry.accession]}
         ) or (not scope and entry.accession in prior):
             raise ValueError("alternative_evidence.source_result_unbound")
     for entry in plan.deferred:

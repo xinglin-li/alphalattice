@@ -298,11 +298,11 @@ const LiveStudy = (() => {
   }
   /* A sealed Foundation's page (N6): what it admits -- its ordered factors and the limitations
    * it carries -- first; where it came from as a side box; the exact identities in Facts. */
-  function foundationBody(a) {
+  function foundationBody(a, holdout) {
     const f=a.foundation, ids=f.ordered_factor_ids || [];
     const factors=panel(html`${t('Admitted factors')} <span class="num">${count(ids.length)}</span>`,t('The factors this Foundation carries into an Alpha draft, in their admitted order.'),html`<div class="card-list lines slotted">${ids.map((id,i)=>objectRow({lead: statusDot('verified'), name: html`<span class="mono">${id}</span>`},{key:id,columns:['order'],props:[t('#{n} in order',{n:i+1})]}))}</div>`);
     const limits=(f.limitations || []).length ? panel(html`${t('Recorded limitations')} <span class="num">${count(f.limitations.length)}</span>`,'',html`<div class="card-list">${f.limitations.map((code)=>objectRow({lead: statusDot('metadata',t('Recorded limitation')), name: coded(code), cls: 'limit-row'}))}</div>`) : '';
-    const props=panel(t('Properties'),'',kv([[t('Factor study'),link(studyName(a.factor_task_id),'factor','text-btn',{study:a.factor_task_id})],[t('Input'),html`${a.input_id} · ${cutoff(a.input_binding_hash)}`],[t('Market as-of'),f.execution_outcome?.market_as_of || ''],[t('Curation decision'),t('recorded')]],'kv-columns'));
+    const props=panel(t('Properties'),'',kv([[t('Factor study'),link(studyName(a.factor_task_id),'factor','text-btn',{study:a.factor_task_id})],[t('Input'),html`${a.input_id} · ${cutoff(a.input_binding_hash)}`],[t('Market as-of'),f.execution_outcome?.market_as_of || ''],[t('Curation decision'),t('recorded')],...(holdout?.words ? [[t('Evidence'),holdout.words[I18N.locale]]] : [])],'kv-columns'));
     return html`${factors}${limits}${props}${factsRef(html`${t('Exact identity')}`, html`${kv([[t('Admission'),html`<span class="mono">${a.admission_hash}</span>`],[t('Foundation'),html`<span class="mono">${f.foundation_hash}</span>`],[t('Factor task'),html`<span class="mono">${a.factor_task_id}</span>`],[t('Curation'),html`<span class="mono">${a.curation_receipt_hash}</span>`],[t('Input binding'),html`<span class="mono">${a.input_binding_hash}</span>`]])}`)}`;
   }
   /* A study's page (N2 of the open-issues plan, law 126 amended): one column -- the notice of its next
@@ -341,7 +341,7 @@ const LiveStudy = (() => {
     const old=listed?.standing==='HISTORICAL';
     const draft=typedBtn(t('Create Alpha draft'),'study-foundation-draft',a.admission_hash,'button primary',old ? 'A historical Foundation offers its export only; new work starts on a current one.' : '');
     const standing=old ? noteLine(t('Historical'),html`${t('It reads by its recorded graph; a draft or a PLAN on it is refused.')}${listed.standing_code ? html` · ${coded(listed.standing_code)}` : ''}`,'neutral') : '';
-    return html`${objectHead(foundationTitle(a),lede,draft,badge(old ? 'historical' : 'recorded', old ? undefined : t('foundation-standing|Recorded')),tools,{object:true,id:a.admission_hash})}${sealed}${standing}${foundationBody(a)}`;
+    return html`${objectHead(foundationTitle(a),lede,draft,badge(old ? 'historical' : 'recorded', old ? undefined : t('foundation-standing|Recorded')),tools,{object:true,id:a.admission_hash})}${sealed}${standing}${foundationBody(a, listed?.holdout_reading)}`;
   }
   function foundationList(sealed) {
     // a sealed admission records no day (its fields are its sources and its outcome): the list groups by its input version
@@ -395,7 +395,7 @@ const LiveStudy = (() => {
     const lane=b.research_lane!=='EXPLORATION' ? '' : noteLine(t('Explored on a sample'),promoted?.task_id ? html`${t('Its promotion runs as Task {id}.',{id:short(promoted.task_id)})} ${btn(t('Follow the Task'),'task',promoted.task_id,'text-btn')}` : promoted ? codeWords(promoted.status) : b.lane_detail ? html`<span class="owner-text">${b.lane_detail}</span>` : '','neutral',promoted || !b.promotion ? '' : btn(t('Promote to the whole universe'),'study-promote',S.task,'button compact'));
     const standing=b.method_standing==='NOT_CURRENT' ? noteLine(t('Read as recorded'),html`${t('It was sealed under a method this build no longer runs; a continuation declares it again under the installed one.')}${b.method_refusal ? html` · ${coded(b.method_refusal)}` : ''}`,'neutral') : '';
     const tools=[{ic:'history',action:'go',value:'history',word:t('Show in History'),why:t('Every saved object, exact readback')},{ic:'file',action:'study-export',value:'html',word:t('Export HTML'),why:t('The owner-rendered report, exactly as saved')},{ic:'file',action:'study-export',value:'json',word:t('Export JSON'),why:t('The full readback')},{ic:'file',action:'study-export',value:'yaml',word:t('Export YAML'),why:t('The declaration as YAML')}];
-    return html`${objectHead(f.words || f.brief || t(ROUTES.factor[1]),meta,actions,badge('historical'),tools,{object:true,id:S.task,facts:headFacts})}${LiveTasks.currentGroup?.() || ''}${notice}${lane}${standing}${factor()}${standingPanel(b.standing)}${LiveViews.researchTiming(b.timing)}`; // the five marks in one place
+    return html`${objectHead(f.words || f.brief || t(ROUTES.factor[1]),meta,actions,badge('historical'),tools,{object:true,id:S.task,facts:headFacts})}${LiveTasks.currentGroup?.() || ''}${notice}${lane}${standing}${factor()}${standingPanel(b.standing, b.holdout_reading)}${LiveViews.researchTiming(b.timing)}`; // the five marks in one place
   }
   function edit(kind,id,v) {
     if(S.busy==='write')return;

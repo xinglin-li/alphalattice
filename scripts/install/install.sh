@@ -8,7 +8,7 @@
 set -eu
 # A name before a Chinese character stands in braces: macOS's sh reads the character's bytes into the name.
 
-VERSION=0.3.3.1
+VERSION=0.3.4
 BASE=https://github.com/xinglin-li/alphalattice/releases/download/v$VERSION
 
 case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in
@@ -90,14 +90,18 @@ if [ -n "$installed" ] && [ "$installed" != "$VERSION" ]; then
   older=$(printf '%s\n%s\n' "$installed" "$VERSION" | sort -V | head -n 1)
   if [ "$older" = "$VERSION" ]; then
     stop "A newer AlphaLattice ($installed) is already installed." "本机已安装更高版本（${installed}）。" \
-      "Keep it, or remove it with 'uv tool uninstall alphalattice' and run this line again." \
-      "可继续使用该版本；如需更换，请先运行 uv tool uninstall alphalattice，再重新运行安装命令。"
+      "Keep it, or remove it with the line below and run the install line again.
+    uv tool uninstall alphalattice" \
+      "可继续使用该版本；如需更换，请先运行下面这行，再重新运行安装命令。
+    uv tool uninstall alphalattice"
   fi
   # Its program is replaced only while nothing runs from it.
   if pgrep -f "$(uv tool dir)/alphalattice/" >/dev/null 2>&1; then
     stop "AlphaLattice $installed is running." "AlphaLattice ${installed} 正在运行。" \
-      "Stop it with Ctrl+C in its terminal, or with 'alphalattice --workspace <workspace> host stop', give it up to half a minute to finish, then run this line again." \
-      "请先在其终端中按 Ctrl+C 停止，或运行 alphalattice --workspace <workspace> host stop；待其完全退出（最长约半分钟）后，重新运行安装命令。"
+      "Stop it with Ctrl+C in its terminal, or with the line below. Give it up to half a minute to finish, then run the install line again.
+    alphalattice --workspace \"<workspace>\" host stop" \
+      "请先在其终端中按 Ctrl+C 停止，或运行下面这行；待其完全退出（最长约半分钟）后，重新运行安装命令。
+    alphalattice --workspace \"<workspace>\" host stop"
   fi
   force=--force
 fi
@@ -119,8 +123,10 @@ if [ "${ALPHALATTICE_SKIP_PATH_UPDATE:-}" != 1 ]; then
     "正在将程序目录加入 PATH（uv tool update-shell），在新终端中生效。"
   if ! uv tool update-shell; then
     stop "uv could not update PATH." "未能更新 PATH。" \
-      "Run 'uv tool update-shell' yourself, then open a new terminal." \
-      "请手动运行 uv tool update-shell，然后打开新终端。"
+      "Run the line below, then open a new terminal.
+    uv tool update-shell" \
+      "请运行下面这行，然后打开新终端。
+    uv tool update-shell"
   fi
 fi
 
@@ -138,8 +144,9 @@ say "Open a new, empty folder in a new terminal and run:" "请在新终端中进
 printf '    alphalattice serve\n'
 say "It starts AlphaLattice in that folder and opens the Workbench. Ctrl+C stops it." \
   "该命令在此文件夹中启动 AlphaLattice 并打开工作台，按 Ctrl+C 停止。"
-say "To remove it: uv tool uninstall alphalattice. Your folders stay where they are." \
-  "卸载方法：uv tool uninstall alphalattice。工作区与数据文件夹不受影响。"
+say "To remove it, run the line below. Your folders stay where they are." \
+  "如需卸载，请运行下面这行。工作区与数据文件夹不受影响。"
+printf '    uv tool uninstall alphalattice\n'
 }
 
 main

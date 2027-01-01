@@ -10,12 +10,15 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
+import duckdb
 import pytest
 from scripts.run_current_universe_onboarding import _latest_common_us_session
 
 from alphalattice.capabilities.data.calendar import materialize_calendar_schedule
 from alphalattice.capabilities.domain_contracts.host_stop import host_stop_scope
 from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.data_layer.operation_files import OperationFiles
+from alphalattice.foundation.data_layer.store_move import switch
 from alphalattice.foundation.market_data_ops.runtime import universe_onboarding as onboarding_module
 from alphalattice.foundation.market_data_ops.runtime.universe_maintenance import (
     CurrentUniverseMaintenance,
@@ -29,6 +32,7 @@ from alphalattice.foundation.market_data_ops.runtime.universe_onboarding import 
 )
 from alphalattice.foundation.market_data_ops.sources.contracts import ProviderAdjustedClosePoint
 from alphalattice.foundation.market_data_ops.sources.providers import (
+    NO_SUCH,
     HydrationEvidence,
     ProviderFetchError,
 )
@@ -43,11 +47,13 @@ from alphalattice.foundation.market_data_ops.sources.universe import (
     bootstrap_from_candidate_manifest_document,
     candidate_manifest_document,
 )
-from alphalattice.foundation.market_data_ops.storage import world_reads
+from alphalattice.foundation.market_data_ops.storage import list_work_move, world_reads
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.kernel.identity import blake3_digest
-from tests.workspace_maintenance.audit_workspace import audit_one
+from tests._support.old_stores import FETCHED, LIST_WORK, TOLD_SO_FAR, into, keep_rows
+from tests.workspace_maintenance.audit_workspace import audit_one, receipts_for
 from tests.workspace_maintenance.local_data_provider import flat_adjusted_close_history
+from tests.workspace_maintenance.registries import market_on_log
 
 AS_OF = date(2026, 7, 31)
 OBSERVED_AT = datetime(2026, 8, 2, tzinfo=UTC)
@@ -57,6 +63,24 @@ PROFILE = (
     / "market-profiles"
     / "us-current-index-research.yaml"
 )
+
+
+def _admit(store, name: str, candidate, research, *, at: datetime) -> None:
+    """The gateway found `research` fit, checked from `candidate`."""
+    with world_reads.decisions(store.path).deciding() as decided:
+        decided.admit(
+            "blake3:" + name * 64,
+            {
+                "candidate_revision": candidate.revision_sha256,
+                "manifest_id": research.manifest_id,
+                "manifest_revision": research.revision_sha256,
+                "market_session": AS_OF.isoformat(),
+                "admitted": 1,
+                "set_aside": 0,
+            },
+            round(at.timestamp() * 1_000_000),
+            "{}",
+        )
 
 
 @pytest.fixture(scope="module")
@@ -211,7 +235,7 @@ class FixtureProvider:
         self.daily_calls[symbol] = self.daily_calls.get(symbol, 0) + 1
         if symbol == "FAIL":
             raise ProviderFetchError(
-                "data.provider_fetch_failed", "fixture failure", retryable=False
+                "data.provider_fetch_failed", "no such symbol", retryable=False, answer=NO_SUCH
             )
         selected = tuple(session for session in self.sessions if start <= session <= end)
         if symbol == "BAD":
@@ -398,7 +422,10 @@ def test_full_onboarding_resumes_without_refetching_and_freezes_quality_manifest
     )
     sessions = tuple(row["session_date"] for row in schedule.to_pylist())
     provider = FixtureProvider(sessions)
-    store = MarketDataRepository(tmp_path / "workspace")
+    folder = tmp_path / "workspace"
+    history.open_history("onboarding-fixture", "onboarding", folder, root=tmp_path / "data")
+    request.addfinalizer(history.release_history)
+    store = MarketDataRepository(folder)
     onboarding = CurrentUniverseOnboarding(
         store=store,
         bootstrap=_bootstrap(),
@@ -416,10 +443,6 @@ def test_full_onboarding_resumes_without_refetching_and_freezes_quality_manifest
 
     monkeypatch.setattr(world_reads, "relations", counted)
     store.bootstrap(onboarding.acquisition_manifest)
-    history.open_history(
-        "onboarding-fixture", "onboarding", store.path.parent, root=tmp_path / "data"
-    )
-    request.addfinalizer(history.release_history)
     commit = StorePort.commit
 
     def completed(port, staged):
@@ -431,15 +454,13 @@ def test_full_onboarding_resumes_without_refetching_and_freezes_quality_manifest
         return result
 
     monkeypatch.setattr(StorePort, "commit", completed)
-    # A ready unit is written staged, then once ready, in its admissions' transaction.
+    # A ready unit is written staged, then once ready.
     update = store.update_current_universe_onboarding_listing
-    written: dict[str, list[tuple[str, bool]]] = {}
+    written: dict[str, list[str]] = {}
 
     def spied(**kwargs):
         for listing_id, state, *_ in kwargs["units"]:
-            written.setdefault(listing_id, []).append(
-                (state, kwargs.get("_connection") is not None)
-            )
+            written.setdefault(listing_id, []).append(state)
         return update(**kwargs)
 
     monkeypatch.setattr(store, "update_current_universe_onboarding_listing", spied)
@@ -514,7 +535,7 @@ def test_full_onboarding_resumes_without_refetching_and_freezes_quality_manifest
         "maximum_consecutive_gap_exceeds_20:60",
         "missing_ratio_exceeds_0.02:60/2513",
     }
-    assert announced[0].failure_code == "data.provider_fetch_failed"
+    assert announced[0].failure_code == "data.empty_payload", "the source has no such symbol"
     assert {v.run_start_state for v in announced} == {"PENDING"}
     assert resumed.research_manifest is not None
     assert tuple(item.symbol for item in resumed.research_manifest.listings) == ("AAPL", "MSFT")
@@ -527,10 +548,9 @@ def test_full_onboarding_resumes_without_refetching_and_freezes_quality_manifest
     assert provider.daily_calls["AAPL"] == 1
     assert provider.daily_calls["MSFT"] == 1
     assert resumed.feature_ready == 2
-    ready = {item: states for item, states in written.items() if states[-1][0] == "FEATURE_READY"}
+    ready = {item: states for item, states in written.items() if states[-1] == "FEATURE_READY"}
     assert len(ready) == 2, ready
-    ready_writes = [("RAW_READY", True), ("FEATURE_READY", True)]
-    assert all(states == ready_writes for states in ready.values()), ready
+    assert all(states == ["RAW_READY", "FEATURE_READY"] for states in ready.values()), ready
     assert resumed.failed == 2
     assert resumed.exclusion_counts == {
         "acquisition_failure": 1,
@@ -550,16 +570,12 @@ def test_full_onboarding_resumes_without_refetching_and_freezes_quality_manifest
         "RAW_FAILED": 1,
     }
     failure_reasons = disclosure["failure_reason_counts"]
-    assert failure_reasons["data.provider_fetch_failed"] == 1
+    assert failure_reasons["data.empty_payload"] == 1
     assert failure_reasons["maximum_consecutive_gap_exceeds_20:60"] == 1
     assert failure_reasons["missing_ratio_exceeds_0.02:60/2513"] == 1
     # Staging ends in one step: a published unit's stage goes with its publish, and a refused
     # unit's (BAD's staged bars) with its refusal, so the finished onboarding leaves none.
-    with store._connect(read_only=True) as reader:
-        assert [
-            reader.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
-            for table in ("onboarding_raw_stage", "onboarding_action_stage")
-        ] == [0, 0]
+    assert store._fetched(resumed.onboarding_id).waiting() == []
     admissions = store.current_universe_quality_admissions(resumed.onboarding_id)
     symbols_by_listing = {
         item.listing_id: item.symbol for item in onboarding.acquisition_manifest.listings
@@ -655,31 +671,7 @@ def test_full_onboarding_resumes_without_refetching_and_freezes_quality_manifest
         revision_sha256="blake3:" + "f" * 64,
     )
     store.bootstrap(gateway_manifest)
-    connection = store._connect()
-    try:
-        connection.execute(
-            """
-            INSERT INTO feature_input_admission VALUES (
-                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-            )
-            """,
-            [
-                "blake3:" + "a" * 64,
-                resumed.research_manifest.revision_sha256,
-                gateway_manifest.manifest_id,
-                gateway_manifest.revision_sha256,
-                "blake3:" + "b" * 64,
-                "blake3:" + "c" * 64,
-                AS_OF,
-                OBSERVED_AT.replace(tzinfo=None),
-                1,
-                1,
-                "{}",
-                OBSERVED_AT.replace(tzinfo=None),
-            ],
-        )
-    finally:
-        connection.close()
+    _admit(store, "a", resumed.research_manifest, gateway_manifest, at=OBSERVED_AT)
 
     rebound = store.bind_available_action_audit_receipts_to_manifest(
         gateway_manifest,
@@ -704,18 +696,11 @@ def test_full_onboarding_resumes_without_refetching_and_freezes_quality_manifest
     # the maintenance run's rolling one alike, each judged over its range --
     # so the child answers the full-history question from the copy, and the
     # calls after it find nothing unheld: no evidence digest, nothing bound.
-    reader = store._connect(read_only=True)
-    try:
-        ranges = {
-            (row[0], row[1])
-            for row in reader.execute(
-                """SELECT history_start, history_end FROM action_audit_receipt
-                   WHERE listing_id = ? AND requested_as_of = ? AND manifest_revision = ?""",
-                [aapl.listing_id, AS_OF, gateway_manifest.revision_sha256],
-            ).fetchall()
-        }
-    finally:
-        reader.close()
+    ranges = {
+        (one.history_start, one.history_end)
+        for one in receipts_for(store, gateway_manifest.revision_sha256)
+        if one.listing_id == aapl.listing_id and one.requested_as_of == AS_OF
+    }
     assert len(ranges) == 2 and all(end == AS_OF for _start, end in ranges)
     validated: list[str] = []
     original_evidence = store._action_audit_evidence
@@ -747,31 +732,8 @@ def test_full_onboarding_resumes_without_refetching_and_freezes_quality_manifest
         revision_sha256="blake3:" + "e" * 64,
     )
     store.bootstrap(terminal_manifest)
-    connection = store._connect()
-    try:
-        connection.execute(
-            """
-            INSERT INTO feature_input_admission VALUES (
-                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-            )
-            """,
-            [
-                "blake3:" + "d" * 64,
-                gateway_manifest.revision_sha256,
-                terminal_manifest.manifest_id,
-                terminal_manifest.revision_sha256,
-                "blake3:" + "b" * 64,
-                "blake3:" + "c" * 64,
-                AS_OF,
-                (OBSERVED_AT + timedelta(minutes=1)).replace(tzinfo=None),
-                1,
-                0,
-                "{}",
-                (OBSERVED_AT + timedelta(minutes=1)).replace(tzinfo=None),
-            ],
-        )
-    finally:
-        connection.close()
+    later = OBSERVED_AT + timedelta(minutes=1)
+    _admit(store, "d", gateway_manifest, terminal_manifest, at=later)
     store.readiness.save(
         market_profile_id="us-current-index-research",
         status="FEATURE_BUILDING",
@@ -802,7 +764,7 @@ def test_membership_revision_hydrates_only_additions_and_reuses_retained_history
 ) -> None:
     """Control: Membership revision hydrates only additions and reuses retained history."""
     sessions = session_dates
-    store = MarketDataRepository(tmp_path / "workspace")
+    store = market_on_log(tmp_path / "workspace")
     initial_provider = HydrationFixtureProvider(sessions, provider_wide_failures=0)
     initial = CurrentUniverseOnboarding(
         store=store,
@@ -902,7 +864,7 @@ def test_same_session_membership_uses_its_unchanged_full_anchor_and_real_rolling
         ("XNAS",), start=history_start, end=target, as_of_timestamp=daily_at
     )
     sessions = tuple(row["session_date"] for row in schedule.to_pylist())
-    store = MarketDataRepository(tmp_path / "workspace")
+    store = market_on_log(tmp_path / "workspace")
     initial_provider = HydrationFixtureProvider(sessions, provider_wide_failures=0)
     initial = CurrentUniverseOnboarding(
         store=store,
@@ -1056,7 +1018,7 @@ def test_admission_cache_is_set_only_after_complete_receipt_rebinding(tmp_path, 
     class AfterAdmission(RuntimeError):
         pass
 
-    store = MarketDataRepository(tmp_path / "workspace")
+    store = market_on_log(tmp_path / "workspace")
     provider = HydrationFixtureProvider((), provider_wide_failures=0)
     options = dict(
         store=store,
@@ -1109,7 +1071,7 @@ def test_scoped_candidate_onboarding_preserves_scope_and_does_not_refetch_other_
         ("XNAS",), start=date(2016, 7, 31), end=AS_OF, as_of_timestamp=OBSERVED_AT
     )
     provider = FixtureProvider(tuple(row["session_date"] for row in schedule.to_pylist()))
-    store = MarketDataRepository(tmp_path / "workspace")
+    store = market_on_log(tmp_path / "workspace")
     options = dict(
         store=store,
         bootstrap=_bootstrap(),
@@ -1187,12 +1149,15 @@ def test_scoped_candidate_onboarding_preserves_scope_and_does_not_refetch_other_
     )
     assert provider.daily_calls["BAD"] == before["BAD"] + 1
     assert provider.daily_calls["AAPL"] == before["AAPL"]
-    with store._connect() as connection:
-        connection.execute(
-            "UPDATE current_universe_onboarding SET research_manifest_revision=? "
-            "WHERE onboarding_id=?",
-            ["blake3:" + "f" * 64, runner.onboarding_id],
-        )
+    world_reads.list_work(store.path).take_in(
+        runner.onboarding_id,
+        quality_hash="q",
+        manifest_id=str(
+            store.current_universe_onboarding_run(runner.onboarding_id).research_manifest_id
+        ),
+        manifest_revision="blake3:" + "f" * 64,
+        at_us=0,
+    )
     with pytest.raises(ValueError, match="completed_onboarding_binding_invalid"):
         resumed.run(observed_at=OBSERVED_AT)
 
@@ -1206,7 +1171,7 @@ def test_a_list_with_too_few_names_stops_by_name_and_asks_only_for_the_missing(
     provider = NotGivenProvider(session_dates, provider_wide_failures=0)
     provider.withheld = frozenset({"NVDA"})
     runner = CurrentUniverseOnboarding(
-        store=MarketDataRepository(tmp_path / "workspace"),
+        store=market_on_log(tmp_path / "workspace"),
         bootstrap=_bootstrap(
             ("AAPL", "MSFT", "NVDA"), replace(NASDAQ_100_STANDARD, minimum_factor_listings=3)
         ),
@@ -1235,7 +1200,7 @@ def test_short_history_addition_is_hydrated_once_then_quarantined(
 ) -> None:
     """A new listing's short history or non-session bar leaves its retained peer intact."""
     sessions = session_dates
-    store = MarketDataRepository(tmp_path / "workspace")
+    store = market_on_log(tmp_path / "workspace")
     initial = CurrentUniverseOnboarding(
         store=store,
         bootstrap=_bootstrap(("AAPL",)),
@@ -1289,11 +1254,7 @@ def test_short_history_addition_is_hydrated_once_then_quarantined(
             "RAW_FAILED",
             "data.sentinel.bar_session_not_trading",
         )
-        with store.database.read_transaction() as connection:
-            assert connection.execute(
-                "SELECT count(*) FROM onboarding_raw_stage WHERE onboarding_id = ?",
-                [runner.onboarding_id],
-            ).fetchone() == (0,)
+        assert store._fetched(runner.onboarding_id).waiting() == []
         return
     assert revised.exclusion_counts == {
         "acquisition_failure": 0,
@@ -1371,7 +1332,7 @@ def test_provider_wide_deferred_degrades_only_on_resume_and_keeps_successes(
     )
     sessions = tuple(row["session_date"] for row in schedule.to_pylist())
     provider = HydrationFixtureProvider(sessions, provider_wide_failures=2)
-    store = MarketDataRepository(tmp_path / "workspace")
+    store = market_on_log(tmp_path / "workspace")
     calendar_calls = 0
     original_calendar = onboarding_module.materialize_calendar_schedule
 
@@ -1438,7 +1399,7 @@ def test_audit_fallback_and_resumed_units_hold_nothing_across_the_provider(
     )
 
     sessions = session_dates
-    store = MarketDataRepository(tmp_path / "workspace")
+    store = market_on_log(tmp_path / "workspace")
     blocked_in_fallback = threading.Event()
     checked = threading.Event()
     seen: list[object] = []
@@ -1468,9 +1429,7 @@ def test_audit_fallback_and_resumed_units_hold_nothing_across_the_provider(
                 seen.append(
                     (
                         "rows",
-                        reader.execute(
-                            "SELECT count(*) FROM current_universe_onboarding_listing"
-                        ).fetchone()[0],
+                        reader.execute("SELECT count(*) FROM listing").fetchone()[0],
                     )
                 )
             finally:
@@ -1515,6 +1474,116 @@ def test_audit_fallback_and_resumed_units_hold_nothing_across_the_provider(
     assert live_workspace_connections(store.path) is None
 
 
+@pytest.mark.proves("market_data_ops.a_taking_in_left_half_done_by_an_older_release_begins_anew")
+@pytest.mark.parametrize(
+    ("kept", "damage"),
+    (
+        pytest.param(True, None, id="with its rows"),
+        pytest.param(False, None, id="without them"),
+        pytest.param(True, "missing", id="with a missing payload"),
+        pytest.param(True, "corrupt", id="with a corrupt payload"),
+    ),
+)
+def test_a_taking_in_an_older_release_left_half_done_goes_on_under_its_own_name(
+    tmp_path, session_dates, kept: bool, damage: str | None
+) -> None:
+    """That release had one company fetched and not audited, and one still to fetch. Asked for
+    again, the same list is taken in with the prices the source gave then, and only what has none
+    is fetched."""
+    provider = HydrationFixtureProvider(session_dates, provider_wide_failures=0)
+    folder = tmp_path / "one"
+    runner = CurrentUniverseOnboarding(
+        store=MarketDataRepository(folder / "w"),
+        bootstrap=_bootstrap(("AAPL", "MSFT")),
+        profile_path=PROFILE,
+        provider=provider,
+        as_of_session=AS_OF,
+        hydration_chunk_size=25,
+        hydration_workers=2,
+    )
+    listed, source = runner.acquisition_manifest, runner.bootstrap.source_manifest
+    at = round(OBSERVED_AT.timestamp() * 1_000_000)
+    began = (
+        *(runner.onboarding_id, source.content_hash),
+        json.dumps(candidate_manifest_document(source)),
+        *(listed.manifest_id, listed.revision_sha256, runner.history_start, AS_OF, "RUNNING"),
+        *(None, None, None, at, at + 1),
+    )
+    states = {"AAPL": ("RAW_READY", None, AS_OF), "MSFT": ("PENDING", None, None)}
+    old = duckdb.connect()
+    units = [
+        (runner.onboarding_id, one.listing_id, one.symbol, "XNAS", *states[one.symbol], at + 1)
+        for one in listed.listings
+    ]
+    rows = {"current_universe_onboarding": [began], "current_universe_onboarding_listing": units}
+    keep_rows(old, LIST_WORK, rows)
+    fetched = next(one.listing_id for one in listed.listings if one.symbol == "AAPL")
+    days = [day for day in session_dates if runner.history_start <= day <= AS_OF]
+    bar = (101.0, 102.0, 100.0, 101.0, 2_000)
+    if kept:
+        keep_rows(
+            old,
+            FETCHED,
+            {
+                "onboarding_raw_stage": [
+                    (*(runner.onboarding_id, "before", at, fetched, provider.name, day), *bar)
+                    for day in days
+                ]
+            },
+        )
+    with into(folder, old) as moving:
+        family = list_work_move.moved_family()
+        moving.folder.mkdir()
+        log = moving.port().log
+        before = log.read(TOLD_SO_FAR)
+        settled = []
+        upgrade = switch((family,), moving, settled.append)
+        upgrade_runner = SimpleNamespace(subject="take over from 0.3.3.1")
+        files = OperationFiles(moving.workspace_id, runner.onboarding_id)
+        upgrade.ready(upgrade_runner)
+        assert log.read(TOLD_SO_FAR) == before
+        assert not files._folder().exists()
+        assert all(was == now for was, now in family.proof(moving))
+
+        def stopped(at):
+            family.take(at)
+            raise InterruptedError("before the log commits")
+
+        cut = switch((family._replace(take=stopped),), moving, settled.append)
+        with pytest.raises(InterruptedError, match="before the log commits"):
+            cut.take(upgrade_runner)
+        assert log.read(TOLD_SO_FAR) == before
+        assert not files.waiting()
+        assert not settled
+        written = sorted(files._folder().glob("*.parquet"))
+        assert len(written) == (2 if kept else 0)
+
+        upgrade.take(upgrade_runner)
+        told, waiting = log.read(TOLD_SO_FAR), files.waiting()
+        assert bool(waiting) is kept
+        if kept:
+            assert len(waiting) == 2
+        assert sorted(files._folder().glob("*.parquet")) == written
+        upgrade.take(upgrade_runner)
+        assert log.read(TOLD_SO_FAR) == told
+        assert files.waiting() == waiting
+        upgrade.settle(upgrade_runner)
+        assert settled == [family.tables]
+        taken_over = runner.store.current_universe_onboarding_run(runner.onboarding_id)
+        assert taken_over.lifecycle == "BLOCKED"
+        if damage == "missing":
+            written[0].unlink()
+        elif damage == "corrupt":
+            written[0].write_bytes(b"incomplete file")
+        done = runner.run(observed_at=OBSERVED_AT + timedelta(minutes=5))
+        assert (done.status, done.feature_ready) == (CurrentUniverseOnboardingStatus.COMPLETED, 2)
+        fetched_again = not kept or damage is not None
+        assert provider.hydration_calls == {"MSFT": 1} | ({"AAPL": 1} if fetched_again else {})
+        bars = runner.store.raw_bar_tables({fetched: None}, through=AS_OF)[fetched]
+        assert set(bars["close"].to_pylist()) == {100.0 if fetched_again else 101.0}
+        assert runner.store._fetched(runner.onboarding_id).waiting() == []
+
+
 def test_resumed_quality_audit_holds_no_writable_connection(
     tmp_path,
     session_dates,
@@ -1529,7 +1598,10 @@ def test_resumed_quality_audit_holds_no_writable_connection(
     )
 
     sessions = session_dates
-    store = MarketDataRepository(tmp_path / "workspace")
+    folder = tmp_path / "workspace"
+    history.open_history("audit-resume-fixture", "onboarding", folder, root=tmp_path / "data")
+    request.addfinalizer(history.release_history)
+    store = MarketDataRepository(folder)
     blocked_in_fallback = threading.Event()
     checked = threading.Event()
     seen: dict[str, object] = {}
@@ -1563,10 +1635,6 @@ def test_resumed_quality_audit_holds_no_writable_connection(
 
     first = runner()
     store.bootstrap(first.acquisition_manifest)
-    history.open_history(
-        "audit-resume-fixture", "onboarding", store.path.parent, root=tmp_path / "data"
-    )
-    request.addfinalizer(history.release_history)
     interrupted = first.run(observed_at=OBSERVED_AT)
     # A hydrated unit's provider-wide audit refusal defers the run, the unit left staged.
     assert interrupted.status is CurrentUniverseOnboardingStatus.DEFERRED, interrupted
@@ -1607,9 +1675,9 @@ def test_resumed_quality_audit_holds_no_writable_connection(
             reader = open_workspace_database(store.path, read_only=True, wait_seconds=0.5)
             try:
                 seen["reader"] = live_workspace_connections(store.path)
-                seen["state"] = reader.execute(
-                    "SELECT state FROM current_universe_onboarding_listing WHERE symbol = 'FAIL'"
-                ).fetchone()[0]
+                seen["listed"] = reader.execute("SELECT count(*) FROM listing").fetchone()[0]
+                units = store.current_universe_onboarding_listings(first.onboarding_id)
+                seen["state"] = {unit.symbol: unit.state for unit in units}["FAIL"]
             finally:
                 reader.close()
             with (
@@ -1647,7 +1715,8 @@ def test_resumed_quality_audit_holds_no_writable_connection(
     assert store._onboarding_bar_table(first.onboarding_id, (failed,), through=AS_OF).num_rows == 0
     assert len(store.raw_bar_sessions(failed)) == len(sessions)
     assert seen["live"] is None or seen["live"].read_only, seen
-    assert seen["reader"].read_only and seen["state"] == "RAW_READY", seen
+    assert seen["reader"].read_only and seen["listed"] == 4, seen
+    assert seen["state"] == "RAW_READY", seen
     assert seen["writer"] == "wrote"
     assert live_workspace_connections(store.path) is None
 
@@ -1669,10 +1738,15 @@ def test_resumed_quality_audit_holds_no_writable_connection(
 def test_history_download_streams_with_a_bounded_provider_width(
     tmp_path, session_dates, form, monkeypatch
 ):
-    """Use a fake provider through the real onboarding and durable deferral boundary."""
+    """Use a fake provider through the real onboarding and durable deferral boundary. Each wait
+    ends by an event of the case; its bound only ends a hung one."""
     symbols = tuple(f"S{index:02d}" for index in range({"slow": 26, "checkpoint": 4}.get(form, 8)))
-    beyond_old_chunk = threading.Event()
-    slow_released_by_peer = []
+    hung = 60.0
+    first_may_end = threading.Event()
+    first_ended = threading.Event()
+    beside_the_first = []
+    held_at_once = []
+    refills = []
     applying = threading.Event()
     refilled = threading.Event()
     refill_observed = []
@@ -1699,7 +1773,7 @@ def test_history_download_streams_with_a_bounded_provider_width(
         ):
             return stopping.is_set()
         arrive()
-        return stopping.wait(timeout=4.0)
+        return stopping.wait(timeout=hung)
 
     elapsed = 0.0
     late_seconds = 420.0
@@ -1712,7 +1786,7 @@ def test_history_download_streams_with_a_bounded_provider_width(
     def observe_apply(stage, _seconds, _metrics):
         if stage == "raw_persistence" and not applying.is_set():
             applying.set()
-            refill_observed.append(refilled.wait(timeout=4.0))
+            refill_observed.append(refilled.wait(timeout=hung))
 
     class Fixture(HydrationFixtureProvider):
         def fetch_hydration(self, **kwargs):
@@ -1723,24 +1797,28 @@ def test_history_download_streams_with_a_bounded_provider_width(
                 arrive()
                 if len(called) == 1:
                     with arrivals:
-                        arrivals.wait_for(lambda: arrived >= 6, timeout=4.0)
+                        arrivals.wait_for(lambda: arrived >= 6, timeout=hung)
                     stopping.set()
             if form in {"during-apply", "checkpoint", "audit-limit"} and symbol not in symbols[:2]:
-                assert applying.wait(timeout=4.0)
+                assert applying.wait(timeout=hung)
                 if symbol == symbols[3 if form == "checkpoint" else 4]:
                     refilled.set()
             if form == "slow":
                 if symbol == symbols[0]:
-                    slow_released_by_peer.append(beyond_old_chunk.wait(timeout=4.0))
+                    assert first_may_end.wait(timeout=hung)
+                    first_ended.set()
                 elif symbol == symbols[-1]:
-                    beyond_old_chunk.set()
+                    beside_the_first.append(not first_ended.is_set())
+                    first_may_end.set()
             if limited:
                 with self._lock:
                     elapsed = late_seconds
                     self.hydration_calls[symbol] = self.hydration_calls.get(symbol, 0) + 1
                 raise ProviderFetchError("data.rate_limited", "fixture 429", retryable=True)
             if form == "listing-failed" and symbol == symbols[0]:
-                raise ProviderFetchError("data.empty_payload", "fixture empty", retryable=False)
+                raise ProviderFetchError(
+                    "data.provider_fetch_failed", "no such", retryable=False, answer=NO_SUCH
+                )
             evidence = super().fetch_hydration(**kwargs)
             if form == "audit-limit" and symbol in symbols[:2]:
                 return replace(evidence, adjusted_closes=())
@@ -1755,11 +1833,42 @@ def test_history_download_streams_with_a_bounded_provider_width(
                     )
                 if len(audit_symbols) == 2:
                     applying.set()
-                    refill_observed.append(refilled.wait(timeout=4.0))
+                    refills[-1].result(
+                        timeout=hung
+                    )  # ended, the refill starts no download any more
+                    refill_observed.append(refilled.is_set())
             return super().fetch_adjusted_close_history(**kwargs)
 
+    port = onboarding_module.execution_port
+
+    def watched(name, *, workers):
+        """The loop's own pool: it keeps each refill, and a wait for the first download alone ends
+        that download, since none starts beside it any more."""
+        pool = port().held_threads(name, workers=workers)
+        submit, wait_next = pool.submit, pool.wait_next
+
+        def submitted(call, *args):
+            future = submit(call, *args)
+            if call.__name__ == "refill_until_applied":
+                refills.append(future)
+            return future
+
+        def waited(futures):
+            if isinstance(futures, dict):
+                held_at_once.append([item.symbol for item in futures.values()])
+                if held_at_once[-1] == [symbols[0]]:
+                    first_may_end.set()
+            return wait_next(futures)
+
+        monkeypatch.setattr(pool, "submit", submitted)
+        monkeypatch.setattr(pool, "wait_next", waited)
+        return pool
+
+    monkeypatch.setattr(
+        onboarding_module, "execution_port", lambda: SimpleNamespace(held_threads=watched)
+    )
     provider = Fixture(session_dates, provider_wide_failures=0)
-    store = MarketDataRepository(tmp_path / "workspace")
+    store = market_on_log(tmp_path / "workspace")
     onboarding = CurrentUniverseOnboarding(
         store=store,
         bootstrap=_bootstrap(symbols),
@@ -1822,7 +1931,8 @@ def test_history_download_streams_with_a_bounded_provider_width(
         expected = len(symbols) - (form == "listing-failed")
         assert outcome.feature_ready == expected
         if form == "slow":
-            assert slow_released_by_peer == [True]
+            assert held_at_once[0] == list(symbols[:6])  # the width, no more and no less
+            assert beside_the_first == [True]  # the last one started while the first still ran
         elif form == "during-apply":
             assert refill_observed == [True]
         else:

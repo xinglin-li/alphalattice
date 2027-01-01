@@ -6,6 +6,7 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
     REFUSAL_WORDS_RESOURCE,
     runtime_json,
 )
+from alphalattice.capabilities.domain_contracts.runtime_resources import message_entries
 
 _DETAILS: dict[str, str] = {
     "workspace_maintenance.data_engineer_diagnosis_deferred": (
@@ -43,13 +44,7 @@ _DETAILS: dict[str, str] = {
         "data.truth_review_required"
     ]["detail"],
     "workspace_maintenance.manifest_update_consent_required": (
-        "The index changed its companies: the cause names who joined, who left, the day it "
-        "was seen and why it is asked. No position changed. Ask the person once, with both "
-        "answers where the plan offers both: use the new list; or use it and let daily "
-        "updates take later changes themselves, asking only about an unusual one. A new "
-        "ticker alone counts as one left and one joined, so a holding of it exits: say so. "
-        "Then plan a data update, confirm it with their words and run it; daily updates wait "
-        "until then."
+        message_entries()["workspace_maintenance.manifest_update_consent_required"]["words"]["en"]
     ),
     "workspace_maintenance.membership_revision_mismatch": (
         "The research membership changed after this update was planned, so it stopped "
@@ -70,9 +65,7 @@ _DETAILS: dict[str, str] = {
         "completed is kept for the next plan; plan again to continue."
     ),
     "data.full_history_audit_approval_required": (
-        "An earlier release stopped this update because the source changed a stored price or "
-        "dividend. Nobody has to answer that: plan the update again and run it, and it reads "
-        "those listings' whole history itself."
+        message_entries()["data.full_history_audit.rerun"]["words"]["en"]
     ),
     "data.listing_updates_incomplete": (
         "One or more listing refresh units exhausted their bounded attempts."

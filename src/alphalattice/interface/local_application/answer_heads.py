@@ -27,6 +27,8 @@ import re
 from collections.abc import Callable, Collection, Iterator, Mapping
 from typing import Any, Final, Literal, NamedTuple
 
+from alphalattice.interface.local_application.cli_contract import outcome_of, task_runs
+
 HEAD_BYTES: Final = 1_500
 """What the step and its facts print at most."""
 PRINT_BYTES: Final = 4_000
@@ -38,8 +40,8 @@ WHOLE: Final = "data"
 
 
 class Head(NamedTuple):
-    """One command's row: at most eight facts by their paths in the answer, and the offers one of
-    which is its next command, in the order they are taken; else the answer's own first.
+    """One command's row: at most eight facts by their paths in the answer, and the offers of a
+    step it owes, or of a way back, in the order they are held while the print has room.
 
     ``kept_by`` marks an answer no command reads a second time, by the path of the id its one file
     in the workspace's `output/answers` is named by: a goal is submitted once, and a first use goes
@@ -239,10 +241,24 @@ def asked(body: Mapping[str, Any], language: Literal["en", "zh"]) -> tuple[str, 
     return "", []
 
 
-def _ways(answer: Mapping[str, Any], head: Head) -> list[tuple[str, str, Any]]:
-    """The offers the answer goes on by, its next one first: each one's key, its name and what it
-    prints. The road's run comes last where it waits on a condition, or on the step a blocked Task
-    owes first. A way back the client itself gives as plain lines has no name."""
+def leaves_open(answer: Mapping[str, Any], body: Mapping[str, Any]) -> bool:
+    """Whether an answer that succeeded owes no step: what may follow is its reader's choice, so
+    it is held as it is printed, by name, and nothing goes before another for what it is. One
+    that offers the wait for what it began is not open: the rest is there once that has ended."""
+    if answer.get("failure_code") or answer.get("next_action") or body.get("next_action"):
+        return False
+    if any("wait" in (answer.get(key) or ()) for key in ("next_commands", "next_requests")):
+        return False
+    return (answer.get("outcome") or outcome_of({**body})) in {"OK", "PENDING"}
+
+
+def _ways(
+    answer: Mapping[str, Any], body: Mapping[str, Any], head: Head, *, choice: bool
+) -> list[tuple[str, str, Any]]:
+    """The offers of the answer, each one's key, its name and what it prints: by name where they
+    are a ``choice`` (`leaves_open`), else the one an owed step sends first, and before any the
+    wait of a Task that runs. The road's run comes last where it waits on a condition, or on the
+    step a blocked Task owes first. A way back the client gives as plain lines has no name."""
     if line := answer.get("next_command"):
         return [("next_command", "", line)]
     if isinstance(lines := answer.get("next_commands"), list):
@@ -253,12 +269,16 @@ def _ways(answer: Mapping[str, Any], head: Head) -> list[tuple[str, str, Any]]:
         for name, offer in (answer.get(key) or {}).items()
         if not (isinstance(offer, Mapping) and "mcp_tool" in offer)
     ]
-    order = {name: at for at, name in enumerate(head.leads)}
+    leads = () if choice else head.leads
+    order = {name: at for at, name in enumerate(leads)}
+    if task_runs({**body}):
+        order["wait"] = -1
     if "run" in (answer.get("next_templates") or {}) or (
         at(answer, "data.checkpoint.lifecycle") == "BLOCKED"
     ):
-        order["run"] = len(ways) + len(order)
-    return sorted(ways, key=lambda way: order.get(way[1], len(head.leads)))  # stable: then its own
+        order["run"] = len(leads) + 1
+    # Stable: past its leads an answer's offers keep the owner's order.
+    return sorted(ways, key=lambda way: (order.get(way[1], len(leads)), way[1] if choice else ""))
 
 
 def _of_one_choice(ways: list[tuple[str, str, Any]]) -> tuple[dict[str, Any], set[str]]:
@@ -437,9 +457,14 @@ def draw(
     """
     measure = size if measure is None else measure
     body = data if isinstance(data := answer.get("data"), Mapping) else {}
+    if head is HEADS[("road", "run")] and body.get("status") == "ENDED" and body.get("summary"):
+        # An ended road has no running Task to put beside its step.
+        ended_facts = ("summary", *(path for path in head.facts if path != "running_task_id"))
+        head = head._replace(facts=ended_facts)
 
     asks, words = ("", []) if asked_already else asked(body, language)
-    ways = _ways(answer, head)
+    choice = leaves_open(answer, body)
+    ways = _ways(answer, body, head, choice=choice)
     key, name, _offer = ways[0] if ways else ("", "", None)
     step, stands_for = _step_of(answer, body, ways, words)
     held = {*_STEP, *_STOP, *_OFFERS, *_FOR_THE_PERSON, "data", "error_info"}
@@ -522,7 +547,11 @@ def draw(
     # stance that follows the bundles, one no part of the answer holds, which has no path, and
     # each other way back from a refusal that is short enough for the head.
     sentence = str(step.get("detail"))
-    named = {*head.leads} & set(re.findall(r"\w+", sentence))
+    named = (
+        {way for _part, way, _line in ways if way}  # each offer of a choice that fits
+        if choice
+        else {*head.leads} & set(re.findall(r"\w+", sentence))
+    )
     if "`retry_after_at`" in sentence and "retry_after_at" not in step:
         named.add("read")  # the sentence names a time only the Task's own read gives
     back = {way: part for part, way, _line in reversed(ways)} if answer.get("failure_code") else {}

@@ -481,6 +481,7 @@ def test_a_trial_goes_from_an_empty_folder_to_its_report(
     assert (size["plan_units"], size["size_basis"]) == (len(trial.names), "PLAN_SIZE")
     assert network_access(workspace, now=_NOW).set_by["delegation"] == delegation
     assert evidence_source_consent(workspace).actor == delegation
+    assert not (workspace / "artifacts/product-host/goals").exists(), "a goal stands in the log"
     # The official client itself: a source admitted inside the trial's hours sends nothing after.
     sent: list[str] = []
     clock = [_NOW]
@@ -906,8 +907,18 @@ def test_an_approved_road_walks_to_the_analysts_with_each_task_admitted_once(
     assert admitted == [_BOOK, _PREPARATION]
     service.session.operations.observer.drain_wakes()
     assert freed, "a Task's start reaches the roads the queue refused"
-    # Version 3 had already sealed bundles, folders and the old dispatch words.
     road_id = answer["road_id"]
+    for vendor, launcher in (("codex", "spawn_agent("), ("claude-code", "Agent(")):
+        token = REQUEST_PROVENANCE.set(RequestProvenance(vendor, "lead-thread"))
+        try:
+            reply = _run(service, wait_seconds=1, road_id=road_id)
+        finally:
+            REQUEST_PROVENANCE.reset(token)
+        assert reply["next_action"] == "DISPATCH_ANALYSTS"
+        assert str(reply.get("next_command") or "").startswith(launcher), vendor
+        assert "next_command" not in reply["checkpoint"]
+
+    # Version 3 had already sealed bundles, folders and the old dispatch words.
     ledger = service.session.operations.roads.ledger
     first = _place(service, "analysts", "analyst-u99")
     legacy = {
@@ -1826,8 +1837,7 @@ def test_a_first_use_filing_stops_at_a_spent_part_before_its_unit_completes(
 
         def send(self, _step: str, document: dict[str, Any]) -> dict[str, Any]:
             self.sent.append(str(document["bundle_directory"]))
-            book = {"operation": "EVIDENCE_CRO"}
-            return {"status": "ACCEPTED", "agent_role": "ANALYST", "next_requests": {"book": book}}
+            return {"status": "ACCEPTED", "agent_role": "ANALYST", "review_selector": {"r": "b"}}
 
         def followed(self, _step: str, _body: Any) -> None:
             return None
@@ -2703,7 +2713,7 @@ def test_first_use_names_a_restart_only_for_an_unreceived_acceptance(
     operations = service.session.operations
     state = operations.roads.ledger.read(road)
     update = str(uuid4())
-    operations.roads.ledger.amended(road, {**state.inputs, "update_task_id": update})
+    operations.roads.ledger.amended(state, {**state.inputs, "update_task_id": update})
     bundle = EvidenceReviewBundles(service.review).agent_bundle(str(folder))
     assert bundle is not None
     store = operations.goals.store
@@ -3059,17 +3069,28 @@ def test_a_read_only_readers_answer_is_checked_before_the_host_writes_it(
             kept.write_text(unsent, encoding="utf-8")  # put there while the answer is taken
         return published
 
-    assert not_filed(answer) is not None  # what its reader sent before is still there, whole
+    ended, execute_stage = threading.Event(), AlternativeEvidenceDocumentTaskAdapter.execute_stage
 
-    monkeypatch.setattr(service.review.artifacts, "publish", filed_beside)
-    kept.write_text(unsent, encoding="utf-8")  # written before it, never sent
-    for taken_first in (0, 1):
-        beside = _handed(service, folder, answer)
-        assert beside["failure_code"] == "agent_bundle.answer_file_unsent", beside
-        assert (len(filed), kept.read_text("utf-8")) == (taken_first, unsent)
-        assert _received(service, begun["road_id"]) == 0
-        kept.unlink()
-    monkeypatch.undo()
+    def at_work(adapter: Any, **stage: Any) -> Any:
+        ended.wait(60)
+        return execute_stage(adapter, **stage)
+
+    # The answer's own Task stays at work: a finished one answers for itself and files nothing.
+    monkeypatch.setattr(AlternativeEvidenceDocumentTaskAdapter, "execute_stage", at_work)
+    try:
+        assert not_filed(answer) is not None  # what its reader sent before is still there, whole
+
+        monkeypatch.setattr(service.review.artifacts, "publish", filed_beside)
+        kept.write_text(unsent, encoding="utf-8")  # written before it, never sent
+        for taken_first in (0, 1):
+            beside = _handed(service, folder, answer)
+            assert beside["failure_code"] == "agent_bundle.answer_file_unsent", beside
+            assert (len(filed), kept.read_text("utf-8")) == (taken_first, unsent)
+            assert _received(service, begun["road_id"]) == 0
+            kept.unlink()
+    finally:
+        ended.set()
+        monkeypatch.undo()
 
     taken = _handed(service, folder, answer)
     assert taken["status"] == "ACCEPTED", taken
@@ -3486,17 +3507,15 @@ def test_review_continue_reads_another_packages_activation_offer_after_the_road_
     activate = {"operation": "ACTIVATE", "strategy_package_id": other}
     door.offer = {"activation": {"next_requests": {"activate": activate}}}
     convene = {"operation": "COMMITTEE_OPEN", "update_task_id": "u1"}
-    door.evidence = {"review": {"items": 1}, "coverage": {"issuers": 1}}
+    read_whole = {"state": "REVIEW_PUBLISHED", "review": {"items": 1}, "coverage": {"issuers": 1}}
+    door.evidence = dict(read_whole)
     # regression (a lead's Daily): the PM's view was read again from the update and the review
     held = [{"listing_id": "L9", "ticker": "L9", "ending_weight": 0.09}]
     book = {"held_count": 6, "update_subject": {"update_task_id": "u1"}, "largest_holdings": held}
     risk = {"issue_handle": "ISSUE-001", "affected_entities": ["XYZ"], "exposure_band": "HIGH"}
     pm = {"disposition": "ACCEPT_WITH_LIMITS", "review_state": "PARTIAL", "reasons": ["Why."]}
     door.evidence |= pm | {"book": book, "issue_cards": [risk | {"observed_source_text": ["T"]}]}
-    door.evidence |= {
-        "next_action": "CONVENE_THE_COMMITTEE",
-        "next_requests": {"committee": convene},
-    }
+    door.evidence |= {"next_requests": {"committee": convene}}
     (tmp_path / "cro").mkdir()
     (tmp_path / "cro" / "answer.json").write_text("{}", encoding="utf-8")
     args = SimpleNamespace(bundle_root=tmp_path / "cro", cro_root=None, max_wait=None)
@@ -3516,14 +3535,13 @@ def test_review_continue_reads_another_packages_activation_offer_after_the_road_
     assert door.sent[-1]["strategy_package_id"] == other, door.sent[-1]
     assert answer["status"] == "REVIEW_PUBLISHED", answer
     assert answer["evidence"] == {
-        "review": {"items": 1},
-        "coverage": {"issuers": 1},
+        **read_whole,
         **pm,
         "book": book,
         "risks": [risk | {"cro_inference": None}],
     }, answer
     assert answer["next_requests"] == {"committee": convene, "activate": activate}, answer
-    assert answer["next_action"] == "CONVENE_THE_COMMITTEE", answer
+    assert "next_action" not in answer, answer
     assert answer["receipts"] == [{"bundle_directory": "cro"}], answer
 
 
@@ -3756,7 +3774,7 @@ class _ScriptedHost:
                     "status": "ACCEPTED",
                     "agent_role": role,
                     "receipt": receipt,
-                    "next_requests": {"book": {"operation": "EVIDENCE_CRO", **subject}},
+                    "review_selector": subject,
                 }
             case "EVIDENCE_CRO" if request.review_publication_hash:
                 return {"status": "EVIDENCE_CRO", "state": "PUBLISHED"}
@@ -4313,21 +4331,42 @@ def _ran(
     ],
 )
 def test_a_dated_review_answers_from_its_cro_bundle(
-    scripted: Any, case: str, expected: str, code: str | None
+    scripted: Any, case: str, expected: str, code: str | None, record_property: Any
 ) -> None:
     """Replay the second Daily at the dated CRO bundle and the Task it admitted."""
     from alphalattice.control.product_host.composition.roads import RoadStep, RoadWalk
+    from alphalattice.interface.local_application import answer_heads
 
     host, roads = scripted(set(), set())
     folder = host.workspace_session.workspace / "review"
     task, publication = str(uuid4()), "blake3:" + "c" * 64
-    book = {"operation": "EVIDENCE_CRO", **host.dated}
     failure = "chief_risk_officer.external_review_binding_changed"
     committee = {"operation": "COMMITTEE", **host.dated}
     prepares: list[str] = []
     reads: list[tuple[UUID | None, str | None, str | None]] = []
     statuses: list[str] = []
     carried = case.startswith("carried-")
+    held = [
+        {"listing_id": f"listing-{i}", "ticker": f"N{i}", "ending_weight": (10 - i) / 100}
+        for i in range(5)
+    ]
+    coverage = {
+        "reviewed_ending_weight": "70%",
+        "accounted_ending_weight": "90%",
+        "nothing_filed_ending_weight": "20%",
+        "unreached_ending_weight": "10%",
+    }
+    view = {
+        "disposition": "ACCEPT_WITH_LIMITS",
+        "claim_limits": ["Filings only."],
+        "limitations": ["Two holdings remain unread."],
+        "coverage": coverage,
+        "book": {
+            "update_subject": host.dated,
+            "held_count": 7,
+            "largest_holdings": held,
+        },
+    }
     host.states[task] = "QUEUED"
     roads._live |= {TaskLifecycle.QUEUED}
     execute_original = host.execute
@@ -4341,10 +4380,8 @@ def test_a_dated_review_answers_from_its_cro_bundle(
                         "disposition": "REVIEW_CARRIED_FORWARD",
                         "task_id": task,
                         "lifecycle": "QUEUED",
-                        "next_requests": {
-                            "task": {"operation": "STATUS", "task_id": task},
-                            "book": book,
-                        },
+                        "review_selector": host.dated,
+                        "next_requests": {"task": {"operation": "STATUS", "task_id": task}},
                     }
                 if case == "coded-refusal":
                     return {"status": "REFUSED", "failure_code": failure}
@@ -4380,8 +4417,13 @@ def test_a_dated_review_answers_from_its_cro_bundle(
                             else publication
                         ),
                         "next_requests": {"committee": committee},
+                        **view,
+                        "disposition": "HOLD"
+                        if case == "carried-published-other-current"
+                        else view["disposition"],
                     }
                 return {
+                    **view,
                     "status": "EVIDENCE_CRO",
                     "state": "REVIEW_PUBLISHED",
                     "review_publication_hash": (
@@ -4436,6 +4478,24 @@ def test_a_dated_review_answers_from_its_cro_bundle(
         assert reads == [exact_read, (*date, None)]
         assert answer["checkpoint"]["status"] == "REVIEW_PUBLISHED"
         assert answer["checkpoint"]["publication"]["review_publication_hash"] == publication
+        answer_bytes = len(
+            json.dumps(answer, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        )
+        record_property("daily_answer_bytes", answer_bytes)
+        assert answer.get("summary") == {
+            "verdict": view["disposition"],
+            "limits": "Filings only. Two holdings remain unread.",
+            "coverage": coverage,
+            "positions_count": 7,
+            "top_holdings": [
+                {"name": row["ticker"], "weight": row["ending_weight"]} for row in held
+            ],
+        }, answer_bytes
+        assert "summary" not in answer["checkpoint"]
+        compact = answer_heads.draw(
+            {"status": "ENDED", "data": answer}, answer_heads.HEADS[("road", "run")]
+        )
+        assert compact["data"]["summary"] == answer["summary"]
         offered = (answer.get("next_requests") or {}).get("committee")
         assert offered == (committee if case == "carried-published-current" else None)
     elif case == "carried-date-absent":
@@ -4478,7 +4538,7 @@ def test_restart_of_an_unreceived_combined_first_use_reaches_the_dated_cro(
     from alphalattice.protocols.actor_execution.answers import AnswerVerdict
 
     host, roads, old = _first_use_at_its_book(scripted, tmp_path / "ws" / "review")
-    host.observer.session_worked = lambda _session: None
+    host.observer.session_worked = lambda *_: None
     host.states[host.update] = host.states[host.install] = "SUCCEEDED"
     roads.task_moved(host.install)
     held = _ran(roads, old, None)
@@ -5499,11 +5559,11 @@ def test_an_updates_review_is_offered_and_published_only_through_its_road(
         PortfolioResearchOperations,
     )
     from alphalattice.control.product_host.composition.roads import RoadLedger
-    from alphalattice.control.product_host.publication.goals import GoalStore
     from alphalattice.foundation.data_layer import create_data_root
     from alphalattice.foundation.data_layer.log import HostLog
     from alphalattice.oversight.chief_risk_officer.runtime import portfolio_review_task
     from tests._support.committee_fixtures import committee_readback
+    from tests._support.goal_stores import goal_store
 
     readback = committee_readback(_UPDATE, _NOW)
     package = str(readback["strategy_package_id"])
@@ -5553,7 +5613,7 @@ def test_an_updates_review_is_offered_and_published_only_through_its_road(
                 roads=SimpleNamespace(ledger=ledger),
                 review=None,
                 dispatcher=SimpleNamespace(clock=lambda: _NOW),
-                goals=SimpleNamespace(store=GoalStore(tmp_path, "workspace")),
+                goals=SimpleNamespace(store=goal_store(tmp_path, "workspace")),
                 _date_risk=lambda *_: {},
             )
             offered = PortfolioResearchOperations._positions(host, dict(readback), "HUMAN")
@@ -5570,6 +5630,7 @@ def test_an_updates_review_is_offered_and_published_only_through_its_road(
             app = SimpleNamespace(
                 **vars(review),
                 _review_selector=lambda selector: selector,
+                resolve_book=lambda _selector: SimpleNamespace(scope=None),
                 model_authority_admitted=True,
                 review_actor=object(),
                 _resolve_review_dossier=lambda *_, **__: dossier,
@@ -5595,6 +5656,7 @@ def test_an_updates_review_is_offered_and_published_only_through_its_road(
         app = SimpleNamespace(
             **vars(review),
             _review_selector=lambda selector: selector,
+            resolve_book=lambda _selector: SimpleNamespace(scope=None),
             model_authority_admitted=True,
             review_actor=object(),
             _resolve_review_dossier=lambda *_, **__: dossier,

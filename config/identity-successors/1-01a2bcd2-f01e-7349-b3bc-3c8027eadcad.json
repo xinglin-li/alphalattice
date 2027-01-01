@@ -1,0 +1,20 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:d3ad1e7503bc468fe390a582ae6a17dc326262298b07096efe082982b6c4c419",
+   "successor": "blake3:5667af9884b191ed9476251cb93172cbb33db66518d605be1437eae89279be2f",
+   "change": "What was decided of a list is told by events",
+   "reason": "A list's life stood in eleven tables of the workspace's own database"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:988145d70ce236f3ebcc2b9e6f7d4a651f2ea500dd98f7643acc45bdb4215c32",
+   "successor": "blake3:d77cedd35bf25fd9d8aa43cb4d79929a819d431c07a2020edb6eb4cff8f65ad2",
+   "change": "What was decided of a list is told by events",
+   "reason": "A list's life stood in eleven tables of the workspace's own database"
+  }
+ ]
+}

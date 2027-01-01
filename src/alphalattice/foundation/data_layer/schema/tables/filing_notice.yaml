@@ -3,7 +3,7 @@
 apiVersion: v3.2.0
 kind: DataContract
 id: filing_notice
-version: "1"
+version: "2"
 status: active
 schema:
   - name: filing_notice
@@ -39,7 +39,7 @@ schema:
         logicalType: string
         physicalType: VARCHAR
         required: true
-        description: "The form, as the SEC names it: 10-K, 10-Q, 8-K, DEF 14A, and /A for an amendment."
+        description: "The form, as the SEC names it: 10-K, 10-Q, 8-K, DEF 14A, a foreign company's 6-K, and /A for an amendment."
       - name: items
         logicalType: string
         physicalType: VARCHAR
@@ -80,7 +80,7 @@ schema:
         type: custom
         engine: alphalattice
         description: An annual or quarterly report, a report of an event, a proxy statement, or an amendment of one.
-        implementation: regexp_full_match(form, '(10-KT?|10-QT?|8-K)(/A)?|(PRE|DEF)[AMR ]14A')
+        implementation: regexp_full_match(form, '(10-KT?|10-QT?|8-K(12B|12G3)?|6-K|20-F|40-F)(/A)?|(PRE|DEF)[AMR ]14A')
     customProperties:
       - {property: knownFrom, value: public_at}
       - {property: knownLagSeconds, value: 0}
@@ -105,7 +105,7 @@ schema:
       - name: symbol
         description: The company, by its symbol today; empty where this copy cannot say which company it is.
       - name: form
-        description: "The form, as the SEC names it: 10-K, 10-Q, 8-K."
+        description: "The form, as the SEC names it: 10-K, 10-Q, 8-K, a foreign company's 20-F and 6-K."
       - name: public_day
         description: The day it was public, in New York. Most results come after 16:00, so that day's close had not heard of them.
       - name: known_day
@@ -147,6 +147,8 @@ schema:
         # evening and dates the same: so the later of the day it was accepted and the day it is dated is the one it was public.
         # A notice's known_day is its own version's (filing_notice_known). A document stands under its first version, the one
         # that was public that day: what a later reading of it changed is never shown as known then. One withdrawn since is left out.
+        # The zone written here is the SEC's own clock, by which it accepts and dates a filing of a company of any market. The day
+        # a filing was known on is of the listing's market; of a company with no share here, of the market of a listing naming none.
         value: |
           WITH share AS MATERIALIZED (  -- three parts below read it, and it reads every price
             SELECT * FROM market_share
@@ -169,16 +171,23 @@ schema:
                         WHEN shown > accepted THEN timezone('America/New_York', shown + INTERVAL 6 HOUR)
                         ELSE coalesce(accepted_at, published_at) END AS public_at
             FROM dated
-          ), held AS MATERIALIZED (
-            SELECT CASE WHEN f.fetched IS NOT NULL AND a.listing_id IS NULL THEN f.entity_id WHEN a.held THEN m.symbol END AS symbol,
-                   f.accession, f.form, f.public_day, c.session_date AS known_day, f.period_end, f.title
-            FROM filed f ASOF LEFT JOIN market_close c ON c.closed_at >= f.public_at
+          ), placed AS (
+            SELECT f.*, a.listing_id, a.held, a.valid_from, l.market_id
+            FROM filed f
             LEFT JOIN LATERAL (
               SELECT listing_id, valid_from, f.fetched BETWEEN valid_from AND coalesce(valid_to, DATE '9999-12-31') AS held
               FROM market_alias WHERE plain = replace(f.entity_id, '-', '.')
-            ) a ON true LEFT JOIN share m ON m.listing_id = a.listing_id
+            ) a ON true LEFT JOIN (
+              SELECT listing_id, arg_max(market_id, known_asof) AS market_id FROM lake.world.listing WHERE NOT retracted GROUP BY listing_id
+            ) l ON l.listing_id = a.listing_id
             WHERE f.public_day IS NOT NULL
             QUALIFY row_number() OVER (PARTITION BY f.version_id ORDER BY a.held DESC NULLS LAST, a.valid_from DESC, a.listing_id) = 1
+          ), held AS MATERIALIZED (
+            SELECT CASE WHEN f.fetched IS NOT NULL AND f.listing_id IS NULL THEN f.entity_id WHEN f.held THEN m.symbol END AS symbol,
+                   f.accession, f.form, f.public_day, c.session_date AS known_day, f.period_end, f.title
+            FROM placed f ASOF LEFT JOIN market_close c
+              ON coalesce(CAST(c.market_id AS VARCHAR), '') = coalesce(CAST(f.market_id AS VARCHAR), '') AND c.closed_at >= f.public_at
+            LEFT JOIN share m ON m.listing_id = f.listing_id
           ), named AS (
             SELECT DISTINCT b.issuer_id, m.symbol FROM issuer_binding_latest b
             JOIN share m ON b.scheme = 'listing' AND CAST(m.listing_id AS VARCHAR) = b.value

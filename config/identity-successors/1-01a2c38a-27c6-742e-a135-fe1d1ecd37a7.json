@@ -1,0 +1,41 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:b1fe7bbe3eef6ede61d445b52ab3ce4bdcc476149b0208d8a1cb1add64b88cc9",
+   "successor": "blake3:2a0b6978c4dae7ce5e7932619d6991fc32da4bcd043af462e89ef72205ff95d1",
+   "change": "A late or incomplete answer of a price source proves nothing of a company, and a question ends in its time",
+   "reason": "Both replays read all equal"
+  },
+  {
+   "role": "product_host.strategy_file_daily",
+   "predecessor": "blake3:568f3729bdf13de395f5cf58902363bf2832e847ce130808b776e5f74c6bb25c",
+   "successor": "blake3:d5835eb98f7643d1d777a9c9e4c00b10e2f8b57995439830783449f798760354",
+   "change": "A late or incomplete answer of a price source proves nothing of a company, and a question ends in its time",
+   "reason": "Both replays read all equal"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:101df8e7a7e6e157f0f6ad0efc7bb886937d701bf8e55a89b201ae917924c7ec",
+   "successor": "blake3:4aca07aeceb48de4b34c2b41f2fd21d68523fbd9349cf57546c8f195bf27725f",
+   "change": "A late or incomplete answer of a price source proves nothing of a company, and a question ends in its time",
+   "reason": "Both replays read all equal"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:aad62f5ba119133e663cba965d4d2abfeba4c21255b64725524441fa0deb24c1",
+   "successor": "blake3:67789ebc23d9e16cf360335b168313ad2833ab5ac9ce514133dd0e411bfb7d8e",
+   "change": "A late or incomplete answer of a price source proves nothing of a company, and a question ends in its time",
+   "reason": "Both replays read all equal"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:6ae9a0a0e6449ef9aeeb7175280361c4ee838e9d0ba94cbe5568d06abd8a333b",
+   "successor": "blake3:2f0a8a1be7d1da48af6b246b54c7a1a6c944c3d875e704869802552ff000efb5",
+   "change": "A late or incomplete answer of a price source proves nothing of a company, and a question ends in its time",
+   "reason": "Both replays read all equal"
+  }
+ ]
+}

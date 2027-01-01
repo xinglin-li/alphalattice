@@ -64,11 +64,11 @@ from alphalattice.interface.local_application import (
     cli,
     mcp_stdio,
     search_docs,
-    tool_forms,
     tool_lines,
     web,
 )
 from alphalattice.interface.local_application.cli_contract import RequestProvenance, worded
+from alphalattice.interface.local_application.command_cards import command_card
 from alphalattice.interface.local_application.goals import (
     DAILY_NETWORK_ASKS,
     DAILY_REQUESTS,
@@ -334,9 +334,8 @@ def test_a_call_and_a_command_turn_it_off_by_the_persons_words(
     assert cli.main(argv, serve=lambda _: 99) == 0, line
     answer = json.loads(capsys.readouterr().out)["data"]
     assert (answer["network_allowed"], answer["decided_by"]) == (False, "WORKSPACE_CONTROL")
-    card = tool_forms.described("network set")
-    example = card["example"]["mcp_tool"]["arguments"]["fields"]
-    assert example["network_enabled"] is False and "--person-said" in card["does"]
+    card = command_card("network set")
+    assert card is not None and card["example"]["run"]["fields"]["network_enabled"] is False
 
 
 @pytest.mark.proves("product_host.the_persons_word_turns_the_network_off")
@@ -357,7 +356,8 @@ def test_the_answer_an_app_finds_holds_the_call_that_turns_it_off(
     rows = [row for one in told["found"] for row in one.get("commands", ())]
     (call,) = [row["example"]["run"] for row in rows if "example" in row]
     assert "`run`" in told["send_here"] and "`fields`" in told["send_here"]
-    assert len(json.dumps(told, ensure_ascii=False).encode()) <= search_docs.ANSWER_BYTES
+    room = search_docs.ANSWER_BYTES + search_docs.STANDS_BYTES
+    assert len(json.dumps(told, ensure_ascii=False).encode()) <= room
     assert "send_here" not in search_docs.answer(asked, cli.needs)
 
     assert call["fields"]["person_confirmation"]["words"] == "<their words>"
@@ -780,8 +780,15 @@ def test_a_yes_said_in_parts_is_one_answer_and_a_part_said_again_is_read_back(li
     assert relayed == [daily, helpers, daily]
     for request in (budget, reading, network):
         again = opening.relay(request, "Both: yes.")
-        stands = ("person_confirmation.already_stands", "evidence_review.consent_in_force")
-        assert again["detail"] in {worded(key) for key in stands}, again
+        detail = (
+            worded(
+                "evidence_review.consent_in_force_since",
+                slots={"at": again["consent"]["granted_at"]},
+            )
+            if request["operation"] == "EVIDENCE_CONSENT_SET"
+            else worded("person_confirmation.already_stands")
+        )
+        assert again["detail"] == detail, again
     assert [e for e in goals.store.attributed(goals.first_use().goal_id) if "relayed" in e] == [
         entry for entry in written if "relayed" in entry
     ]
@@ -1092,6 +1099,9 @@ class _Strategies:
 
     def running(self) -> tuple[str, ...]:
         return self.runs
+
+    def own_names(self) -> dict[str, str]:
+        return {}
 
     def manifest(self) -> Any:
         return SimpleNamespace(decision_updates=())
@@ -1918,3 +1928,40 @@ def test_a_newer_book_waits_until_its_strategys_old_record_has_settled(
     assert owner.manifest() == before and owner.running() == (old,)
     monkeypatch.setattr(live.operations.updates, "owes", lambda _name: False)  # it has settled
     assert _deploy(Agent(live), PACKAGE)["terms"]["record"] == "BEGINS_AGAIN"
+
+
+@pytest.mark.proves("product_host.a_stops_reason_is_told_in_whose_words_it_is")
+@pytest.mark.parametrize(
+    ("said", "by"),
+    [
+        ("Stop it, too much  Turnover!", "PERSON"),
+        ("\u505c\u6389\u5427\uff0c\u592a\u9891\u7e41", "AGENT"),
+        (None, "PERSON"),
+    ],
+)
+def test_a_reason_is_the_persons_only_where_it_stands_in_what_they_said(
+    said: str | None, by: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An agent relays the stop with a reason: one the person said is theirs and any other its own
+    account. With no words relayed the person typed it."""
+    manifest = SimpleNamespace(with_bindings=lambda **_: manifest, manifest_hash="after")
+    row = SimpleNamespace(strategy_package_id="one", closes_after=None)
+    manifest.decision_updates = [row]
+    for name, stands in {
+        "_bound": lambda *_: True,
+        "_without": lambda *_: {},
+        "update_research_workspace_manifest": lambda *_, **__: (manifest, manifest),
+    }.items():
+        monkeypatch.setattr(strategy_activation, name, stands)
+    host: Any = SimpleNamespace(
+        gate=SimpleNamespace(hold=nullcontext),
+        manifest=lambda: manifest,
+        between_updates=lambda _: None,
+        hold=lambda _: None,
+        running=lambda: ("another",),
+        workspace=None,
+    )
+    stopped = strategy_activation.StrategyActivation.deactivate(
+        host, "one", reason="Too much turnover.", said=said
+    )
+    assert (stopped["stop_reason"], stopped["stop_reason_by"]) == ("Too much turnover.", by)

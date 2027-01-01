@@ -19,38 +19,59 @@ and a provider by its lineage's name.
 
 from __future__ import annotations
 
-import os
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
 
+import numpy as np
 import pyarrow as pa
+from numpy.typing import NDArray
 
+from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.spans import span
 from alphalattice.control.workspace_runtime.database import (
     ASKED_NAMES_DATABASE_FILENAME,
     WorkspaceDatabase,
     open_workspace_database,
+    store_fingerprint,
 )
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.history import catalog_session as session
-from alphalattice.foundation.data_layer.history_runtime import catalog_root
-from alphalattice.foundation.data_layer.root import WorldCatalog, world_table_ids
+from alphalattice.foundation.data_layer.history_runtime import (
+    catalog_root,
+    read_by_name,
+    workspace_folder_key,
+)
+from alphalattice.foundation.data_layer.input_decisions import InputDecisions
+from alphalattice.foundation.data_layer.list_updates import Dated, require_dated, undated
+from alphalattice.foundation.data_layer.panels import Panels, SealedPanel
+from alphalattice.foundation.data_layer.root import WorldCatalog, data_root, world_table_ids
+from alphalattice.foundation.data_layer.store import newest
+from alphalattice.foundation.market_data_ops.storage.list_work import ListWork
 from alphalattice.kernel import storage
 from alphalattice.kernel.identity import blake3_from_filename
+from alphalattice.markets import Market
 
-from . import market_snapshots, world
+from . import corrections, market_snapshots, world
+from .listing_ids import ASKED, world_listing
 from .world import ASKED_ALIAS, DATASET, DISPLAY_ALIAS, LATEST, LISTING_ALIAS, _log_rows
+
+if TYPE_CHECKING:
+    from alphalattice.foundation.data_layer.inputs import FrozenInput
 
 WORLD_CATALOG: Final = WorldCatalog()
 MOMENTS: Final = 32
 """The most moments one read sees at once (`at_moments`), each a bit of a row's mark."""
 
+_SHOWN: Final = (
+    f"(SELECT definition_id FROM market_aliases WHERE name IN ('{DISPLAY_ALIAS}', '{ASKED_ALIAS}'))"
+)
+"""The aliases that hold the symbol a listing is shown under: a list's, or an asked name's."""
 WORKSPACE: Final = {
     "bars": "raw_daily_bar_current",
     "adjusted": "provider_adjusted_close_current",
@@ -74,6 +95,44 @@ _served: set[tuple[str, history.Place]] = set()
 undone, so a pair once found stays."""
 
 
+class SettlementCalendar(Dated):
+    """Read clearing sessions from the live catalog or as a frozen input knew them."""
+
+    def settlement_days(
+        self, of: Market, first: date, last: date, *, moment_us: int | None = None
+    ) -> NDArray[np.datetime64]:
+        """Read recorded clearing days, including sessions beyond the market's price bars."""
+        require_dated(self.cutoff_us, (moment_us,))
+        sessions, markets = newest("session"), newest("market")
+        visible = "NOT s.retracted AND NOT m.retracted"
+        if moment_us is not None:
+            sessions, markets = _seen("session", (moment_us,)), _seen("market", (moment_us,))
+            visible = "s.seen <> 0 AND m.seen <> 0"
+        with session() as cursor:
+            if cursor is None:
+                raise DataError(
+                    f"No recorded {of.id} settlement calendar covers {first} through {last}.",
+                    code="data.snapshot_incomplete",
+                )
+            if moment_us is not None:
+                _log_tables(cursor, "admission")
+            rows = cursor.sql(
+                f"SELECT s.session_date, s.half_day FROM {sessions} s"
+                f" JOIN {markets} m USING (market_id)"
+                f" WHERE m.mic = ? AND {visible}"
+                " AND s.session_date BETWEEN ? AND ? ORDER BY s.session_date",
+                params=(of.id, first, last + world.CALENDAR_REACH),
+            ).to_arrow_table()
+        days = (
+            rows["session_date"].to_numpy(zero_copy_only=False).astype("datetime64[D]", copy=False)
+        )
+        half = rows["half_day"].to_numpy(zero_copy_only=False)
+        clears = np.logical_not(half)
+        for at in np.flatnonzero(half):
+            clears[at] = bool(of.rule("half_day_settlement", days[at].item()))
+        return days[clears]
+
+
 def cutoff(at: datetime) -> int:
     """A reader's UTC instant in integer microseconds; legacy naive instants are UTC."""
     if at.tzinfo is None:
@@ -82,12 +141,21 @@ def cutoff(at: datetime) -> int:
 
 
 @contextmanager
-def reading(database: Path, *, with_market_tables: bool = True) -> Iterator[Any | None]:
+def reading(
+    database: Path, *, with_market_tables: bool = True, dated: bool = False
+) -> Iterator[Any | None]:
     """A cursor on world for the market and sector reads of the workspace in `database`; None,
     and the workspace's own tables answer, inside an update of it this context opened
     (`writing`), with no catalog to read, and while world holds no publish of it (`_serves`). The
     cursor's statements share one transaction, so they see one catalog snapshot.
-    Universe readers use their own log lookups and need none of the market relation tables."""
+    Universe readers use their own log lookups and need none of the market relation tables.
+
+    Raises:
+        DataError: `data_layer.frozen_input_read_undated` for a research input's copy whose reader
+            does not say it is `dated`: that it asks for nothing past the input's `moment`.
+    """
+    if not dated and binding(database) is not None:
+        raise undated()
     if str(database.resolve()) in _UPDATES.get():
         yield None
         return
@@ -115,12 +183,25 @@ def committed_market() -> Iterator[Any | None]:
             yield cursor
 
 
+def stands(database: Path) -> int | None:
+    """What moves once `database`'s world reads may answer otherwise: world's newest snapshot, or
+    of a research input's copy, which no later write reaches, its selection's cutoff. None while
+    the store's own tables serve it."""
+    if (of := frozen(database)) is not None:
+        return of.copy_us
+    with reading(database) as cursor:
+        if cursor is None:
+            return None
+        latest = storage.first(cursor.execute("SELECT max(snapshot_id) FROM lake.snapshots()"))
+        return int(latest[0])
+
+
 def _serves(cursor: Any, database: Path) -> bool:
     """Whether world serves the workspace in `database`, a bound copy's as its owner's: once
     this machine's log records a market publish of it (world.published). The Host publishes its
     own workspace at its open; another, one no Host here has opened, holds its rows only in its
     own tables. The asked names' store answers from its own selection: world holds its companies
-    under other listings than its own ids name (`world.asked_listing`)."""
+    under other listings than its own ids name (`asked_listing`)."""
     if database.name == ASKED_NAMES_DATABASE_FILENAME:
         return False
     (catalog,) = storage.first(
@@ -235,34 +316,43 @@ def binding(database: Path) -> str | None:
     return blake3_from_filename(name)
 
 
-def _copy_workspace(database: Path) -> Path | None:
-    """The workspace a research-input copy belongs to: the folder holding its `research-inputs/`,
-    or, for a binding kept on the data root, the workspace its view `views/<workspace_id>`
-    stands for (kernel.data_layer.inputs); None for a view of a workspace the log does not know."""
-    holder = database.parents[3]
-    if holder.parent.name != "views":
-        return holder
-    return history.research_input_workspace(holder)
-
-
-def selected(database: Path) -> int | None:
-    """The cutoff of the selection made for the research-input copy `database`, in the workspace
-    that holds it: what its research may see. None for a database that is no copy, and for a copy
-    bound with no selection (outside a Host, or while world did not serve its tables), which then
-    reads its own tables."""
+def frozen(database: Path) -> FrozenInput | None:
+    """The research input whose copy `database` is: the one its path carries from the view it was
+    made in, else, of a path that came by name alone, as its own documents say it is. None for a
+    database that is no copy."""
     found = binding(database)
     if found is None:
         return None
-    sql = (
-        "SELECT s.cutoff_us, w.folder FROM selection s JOIN workspace w USING"
-        " (workspace_id) WHERE json_extract(s.spec, '$.binding_hash') = ? ORDER BY s.made_seq"
-    )
-    rows = _log_rows(sql, (found,))
-    workspace = _copy_workspace(database)
-    for cutoff, folder in rows:  # the folder as the log records it, the copy's in its own form
-        if workspace and folder and Path(folder).is_dir() and os.path.samefile(folder, workspace):
-            return int(cutoff)
-    return None
+    carried: FrozenInput | None = getattr(database, "frozen", None)
+    if carried is not None and carried.binding_hash == found:
+        return carried
+    return history.frozen_input(found, database.parents[3])
+
+
+def placed(database: Path) -> Path:
+    """The path as its input's view gives it, for an answer that asks of the input more than once:
+    one that came by name alone is resolved here and never again in that answer."""
+    if (found := frozen(database)) is None:
+        return database
+    from alphalattice.foundation.data_layer.inputs import InputPath  # lazy: BLAKE3
+
+    return InputPath.of(database, found)
+
+
+def selected(database: Path) -> int | None:
+    """The cutoff of the selection made of the research-input copy `database`, in the workspace
+    that holds it. None for a database that is no copy, and for a copy bound with no selection
+    (outside a Host, or while world did not serve its tables) or with its own index, which then
+    reads its own tables."""
+    found = frozen(database)
+    return None if found is None else found.copy_us
+
+
+def moment(database: Path) -> int | None:
+    """The last moment the research input whose copy `database` is knows of; None for a database
+    that is no copy."""
+    found = frozen(database)
+    return None if found is None else found.moment_us
 
 
 def market_selection_held(selection: str, catalog_snapshot: int) -> bool:
@@ -274,18 +364,6 @@ def market_selection_held(selection: str, catalog_snapshot: int) -> bool:
             (selection, catalog_snapshot),
         )
     )
-
-
-def map_cutoff(map_hash: str) -> int | None:
-    """The cutoff of the selection a sector map's publication recorded, its spec naming the map's
-    `map_hash` (the first made, in any workspace: the map's names are world's at each); None for a
-    map with none: one published before 0.2.8, or while world did not serve its names."""
-    rows = _log_rows(
-        "SELECT cutoff_us FROM selection WHERE json_extract(spec, '$.map_hash') = ?"
-        " ORDER BY made_seq LIMIT 1",
-        (map_hash,),
-    )
-    return int(rows[0][0]) if rows else None
 
 
 COMPARED_NAMES: Final = ("bars", "adjusted", "actions", "mappings")
@@ -381,18 +459,58 @@ def holds(database: Path, cutoff_us: int, *, listings: Sequence[str] | None = No
             return True
 
 
+def written(database: Path) -> tuple[str, int | None]:
+    """What a workspace's store and the Host's catalog stand at, reading no row of either: the same
+    until one of them is written."""
+    port = history.store()
+    return str(store_fingerprint(database)), None if port is None else port.newest_snapshot()
+
+
+def home(database: Path) -> Path | None:
+    """The folder of the workspace owning this database: a research input's copy has the one it
+    was taken from."""
+    found = frozen(database)
+    return database.parent if found is None else found.home
+
+
 def workspace(database: Path) -> str | None:
     """The registered workspace owning this database, if its folder is unambiguous."""
-    folder = _copy_workspace(database) if binding(database) is not None else database.parent
-    if folder is None:
-        return None
+    if (found := frozen(database)) is not None:
+        return found.workspace
     rows = _log_rows(
         "SELECT workspace_id FROM workspace WHERE folder = ? AND status = 'active'",
-        (str(folder.resolve()),),
+        (workspace_folder_key(database.parent),),
     )
     if len(rows) > 1:
         raise ValueError("market_data.workspace_identity_ambiguous: repair the workspace registry")
     return str(rows[0][0]) if rows else None
+
+
+def decisions(database: Path) -> InputDecisions:
+    """What was decided of the inputs of the workspace owning this database; for a research input's
+    copy, as of its own `moment`. A log that cannot be read is said by name."""
+    with read_by_name(data_root()):
+        of = frozen(database)
+        if of is not None:
+            return InputDecisions(of.workspace, of.moment_us)
+        return InputDecisions(workspace(database))
+
+
+def panels(database: Path) -> Panels:
+    """The Panels of the workspace owning this database; for a research input's copy, the one it
+    is sealed with. A log that cannot be read is said by name."""
+    with read_by_name(data_root()):
+        of = frozen(database)
+        if of is not None:
+            return SealedPanel(of.workspace, of.moment_us, of.panel)
+        return Panels(workspace(database))
+
+
+def list_work(database: Path) -> ListWork:
+    """The operations on the lists of the workspace owning this database, read as `decisions`
+    are."""
+    known = decisions(database)
+    return ListWork(known.workspace_id, known.cutoff_us)
 
 
 def _folder(workspace_id: str) -> Path | None:
@@ -442,10 +560,12 @@ _LOG_TABLES: Final = (
 schema it is registered with."""
 
 
-def _log_tables(cursor: Any) -> None:
+def _log_tables(cursor: Any, *only: str) -> None:
     """Register on `cursor` the log's tables its relations join (`_LOG_TABLES`), as the log holds
     them now: after any admission this read made, whose providers they name."""
     for name, sql, schema in _LOG_TABLES:
+        if only and name not in only:
+            continue
         rows = [dict(zip(schema.names, row, strict=True)) for row in _log_rows(sql, ())]
         cursor.register(name, pa.Table.from_pylist(rows, schema=schema))
 
@@ -463,8 +583,16 @@ def relations(
     time is derived from its valid date, so a row admitted later can be known earlier. Of
     `listings` only when the read names them (`scope`), else of every listing world holds.
     Revision observations and payload references belong to `workspace_id`; no identity gives
-    no journal observations."""
+    no journal observations. A name that was asked about (`listing_ids.ASKED`) has no mapping of
+    its own in world: its provider is the one of its prices."""
     named = scope(listings)
+    mapped = mappings(cutoff_us, held_us, named, catalog=catalog)
+    if apart := [one for one in listings or () if one.startswith(ASKED)]:
+        own = bars(cutoff_us, held_us, scope(apart), catalog=catalog)
+        mapped = (
+            f"(SELECT * FROM {mapped} UNION ALL SELECT listing_id, provider, NULL,"
+            f" min(session_date), NULL, 'ACTIVE' FROM {own} GROUP BY listing_id, provider)"
+        )
     return {
         "bars": bars(cutoff_us, held_us, named, workspace_id=workspace_id, catalog=catalog),
         "adjusted": adjusted(cutoff_us, held_us, named, workspace_id=workspace_id, catalog=catalog),
@@ -472,7 +600,7 @@ def relations(
         "action_evidence": actions(
             cutoff_us, held_us, named, evidence=True, workspace_id=workspace_id, catalog=catalog
         ),
-        "mappings": mappings(cutoff_us, held_us, named, catalog=catalog),
+        "mappings": mapped,
         "bar_revisions": revisions("bar_revision", cutoff_us, held_us, workspace_id=workspace_id),
         "action_revisions": revisions(
             "corporate_action_revision", cutoff_us, held_us, workspace_id=workspace_id
@@ -481,7 +609,7 @@ def relations(
 
 
 def scope(listings: Sequence[str] | None) -> tuple[str, str] | None:
-    """The 0.2.7 ids a read names, resolved to their world ids once (world.world_listing): the
+    """The 0.2.7 ids a read names, resolved to their world ids once (`world_listing`): the
     relation that names a world row's listing by its 0.2.7 id, and the filter on a world row's
     listing (`{row}` its table's alias), so a world table's scan takes only those listings. One
     listing is named by constant and filtered by its id; several are joined to the read's ids, the
@@ -492,7 +620,7 @@ def scope(listings: Sequence[str] | None) -> tuple[str, str] | None:
     if not ids:
         return "(SELECT NULL::VARCHAR AS listing_id, NULL::UUID AS world WHERE false)", ""
     old = ["'" + listing.replace("'", "''") + "'" for listing in ids]
-    new = [f"'{world.world_listing(listing)}'" for listing in ids]
+    new = [f"'{world_listing(listing)}'" for listing in ids]
     if len(ids) == 1:
         return (
             f"(SELECT {old[0]} AS listing_id, {new[0]}::UUID AS world)",
@@ -562,17 +690,29 @@ def _seen(table: str, moments: Sequence[int], catalog: WorldCatalog = WORLD_CATA
 def at_moments(moments: Sequence[int], listings: Sequence[str]) -> dict[str, str]:
     """`listings`' bars, actions, mappings and symbols as world held them at any of `moments`, by
     the names of `relations`, each row with the moments that saw it (`_seen`): one read where a
-    read a moment would take as many."""
+    read a moment would take as many. A name that was asked about has the provider of its prices
+    and the symbol it was asked by."""
     if not 0 < len(moments) <= MOMENTS:
         raise ValueError(f"a read sees 1 to {MOMENTS} moments, not {len(moments)}")
     named = scope(listings)
 
-    def rows(columns: str, table: str, also: str = "") -> str:
+    def rows(columns: str, table: str, also: str = "", of: tuple[str, str] | None = named) -> str:
         return (
             f"(SELECT alias.listing_id, {columns}, r.seen FROM {_seen(table, moments)} r"
-            f"{_named('r', None, named, WORLD_CATALOG)} AND r.seen <> 0{also})"
+            f"{_named('r', None, of, WORLD_CATALOG)} AND r.seen <> 0{also})"
         )
 
+    mapped = rows(
+        "named.name AS provider, r.valid_from AS effective_from",
+        "provider_symbol",
+        " AND r.provider_id NOT IN (SELECT definition_id FROM market_aliases)",
+    )
+    if apart := [one for one in listings if one.startswith(ASKED)]:
+        own = rows("named.name AS provider, r.session_date", "raw_bar", of=scope(apart))
+        mapped = (
+            f"(SELECT * FROM {mapped} UNION ALL SELECT listing_id, provider, min(session_date),"
+            f" seen FROM {own} GROUP BY listing_id, provider, seen)"
+        )
     return {
         "bars": rows("r.session_date, r.open, r.close", "raw_bar"),
         "actions": rows(
@@ -581,17 +721,8 @@ def at_moments(moments: Sequence[int], listings: Sequence[str]) -> dict[str, str
             " r.provenance",
             "corporate_action",
         ),
-        "mappings": rows(
-            "named.name AS provider, r.valid_from AS effective_from",
-            "provider_symbol",
-            " AND r.provider_id NOT IN (SELECT definition_id FROM market_aliases)",
-        ),
-        "symbols": rows(
-            "r.symbol",
-            "provider_symbol",
-            " AND r.provider_id = (SELECT definition_id FROM market_aliases"
-            f" WHERE name = '{DISPLAY_ALIAS}')",
-        ),
+        "mappings": mapped,
+        "symbols": rows("r.symbol", "provider_symbol", f" AND r.provider_id IN {_SHOWN}"),
     }
 
 
@@ -633,7 +764,7 @@ def revisions(
     workspace_id: str | None = None,
 ) -> str:
     """This workspace's original journal observations at the cutoff; none without its identity."""
-    type_, columns = world.REVISIONS[table]
+    type_, columns = corrections.FACTS[table]
     fields = []
     for name in columns:
         type_sql = (
@@ -761,6 +892,5 @@ def symbols(cutoff_us: int, held_us: int, listings: Sequence[str]) -> str:
     return (
         "(SELECT alias.listing_id, m.symbol"
         f" FROM {_asof('provider_symbol', cutoff_us, held_us)} m"
-        f"{_named('m', held_us, named, WORLD_CATALOG)} AND m.provider_id ="
-        f" (SELECT definition_id FROM market_aliases WHERE name = '{DISPLAY_ALIAS}'))"
+        f"{_named('m', held_us, named, WORLD_CATALOG)} AND m.provider_id IN {_SHOWN})"
     )

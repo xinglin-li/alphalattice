@@ -18,29 +18,37 @@ from pathlib import Path
 from typing import Any, Final
 
 from alphalattice.capabilities.domain_contracts.project_layout import resolve_playpen_root
-from alphalattice.interface.local_application.cli_contract import agent_session
-from alphalattice.interface.local_application.native_bridge import role_pin
+from alphalattice.interface.local_application.cli_contract import agent_session, refusal_words
+from alphalattice.interface.local_application.cli_invocation import cwd
+from alphalattice.interface.local_application.native_bridge import (
+    NativeBridgeError,
+    role_pin,
+    session_project,
+)
 from alphalattice.interface.local_application.native_usage import (
-    HOST_CODEX,
     SpawnTool,
     codex_reads_only,
     codex_spawn_tool,
     native_profile,
 )
 from alphalattice.interface.local_application.review_evidence import CONTINUE_THE_REVIEW
+from alphalattice.kernel.config import agent_app
 
 
 def session_tool(session: tuple[str, str] | None) -> SpawnTool | None:
     """The subagent tool the calling Codex session was given; None for any other session."""
-    return codex_spawn_tool(session[1]) if session and session[0] == HOST_CODEX else None
+    if session is None or not agent_app(session[0]).behavior.helper_sessions:
+        return None
+    return codex_spawn_tool(session[1], host=session[0])
 
 
 def session_reads_only(environ: Mapping[str, str]) -> bool:
     """Whether the calling Codex session opened in a sandbox that may only read."""
     session = agent_session(environ)
-    if session is None or session[0] != HOST_CODEX:
+    if session is None or not agent_app(session[0]).behavior.helper_sessions:
         return False
-    return codex_reads_only(session[1], home=environ.get(native_profile(HOST_CODEX).home_variable))
+    host, thread = session
+    return codex_reads_only(thread, home=environ.get(native_profile(host).home_variable), host=host)
 
 
 _OWN_PART: Final = (
@@ -85,18 +93,29 @@ def plain_dispatch(
         words = "This session lists none of our roles, and none is unavailable for that: each "
         words += "bundle answer's `next_command` starts its member as a plain agent."
         return {**body, "detail": f"{words} {detail}".rstrip()}
-    root = resolve_playpen_root(Path(__file__))
-    profile = native_profile(HOST_CODEX)
-    card = (root / profile.roles / f"{role}{profile.role_suffix}").as_posix()
-    pins = role_pin(root, HOST_CODEX, role)
+    profile = native_profile(tool.host)
+    try:
+        root = (
+            session_project(cwd(), tool.host)
+            if profile.role_tools is not None
+            else resolve_playpen_root(Path(__file__))
+        )
+        card = root / profile.roles / f"{role}{profile.role_suffix}"
+        if profile.role_tools is not None and not card.is_file():
+            raise NativeBridgeError("native_bridge.roles_missing")
+    except NativeBridgeError as error:
+        words = refusal_words(str(error)).get("detail", str(error))
+        return {**body, "next_command": None, "detail": words}
+    pins = role_pin(root, tool.host, role)
+    instructions = "developer_instructions" if profile.role_suffix == ".toml" else "instructions"
     model = pins.get("role_model")
     call = {
         "task_name": role.removeprefix("alphalattice_") + "_<n>",
         "fork_turns": "none",
         "model": model,
         "reasoning_effort": pins.get("role_effort"),
-        "message": f"You are {role}. First read {card} whole and follow its "
-        "developer_instructions as your own; if you cannot read it, say so and stop. "
+        "message": f"You are {role}. First read {card.as_posix()} whole and follow its "
+        f"{instructions} as your own; if you cannot read it, say so and stop. "
         f"Then: {assignment}",
     }
     given = [
@@ -114,5 +133,5 @@ def plain_dispatch(
     return {
         **body,
         "detail": f"{words} {detail}".rstrip(),
-        "next_command": f"spawn_agent({', '.join(given)})",
+        "next_command": f"{tool.name}({', '.join(given)})",
     }

@@ -1,0 +1,83 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:20e546459c441de58041b81d41db7a2ecff6558af55c89764ece51afc4655ea4",
+   "successor": "blake3:e70d2a5f5190774d9b71a2df102a89aa735a755a8a6cbc6e56346b8f0271c410",
+   "change": "Shares in Hong Kong, Tokyo, London and Shanghai, currencies and futures answer by name, and a day whose price cannot be is left out and named",
+   "reason": "Shares in Hong Kong, Tokyo, London and Shanghai, currencies and futures answer by name, and a day whose price cannot be is left out and named"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:8ebb6595498847394b2fd6361a9069f9623b392e53f9095fa172de81649fd6a2",
+   "successor": "blake3:3f2ce64c85763abf48d9226afc7d9d1f4a19eddd4e11953317f308dcd64b67e0",
+   "change": "Shares in Hong Kong, Tokyo, London and Shanghai, currencies and futures answer by name, and a day whose price cannot be is left out and named",
+   "reason": "Shares in Hong Kong, Tokyo, London and Shanghai, currencies and futures answer by name, and a day whose price cannot be is left out and named"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:9ad26662309c43f7f2c749dfcd35a295e3a0f0f8f661caa583148510c35c29aa",
+   "successor": "blake3:8097192127a0c8d4195ba2006c9fb0bb70f0e1fa418254d83121158da47ee3c8",
+   "change": "Shares in Hong Kong, Tokyo, London and Shanghai, currencies and futures answer by name, and a day whose price cannot be is left out and named",
+   "reason": "Shares in Hong Kong, Tokyo, London and Shanghai, currencies and futures answer by name, and a day whose price cannot be is left out and named"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:691c7c2249100ccfbef18a9dfbb6a5f4189ec524e81f822c759de555a314d4f2",
+   "successor": "blake3:ed45d85a04d4daadf73f960583a68d3212f88545c2f7f3d61f25d73c3f163428",
+   "change": "Shares in Hong Kong, Tokyo, London and Shanghai, currencies and futures answer by name, and a day whose price cannot be is left out and named",
+   "reason": "Shares in Hong Kong, Tokyo, London and Shanghai, currencies and futures answer by name, and a day whose price cannot be is left out and named"
+  },
+  {
+   "role": "product_host.strategy_file_daily",
+   "predecessor": "blake3:7c063e2e117555ee0b0ab55b136da75f0c5f1705ca4494ea0aa3f16a13e074b0",
+   "successor": "blake3:a48610ec31d2e6086cbe83ae197f3e538cd5d8fd160928eec58ee5394b3ed25c",
+   "change": "Shares in Hong Kong, Tokyo, London and Shanghai, currencies and futures answer by name, and a day whose price cannot be is left out and named",
+   "reason": "Shares in Hong Kong, Tokyo, London and Shanghai, currencies and futures answer by name, and a day whose price cannot be is left out and named"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:06d3ca1135cd2d77c72b4ced2ba1d25fbb4b19439e7fbcfc3f52753d0fea2de1",
+   "successor": "blake3:bf52c9ddf29fd341716e2e9e3232cf29c0d08c137842cc752d95ce41a36228a3",
+   "change": "Shares in Hong Kong, Tokyo, London and Shanghai, currencies and futures answer by name, and a day whose price cannot be is left out and named",
+   "reason": "Shares in Hong Kong, Tokyo, London and Shanghai, currencies and futures answer by name, and a day whose price cannot be is left out and named"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:532a4f34e1847bdf1a46361acd68ef9da26e52092e42babe2efc066aaaf1b12f",
+   "successor": "blake3:fe70171e0eeec6b6aa812e325fbc08390fafe053fe7414d5220c7273161efbda",
+   "change": "Shares in Hong Kong, Tokyo, London and Shanghai, currencies and futures answer by name, and a day whose price cannot be is left out and named",
+   "reason": "Shares in Hong Kong, Tokyo, London and Shanghai, currencies and futures answer by name, and a day whose price cannot be is left out and named"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:4b6d10aa5b6be21ab3cc34c2779d05c47c547e5058e7d880d89e61a07aa94e60",
+   "successor": "blake3:ecdd12f49ff93be3f5e02bcb4873747fe32223015119fe54ab64357170958fcb",
+   "change": "Shares in Hong Kong, Tokyo, London and Shanghai, currencies and futures answer by name, and a day whose price cannot be is left out and named",
+   "reason": "Shares in Hong Kong, Tokyo, London and Shanghai, currencies and futures answer by name, and a day whose price cannot be is left out and named"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:1373cc12be60fcc66f988b3d63955a35d3d93f3bfdb622ffd7feb73acc065c2a",
+   "successor": "blake3:c158436bfecea5bfa601a15b734359df5561211befff97a9816c65eed7857751",
+   "change": "Shares in Hong Kong, Tokyo, London and Shanghai, currencies and futures answer by name, and a day whose price cannot be is left out and named",
+   "reason": "Shares in Hong Kong, Tokyo, London and Shanghai, currencies and futures answer by name, and a day whose price cannot be is left out and named"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:8c80744feb9a1d764042354a4191960b99128b9e710c6d0b7108fb15c6c0fecb",
+   "successor": "blake3:8e7bdfc1025efb1bbea74c9464b902ab967c30629d6fc1636e648964e64a76a1",
+   "change": "Shares in Hong Kong, Tokyo, London and Shanghai, currencies and futures answer by name, and a day whose price cannot be is left out and named",
+   "reason": "Shares in Hong Kong, Tokyo, London and Shanghai, currencies and futures answer by name, and a day whose price cannot be is left out and named"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:65a17993dcafbbfeb28e1ce3a0c32109ce85c9053e5a85da7ce5ffb201f5ade7",
+   "successor": "blake3:c3b55ab3e6121633f529905507fc6de13294f234b67935615af135067315239e",
+   "change": "Shares in Hong Kong, Tokyo, London and Shanghai, currencies and futures answer by name, and a day whose price cannot be is left out and named",
+   "reason": "Shares in Hong Kong, Tokyo, London and Shanghai, currencies and futures answer by name, and a day whose price cannot be is left out and named"
+  }
+ ]
+}

@@ -327,7 +327,7 @@
     "name": "next_action",
     "kind": "string",
     "required": false,
-    "meaning": "While first use is held, continue first use, run its offered review road, or convene its committee."
+    "meaning": "`CONTINUE_FIRST_USE` while a first use still owes its review or its committee; `next_requests` offers which."
    },
    {
     "name": "yaml",
@@ -348,9 +348,7 @@
    {
     "field": "next_action",
     "values": [
-     "CONTINUE_FIRST_USE",
-     "RUN_THE_ROAD",
-     "CONVENE_THE_COMMITTEE"
+     "CONTINUE_FIRST_USE"
     ],
     "reason": "First use offers an editable completion after its road publishes the review and its offered committee closes."
    }
@@ -1376,7 +1374,7 @@
     "name": "next_action",
     "kind": "string",
     "required": false,
-    "meaning": "What to do next: `SELECT_INPUT_VERSION` after a reuse; `REPAIR_FAILURE_THEN_CONFIRM_RETRY` for a blocked capture."
+    "meaning": "`REPAIR_FAILURE_THEN_CONFIRM_RETRY` for a blocked capture; absent otherwise."
    },
    {
     "name": "task_id",
@@ -3006,7 +3004,7 @@
     "name": "next_action",
     "kind": "string",
     "required": false,
-    "meaning": "`READ_THE_PACKAGE_CONTROLS`: the running Host already serves the installed packages; read a package's controls, then plan and run its book. Only after a new installation."
+    "meaning": "Never sent: what may follow stands in `next_requests`."
    },
    {
     "name": "next_requests",
@@ -3298,7 +3296,7 @@
     "name": "next_action",
     "kind": "string|null",
     "required": true,
-    "meaning": "The operation to send next: `WORKSPACE_PREPARE_READBACK`, `WORKSPACE_PREPARE_PLAN`, or with prepared inputs `RESEARCH_STRATEGY_CONTROLS` (`CONTROLS` once a research strategy is installed); none when no step is open."
+    "meaning": "A stopped preparation's way on: `DATA_ISSUES` while it waits for a data choice, `WORKSPACE_PREPARE_PLAN` where it must be planned again; null otherwise. What may follow stands in `next_requests`."
    },
    {
     "name": "next_requests",
@@ -3516,7 +3514,7 @@
     "name": "next_action",
     "kind": "string|null",
     "required": true,
-    "meaning": "The step to take next: `WORKSPACE_PREPARE_CONFIRM`, `ADMIT_SOURCE_ACCESS_THEN_PREVIEW_AGAIN`, `ASK_A_PERSON_TO_ALLOW_NETWORK_ACCESS` where they turned the network off, `RESEARCH_STRATEGY_CONTROLS` once inputs are prepared and no research strategy is installed (`CONTROLS` once one is), or a readback's; none when no step is open."
+    "meaning": "The person's yes the plan waits for: `WORKSPACE_PREPARE_CONFIRM`, `ADMIT_SOURCE_ACCESS_THEN_PREVIEW_AGAIN`, or `ASK_A_PERSON_TO_ALLOW_NETWORK_ACCESS` where they turned the network off; null once inputs are prepared and while a data update runs."
    },
    {
     "name": "resource_estimate",
@@ -4276,7 +4274,7 @@
     "name": "next_action",
     "kind": "string",
     "required": false,
-    "meaning": "`DRAFT_FROM_A_FOUNDATION` when a current Foundation can start the study, else `SEAL_A_FOUNDATION`; only when `sources` is empty."
+    "meaning": "Never sent: what may follow stands in `next_requests`."
    },
    {
     "name": "next_requests",
@@ -4535,9 +4533,9 @@
    },
    {
     "name": "next_action",
-    "kind": "string",
+    "kind": "string|null",
     "required": true,
-    "meaning": "What to ask next: `EXPERIMENT_RUN`."
+    "meaning": "Null: nothing is owed or waited for. What may follow stands in `next_requests`."
    },
    {
     "name": "resource_estimate",
@@ -4647,9 +4645,9 @@
    },
    {
     "name": "next_action",
-    "kind": "string",
+    "kind": "string|null",
     "required": true,
-    "meaning": "What follows: `EXPERIMENT_RUN` when available, `EXPERIMENT_READBACK` when a Task carries the plan, else `EXPERIMENT_PLAN`."
+    "meaning": "Null: nothing is owed or waited for. What may follow stands in `next_requests`."
    },
    {
     "name": "existing_task",
@@ -4986,6 +4984,12 @@
     "kind": "object",
     "required": false,
     "meaning": "The prepared training source the lifecycle study read; only for such a study."
+   },
+   {
+    "name": "in_words",
+    "kind": "array",
+    "required": false,
+    "meaning": "Whether its score says anything of what the names did next, a sentence a candidate, by the bar its research has today; absent where no history holds the study, or where it did not record a ranking with its count of sessions and how many of them its error kept together."
    }
   ]
  },
@@ -5583,7 +5587,7 @@
     "name": "limitations",
     "kind": "array",
     "required": true,
-    "meaning": "What the Foundation does not claim, as codes: `RESEARCH_ONLY_NOT_CURRENT`, `NO_PROSPECTIVE_VALIDATION`, `RISK_AND_STRATEGY_NOT_ADMITTED`, `SEALED_HOLDOUT_UNREAD`."
+    "meaning": "What the Foundation does not claim, as codes: `RESEARCH_ONLY_NOT_CURRENT`, `NO_PROSPECTIVE_VALIDATION`, `RISK_AND_STRATEGY_NOT_ADMITTED`."
    },
    {
     "name": "attributed_goal_id",
@@ -5629,7 +5633,7 @@
     "name": "limitations",
     "kind": "array",
     "required": true,
-    "meaning": "What the Foundation does not claim, as codes: `RESEARCH_ONLY_NOT_CURRENT`, `NO_PROSPECTIVE_VALIDATION`, `RISK_AND_STRATEGY_NOT_ADMITTED`, `SEALED_HOLDOUT_UNREAD`."
+    "meaning": "What the Foundation does not claim, as codes: `RESEARCH_ONLY_NOT_CURRENT`, `NO_PROSPECTIVE_VALIDATION`, `RISK_AND_STRATEGY_NOT_ADMITTED`."
    },
    {
     "name": "actor",
@@ -5687,7 +5691,7 @@
     "name": "limitations",
     "kind": "array",
     "required": true,
-    "meaning": "What the Foundation does not claim, as codes: `RESEARCH_ONLY_NOT_CURRENT`, `NO_PROSPECTIVE_VALIDATION`, `RISK_AND_STRATEGY_NOT_ADMITTED`, `SEALED_HOLDOUT_UNREAD`."
+    "meaning": "What the Foundation does not claim, as codes: `RESEARCH_ONLY_NOT_CURRENT`, `NO_PROSPECTIVE_VALIDATION`, `RISK_AND_STRATEGY_NOT_ADMITTED`."
    }
   ]
  },
@@ -5733,7 +5737,7 @@
     "name": "limitations",
     "kind": "array",
     "required": true,
-    "meaning": "What the Foundation does not claim, as codes: `RESEARCH_ONLY_NOT_CURRENT`, `NO_PROSPECTIVE_VALIDATION`, `RISK_AND_STRATEGY_NOT_ADMITTED`, `SEALED_HOLDOUT_UNREAD`."
+    "meaning": "What the Foundation does not claim, as codes: `RESEARCH_ONLY_NOT_CURRENT`, `NO_PROSPECTIVE_VALIDATION`, `RISK_AND_STRATEGY_NOT_ADMITTED`."
    },
    {
     "name": "json",
@@ -6621,9 +6625,9 @@
    },
    {
     "name": "next_action",
-    "kind": "string",
+    "kind": "string|null",
     "required": true,
-    "meaning": "The effective decision's way on: follow the plan's next action under the operator offline switch, wait for the offline run to finish, retry when allowed, or ask a person to allow workspace access."
+    "meaning": "What the decision waits for: `WAIT_FOR_THE_OFFLINE_RUN_TO_FINISH` or `ASK_A_PERSON_TO_ALLOW_NETWORK_ACCESS`; null where the network is on, or a goal's delegation or the operator's switch decides it."
    },
    {
     "name": "next_requests",
@@ -6673,9 +6677,9 @@
    },
    {
     "name": "next_action",
-    "kind": "string",
+    "kind": "string|null",
     "required": true,
-    "meaning": "The effective decision's way on after the setting: follow the plan's next action under the operator offline switch, wait for the offline run to finish, retry when allowed, or ask a person to allow workspace access."
+    "meaning": "What the decision waits for after the setting: `WAIT_FOR_THE_OFFLINE_RUN_TO_FINISH` or `ASK_A_PERSON_TO_ALLOW_NETWORK_ACCESS`; null where the network is on, or a goal's delegation or the operator's switch decides it."
    },
    {
     "name": "next_requests",
@@ -7269,9 +7273,9 @@
    },
    {
     "name": "next_lawful_action",
-    "kind": "string",
+    "kind": "string|null",
     "required": true,
-    "meaning": "What may be done next: `FREEZE_A_VISIBLE_DEVELOPMENT_RESULT`, `WAIT_FOR_PROTECTED_AUTHORITY` or `READ_RELEASED_RESULT`."
+    "meaning": "`WAIT_FOR_PROTECTED_AUTHORITY` while a frozen candidate waits for it; null otherwise."
    },
    {
     "name": "stage_11_action_available",
@@ -7591,7 +7595,7 @@
     "name": "next_action",
     "kind": "string",
     "required": false,
-    "meaning": "On an agent's read of a research update's published review: `CONVENE_THE_COMMITTEE` with its `committee` request (on a daily date with the daily committee setting not on, `COMPLETE_THE_GOAL` while the Session goal is open and `GIVE_THE_PM_VIEW` otherwise: unanswered, with the committee optional; set off by the person, with no `committee` request), or `REPORT_THE_COMMITTEE` with its `committee_report` once the floor opened on that publication has closed."
+    "meaning": "On an agent's read of a later date's published review with no committee to convene: `COMPLETE_THE_GOAL` while the Session's goal is open. Otherwise absent: the `committee` request stands beside `detail`, which says why the date has one, or `committee_report` once its floor has closed."
    },
    {
     "name": "committee_unreadable",
@@ -7897,7 +7901,7 @@
     "name": "next_requests",
     "kind": "object",
     "required": false,
-    "meaning": "`review` starts or resumes the road where the current publication is eligible for review. A refused preparation for a replaced day offers the road for the eligible replacement or a fresh `preview` for the named book. For an update held by an open review road, `review` can resume that road. When preparation returns packets, the answer offers `packet` or `packet_<unit>` reads."
+    "meaning": "`review` starts or resumes the road where the current publication is eligible for review. A refused preparation for a replaced day offers the road for the eligible replacement or a fresh `preview` for the named book. For an update held by an open review road, `review` can resume that road. While the preparation runs, `task` reads it; once it has ended this answer and the Task's own read offer `packet_<unit>` for each unit no analysis answers yet, and `book`, the review state of the book."
    },
    {
     "name": "review_key",
@@ -8385,7 +8389,7 @@
     "name": "next_requests",
     "kind": "object",
     "required": true,
-    "meaning": "The requests that read the continuation's packet, each ready to send: `packet` and `packet_session_windows` (only the windows this session read)."
+    "meaning": "While the continuation runs, `task` reads it. Once it has ended, this answer and the Task's own read offer its packet, each ready to send: `packet` and `packet_session_windows` (only the windows this session read)."
    },
    {
     "name": "attributed_goal_id",
@@ -8647,13 +8651,13 @@
     "name": "coverage_words",
     "kind": "array",
     "required": false,
-    "meaning": "The dossier's coverage in words, including any prepared units awaiting Analyst answers. A quiet holding was checked and filed nothing in the window."
+    "meaning": "The dossier's coverage in words, including any prepared units awaiting Analyst answers. A holding counted as nothing filed was checked and filed none of the reports read here in the window."
    },
    {
     "name": "review_state_words",
     "kind": "object",
     "required": false,
-    "meaning": "Each issuer `review_state` in words: read with or without findings, checked with nothing filed (not unread), no passage delivered, or source missing."
+    "meaning": "Each issuer `review_state` in words: read with or without findings, checked with nothing to read (not unread), no passage delivered, or source missing."
    },
    {
     "name": "external_host_usage",
@@ -8861,7 +8865,7 @@
     "name": "next_requests",
     "kind": "object",
     "required": true,
-    "meaning": "The request that submits the answer: `submit`, the bundle directory bound and `agent_answer` left to fill. A split Analyst unit offers `submit_part_01` and the remaining parts by number. A carried-forward review offers `task` and `book` instead. A CRO bundle on a date's positions no open review road holds is refused (`evidence_cro.review_needs_its_road`) and offers `review`, the road's start."
+    "meaning": "The request that submits the answer: `submit`, the bundle directory bound and `agent_answer` left to fill. A split Analyst unit offers `submit_part_01` and the remaining parts by number. A carried-forward review offers `task` instead, and `book` once that Task has ended. A CRO bundle on a date's positions no open review road holds is refused (`evidence_cro.review_needs_its_road`) and offers `review`, the road's start."
    },
    {
     "name": "status",
@@ -8928,6 +8932,12 @@
     "kind": "string",
     "required": false,
     "meaning": "The review Task the carry-forward admitted, by its id; on a carried-forward review only."
+   },
+   {
+    "name": "review_selector",
+    "kind": "object",
+    "required": false,
+    "meaning": "The book whose review was carried forward, by the fields that name it; on a carried-forward review only."
    },
    {
     "name": "lifecycle",
@@ -9003,7 +9013,7 @@
     "name": "next_action",
     "kind": "string",
     "required": true,
-    "meaning": "What the agent does next: `CORRECT_THE_NAMED_ITEMS_AND_SUBMIT_AGAIN`, `RETURN_THE_RECEIPT_TO_YOUR_LEAD`, or `REPORT_REVIEW_STALLED`; refused on a review bundle's thread, `START_THE_MEMBER` (MEMBER, KEY) or `RETURN_THE_RECEIPT_TO_YOUR_LEAD` (ENDED); the lead's earlier bundle refused as stale or ambiguous after a second preparation, on its Task's own publication whose review stands published, `CONVENE_THE_COMMITTEE` or `REPORT_THE_COMMITTEE`, or with the person's daily committee setting off the PM's view (`COMPLETE_THE_GOAL` or `GIVE_THE_PM_VIEW`) in the review's own words with no committee request, its failure code kept."
+    "meaning": "`RETURN_THE_RECEIPT_TO_YOUR_LEAD` once accepted; else the way out: `CORRECT_THE_NAMED_ITEMS_AND_SUBMIT_AGAIN` or `REPORT_REVIEW_STALLED`; refused on a review bundle's thread, `START_THE_MEMBER` (MEMBER, KEY) or `RETURN_THE_RECEIPT_TO_YOUR_LEAD` (ENDED); the lead's earlier bundle refused as stale or ambiguous after a second preparation, on its Task's own publication whose review stands published, `SEND_THE_OFFERED_REQUEST` for that review's committee or report, or with the person's daily committee setting off the PM's view (`COMPLETE_THE_GOAL` or `GIVE_THE_PM_VIEW`) in the review's own words with no committee request, its failure code kept."
    },
    {
     "name": "blocker",
@@ -9060,10 +9070,16 @@
     "meaning": "The Task the answer started, by its id; absent when it reused an exact review."
    },
    {
+    "name": "review_selector",
+    "kind": "object",
+    "required": false,
+    "meaning": "The book the answer was for, by the fields that name it; absent on a refusal and for a trial."
+   },
+   {
     "name": "next_requests",
     "kind": "object",
     "required": false,
-    "meaning": "For the lead, each ready to send: `task` reads the Task the answer started and `book` reads the book it answered for. On that refusal to the lead: the published review's `committee`, or `committee_report` once its floor has closed. A stalled review offers `activity` and `tasks` to inspect the blocking work."
+    "meaning": "For the lead, each ready to send: `task` reads the Task the answer started, and `book` reads the book it answered for once no such Task runs. On that refusal to the lead: the published review's `committee`, or `committee_report` once its floor has closed. A stalled review offers `activity` and `tasks` to inspect the blocking work."
    },
    {
     "name": "recorded_agent",
@@ -9137,9 +9153,15 @@
    },
    {
     "name": "next_action",
-    "kind": "string",
+    "kind": "string|null",
     "required": true,
-    "meaning": "The operation to send next: `DATA_UPDATE_RUN`, or `DATA_CHANGE_CONFIRM` when a change waits for approval."
+    "meaning": "`DATA_CHANGE_CONFIRM` when a change waits for approval; null otherwise."
+   },
+   {
+    "name": "detail",
+    "kind": "string",
+    "required": false,
+    "meaning": "For a stock-list change: who left the list and who joined it, what waits, and the question to put to the person."
    },
    {
     "name": "candidate_recheck",
@@ -9169,7 +9191,13 @@
     "name": "next_requests",
     "kind": "object",
     "required": false,
-    "meaning": "The request that runs the plan, as `run`, with its plan hash bound; carried only by a `PLANNED` plan."
+    "meaning": "The ready request, as `run` for a planned update or `confirm` for a legacy audit, with its plan hash bound."
+   },
+   {
+    "name": "next_templates",
+    "kind": "object",
+    "required": false,
+    "meaning": "For a stock-list change, `confirm` binds its plan and leaves the question and the person's answer to supply. `confirm_and_later`, when offered, also covers later changes to that index."
    },
    {
     "name": "attributed_goal_id",
@@ -9282,6 +9310,12 @@
     "meaning": "Why the current inputs could not be read, as a code; none when they read."
    },
    {
+    "name": "left_out",
+    "kind": "array",
+    "required": false,
+    "meaning": "Present where this update began with a company that its new list, which set it aside, no longer holds: one sentence to tell the person, with `done` as `PERHAPS_LEFT_OUT`; the record does not prove which company or why, so none is named. `next_requests.issues` reads the price issues that stand now, which need not be this update's."
+   },
+   {
     "name": "receipt",
     "kind": "object|null",
     "required": true,
@@ -9339,7 +9373,7 @@
     "name": "next_action",
     "kind": "string|null",
     "required": true,
-    "meaning": "`DATA_UPDATE_PLAN` when the inputs await a pending membership update or onboarding; none otherwise."
+    "meaning": "Null: nothing is owed or waited for. What may follow stands in `next_requests`."
    },
    {
     "name": "sector_reference",
@@ -9413,9 +9447,9 @@
    },
    {
     "name": "next_action",
-    "kind": "string",
+    "kind": "string|null",
     "required": true,
-    "meaning": "The operation that applies the change: `DATA_UPDATE_RUN`."
+    "meaning": "`RESUME_APPROVED_WORK` until the approved Task is sent to run: its run stands in `next_requests`. Null once it runs or has ended."
    },
    {
     "name": "attributed_goal_id",
@@ -9605,9 +9639,9 @@
    },
    {
     "name": "next_action",
-    "kind": "string",
+    "kind": "string|null",
     "required": true,
-    "meaning": "The operation to send next: `RESUME_APPROVED_WORK`, or `DATA_ISSUES` when the choice already stands."
+    "meaning": "`RESUME_APPROVED_WORK` once the choice stands; `DATA_ISSUES` where it was refused; null when it was already applied."
    },
    {
     "name": "next_requests",
@@ -10101,9 +10135,9 @@
    },
    {
     "name": "next_action",
-    "kind": "string",
+    "kind": "string|null",
     "required": true,
-    "meaning": "What goes on: `PORTFOLIO_UPDATE_RUN` after a plan; `PREPARE_CURRENT_INPUT_OR_UPDATE_DAILY_OBSERVATIONS` while observations are pending."
+    "meaning": "`PREPARE_CURRENT_INPUT_OR_UPDATE_DAILY_OBSERVATIONS` while observations are pending; null once a plan is made."
    },
    {
     "name": "update_plan_hash",
@@ -10699,7 +10733,7 @@
     "name": "next_requests",
     "kind": "object",
     "required": false,
-    "meaning": "With a publication held by an open review road, `review` offers only that road's `ROAD_RUN` request. An unheld publication offers `review`, the review road's start on this update and its strategy (`strategy-book review --update <task> --package <package> --dir <dir>`, a new folder, the agent's one input), `evidence_state` for its Evidence and CRO read, and `evidence_preview` for its preparation. For a Task stopped where its plan's rerun resumes it, or deferred, `resume`, that rerun, a deferred one's once `retry_after_at` has passed. After the review is published, the agent's read can offer the date's `committee`, its `committee_report` once the floor has closed, the date's `report` where no committee convenes, or the open goal's `goal` read when it ends the date's road. Beside `latest_session`, `plan`, that session's plan."
+    "meaning": "With a publication held by an open review road, `review` offers only that road's `ROAD_RUN` request. An unheld publication offers `review`, the review road's start on this update and its strategy (`strategy-book review --update <task> --package <package> --dir \"<dir>\"`, a new folder, the agent's one input), `evidence_state` for its Evidence and CRO read, and `evidence_preview` for its preparation. For a Task stopped where its plan's rerun resumes it, or deferred, `resume`, that rerun, a deferred one's once `retry_after_at` has passed. After the review is published, the agent's read can offer the date's `committee`, its `committee_report` once the floor has closed, the date's `report` where no committee convenes, or the open goal's `goal` read when it ends the date's road. Beside `latest_session`, `plan`, that session's plan."
    },
    {
     "name": "review_standing",
@@ -10717,7 +10751,7 @@
     "name": "next_action",
     "kind": "string",
     "required": false,
-    "meaning": "On an agent's read whose review stands published: `CONVENE_THE_COMMITTEE` with its `committee` request (on a daily date with the daily committee setting not on, `COMPLETE_THE_GOAL` while the Session goal is open and `GIVE_THE_PM_VIEW` otherwise: unanswered, with the committee optional; set off by the person, with no `committee` request), or `REPORT_THE_COMMITTEE` with its `committee_report` once the floor opened on that publication has closed."
+    "meaning": "On an agent's read of a later date whose review stands published with no committee to convene: `COMPLETE_THE_GOAL` while the Session's goal is open. Otherwise absent: the `committee` request stands beside `detail`, which says why the date has one, or `committee_report` once its floor has closed."
    },
    {
     "name": "committee_unreadable",
@@ -10764,6 +10798,12 @@
     "kind": "object|null",
     "required": true,
     "meaning": "The service's latest scheduled attempt (`strategy_package_id`, `settings_hash`, `observed_at`, `outcome`); none before any."
+   },
+   {
+    "name": "last_attempts",
+    "kind": "object",
+    "required": true,
+    "meaning": "Each strategy's own latest scheduled attempt since the service started, in the same form, by its `strategy_package_id`: one that was refused or waits says so beside the others' runs."
    },
    {
     "name": "refused_days",
@@ -10834,6 +10874,12 @@
     "kind": "object|null",
     "required": true,
     "meaning": "The service's latest scheduled attempt (`strategy_package_id`, `settings_hash`, `observed_at`, `outcome`); none before any."
+   },
+   {
+    "name": "last_attempts",
+    "kind": "object",
+    "required": true,
+    "meaning": "Each strategy's own latest scheduled attempt since the service started, in the same form, by its `strategy_package_id`: one that was refused or waits says so beside the others' runs."
    },
    {
     "name": "refused_days",
@@ -10939,7 +10985,7 @@
     "name": "intents",
     "kind": "array",
     "required": true,
-    "meaning": "First, `RUN_FORWARD`: with no strategy installed its `detail` names the shortest way to a book that runs forward (the research strategy's controls and required studies, no Factor study), and an installed strategy with no book yet offers its book controls; then each research input's standard flows, what each needs and asks next, with the requests ready to send; and each installed research strategy's `RUN_FORWARD`, its `status` `BOOK_NOT_ACTIVATED` while its finished book was never activated, its `activation` as the book's controls offer it and, while it runs forward, its daily update's plan in `next_requests.update`; with no strategy installed, one `RUN_FORWARD` whose `strategy_controls` names each missing component's first step. Its activation carries review_standing from the exact book Task's published Evidence/CRO review owner."
+    "meaning": "What this workspace holds open, by the name of its flow. `RUN_FORWARD`: with no strategy installed its `detail` says what a book that runs forward stands on (the research strategy's controls and required studies, no Factor study), and an installed strategy with no book yet offers its book controls; each research input's standard flows, what each needs and holds, with the requests ready to send; and each installed research strategy's `RUN_FORWARD`, its `status` `BOOK_NOT_ACTIVATED` while its finished book was never activated, its `activation` as the book's controls offer it and, while it runs forward, its daily update's plan in `next_requests.update`; with no strategy installed, one `RUN_FORWARD` whose `strategy_controls` names each missing component's first step. Its activation carries review_standing from the exact book Task's published Evidence/CRO review owner."
    },
    {
     "name": "committee_daily",
@@ -11823,9 +11869,9 @@
    },
    {
     "name": "next_action",
-    "kind": "string",
+    "kind": "string|null",
     "required": true,
-    "meaning": "`SERVE_AGAIN_WHEN_WORK_NEEDS_IT`: start the Host again for the next work."
+    "meaning": "Null: nothing is owed. `serve` starts a Host again."
    }
   ]
  },
@@ -11853,7 +11899,7 @@
     "name": "last_automatic_attempt",
     "kind": "object|null",
     "required": true,
-    "meaning": "The last automatic backup's outcome: its status, failure code and time; none when none was attempted."
+    "meaning": "The last automatic backup's outcome: its status, failure code and time; none when none was attempted. One that waits holds an earlier failure apart, as `earlier`, with its own time."
    },
    {
     "name": "generation_hash",
@@ -11911,7 +11957,7 @@
     "name": "last_automatic_attempt",
     "kind": "object|null",
     "required": true,
-    "meaning": "The last automatic backup's outcome: its status, failure code and time; none when none was attempted."
+    "meaning": "The last automatic backup's outcome: its status, failure code and time; none when none was attempted. One that waits holds an earlier failure apart, as `earlier`, with its own time."
    },
    {
     "name": "generation_hash",
@@ -11930,6 +11976,12 @@
     "kind": "object",
     "required": true,
     "meaning": "The machine's data-root backups an upgrade makes, outside every workspace: their root, bytes, the generations kept (`kept`, newest first) and each generation's name and time. A backup run holds them to `kept` too."
+   },
+   {
+    "name": "being_written",
+    "kind": "object",
+    "required": false,
+    "meaning": "The backup being written now: `since` when, and its `reason`, `REQUEST` or `DATA_UPDATE`. It is not among `generations` until it is whole. Absent when none is."
    },
    {
     "name": "refusals",
@@ -12235,6 +12287,30 @@
     "kind": "array",
     "required": true,
     "meaning": "Every package this request stopped."
+   },
+   {
+    "name": "stop_reason",
+    "kind": "string|null",
+    "required": false,
+    "meaning": "The person's original words when they gave a reason that the stop record kept."
+   },
+   {
+    "name": "stop_reason_withheld",
+    "kind": "boolean",
+    "required": false,
+    "meaning": "The strategy stopped and the history did not keep the words that resembled a credential."
+   },
+   {
+    "name": "stop_record_id",
+    "kind": "string",
+    "required": false,
+    "meaning": "The completed stop record when a reason was given, even if its words were withheld."
+   },
+   {
+    "name": "stop_record_missing",
+    "kind": "boolean",
+    "required": false,
+    "meaning": "The strategy stopped, but its completed operation record could not be saved."
    },
    {
     "name": "detail",
@@ -12708,7 +12784,7 @@
     "name": "next_action",
     "kind": "string",
     "required": false,
-    "meaning": "The next action its checkpoint names (for the evidence review, `DISPATCH_ANALYSTS`, `READ_EACH_BUNDLE_HERE`, `DISPATCH_CRO` or `CONVENE_THE_COMMITTEE`), the same as `checkpoint.next_action`. An ended road gives its recorded next action here, including a Goal completion when it offers one. When a running road has no owner step, the CLI fills `READ_ITS_STATUS_AND_WAIT_AGAIN` and prints the command that continues the road."
+    "meaning": "The step its checkpoint owes (for the evidence review, `DISPATCH_ANALYSTS`, `READ_EACH_BUNDLE_HERE` or `DISPATCH_CRO`), the same as `checkpoint.next_action`. An ended road gives a Goal's completion where it offers one. When a running road has no owner step, the CLI fills `READ_ITS_STATUS_AND_WAIT_AGAIN` and prints the command that continues the road."
    },
    {
     "name": "detail",

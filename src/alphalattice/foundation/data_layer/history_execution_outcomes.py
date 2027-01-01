@@ -32,6 +32,7 @@ from alphalattice.foundation.data_layer.root import (
     data_root,
 )
 from alphalattice.kernel import storage
+from alphalattice.kernel.files import resolved_path
 
 if TYPE_CHECKING:
     import pyarrow as pa
@@ -55,7 +56,8 @@ def write_execution_outcome(
                     code="data_layer.history_unavailable",
                 )
             if upgrade_owner is not None and (
-                log is not upgrade_owner[0] or root.resolve() != upgrade_owner[1].resolve()
+                log is not upgrade_owner[0]
+                or resolved_path(root) != resolved_path(upgrade_owner[1])
             ):
                 raise DataError(
                     "the upgrade and outcome writer do not own the same data root",

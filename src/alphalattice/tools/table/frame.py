@@ -112,6 +112,17 @@ class Table:
             raise NotHeld("table.no_outcome", asked=name)
         return found
 
+    def stopped(self, name: str) -> Panel | None:
+        """Where a return ahead is missing because the prices of the share stop first, what it
+        would be had the share lost everything, by session and name, and NaN elsewhere; None where
+        no row of it is, or a kept table did not say."""
+        stopped = self.column(name).stopped
+        if stopped is None or not np.isfinite(stopped).any():
+            return None
+        found: Panel = np.full((len(self.sessions), len(self.names)), np.nan)
+        found[self.places] = stopped
+        return found
+
     def panel(self, name: str) -> Panel:
         """A column of numbers by session and name, NaN where no row stands."""
         found: Panel = np.full((len(self.sessions), len(self.names)), np.nan)

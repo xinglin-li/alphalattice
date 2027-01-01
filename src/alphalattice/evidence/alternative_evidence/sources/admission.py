@@ -47,6 +47,7 @@ from alphalattice.evidence.alternative_evidence.sources.sec_edgar import (
     SecOfficialTransport,
 )
 from alphalattice.kernel.config import current as process_config
+from alphalattice.kernel.egress import EgressRefusal
 from alphalattice.kernel.identity import blake3_hex
 
 SEC_USER_AGENT_VARIABLE = "SEC_USER_AGENT"
@@ -287,20 +288,27 @@ class DeniedSecOfficialTransport:
 class HeldOfficialTransport(HttpxSecOfficialTransport):
     """The official client as a running Task holds it, at the product's request rate.
 
-    Each request first reads the workspace's network control, so the person's stop reaches the
-    Task before its next request, not only the next admission.
+    Each request reads the workspace's network control before it is accounted for and again as it
+    leaves, after any wait for its turn or for a retry, so the person's stop reaches the Task
+    before its next request, not only the next admission.
     """
 
     def __init__(self, admitted: Callable[[], bool], **client: Any) -> None:
         """Hold the client, at the product's rate (`sec_request_rate`), and the control's reader."""
-        super().__init__(**{"requests_per_second": sec_request_rate(), **client})
+        client = {"requests_per_second": sec_request_rate(), "admitted": admitted, **client}
+        super().__init__(**client)
         self._admitted = admitted
 
     def get(self, url: str, *, maximum_bytes: int) -> SecOfficialResponse:
         """Refuse by name once the control is closed (`alternative_evidence.network_disabled`)."""
         if not self._admitted():
             raise ValueError("alternative_evidence.network_disabled")
-        return super().get(url, maximum_bytes=maximum_bytes)
+        try:
+            return super().get(url, maximum_bytes=maximum_bytes)
+        except EgressRefusal as refused:
+            if refused.failure_code != "egress.network_disabled":
+                raise
+            raise ValueError("alternative_evidence.network_disabled") from refused
 
 
 @dataclass(frozen=True, slots=True)

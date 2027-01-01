@@ -39,7 +39,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from functools import partial, wraps
 from time import monotonic
-from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeVar, cast
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple, Protocol, TypeVar, cast
 from uuid import UUID
 
 from alphalattice.capabilities.domain_contracts import waits
@@ -57,10 +57,15 @@ from alphalattice.control.task_control.contracts import (
 from alphalattice.control.workspace_runtime.content_store import verified_array_read_scope
 from alphalattice.control.workspace_runtime.mutation_gate import gate_subject, run_background
 from alphalattice.control.workspace_runtime.verified_facts import VerifiedRun, verified_file_scope
-from alphalattice.interface.local_application.cli_contract import waited_for
+from alphalattice.interface.local_application.cli_contract import (
+    REQUEST_PROVENANCE,
+    RequestProvenance,
+    waited_for,
+)
 from alphalattice.interface.local_application.failure_codes import owner_failure_code
 from alphalattice.interface.local_application.thin_cli import HOST_ABORTED, TREE_MEMORY_LIMIT
 from alphalattice.kernel.clock import utc_now
+from alphalattice.kernel.config import HOST_ITSELF
 from alphalattice.kernel.execution import (
     EVENTS,
     TIMERS,
@@ -89,9 +94,27 @@ _Value = TypeVar("_Value")
 def _admitted[Function: Callable[..., object]](method: Function) -> Function:
     @wraps(method)
     def run(self: LocalBackgroundDispatcher, *args: object, **kwargs: object) -> object:
-        return self._admit(lambda: method(self, *args, **kwargs))
+        with self._lock:
+            self._submitting += 1
+        try:
+            return self._admit(lambda: method(self, *args, **kwargs))
+        finally:
+            with self._lock:
+                self._submitting -= 1
 
     return cast(Function, run)
+
+
+class AskedWork(NamedTuple):
+    """What is asked of the Host now, as its own work reads it."""
+
+    answering: bool
+    """Whether a request that asks for more than a read is being answered."""
+    tasks: frozenset[UUID]
+    """The Tasks whose commands are held here, running, queued or waiting for their turn, the
+    reader's own among them."""
+    admitted: int
+    """How many Tasks this dispatcher has admitted: more, once another has come."""
 
 
 CommandDisposition = Literal[
@@ -344,6 +367,8 @@ class LocalBackgroundDispatcher:
     """Commands that returned before their Task's turn came: another Task held the running
     place (a deferral, which no command drives while it waits, among them) or stood ahead of
     it in the queue. Each is driven again once the place is free, in admission order."""
+    _submitting: int = field(default=0, init=False, repr=False)
+    """Submissions and resumes under way: a Task is recorded before its command is held."""
     _owned_tasks: set[UUID] = field(default_factory=set, init=False, repr=False)
     """Submitted here or restored with an installed command under the Host lease."""
     _lock: threading.Condition = field(default_factory=threading.Condition, init=False, repr=False)
@@ -356,6 +381,8 @@ class LocalBackgroundDispatcher:
     _trim_waiting: int = field(default=0, init=False, repr=False)
     """Trims waiting for incidental reads to finish; a new incidental read waits for them."""
     _serving: int = field(default=0, init=False, repr=False)
+    _asked: int = field(default=0, init=False, repr=False)
+    """Those among `_serving` that ask for more than a read."""
     _foreground_wakes: list[Callable[[], None]] = field(
         default_factory=list, init=False, repr=False
     )
@@ -407,11 +434,13 @@ class LocalBackgroundDispatcher:
             self._release_admission(activity)
 
     @contextmanager
-    def serving_request(self, *, resume_writer: bool = True) -> Iterator[None]:
-        """Keep idle work out of the whole served request, including its response."""
+    def serving_request(self, *, resume_writer: bool = True, asked: bool = False) -> Iterator[None]:
+        """Keep idle work out of the whole served request, including its response; one that asks
+        for more than a read (`asked`) has the Host's own work give way too (`asked_work`)."""
 
         def served() -> None:
             self._serving += 1
+            self._asked += asked
 
         self._enter(served, reopen=resume_writer)
         try:
@@ -424,6 +453,7 @@ class LocalBackgroundDispatcher:
         finally:
             with self._lock:
                 self._serving -= 1
+                self._asked -= asked
                 self._wake_if_idle()
 
     def _release_admission(self, activity: bool, *, observing: bool = False) -> None:
@@ -601,6 +631,15 @@ class LocalBackgroundDispatcher:
             self._claim_workspace()
         self._hand_over(retire)
         return True
+
+    def quiet(self, seconds: float) -> bool:
+        """Whether nothing has been asked for that long, on a trimmed Host too."""
+        with self._lock:
+            return (
+                self._foreground_idle(suspended=True)
+                and not self._idle_busy()
+                and monotonic() >= self._last_needed + seconds
+            )
 
     def seconds_to_trim(self, light: float, deep: float) -> float | None:
         """Give the resident launcher its next deadline, or wait for an idle signal."""
@@ -888,6 +927,15 @@ class LocalBackgroundDispatcher:
 
     # -------------------------------------------------------------- submit
 
+    def begin(self, command: LocalApplicationCommand) -> CommandSubmission:
+        """Submit what the Host does by itself, with nobody asking for it, now or by a standing
+        yes: its Task's record says so, and no admission waits for it."""
+        asker = REQUEST_PROVENANCE.set(RequestProvenance(vendor=HOST_ITSELF))
+        try:
+            return self.submit(command)
+        finally:
+            REQUEST_PROVENANCE.reset(asker)
+
     @_admitted
     def submit(self, command: LocalApplicationCommand) -> CommandSubmission:
         """Admit one command and return the task it owns. Never waits for the work.
@@ -1080,6 +1128,19 @@ class LocalBackgroundDispatcher:
         """
         with self._lock:
             return task_id in self._running or task_id in self._waiting
+
+    def asked_work(self) -> AskedWork:
+        """What the Host's own work gives way to."""
+        with self._lock:
+            tasks = frozenset((self._running.keys() - self._cancelling) | self._waiting.keys())
+            return AskedWork(self._asked > 0, tasks, self.admissions)
+
+    def may_drive(self, task_id: UUID) -> bool:
+        """Whether its command is held here, or may be about to be: a queued Task this dispatcher
+        does not know yet, read while a submission is under way, is likely that submission's."""
+        with self._lock:
+            unknown = task_id not in self._owned_tasks
+            return self.command_running(task_id) or (self._submitting > 0 and unknown)
 
     def active(self) -> tuple[TaskSafeProjection, ...]:
         """Return the registry's latest safe Task projections."""

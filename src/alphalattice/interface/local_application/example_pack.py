@@ -26,7 +26,7 @@ PACK: Final = ROOT / "example.json.xz"
 """The pack the wheel carries."""
 
 SCHEMA: Final = 1
-MOVING: Final = frozenset({"after", "language", "tz", "wait", "watch"})
+MOVING: Final = frozenset({"after", "at", "language", "tz", "wait", "watch"})
 """What a read says of its reader or of where it had read to, which names no other answer: the
 language stands in the key itself."""
 

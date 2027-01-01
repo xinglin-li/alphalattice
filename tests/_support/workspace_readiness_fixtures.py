@@ -56,6 +56,7 @@ from tests.researcher_methodology_surface.real_workspace import (
     publish_causal_outcomes,
 )
 from tests.researcher_methodology_surface.session_workspace import carry_market
+from tests.workspace_maintenance.registries import carry_list_updates
 from tests.workspace_task_runner.task_control_support import complete_stage
 
 
@@ -186,7 +187,7 @@ def _exercise_training_recovery(live, old_anchor):
     assert settled.lifecycle is TaskLifecycle.SUCCEEDED, (settled, live.dispatcher.failure(task_id))
     prepared = _json(live, "/api/workspace/preparation/plan", method="POST", payload={})
     assert prepared["status"] == "ALREADY_PREPARED", prepared
-    assert prepared["next_action"] == "RESEARCH_STRATEGY_CONTROLS"
+    assert prepared["next_action"] is None
     assert prepared["next_requests"]["strategy_controls"] == {
         "operation": "RESEARCH_STRATEGY_CONTROLS"
     }
@@ -245,6 +246,7 @@ def carry_first_use_store(root):
     carry_tasks(root, root)
     carry_arrays(root, root)
     carry_research_inputs(root, root)
+    carry_list_updates(root, root)
     carry_market(root, data_root())
 
 

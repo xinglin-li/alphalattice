@@ -1,0 +1,13 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.strategy_file_daily",
+   "predecessor": "blake3:79e7ad697cb2cebd7b809b8039c9cffbbbfad98b8ddf5339ac38c425d4be666e",
+   "successor": "blake3:02a4f893e4e87f72ed8070324afc2d0d1fa482a3548256d81d6a1546305279a0",
+   "change": "A day looked at is not unread",
+   "reason": "A day whose figures were looked at is no longer called unread"
+  }
+ ]
+}

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import shutil
 from collections.abc import Collection, Mapping, Sequence
+from contextlib import suppress
 from dataclasses import replace
 from datetime import UTC, datetime
 from math import prod
@@ -23,16 +24,21 @@ from uuid import UUID
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceSecurityError
 from alphalattice.capabilities.domain_contracts.host_stop import checkpoint
-from alphalattice.control.product_host.composition.plain_refusals import refused
+from alphalattice.control.product_host.composition.plain_refusals import (
+    NO_LIST_YET,
+    no_list_yet,
+    refused,
+)
 from alphalattice.control.product_host.composition.strategy_judge_task import (
-    MACHINES,
     Declared,
     StrategyJudgeCommand,
     checked_entry,
     file_refused,
-    index_unsettled,
     judge_of,
     lists_stand,
+    lists_unsettled,
+    missing_judgment_entry,
+    moved_since,
     predecessor_of,
     search_for,
     sent_to_its_task,
@@ -65,7 +71,9 @@ from alphalattice.control.task_control.contracts import (
     WorkItemDefinition,
 )
 from alphalattice.control.task_control.file_exam import passed, source_of
+from alphalattice.control.task_control.file_list import read_list
 from alphalattice.control.task_control.strategy_authoring import came_from, examined
+from alphalattice.control.task_control.strategy_child import MACHINES
 from alphalattice.control.task_control.strategy_file import STRATEGY, StrategyFile
 from alphalattice.control.task_control.strategy_guard import StrategyRefused
 from alphalattice.control.workspace_runtime.paths import make_confined_parents, resolve_confined
@@ -84,12 +92,14 @@ from alphalattice.foundation.data_layer.history_file_sets import (
     newest_set,
     ran,
     read_set,
+    say_with,
     sets_of,
 )
 from alphalattice.foundation.data_layer.history_file_tries import (
     Considered,
     SearchEntry,
     VersionKey,
+    entry_of,
     join,
     ledger,
     still_stands,
@@ -107,6 +117,7 @@ from alphalattice.interface.local_application.strategy_set_report import came_to
 from alphalattice.investment.portfolio_strategy_lab.application import strategy_trial
 from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import Word
 from alphalattice.kernel.clock import utc_now
+from alphalattice.markets import Market
 
 if TYPE_CHECKING:
     from alphalattice.control.product_host.composition.operation_route_families import (
@@ -188,7 +199,9 @@ class StrategySetCommand(StrategyJudgeCommand):
         """End the set of a Task that was cancelled; nothing for any other."""
         if task.lifecycle is TaskLifecycle.CANCELLED:
             set_id = str(task.input.payload["set"])
-            shutil.rmtree(self._waiting(set_id), ignore_errors=True)
+            # the request that cancelled it and the Task it stopped both come here, at once
+            kept_bytes = resolve_confined(self.session.workspace, _NAMED) / set_id
+            shutil.rmtree(kept_bytes, ignore_errors=True)
             end_set(*ledger(), set_id, actor=_HOST)
 
     def _came_to(self, payload: Mapping[str, Any], stage: str) -> str:
@@ -231,8 +244,8 @@ class StrategySetCommand(StrategyJudgeCommand):
             enter_set(
                 *(log, held, set_id, named),
                 **words,
-                valid_to=max(spans, default=self._last_judged()),
-                scripts=None if asked["scripts"] is None else (*asked["scripts"],),
+                valid_to=max(spans, default=utc_now().date().isoformat()),
+                scripts=_said_with(asked),
                 actor=(asked["by"][0], asked["by"][1]),
             )
         shutil.rmtree(folder)
@@ -294,14 +307,16 @@ class StrategySetCommand(StrategyJudgeCommand):
         )
         return Version(**named, entry=entry, source=source)
 
-    def _last_judged(self) -> str:
-        """The last session a file that does not learn is judged through here, as its entry says."""
-        workspace, now_us = self.session.workspace, world_reads.cutoff(utc_now())
-        try:
-            span = strategy_trial.judged_span(workspace, None, now_us=now_us)
-        except DataError:  # too few prices to judge any
-            return str(sessions_held(workspace)[1].isoformat())
-        return str(span.last.isoformat())
+    def _last_judged(self, of: Market | None, now_us: int) -> str | None:
+        """The last session a file on a list of this market that does not learn is judged through
+        here, as its entry says; None where the place has no price of that market."""
+        workspace = self.session.workspace
+        with suppress(DataError):
+            span = strategy_trial.judged_span(workspace, None, now_us=now_us, of=of)
+            return str(span.last.isoformat())
+        with suppress(DataError):  # too few prices to judge any
+            return str(sessions_held(workspace, of=of)[1].isoformat())
+        return None
 
     def _tasks(self) -> list[TaskRecord]:
         """The Tasks of sets, the last admitted first."""
@@ -412,8 +427,11 @@ class StrategySetCommand(StrategyJudgeCommand):
             last = ends_by(held.set_id, tries, utc_now().timestamp() * 1e6) if goes_on else None
             said["ends_at"] = ends_at = None if last is None else _moment(last)
         return said | {
-            "in_words": came_to(rows, came, better, ends_at, held.ended, one_list=len(lists) < 2),
-            "notes": notes(rows),
+            "in_words": came_to(
+                *(rows, came, better, ends_at, held.ended, held.sealed), one_list=len(lists) < 2
+            ),
+            "notes": notes(rows, held.scripts),
+            **({"scripts": [dict(one) for one in held.scripts]} if held.scripts else {}),
             "lines": {line: line_named(line) for one in rows for line in one["varies"]},
             "rows": rows,
         }
@@ -438,6 +456,8 @@ class StrategySetCommand(StrategyJudgeCommand):
             return said | {"state": "refused", "failed": one.refused}
         if stood.files_then is not None:
             said["files_counted"] = stood.files_then
+        if stood.files_first is not None:
+            said["files_counted_first"] = stood.files_first
         if stood.began_us is not None and stood.of_set != held.set_id:
             said["judged_before"] = True
         if stood.result is None:
@@ -519,6 +539,8 @@ def route(call: WorkspaceOperationCall[Any], names: Sequence[str]) -> dict[str, 
     workspace = operations.workspace_session.workspace
     if request.file_kind is not None:
         return refused("strategy_set.strategies_only")
+    if request.strategy_claim is not None:
+        return refused("strategy_judge.claim_of_one_file")
     shown = STRATEGY.shown(names[0])
     try:
         if request.strategy_vary is None:
@@ -543,32 +565,42 @@ def route(call: WorkspaceOperationCall[Any], names: Sequence[str]) -> dict[str, 
         key = key_of(goal_id, order)
         with _ASKING:
             stands = newest_set(log, held, key)
-            works, tried = runs.work_of(operations), request.tried_in_scripts
+            works = runs.work_of(operations)
+            said = runs.said(operations, request, key)
             actor = ("agent", provenance.vendor) if provenance and provenance.vendor else _HOST
             tries = {} if stands is None else ran(log, [stands])[stands.set_id]
-            if stands is not None and _answers_for(command, stands, tries):
-                if tried is not None and stands.tries:
-                    said = (*works, tried)
-                    join(log, held, stands.tries[0], goal_id, compared=said, actor=actor)
-                return _went_on(operations, stands, tries, goal)
+            files = {file: _strategy_in(named[file].source) for file in order}
+            moved = None
+            if stands is not None and all(one.ended_us is not None for one in tries.values()):
+                judged = ((one.trial, files.get(one.file)) for one in stands.versions)
+                of_each = {trial: file for trial, file in judged if trial and file is not None}
+                moved = moved_since(workspace, of_each, world_reads.cutoff(utc_now()))
+            if stands is not None and moved is None and _answers_for(command, stands, tries):
+                again = _record(stands, said, goal_id, actor)
+                return runs.warned(_went_on(operations, stands, tries, goal), again)
             sent = command.last(key)
             stopped = sent is not None and sent.lifecycle is TaskLifecycle.BLOCKED
             left = stopped and stands is not None and sent.input.payload["set"] == stands.set_id
             if sent is not None and not left:
-                return command.send(sent.input.payload)  # it is not entered yet, or it goes on
+                asked = sent.input.payload
+                its, number = (log, held, str(asked["set"])), _said_with(asked)
+                if said is not None and say_with(*its, said, number, actor=actor):
+                    again = [_waits(said)]
+                else:  # it is entered, and goes on
+                    again = _record(read_set(*its), said, goal_id, actor)
+                return runs.warned(command.send(asked), again)
             entered = (request.strategy_idea, request.strategy_label, request.strategy_chance)
             if None in entered:
-                return refused("strategy_judge.entry_needed")
-            if tried is None and scripts.unsaid(log.read, held, *works):
+                return missing_judgment_entry(entered) | (moved or {})
+            if said is None and scripts.unsaid(log.read, held, *works):
                 return refused("strategy_judge.script_tries_needed")
             parent, unknown = request.changed_from, None
             if parent is not None:
                 parent, unknown = predecessor_of(call, parent, next(iter(order)), made[0].name)
             if unknown is not None:
                 return unknown
-            files = {file: _strategy_in(named[file].source) for file in order}
             read = [one for one in files.values() if one is not None]
-            if (unsettled := index_unsettled(operations, read)) is not None:
+            if (unsettled := lists_unsettled(call, read)) is not None:
                 return unsettled
             rows = {file: _rows_held(one) for file, one in files.items()}
             plan, over = None if goal is None else goal.declaration.search, None
@@ -595,14 +627,14 @@ def route(call: WorkspaceOperationCall[Any], names: Sequence[str]) -> dict[str, 
             if stands is not None:  # one that stopped on a list that has other names by now
                 end_set(log, held, stands.set_id, actor=actor)
             weighed = request.strategy_considered
-            return command.send(
+            sent_now = command.send(
                 {
                     "set": set_id,
                     "key": key,
                     "goal": goal_id,
                     **dict(zip(("idea", "label", "chance"), entered, strict=True)),
                     "considered": None if weighed is None else [[o.idea, o.why] for o in weighed],
-                    "scripts": None if tried is None else [*works, tried],
+                    "scripts": None if said is None else [*said],
                     "changed_from": parent,
                     "over": over,
                     "named": goal is not None and goal.declaration.kind == "RESEARCH",
@@ -622,11 +654,39 @@ def route(call: WorkspaceOperationCall[Any], names: Sequence[str]) -> dict[str, 
                     ],
                 }
             )
+            return runs.warned(sent_now, [] if said is None else [_waits(said)])
     except StrategyRefused as error:
         return file_refused(error, shown)
     except DataError as error:
         code = public_failure(error, "strategy_judge.refused")
+        if code == NO_LIST_YET:
+            return no_list_yet(workspace)
         return refused(code) | {"detail": error.failure.message}
+
+
+def _record(
+    stands: StandingSet | None, said: scripts.Said | None, goal: str | None, actor: tuple[str, str]
+) -> list[dict[str, str]]:
+    """Count the number said with a set that is entered, beside the try of its first version, and
+    say what it came to: the set's own table keeps the one it was entered with."""
+    if said is None or stands is None:
+        return []
+    if not stands.tries:
+        return [runs.warning("strategy_set.count_none", said)] if said.tried else []
+    spoken = join(*ledger(), stands.tries[0], goal, compared=said, actor=actor)
+    if spoken is not None and spoken.counts:
+        return [runs.warning("strategy_set.count_added", said)]
+    return runs.taken(said, spoken)
+
+
+def _said_with(asked: Mapping[str, Any]) -> scripts.Said | None:
+    """What was said of scripts with the set a Task was sent, whichever version sent it."""
+    kept = asked["scripts"]
+    return None if kept is None else scripts.Said.stored(kept, asked["key"])
+
+
+def _waits(said: scripts.Said) -> dict[str, str]:
+    return runs.warning("strategy_set.count_waits", said)
 
 
 def _label(one: versions.Written, vary: Sequence[str] | None) -> str:
@@ -702,16 +762,37 @@ def _answers_for(
     command: StrategySetCommand, stands: StandingSet, tries: Mapping[str, VersionRan]
 ) -> bool:
     """Whether a set answers for the same versions asked for now: not once it was ended, nor once
-    all of it was judged and the prices are a month further, nor while a list one of them names
-    comes to other names than were entered."""
+    all of it was judged and the prices of one version's own market are a month further than it
+    was judged to, nor while a list one of them names comes to other names than were entered. A
+    set no version of which was entered answers for a month, where the files alone are at fault."""
     if stands.ended is not None:
         return False
-    ended = all(one.ended_us is not None for one in tries.values())
-    state = "completed" if ended else "running"
-    now_us = world_reads.cutoff(utc_now())
-    return still_stands(state, stands.valid_to, command._last_judged()) and lists_stand(
-        command.session.workspace, stands.tries, now_us
-    )
+    now = utc_now()
+    if not stands.tries:
+        asked_on, today = stands.valid_to, now.date().isoformat()
+        return still_stands("completed", asked_on, today) and not any(
+            map(_may_clear, stands.versions)
+        )
+    log, _ = ledger()
+    now_us, entered = world_reads.cutoff(now), [entry_of(log, trial) for trial in stands.tries]
+    if all(one.ended_us is not None for one in tries.values()):
+        through: dict[str | None, str | None] = {}
+        for one in entered:
+            of = None if (named := read_list(one.universe)) is None else named.venue
+            market = None if of is None else of.id
+            if market not in through:
+                through[market] = command._last_judged(of, now_us)
+            # where that market has no price here now, the list itself is asked about next
+            if not still_stands("completed", one.last, through[market] or one.last):
+                return False
+    return lists_stand(command.session.workspace, stands.tries, now_us)
+
+
+def _may_clear(one: SetVersion) -> bool:
+    """Whether what a version was refused for may be otherwise by now, its file the same: a list,
+    prices or a kept table it asks for."""
+    code = "" if one.refused is None else one.refused["code"]
+    return code in _ITS_OWN or code.startswith("strategy.table_")
 
 
 def _went_on(

@@ -15,18 +15,10 @@ from pathlib import Path
 import pytest
 
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
-from alphalattice.foundation.data_layer import panel_storage
-from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
-    PanelClosureArtifactStore,
-)
-from alphalattice.foundation.feature_engine.panels.feature_closure_contracts import (
-    FeatureBaseClosureGenesisRoot,
-)
-from alphalattice.foundation.feature_engine.panels.feature_closure_ledger import (
-    FeatureClosureLedger,
-)
+from alphalattice.foundation.data_layer import named_files
 from alphalattice.kernel.identity import blake3_filename
 from tests._support.identity_fixtures import fixture_digest
+from tests._support.named_documents import lay_lifecycles
 from tests.feature_engine.panel_workspace import (
     NOW,
     SESSIONS,
@@ -63,24 +55,6 @@ def fresh_workspace(tmp_path_factory: pytest.TempPathFactory, tmp_path: Path) ->
     return copy_fresh_workspace(seed, tmp_path / "fresh-real-workspace", DEVELOPMENT_SYMBOLS)
 
 
-def test_closure_opened_at_genesis_and_never_claimed_admission(
-    fresh_workspace: RealRiskWorkspace,
-) -> None:
-    """The closure ledger opens at genesis without claiming feature admission."""
-
-    ledger = FeatureClosureLedger(
-        PanelClosureArtifactStore(ArtifactResolver(fresh_workspace.artifact_root))
-    )
-    binding = ledger.panel_binding(fresh_workspace.panel_snapshot_hash)
-    assert binding is not None
-    head = ledger.require_head(binding.catalog_hash)
-
-    assert ledger.is_genesis_root(head.root_hash)
-    assert isinstance(ledger.closure_root_for_head(head), FeatureBaseClosureGenesisRoot)
-    with pytest.raises(ValueError, match=r"feature_closure\.genesis_root_not_admissible"):
-        ledger.root_for_head(head)
-
-
 def test_return_surface_reads_back_through_the_production_reader(
     fresh_workspace: RealRiskWorkspace,
 ) -> None:
@@ -111,14 +85,17 @@ def test_panel_manifest_resolves_through_the_same_resolver_production_uses(
     staging = panel_root / "composition-staging"
     manifests = panel_root / "manifests"
 
-    def interrupted(directory: Path) -> None:
-        assert directory == panel_root
-        assert len(list(manifests.glob("*.json"))) == 1
-        raise OSError("simulated manifest directory sync failure")
+    place = named_files.place_file
+
+    def interrupted(target: Path, body: bytes, *, sealed: bool = False) -> str | None:
+        placed = place(target, body, sealed=sealed)
+        if target.parent == manifests:
+            raise OSError("simulated stop after the manifest's write")
+        return placed
 
     with monkeypatch.context() as scoped:
-        scoped.setattr(panel_storage, "fsync_directory", interrupted)
-        with pytest.raises(OSError, match="simulated manifest directory sync failure"):
+        scoped.setattr(named_files, "place_file", interrupted)
+        with pytest.raises(OSError, match="simulated stop after the manifest's write"):
             build_and_publish(
                 workspace, manifest, spy=spy, as_of=as_of, observed_at=NOW, refresh_sector=True
             )
@@ -242,6 +219,11 @@ def test_the_host_refuses_a_panel_without_feature_clock_authority(
     with pytest.raises(AuthoringError, match="panel_observation_clock_absent"):
         resolver.resolve(_envelope(real_risk_workspace, snapshot_handle=forged))
 
+    # How the workspace's own snapshots stand, as a folder no workspace has keeps it.
+    own = ArtifactResolver(real_risk_workspace.artifact_root)
+    lay_lifecycles(
+        ArtifactResolver(private / "artifacts"), *own.feature_panel_snapshot_lifecycles()
+    )
     # The same resolver admits the untouched Panel from the same private root,
     # so the refusal is about the missing clock authority and not about the copy.
     assert resolver.resolve(_envelope(real_risk_workspace)).panel_snapshot_hash == (
@@ -373,7 +355,7 @@ def test_cache_dependencies_follow_build_imports_resources_and_identity_members(
     from tests import conftest as hooks
     from tests.researcher_methodology_surface import external_factor_method as method
     from tests.researcher_methodology_surface import session_workspace as session
-    from tests.researcher_methodology_surface.golden_variants import F120_SYMBOLS, FACTOR_SCALE
+    from tests.researcher_methodology_surface.golden_variants import FEW_STANDARD, FEW_SYMBOLS
 
     # Collection warms each declared variant its items read (golden_variants.GOLDEN_VARIANTS), and
     # the default for an item that reads none, but none for a structural one, which reads source
@@ -411,7 +393,10 @@ def test_cache_dependencies_follow_build_imports_resources_and_identity_members(
             ([item(path=structural), item()], ("default",)),
             ([membership], ("membership",)),
             ([membership, item("external_factor_workspace")], ("external", "membership")),
-            ([item("input_seed", params={"input_seed": "f120"}), item()], ("default", "f120")),
+            (
+                [item("input_seed", params={"input_seed": "sufficient"}), item()],
+                ("default", "factor_scale"),
+            ),
             ([item("real_risk_workspace", path=alpha)], ("factor_scale",)),  # its own override
             ([item("real_risk_workspace")], ("default",)),
             (
@@ -437,11 +422,11 @@ def test_cache_dependencies_follow_build_imports_resources_and_identity_members(
         assert calls == [expected]
     with pytest.raises(LookupError, match=r"^golden\.variant_undeclared: 9 symbols .* no declared"):
         build_real_risk_workspace(tmp_path / "nine", symbols=SYMBOLS[:9])
-    with pytest.raises(LookupError, match=r"kernels are not the pair f120 warms"):
+    with pytest.raises(LookupError, match=r"kernels are not the pair few warms"):
         build_real_risk_workspace(
             tmp_path / "kernels",
-            symbols=F120_SYMBOLS,
-            standard=FACTOR_SCALE,
+            symbols=FEW_SYMBOLS,
+            standard=FEW_STANDARD,
             feature_kernels=method.external_kernel_registry(),
         )
 

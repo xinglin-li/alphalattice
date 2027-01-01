@@ -1,0 +1,297 @@
+{
+ "name": {
+  "en": "Carry out a whole research project",
+  "zh": "完成一项研究"
+ },
+ "asks": {
+  "en": [
+   "Do low-volatility stocks earn more over the long run? Work it out for me.",
+   "Is there anything in buying what everybody else is selling? Study it properly.",
+   "Find out whether small companies still beat large ones, and show me the evidence."
+  ],
+  "zh": [
+   "低波动的股票，长期收益是不是更高？帮我研究清楚。",
+   "大家都在抛售的股票值得买吗？认真研究一下。",
+   "小公司的长期收益是不是还比大公司高？把依据给我看。"
+  ]
+ },
+ "gives": {
+  "en": "A conclusion with the evidence it rests on, how many ideas were tried, and what remains open.",
+  "zh": "研究结论及其依据、尝试过的次数，以及尚待研究的问题。"
+ },
+ "steps": {
+  "k": {
+   "kind": "record",
+   "says": {
+    "en": "Read earlier research on it",
+    "zh": "查阅相关研究"
+   },
+   "option": "past-research",
+   "commands": [
+    "record list",
+    "experience recall"
+   ],
+   "opens": "go-on-with-research"
+  },
+  "a": {
+   "kind": "compare",
+   "says": {
+    "en": "Compare returns by volatility group",
+    "zh": "比较不同波动率组的收益"
+   },
+   "option": "performance",
+   "commands": [
+    "analyze table"
+   ],
+   "opens": "look-for-a-pattern"
+  },
+  "f": {
+   "kind": "test",
+   "says": {
+    "en": "Test the low-volatility factor",
+    "zh": "检验低波动率因子"
+   },
+   "option": "factor-test",
+   "commands": [
+    "study run"
+   ],
+   "opens": "test-a-factor"
+  },
+  "g": {
+   "kind": "test",
+   "says": {
+    "en": "Significant on held-out days?",
+    "zh": "样本外是否显著"
+   },
+   "option": "held-out",
+   "gate": true,
+   "commands": [
+    "study show"
+   ]
+  },
+  "t": {
+   "kind": "test",
+   "says": {
+    "en": "Test a strategy built on it",
+    "zh": "检验选股策略"
+   },
+   "option": "backtest",
+   "commands": [
+    "strategy new",
+    "strategy check",
+    "strategy judge"
+   ],
+   "opens": "test-a-strategy"
+  },
+  "w": {
+   "kind": "test",
+   "says": {
+    "en": "Did the strategy pass?",
+    "zh": "策略是否通过检验"
+   },
+   "option": "backtest",
+   "gate": true,
+   "commands": [
+    "strategy judge"
+   ]
+  },
+  "m": {
+   "kind": "test",
+   "says": {
+    "en": "Test improved versions together",
+    "zh": "批量检验改进版本"
+   },
+   "option": "tries",
+   "commands": [
+    "strategy judge"
+   ],
+   "opens": "test-many-versions"
+  },
+  "x": {
+   "kind": "record",
+   "says": {
+    "en": "Record the result and why it failed",
+    "zh": "记录结果与未通过原因"
+   },
+   "option": "lessons",
+   "commands": [
+    "experience record"
+   ]
+  },
+  "q": {
+   "kind": "compare",
+   "says": {
+    "en": "Go on with the research?",
+    "zh": "是否继续研究"
+   },
+   "option": "performance",
+   "gate": true,
+   "commands": []
+  },
+  "d": {
+   "kind": "report",
+   "says": {
+    "en": "Give the conclusion and its evidence",
+    "zh": "给出研究结论与依据"
+   },
+   "option": "text",
+   "commands": [
+    "goal submit"
+   ]
+  },
+  "y": {
+   "kind": "confirm",
+   "says": {
+    "en": "Put the strategy to work?",
+    "zh": "是否启用策略"
+   },
+   "option": "start-strategy",
+   "gate": true,
+   "commands": [
+    "strategy deploy",
+    "decision answer"
+   ]
+  },
+  "r": {
+   "kind": "run",
+   "says": {
+    "en": "Start it and follow it each day",
+    "zh": "启用并每日跟踪"
+   },
+   "option": "daily-update",
+   "commands": [
+    "strategy deploy",
+    "automation set"
+   ],
+   "opens": "run-a-strategy"
+  }
+ },
+ "roads": [
+  {
+   "from": "in",
+   "to": "k"
+  },
+  {
+   "from": "k",
+   "to": "a"
+  },
+  {
+   "from": "a",
+   "to": "f"
+  },
+  {
+   "from": "f",
+   "to": "g"
+  },
+  {
+   "from": "g",
+   "to": "t",
+   "when": {
+    "en": "Significant",
+    "zh": "显著"
+   }
+  },
+  {
+   "from": "g",
+   "to": "x",
+   "when": {
+    "en": "Not significant",
+    "zh": "不显著"
+   }
+  },
+  {
+   "from": "t",
+   "to": "w"
+  },
+  {
+   "from": "w",
+   "to": "m",
+   "when": {
+    "en": "Can be improved",
+    "zh": "可改进"
+   }
+  },
+  {
+   "from": "m",
+   "to": "w"
+  },
+  {
+   "from": "w",
+   "to": "x",
+   "when": {
+    "en": "Failed",
+    "zh": "未通过"
+   }
+  },
+  {
+   "from": "w",
+   "to": "d",
+   "when": {
+    "en": "Passed",
+    "zh": "通过"
+   }
+  },
+  {
+   "from": "x",
+   "to": "q"
+  },
+  {
+   "from": "q",
+   "to": "a",
+   "when": {
+    "en": "Try another angle",
+    "zh": "调整研究角度"
+   }
+  },
+  {
+   "from": "q",
+   "to": "d",
+   "when": {
+    "en": "End the research",
+    "zh": "结束研究"
+   }
+  },
+  {
+   "from": "d",
+   "to": "y"
+  },
+  {
+   "from": "y",
+   "to": "r",
+   "when": {
+    "en": "Approved",
+    "zh": "确认"
+   }
+  },
+  {
+   "from": "y",
+   "to": "out",
+   "when": {
+    "en": "Not now",
+    "zh": "暂不启用"
+   }
+  },
+  {
+   "from": "r",
+   "to": "a",
+   "when": {
+    "en": "A new question",
+    "zh": "出现新问题"
+   }
+  },
+  {
+   "from": "r",
+   "to": "out"
+  }
+ ],
+ "carries": {
+  "en": "One goal, opened with `goal open`, holds the question, every try, the lessons and the approval; each later step is kept under it.",
+  "zh": "用 `goal open` 建立一项研究，问题、历次尝试、经验和确认都记在其中，后续步骤均归入同一项。"
+ },
+ "edges": [
+  "yes-first",
+  "seen-days",
+  "every-try",
+  "known-then"
+ ]
+}

@@ -17,6 +17,7 @@ from alphalattice.evidence.alternative_evidence.runtime.task_adapter import (
     recorded_counts,
     recorded_deferred_by_capacity,
 )
+from alphalattice.evidence.alternative_evidence.sources.contracts import index_before_count
 from alphalattice.evidence.alternative_evidence.sources.recorded import (
     RecordedEvidenceDocument,
     count_recorded_library,
@@ -57,6 +58,7 @@ def _filing(entity: str, revision: str, days: int) -> RecordedEvidenceDocument:
 _LIVE_COUNTS = AlternativeEvidenceDocumentTaskAdapter.logical_source_counts
 _DEFERRED = AlternativeEvidenceDocumentTaskAdapter._deferred_by_capacity
 _BRIEFED = AlternativeEvidenceDocumentTaskAdapter.briefed_readings
+_BEFORE_COUNT = AlternativeEvidenceDocumentTaskAdapter.indexes_before_count
 """The live count alone: the adapter's other paths read stores no unit test opens."""
 FILED = {
     "A": ("a1",),
@@ -122,7 +124,9 @@ def _live(carry_only: frozenset[str] | None) -> LogicalSourceCounts:
             ]
             return SimpleNamespace(plan=SimpleNamespace(events=read, deferred=deferred))
         deferred = [SimpleNamespace(accession=v.accession, reason="READ_EARLIER") for v in read]
-        plan = SimpleNamespace(events=unread, deferred=deferred)
+        plan = SimpleNamespace(
+            events=unread, deferred=deferred, nothing_to_read=False, unread_reports=None
+        )
         return SimpleNamespace(plan=plan, nothing_filed=False)
 
     readings = SimpleNamespace(
@@ -182,6 +186,42 @@ def test_a_later_pass_reuses_an_issuers_reads_only_whole_and_on_its_listings(
     assert {filing.entity_id for filing in counted.read_filings} == reused
     assert dict(counted.counts) == counts
     assert not _deferred("D", budget=2), "a changed capacity proves no earlier deferral"
+
+
+@pytest.mark.proves("alternative_evidence.an_older_index_is_as_unknown_as_none")
+def test_an_index_an_earlier_version_read_is_as_unknown_as_one_not_read() -> None:
+    """It counted no other form, so its company is kept for the unit that may read the index again
+    and told with that day; one whose index counted them is quiet."""
+
+    def inventory(entity: str, *, unread_counted: bool = True, **_: object) -> object:
+        if unread_counted and entity == "OLD":
+            return None
+        plan = SimpleNamespace(events=(), deferred=(), nothing_to_read=True, unread_reports=None)
+        told = index_before_count(EARLIER)
+        return SimpleNamespace(plan=plan, nothing_filed=unread_counted, told_before_count=told)
+
+    readings = SimpleNamespace(read_by=lambda *_, **__: {}, read_at=lambda *_, **__: None)
+    adapter = SimpleNamespace(
+        _inventory_read=inventory, _readings=lambda: readings, _read_by=readings.read_by
+    )
+    counted = _LIVE_COUNTS(
+        adapter,
+        entities=("NEW", "OLD"),
+        evidence_as_of=NOW,
+        mode=AlternativeEvidenceMode.LIVE_OFFICIAL,
+        evidence_classes=(AlternativeEvidenceClass.SEC_FILING,),
+        policy_budget=3,
+        window_days=90,
+        carry_only=None,
+    )
+    assert counted.nothing_filed == counted.unpacked == {"NEW"} and counted.counts["OLD"] > 0
+    assert counted.basis["OLD"] == index_before_count(EARLIER)
+    run = SimpleNamespace(
+        unread=None, admit_live_official=True, evidence_as_of=NOW, unpacked={"NEW", "OLD"}
+    )
+    assert [*_BEFORE_COUNT(adapter, run, window_days=90, policy_budget=3)] == ["NEW", "OLD"]
+    run.unread = ()
+    assert not _BEFORE_COUNT(adapter, run, window_days=90, policy_budget=3)
 
 
 @pytest.mark.proves("alternative_evidence.a_preparation_briefs_only_its_prepared_units")

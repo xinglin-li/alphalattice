@@ -40,9 +40,12 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
     DATA_ROOT_OPTION,
     INSTALLATION_SETTING,
     LAUNCH_SETTING,
+    RESEARCH_WORKSPACE_MANIFEST_NAME,
     DataRootInvalid,
     installation,
     own_launch,
+    project_of,
+    question_home,
     recorded_data_root,
     resolve_workspace_data_root,
 )
@@ -61,6 +64,7 @@ from alphalattice.kernel.config import (
     data_root,
     declare,
     project_declared,
+    windows_shell_app,
 )
 from alphalattice.kernel.config import current as process_config
 from alphalattice.kernel.door import (
@@ -72,6 +76,7 @@ from alphalattice.kernel.door import (
 from alphalattice.kernel.door import (
     request_bytes,
 )
+from alphalattice.kernel.files import path_spelling, resolved_path
 from alphalattice.kernel.identity import (
     RACY_SECONDS,
     FileDigestTrust,
@@ -130,6 +135,7 @@ installation kind, which the Host's words for that caller name."""
 MAXIMUM_REQUEST_BODY_BYTES: Final = 128 * 1024
 DEFAULT_HTTP_WAIT_SECONDS: Final = 120.0
 DELIVERY_LOST: Final = "local_client.connection_lost_task_may_still_run"
+CONTACT_TIMEOUT: Final = "local_client.host_contact_timeout"
 TREE_MEMORY_LIMIT: Final = "spawn.tree_memory_limit"
 HOST_ABORTED: Final = "spawn.host_aborted"
 HOST_RESIDENT_INVALID: Final = "local_web.host_resident_invalid"
@@ -144,6 +150,9 @@ HOST_HELD_VARIABLE: Final = "ALPHALATTICE_HOST_HELD"
 """Set by a start that holds its Host: the alphalattice MCP server's. A Windows Host it starts
 stays in that server's Job (`spawn.detached`). It chooses only how the Host is spawned: whether a
 start may run at all is the launcher's reading of its own process token."""
+HOST_LEFT_VARIABLE: Final = "ALPHALATTICE_HOST_LEFT"
+"""Set by the start of a read (`leaves_hosts`): the launch leaves the Host it finds, and starts the
+very workspace it names, never a project's first use."""
 HOST_HELD: Final = "1"
 HOST_HELD_IF_DENIED: Final = "if-denied"
 """Its two values: the Host is held; or it leaves its caller's Job, and is held only where the
@@ -394,12 +403,17 @@ def _process_stamp() -> _ProcessBuildProof:
 
 
 def _workspace_location(workspace: Path) -> bytes:
-    return os.fsencode(os.path.normcase(str(workspace.resolve())))
+    return os.fsencode(os.path.normcase(workspace))
+
+
+def issued_workspace_key(workspace: Path) -> str:
+    """Bind a request to the workspace spelling in its issued connection record."""
+    return tagged_blake3(identity_blake3(_workspace_location(workspace)))
 
 
 def workspace_connection_key(workspace: Path) -> str:
-    """Bind the request to the canonical workspace location."""
-    return tagged_blake3(identity_blake3(_workspace_location(workspace)))
+    """Bind new records and workspace identities to the canonical location."""
+    return issued_workspace_key(resolved_path(workspace))
 
 
 def connection_path(workspace: Path) -> Path:
@@ -469,7 +483,30 @@ def host_end(
     """The recorded end and, from that same read when a memory budget ended the tree, its kind,
     budget, peak and holders: each member's commit and resident bytes, or why none were read.
     An in-flight client must match its addressed Host instance."""
+    ended, tree, _path = host_end_receipt(workspace, instance=instance)
+    return ended, tree
+
+
+def host_end_receipt(
+    workspace: Path, *, instance: str | None = None
+) -> tuple[
+    Literal["spawn.host_aborted", "spawn.tree_memory_limit"] | None, dict[str, object], Path | None
+]:
+    """Read the canonical or older receipt with its actual confined path."""
     path = ended_path(workspace)
+    ended, tree, used = _read_end_receipt(path, instance)
+    if ended is not None:
+        return ended, tree, used
+    if (old := _prefixed_endpoint_path(data_root(), workspace)) is not None:
+        return _read_end_receipt(old.with_suffix(".ended"), instance)
+    return None, {}, None
+
+
+def _read_end_receipt(
+    path: Path, instance: str | None
+) -> tuple[
+    Literal["spawn.host_aborted", "spawn.tree_memory_limit"] | None, dict[str, object], Path | None
+]:
     record = _memory_end(path)
     if (
         isinstance(record, dict)
@@ -483,7 +520,7 @@ def host_end(
         }
         if "members" not in record and "members_absent" not in record:
             ended["ended_members_absent"] = "not recorded by its Host"
-        return TREE_MEMORY_LIMIT, ended
+        return TREE_MEMORY_LIMIT, ended, path
     try:
         abort = path.with_suffix(".abort")
         if _existing_end_receipt(abort):
@@ -491,15 +528,15 @@ def host_end(
                 line = trace.readline(160).rstrip(b"\r\n")
                 if line.startswith(ABORT_INSTANCE_PREFIX):
                     if instance is not None and line != ABORT_INSTANCE_PREFIX + instance.encode():
-                        return None, {}
+                        return None, {}, None
                     line = trace.readline(48).rstrip(b"\r\n")
                 elif instance is not None:
-                    return None, {}
+                    return None, {}, None
                 if line == b"Fatal Python error: Aborted":
-                    return HOST_ABORTED, {}
+                    return HOST_ABORTED, {}, abort
     except OSError:
         pass
-    return None, {}
+    return None, {}, None
 
 
 def delivery_loss(
@@ -524,7 +561,27 @@ def endpoint_path(root: Path, workspace: Path) -> Path:
 
 def legacy_endpoint_path(root: Path, workspace: Path) -> Path:
     """The record a 0.2.9 Host writes and the request key it accepts as the filename stem."""
-    return _endpoint_path(root, legacy_host_endpoint_sha256(_workspace_location(workspace)))
+    return _endpoint_path(
+        root, legacy_host_endpoint_sha256(_workspace_location(workspace.resolve()))
+    )
+
+
+def _prefixed_endpoint_path(root: Path, workspace: Path) -> Path | None:
+    """Find a still-serving endpoint issued under a Windows extended drive or UNC spelling."""
+    if os.name != "nt":
+        return None
+    ordinary = resolved_path(workspace)
+    name = os.fspath(ordinary)
+    prefix = os.sep * 2 + "?" + os.sep
+    if ordinary.drive.endswith(":"):
+        spelled = prefix + name
+    elif ordinary.drive.startswith(os.sep * 2) and not name.startswith(
+        (prefix, os.sep * 2 + "." + os.sep)
+    ):
+        spelled = prefix + "UNC" + os.sep + name[2:]
+    else:
+        return None
+    return _endpoint_path(root, blake3_filename(issued_workspace_key(Path(spelled))))
 
 
 def host_endpoint_paths(root: Path, workspace: Path) -> tuple[Path, Path, Path]:
@@ -539,7 +596,7 @@ def host_endpoint_paths(root: Path, workspace: Path) -> tuple[Path, Path, Path]:
 def _endpoint_path(root: Path, key: str) -> Path:
     folder = root.resolve() / "machine" / ENDPOINT_FOLDER
     path = folder / f"{key}.json"
-    if path.is_symlink() or not path.resolve().is_relative_to(folder):
+    if path.is_symlink() or not resolved_path(path).is_relative_to(path_spelling(folder)):
         raise ValueError("local_client.connection_path_escapes_workspace")
     return path
 
@@ -731,7 +788,9 @@ def read_host_endpoint(path: Path, *, workspace: Path | None = None) -> dict[str
         )
     except KeyError:
         raise ValueError("local_client.connection_unreadable") from None
-    if workspace is not None and Path(record["workspace"]).resolve() != workspace.resolve():
+    if workspace is not None and resolved_path(Path(record["workspace"])) != resolved_path(
+        workspace
+    ):
         raise ValueError("local_client.connection_unreadable")
     return dict(record)
 
@@ -820,10 +879,12 @@ def _connect(record: Mapping[str, str], timeout: float) -> http.client.HTTPConne
         exchange.connect()
     except OSError as error:
         exchange.close()
+        if isinstance(error, TimeoutError):
+            raise
         if sys.platform == "win32" and getattr(error, "winerror", None) == 10013:
             sessions = agent_session_values(process_config().public)
-            if sessions["codex"].strip() and not sessions["claude-code"].strip():
-                raise ValueError("local_client.codex_loopback_denied") from error
+            if failure := windows_shell_app(sessions).behavior.windows_loopback_failure:
+                raise ValueError(failure) from error
         return None
     return exchange
 
@@ -845,19 +906,43 @@ HOST_STARTER: ContextVar[Callable[[Path], HostStartOutcome] | None] = ContextVar
     "host_starter", default=None
 )
 """How this call starts a Host, where the process that answers it may hold one: the MCP server's."""
+_LEAVES_HOSTS: ContextVar[bool] = ContextVar("leaves_hosts", default=False)
 OPENING: ContextVar[Opening | None] = ContextVar("workspace_opening", default=None)
 """Set by `cli.main` for a question whose workspace is a new folder (`host_lookup.may_open`)."""
 
 
 @contextmanager
+def leaves_hosts(leaves: bool = True) -> Iterator[None]:
+    """A scope whose starts and attachments leave a Host of another build as it is, where they
+    would else have it hand over (`connect_current_host`): a read's that names no workspace."""
+    scope = _LEAVES_HOSTS.set(leaves or _LEAVES_HOSTS.get())
+    try:
+        yield
+    finally:
+        _LEAVES_HOSTS.reset(scope)
+
+
+def leaving_hosts() -> bool:
+    """Whether this start or attachment is in such a scope."""
+    return _LEAVES_HOSTS.get()
+
+
+@contextmanager
 def one_command() -> Iterator[None]:
-    """One console command's scope, which the entry holds: it makes one Host start attempt per
-    workspace, whichever of its paths (this one, or the full CLI's) reaches the start first."""
+    """One command's scope, which every caller of one holds, a console and an app's tool server
+    alike. It makes one Host start attempt per workspace, whichever of its paths (this one, or the
+    full CLI's) reaches the start first; and once it is answered its process keeps no file of the
+    data root open. A server lives as long as its app: on Windows a file it kept would hold the
+    folder in its place, and elsewhere it would go on reading one that was set aside."""
     scope = _ATTEMPTS.set(set())
     try:
         yield
     finally:
         _ATTEMPTS.reset(scope)
+        # Only a command that read the data layer in this process has loaded its owner.
+        owner = sys.modules.get("alphalattice.foundation.data_layer.history_runtime")
+        if owner is not None:
+            owner.release_catalog_surfaces()
 
 
 def configured_residency() -> bool | None:
@@ -911,8 +996,9 @@ def start_host(workspace: Path) -> HostStartOutcome:
     It runs the CLI's own `serve --detach` as a child, so this process loads no product module;
     that start returns when the Host serves (its ready signal) or refuses, the root's lock
     deciding whether this workspace may have it. Only an initialized workspace starts a Host
-    from a command, or the new folder a question opens (`OPENING`), once in a console command's
-    scope (`one_command`).
+    from a command, or the new folder a line opens (`OPENING`), once in a console command's
+    scope (`one_command`). Where the caller's shell lets nothing leave it, as an app's may, the
+    Host stays in it and ends with it, and the next line starts another.
     """
     root = data_root().resolve()
     attempts, attempt = _ATTEMPTS.get(), (root, workspace)
@@ -928,7 +1014,10 @@ def start_host(workspace: Path) -> HostStartOutcome:
             return HostStartOutcome.REFUSED
         attempts.add(attempt)
     if (start := HOST_STARTER.get()) is not None:
-        return start(workspace)
+        outcome = start(workspace)
+        if opening is not None and outcome is HostStartOutcome.READY:
+            opening.made = True
+        return outcome
     command = [
         sys.executable,
         "-m",
@@ -941,11 +1030,14 @@ def start_host(workspace: Path) -> HostStartOutcome:
     ]
     config = process_config()
     sessions = agent_session_values(config.public)
-    report_refusal = (
-        os.name == "nt" and bool(sessions["codex"].strip()) and not sessions["claude-code"].strip()
+    report_refusal = os.name == "nt" and bool(
+        windows_shell_app(sessions).behavior.windows_server_start
     )
     environment = config.child_environment()
     environment[HOST_START_REPLY_VARIABLE] = "1"
+    environment[HOST_HELD_VARIABLE] = HOST_HELD_IF_DENIED
+    if leaving_hosts():
+        environment[HOST_LEFT_VARIABLE] = "1"
     try:
         started = subprocess.run(
             command,
@@ -961,7 +1053,7 @@ def start_host(workspace: Path) -> HostStartOutcome:
         return HostStartOutcome.REFUSED
     if report_refusal and started.returncode == HostStartOutcome.REFUSED and started.stderr:
         _read_host_start_refusal(started.stderr, workspace, root)
-    if started.returncode == HostStartOutcome.READY:
+    if started.returncode in {HostStartOutcome.READY, HostStartOutcome.HELD}:
         if opening is not None:
             opening.made = True
         return HostStartOutcome.READY
@@ -1004,6 +1096,8 @@ def serve_held(
     if not may_leave:
         environment.pop(DATA_ROOT_ENV, None)
     environment[HOST_HELD_VARIABLE] = HOST_HELD_IF_DENIED if may_leave else HOST_HELD
+    if leaving_hosts():
+        environment[HOST_LEFT_VARIABLE] = "1"
     if data_root_named is not None:
         environment[DATA_ROOT_ENV] = str(data_root_named)
     try:
@@ -1041,13 +1135,23 @@ def _serving(selected: Invocation) -> tuple[dict[str, str], http.client.HTTPConn
     root's Host when none answers and the command starts one; None when no Host serves it, and
     the full CLI answers."""
     if selected.workspace is None:
-        return connect_current_host(None, selected.timeout).serving
+        contact = connect_current_host(None, selected.timeout)
+        if contact.status == "OCCUPIED":
+            raise HostStartRefusal(contact)
+        return contact.serving
     contact = connect_current_host(
         selected.workspace, selected.timeout, mode="start" if selected.starts else "observe"
     )
     if contact.status in {"OCCUPIED", "REFUSED"}:
         raise HostStartRefusal(contact, workspace=selected.workspace)
     return contact.serving
+
+
+def _give_way(root: Path, workspace: Path) -> tuple[Path, ...]:
+    """Whose departing Host a start of this workspace waits for: its own, and that of the
+    questions its project was asked, which it takes over."""
+    asked = question_home(project_of(workspace), root)
+    return path_spelling(workspace), path_spelling(asked)
 
 
 def _root_contact(
@@ -1075,34 +1179,43 @@ def _root_contact(
                 continue
             record = read_host_endpoint(path)
             if record is None or (
-                record["instance"] == departing and Path(record["workspace"]).resolve() == workspace
+                record["instance"] == departing
+                and workspace is not None
+                and resolved_path(record["workspace"]) in _give_way(root, workspace)
             ):
                 continue
             remaining = deadline - monotonic()
             if remaining <= 0:
-                return HostContact("REFUSED", failure_code="local_client.connection_unreadable")
+                return HostContact("REFUSED", failure_code=CONTACT_TIMEOUT)
             if (exchange := _connect(record, remaining)) is not None:
                 found.append((path, record, exchange))
         if len(found) == 1:
             path, record, exchange = found[0]
-            owner = Path(record["workspace"]).resolve()
-            foreign = workspace is not None and owner != workspace
+            owner = Path(record["workspace"])
+            foreign = workspace is not None and resolved_path(owner) != path_spelling(workspace)
             current = _current_build(record)
             legacy_key = (
-                path.stem
-                if foreign and not current and path == legacy_endpoint_path(root, owner)
-                else None
+                path.stem if not current and path == legacy_endpoint_path(root, owner) else None
             )
-            if (foreign or current) and _confirmed(record, exchange, workspace_key=legacy_key):
-                if foreign:
-                    return HostContact("OCCUPIED", record, failure_code="data_layer.host_running")
+            if _confirmed(record, exchange, workspace_key=legacy_key):
+                if foreign or not current:
+                    return HostContact(
+                        "OCCUPIED",
+                        record,
+                        failure_code="data_layer.host_running",
+                        other_build=not current and not foreign,
+                    )
                 found.clear()
                 return HostContact("SERVING", record, exchange)
+            found.clear()
+            return HostContact("REFUSED", failure_code="local_client.connection_unreadable")
         return (
             HostContact("REFUSED", failure_code="local_client.connection_unreadable")
             if found
             else HostContact("ABSENT")
         )
+    except TimeoutError:
+        return HostContact("REFUSED", failure_code=CONTACT_TIMEOUT)
     finally:
         for _, _, exchange in found:
             exchange.close()
@@ -1128,6 +1241,9 @@ def _confirmed(
         response = exchange.getresponse()
         if response.status == 200 and json.loads(response.read()) == {"cli": "local"}:
             return True
+    except TimeoutError:
+        exchange.close()
+        raise
     except (OSError, ValueError, http.client.HTTPException):
         pass
     exchange.close()
@@ -1138,7 +1254,7 @@ def _headers(record: Mapping[str, str], *, workspace_key: str | None = None) -> 
     return {
         "Content-Type": "application/json",
         CLIENT_HEADER: record["token"],
-        WORKSPACE_HEADER: workspace_key or workspace_connection_key(Path(record["workspace"])),
+        WORKSPACE_HEADER: workspace_key or issued_workspace_key(Path(record["workspace"])),
         INSTANCE_HEADER: record["instance"],
     }
 
@@ -1177,11 +1293,12 @@ def _retire(
     if isinstance(transport, _DeadlineSocket):
         deadline = transport.deadline = min(deadline, transport.deadline)
     try:
+        headers = {**_headers(record, workspace_key=workspace_key), "Connection": "close"}
         exchange.request(
             "POST",
             OPERATIONS_PATH,
             body=b'{"operation":"HOST_STOP"}',
-            headers={**_headers(record, workspace_key=workspace_key), "Connection": "close"},
+            headers=headers,
         )
         response = exchange.getresponse()
         answer = json.loads(response.read())
@@ -1208,7 +1325,9 @@ def _wait_for_handover(
         holder = _root_contact(root, workspace, left, departing=departing)
         if holder.status in {"SERVING", "OCCUPIED"}:
             return holder
-        if holder.status == "REFUSED" and monotonic() < deadline:
+        if holder.failure_code == CONTACT_TIMEOUT or (
+            holder.status == "REFUSED" and monotonic() < deadline
+        ):
             return holder
         return None
 
@@ -1234,6 +1353,7 @@ HostContactFailure = Literal[
     "local_client.connection_not_local",
     "local_client.connection_path_escapes_workspace",
     "local_client.connection_unreadable",
+    "local_client.host_contact_timeout",
     "local_client.host_handover_pending",
     "local_client.service_not_running",
     "local_client.workspace_mismatch",
@@ -1251,6 +1371,7 @@ class HostContact:
     failure_code: HostContactFailure | None = None
     host: dict[str, object] | None = None
     workbench: object = field(default=None, repr=False)
+    other_build: bool = False
 
     @property
     def serving(self) -> tuple[dict[str, str], http.client.HTTPConnection] | None:
@@ -1304,7 +1425,7 @@ def confirm_host_activity(contact: HostContact, provenance: Mapping[str, str]) -
 
 def _contact_record(path: Path, workspace: Path) -> dict[str, str] | None:
     record = read_host_endpoint(path)
-    if record is not None and Path(record["workspace"]).resolve() != workspace:
+    if record is not None and resolved_path(record["workspace"]) != path_spelling(workspace):
         raise ValueError("local_client.workspace_mismatch")
     return record
 
@@ -1316,7 +1437,10 @@ def _current_build(record: Mapping[str, str]) -> bool:
 
 
 def _observe_named(path: Path, workspace: Path, timeout: float) -> HostContact:
-    record = _contact_record(path, workspace)
+    return _observe_record(_contact_record(path, workspace), timeout)
+
+
+def _observe_record(record: dict[str, str] | None, timeout: float) -> HostContact:
     if record is None:
         return HostContact("ABSENT")
     exchange = _connect(record, timeout)
@@ -1325,6 +1449,23 @@ def _observe_named(path: Path, workspace: Path, timeout: float) -> HostContact:
         if exchange is None
         else HostContact("SERVING", record, exchange)
     )
+
+
+def _other_build_contact(
+    record: dict[str, str],
+    exchange: http.client.HTTPConnection,
+    *,
+    workspace_key: str | None = None,
+) -> HostContact:
+    if _confirmed(record, exchange, workspace_key=workspace_key):
+        exchange.close()
+        return HostContact(
+            "OCCUPIED",
+            record,
+            failure_code="data_layer.host_running",
+            other_build=True,
+        )
+    return HostContact("REFUSED", failure_code="local_client.connection_unreadable")
 
 
 def connect_current_host(
@@ -1337,7 +1478,8 @@ def connect_current_host(
 ) -> HostContact:
     """Read, attach to, or hand over one workspace on its resolved data root.
 
-    Only a start-capable caller may retire a predecessor. Once a predecessor has
+    Only a start-capable caller may retire a predecessor, and one that `leaves_hosts` finds the
+    workspace occupied by it instead. Once a predecessor has
     answered, reread the current endpoint before asking the root lease to admit
     a start. After a launch attempt, read the winner once regardless of exit code.
     """
@@ -1349,31 +1491,39 @@ def connect_current_host(
         if workspace is None or mode == "held":
             return _root_contact(root, workspace, timeout)
         path = endpoint_path(root, workspace)
+        selected = path
+        record = _contact_record(path, workspace)
+        if record is None and (prefixed := _prefixed_endpoint_path(root, workspace)) not in {
+            None,
+            path,
+        }:
+            assert prefixed is not None
+            selected, record = prefixed, _contact_record(prefixed, workspace)
         if mode == "describe":
-            record = _contact_record(path, workspace)
             if record is None or (current_only and not _current_build(record)):
                 return HostContact("ABSENT")
             return HostContact("SERVING", record)
 
-        named = _observe_named(path, workspace, timeout)
+        named = _observe_record(record, timeout)
         found = named.serving
-        if mode == "discover":
-            return named if found is None else _discover_host(*found)
-        if mode == "late":
+        if mode in {"discover", "late"}:
             if found is None:
                 return named
             record, exchange = found
-            exchange.close()
-            if host_ended(workspace, instance=record["instance"]) is not None:
+            if mode == "late" and host_ended(workspace, instance=record["instance"]) is not None:
+                exchange.close()
                 return HostContact("ABSENT", record)
-            return HostContact("SERVING", record)
-        may_retire = mode in {"retire", "start"} and configured_residency() is not None
+            return _discover_host(record, exchange)
+        may_start = mode in {"retire", "start"} and configured_residency() is not None
+        may_retire = may_start and not leaving_hosts()
         pending = named.record
-        if found is None and may_retire:
+        if found is None and may_start:
             legacy = legacy_endpoint_path(root, workspace)
             prior = _observe_named(legacy, workspace, timeout)
             pending = pending or prior.record
             found = prior.serving
+            if found is not None and not may_retire:
+                return _other_build_contact(*found, workspace_key=legacy.stem)
             if found is not None:
                 return _after_retirement(root, path, workspace, timeout, mode, legacy, found)
 
@@ -1386,23 +1536,33 @@ def connect_current_host(
                 exchange.close()
                 raise
             if may_retire:
-                return _after_retirement(root, path, workspace, timeout, mode, path, found)
-            exchange.close()
-            if mode in {"retire", "start"}:
+                return _after_retirement(root, path, workspace, timeout, mode, selected, found)
+            if mode in {"retire", "start"} and not may_start:
+                exchange.close()
                 return HostContact("REFUSED", failure_code=HOST_RESIDENT_INVALID)
-            return HostContact("ABSENT", record)
+            return _other_build_contact(record, exchange)
 
-        if may_retire and host_lease_held(root):
+        if mode == "observe" and named.record is None:
+            legacy = legacy_endpoint_path(root, workspace)
+            previous = _observe_named(legacy, workspace, timeout).serving
+            if previous is not None:
+                return _other_build_contact(*previous, workspace_key=legacy.stem)
+
+        if may_retire and (asked := _questions_host(root, workspace, timeout)) is not None:
+            return _after_retirement(root, path, workspace, timeout, mode, *asked)
+        if may_start and host_lease_held(root):
             deadline = monotonic() + min(timeout, HOST_STOP_SECONDS)
             departing = pending["instance"] if pending is not None else None
             return _after_handover(root, path, workspace, timeout, mode, departing, deadline)
         if mode == "start":
-            if not may_retire:
+            if not may_start:
                 return HostContact("REFUSED", failure_code=HOST_RESIDENT_INVALID)
             return _after_start(root, path, workspace, timeout)
         return named
     except (DataRootInvalid, HostStartRefusal):
         raise
+    except TimeoutError:
+        return HostContact("REFUSED", failure_code=CONTACT_TIMEOUT)
     except (KeyError, OSError, TypeError, ValueError, http.client.HTTPException) as error:
         match str(error):
             case (
@@ -1413,6 +1573,19 @@ def connect_current_host(
             ) as code:
                 return HostContact("REFUSED", failure_code=code)
         return HostContact("REFUSED", failure_code="local_client.connection_unreadable")
+
+
+def _questions_host(
+    root: Path, workspace: Path, timeout: float
+) -> tuple[Path, tuple[dict[str, str], http.client.HTTPConnection]] | None:
+    """The Host that serves what this workspace's project was only asked about, by its record: the
+    project's first own workspace takes that over, so the one gives way to the other."""
+    home = question_home(project_of(workspace), root)
+    if home == workspace or not (home / RESEARCH_WORKSPACE_MANIFEST_NAME).is_file():
+        return None
+    path = endpoint_path(root, home)
+    found = _observe_named(path, home, timeout).serving
+    return None if found is None else (path, found)
 
 
 def _discover_host(
@@ -1454,9 +1627,15 @@ def _after_retirement(
     previous: tuple[dict[str, str], http.client.HTTPConnection],
 ) -> HostContact:
     record, exchange = previous
-    deadline = _retire(
-        record, exchange, timeout, workspace_key=old_path.stem if old_path != path else None
-    )
+    workspace_key = old_path.stem if old_path == legacy_endpoint_path(root, workspace) else None
+    contact_deadline = monotonic() + timeout
+    try:
+        deadline = _retire(record, exchange, timeout, workspace_key=workspace_key)
+    except ValueError:
+        remaining = contact_deadline - monotonic()
+        if remaining <= 0 or (probe := _connect(record, remaining)) is None:
+            raise
+        return _other_build_contact(record, probe, workspace_key=workspace_key)
     return _after_handover(root, path, workspace, timeout, mode, record["instance"], deadline)
 
 
@@ -1497,8 +1676,7 @@ def _read_winner(path: Path, workspace: Path, timeout: float) -> HostContact:
     except BaseException:
         exchange.close()
         raise
-    exchange.close()
-    return HostContact("REFUSED", failure_code="local_client.connection_unreadable")
+    return _other_build_contact(record, exchange)
 
 
 def _after_start(root: Path, path: Path, workspace: Path, timeout: float) -> HostContact:
@@ -1590,7 +1768,7 @@ def send(
     if len(body) > MAXIMUM_REQUEST_BODY_BYTES:
         exchange.close()
         return None
-    headers = {**_headers(record), WORKSPACE_HEADER: workspace_connection_key(workspace)}
+    headers = _headers(record)
     try:
         try:
             exchange.request("POST", OPERATIONS_PATH, body=body, headers=headers)

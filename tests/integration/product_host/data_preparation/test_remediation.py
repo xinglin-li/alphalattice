@@ -53,6 +53,7 @@ def test_the_agent_settles_a_case_off_the_book_and_never_one_on_a_holding(tmp_pa
     one no book holds, and the record proves it. A company the book holds is the person's."""
     manifest = _manifest(40, market_profile_id="us-current-index-research")
     sectors = _sectors(manifest)
+    rule_goals(tmp_path / "ws")  # one id for the folder, before anything is recorded under it
     with WorkspaceApplicationSession.acquire(tmp_path / "ws") as session:
         market = MarketDataRepository(session.workspace)
         panel = PanelStateRepository(market.database, market_data=market)

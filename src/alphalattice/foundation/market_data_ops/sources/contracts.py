@@ -91,37 +91,6 @@ class CorporateActionEvent:
     provenance: str = "provider-observation"
 
 
-class HealthSubject(BaseModel):
-    """Describe one listing's readiness in a Data health report."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    listing_id: str
-    symbol: str
-    latest_session: date | None
-    expected_session: date
-    quality_state: Literal[
-        "READY",
-        "DATA_UNREADY",
-        "LISTING_REQUIRES_REVIEW",
-        "QUALITY_INELIGIBLE",
-    ]
-    provider_failure: str | None = None
-
-
-class DataHealthReport(BaseModel):
-    """Group listing health under one manifest and market session."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    run_id: str
-    case_token: str
-    market_profile_id: str
-    manifest_revision: str
-    as_of_session: date
-    subjects: tuple[HealthSubject, ...]
-
-
 class DataRemediationProposal(BaseModel):
     """An option selection, never a capability to mutate the local data store."""
 

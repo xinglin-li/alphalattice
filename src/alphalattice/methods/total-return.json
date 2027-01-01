@@ -27,9 +27,22 @@
   "zh": "计入分红后，持有期内价值变动的比例。"
  },
  "how": {
-  "en": "Divide the ending value by the starting value and subtract one. The calculation reinvests dividends on the ex-dividend date and adjusts for stock splits. The price return is shown separately.",
-  "zh": "期末价值除以期初价值再减一。分红在除息日再投资，计算时剔除拆股影响。另列仅按价格计算的收益率。"
+  "en": "The daily returns, dividends put back in, are multiplied up over the period.",
+  "zh": "把含分红的每日收益率在整个区间内连乘。"
  },
+ "formulas": [
+  {
+   "gives": {
+    "en": "Return over the period",
+    "zh": "区间收益率"
+   },
+   "tex": "r_t = \\frac{P_t + D_t}{P_{t-1}} - 1, \\qquad R = \\prod_{t=1}^{n} (1 + r_t) - 1, \\qquad R_{\\mathrm{price}} = \\frac{P_n}{P_0} - 1",
+   "where": {
+    "en": "$P_t$ is the closing price on day $t$ and $D_t$ the dividend of that day, both adjusted for splits. $r_t$ is the simple return with the dividend put back in. $R$ is the total return over $n$ days, and $R_{{\\mathrm{{price}}}}$ leaves dividends out.",
+    "zh": "$P_t$ 为第 $t$ 日收盘价，$D_t$ 为当日分红，均已按拆股调整。$r_t$ 为分红再投资的简单收益率。$R$ 为 $n$ 个交易日的总收益率，$R_{{\\mathrm{{price}}}}$ 不含分红。"
+   }
+  }
+ ],
  "numbers": {},
  "ours": {
   "en": "The calculation uses basic arithmetic. No specific paper is cited.",

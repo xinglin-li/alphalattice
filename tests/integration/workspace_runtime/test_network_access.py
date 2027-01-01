@@ -37,7 +37,7 @@ def test_every_network_way_on_reads_the_effective_decision(
     network_codes = {
         code
         for code, words in table.items()
-        if words["next_action"] == "ASK_A_PERSON_TO_ALLOW_NETWORK_ACCESS"
+        if words.get("next_action") == "ASK_A_PERSON_TO_ALLOW_NETWORK_ACCESS"
     }
     assert (
         network_codes | {"evidence_review.workspace_network_not_allowed"} == NETWORK_ACCESS_REFUSALS

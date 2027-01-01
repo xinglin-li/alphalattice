@@ -33,7 +33,7 @@ from alphalattice.control.product_host.composition.task_kinds import (
     STRATEGY_SCORE_TASK_KIND,
 )
 from alphalattice.control.workspace_runtime.content_store import ContentAddressedStoreError
-from alphalattice.interface.local_application.cli_contract import worded
+from alphalattice.interface.local_application.cli_contract import waits_for, worded
 from alphalattice.interface.local_application.failure_codes import (
     located_failure,
     public_failure,
@@ -157,13 +157,29 @@ def execute(
                             )
                         request = replace(request, strategy_package_id=running[0])
                     plan, now = operations.research_updates.plan, operations.dispatcher.clock()
-                    return dated_plan(plan, request, now)
+                    return operations._inputs_way(dated_plan(plan, request, now))
                 if request.operation == "RESEARCH_UPDATE_READBACK":
+                    if request.update_publication_hash is not None and request.task_id is None:
+                        raise ValueError("portfolio_update.publication_not_bound_to_task")
                     chosen = operations._strategy_task(request)
                     if isinstance(chosen, dict):
+                        package = request.strategy_package_id
+                        if (
+                            chosen.get("status") == "NO_RESEARCH_UPDATE"
+                            and package in operations.workspace_manifest.running_files
+                        ):
+                            chosen["next_requests"] = {
+                                "plan": {
+                                    "operation": "RESEARCH_UPDATE_PLAN",
+                                    "strategy_package_id": package,
+                                }
+                            }
                         return chosen
                     return operations._positions(
-                        operations._research_update_readback(chosen), caller
+                        operations._research_update_readback(
+                            chosen, publication_hash=request.update_publication_hash
+                        ),
+                        caller,
                     )
                 assert request.update_plan_hash is not None
                 updates = operations.research_updates
@@ -206,10 +222,14 @@ def execute(
                 # A refused admission in its code's words, with its way on where it names none.
                 return explain(sent.refusal_detail, strategy_package_id=asked.package_id) | answer
             except RecoveryStartHeld as error:
+                told = refused(public_failure(error, "research_update.refused"), for_stop=True)
+                if error.holder is not None:  # a new plan's run would only meet it again
+                    held = str(error.holder)
+                    return {**told, "running_place_holder": held, **waits_for(held)}
                 offer = operations._task_replan(error.stopped) or {}
                 return {
-                    **refused(public_failure(error, "research_update.refused"), for_stop=True),
-                    "running_place_holder": None if error.holder is None else str(error.holder),
+                    **told,
+                    "running_place_holder": None,
                     "next_requests": (
                         {"replan": offer}
                         if "operation" in offer
@@ -245,10 +265,16 @@ def execute(
                         else date.fromisoformat(request.observed_through),
                     )
                 if request.operation == "PORTFOLIO_UPDATE_READBACK":
+                    if request.update_publication_hash is not None and request.task_id is None:
+                        raise ValueError("portfolio_update.publication_not_bound_to_task")
                     chosen = operations._strategy_task(request)
                     if isinstance(chosen, dict):
                         return chosen
-                    return operations._positions(operations.updates.readback(chosen))
+                    return operations._positions(
+                        operations.updates.readback(
+                            chosen, publication_hash=request.update_publication_hash
+                        )
+                    )
                 assert request.update_plan_hash is not None
                 plan = operations.updates.prepare(request.update_plan_hash)
                 reused = operations.updates.reusable(plan)
@@ -487,6 +513,7 @@ def route(call: WorkspaceOperationCall[PortfolioResearchOperations]) -> dict[str
             "next_due_at": None,
             "failure_code": None,
             "last_attempt_in_service": None,
+            "last_attempts": {},
             "refused_days": {},
             "source_or_fit_authority_granted": False,
             "detail": "No strategy is installed yet, so nothing runs each day.",

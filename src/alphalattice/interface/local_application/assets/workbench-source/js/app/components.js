@@ -21,7 +21,7 @@ const STATUS_ATTR = ' data-ui-role="status"';
 
 /* What can be pressed here. The example holds no workspace to change (`Data.example`), so each builder below asks this of what it draws:
  * a control whose press sends a change (`CHANGE_ACTIONS`), or opens what a Host alone gives (`HOST_ACTIONS`), keeps its place and its
- * state, stands unavailable, and its tip says why. */
+ * state, stands unavailable, and its tip says why. So does a link to the page a new study is written on (`lab`). */
 const heldBy = (action) => typeof Data === 'undefined' || !Data.example ? '' : CHANGE_ACTIONS.has(action) ? t('workbench.example.held') : HOST_ACTIONS.has(action) ? t('workbench.example.not_recorded') : '';
 const heldAttrs = (action) => heldBy(action) ? html` aria-disabled="true" data-tip="${heldBy(action)}"` : ''; // reached by the keyboard, where its tip is read
 
@@ -47,7 +47,8 @@ function typedBtn(label, action, value = '', cls = 'button', disabled = '', extr
   return html`<button type="button" class="${cls}" data-action="${action}" data-value="${(value)}"${off}${extra ? ' ' + extra : ''}${controlAttrs(cls)}>${label}</button>`;
 }
 function link(label, page, cls = 'button', extra = {}) {
-  return html`<a class="${cls}" href="${routeUrl(page, extra)}"${controlAttrs(cls)}>${label}</a>`;
+  const held = page === 'lab' && typeof Data !== 'undefined' && Data.example;
+  return html`<a class="${cls}"${held ? html` role="link" tabindex="0" aria-disabled="true" data-tip="${t('workbench.example.held')}"` : html` href="${routeUrl(page, extra)}"`}${controlAttrs(cls)}>${label}</a>`;
 }
 /* The state vocabulary. `badge` is the tinted pill, kept only where a word alone
  * would mislead: a refusal, an attention item, a decision, Historical. Everything that runs or
@@ -120,10 +121,14 @@ function refusalParts(error) {
 const unsettled = (code, words) => String(code).startsWith('local_web.outcome_unknown') ? t('local_web.outcome_unknown.word') : words;
 /* Law 17, a refusal in words: why, where its owner says it in the reader's language. A crash's name and a sentence no catalog holds
  * say nothing to a reader, so they wait under `more` with the code, to be copied for a report; `whole` where nothing more waits there. */
+/* Date and quantity typography: keep a date or a number and its unit on one line. */
+const togetherWords = (text) => html`${String(text ?? '').split(/(\d{4}-\d{1,2}-\d{1,2}|\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日|(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?\s+\d{1,2},?\s+\d{4}|[-−+]?\d[\d.,]*\s+(?:days?\b|shares?\b|USD\b|HKD\b|CNY\b|个百分点|基点|亿|万|天|股|元|倍))/gi).map((part, i) => i % 2 ? html`<span class="words-together">${part}</span>` : part)}`;
+
 function refusalWords(error, words = '') {
-  const {code, detail} = refusalParts(error), own = said(detail || (/\s/.test(code) ? code : '')), whole = [code, detail].filter(Boolean).join(': ');
+  const {code, detail} = refusalParts(error), own = said(detail || (/\s/.test(code) ? code : ''), code), whole = [code, completeRefusal(detail) && detail].filter(Boolean).join(': ');
   const foreign = /:[0-9a-f]{8}$/.test(code) || (I18N.locale === 'zh-CN' && !/[\u4e00-\u9fff]/.test(own));
-  const told = words || (own && !foreign ? own : '') || explainCode(code);
+
+  const told = [words, !foreign && own, explainCode(code)].find(completeRefusal);
   const more = whole ? html`<details class="reveal-details is-plain refusal-more"><summary>${t('Details')}</summary><span class="mono refusal-code">${whole}</span>${btn(html`${icon('copy')}${t('Copy')}`, 'copy-text', whole, 'button compact')}</details>` : '';
   return {code, why: told || t('workbench.page.read_failed_why'), more, whole: Boolean(told) && (told === own || !detail)};
 }
@@ -163,10 +168,18 @@ function figureTile(label, value, to = null, note = '') {
   if (!to) return html`<div class="stat">${body}</div>`;
   return to.page ? html`<a class="stat stat-link" href="${routeUrl(to.page, to.extra || {})}">${body}</a>` : btnAttrs(body, to.action, to.value || '', 'stat stat-link');
 }
+/* A date, a ticker with a hyphen and a figure with its unit are each read whole, so a line never ends inside one. */
+const WHOLE = /\d{4}-\d{2}(?:-\d{2})?|\b[A-Z]{1,5}-[A-Z]\b|(?<![\d/.,-])[+\u2212\u00b1]?\d[\d,.]*%? (?:[A-Za-z]+|\p{Script=Han}{1,3})/gu;
+function unbroken(words) {
+  if (typeof words !== 'string') return words;
+  let from = 0; const parts = [];
+  for (const found of words.matchAll(WHOLE)) { parts.push(words.slice(from, found.index), html`<span class="unbroken">${found[0]}</span>`); from = found.index + found[0].length; }
+  return from ? html`${parts}${words.slice(from)}` : words;
+}
 function propertyRow(row) {
   const value = Array.isArray(row) ? row : [row.label, row.value, row.subLabel, row.subValue];
   const [label, content, subLabel = '', subValue = ''] = value;
-  return html`<div class="kv"><dt>${label}${subLabel ? html`<small>${subLabel}</small>` : ''}</dt><dd data-tip="@overflow">${content}${subValue ? html`<small>${subValue}</small>` : ''}</dd></div>`; // a value cut by the line reads whole on hover (law 88)
+  return html`<div class="kv"><dt>${label}${subLabel ? html`<small>${subLabel}</small>` : ''}</dt><dd data-tip="@overflow">${unbroken(content)}${subValue ? html`<small>${unbroken(subValue)}</small>` : ''}</dd></div>`; // a value cut by the line reads whole on hover (law 88)
 }
 function kv(rows, cls = '') {
   return html`<dl class="facts-properties${cls ? ' ' + cls : ''}" data-fact-shape="properties">${rows.map(propertyRow)}</dl>`;
@@ -341,7 +354,7 @@ function formGroup(label, rows, {note = '', tools = '', id = ''} = {}) { // law 
  * row is the control and ends in ›), a pop-up (`picker`), a segment, a switch (`switchRow`), a
  * stepper (`stepper`), a pill (`btn`). Free text keeps the `.field` block. */
 function formRow({title, line = '', control = '', detail = '', mono = false, action = '', value = '', href = '', cls = ''}) {
-  const words = html`<span class="form-words"><span class="form-title">${title}</span>${line ? html`<small class="form-line">${line}</small>` : ''}</span>`;
+  const words = html`<span class="form-words"><span class="form-title">${title}</span>${line ? html`<small class="form-line">${unbroken(line)}</small>` : ''}</span>`;
   const right = html`${detail !== '' ? html`<span class="form-detail${mono ? ' mono' : ''}">${detail}</span>` : ''}${control}`;
   if (href) return html`<a class="form-row form-row-open${cls ? ' ' + cls : ''}" href="${href}" aria-label="${title}">${words}<span class="form-control">${right}<span class="form-tail" aria-hidden="true">›</span></span></a>`;
   if (action) return btnAttrs(html`${words}<span class="form-control">${right}<span class="form-tail" aria-hidden="true">›</span></span>`, action, value, `form-row form-row-open${cls ? ' ' + cls : ''}`, html`aria-label="${title}"`); // the row's name is its title
@@ -774,12 +787,16 @@ function causeLine(cause, inline = false) {
   const words = html`${t('Raised')} <span class="mono">${cause.exception_type}</span>${where ? html` · ${where}` : ''}${cause.detail ? html` · <span class="owner-text">${t(cause.detail)}</span>` : ''}`;
   return inline ? html`<br><span class="cause-line">${words}</span>` : html`<p class="caption cause-line">${words}</p>`;
 }
+function completeRefusal(text) {
+  return text && !/\{[a-z][a-z\d_]*(?::[^{}]+)?\}/i.test(String(text));
+}
 function refusal(body, tone = 'warning', o = {}) {
   // `o.attrs` names the outcome for the sheet, `o.more` carries an owner's field list or a caption
   const b = body || {}, state = o.state || (tone === TONE.failure ? 'failed' : 'refused');
   const code = b.failure_code || b.refused || b.disposition || b.code || '';
   const said = b.reason || b.detail || b.message || b.explanation || '';
-  const why = literalWords(o.catalog ? t(said || CODE_LINES[code] || '') : said);
+  const words = o.catalog ? t(said || CODE_LINES[code] || '', undefined, code) : said;
+  const why = literalWords(words && !completeRefusal(words) ? t('workbench.page.read_failed_why') : words);
   const next = b.next_action || b.next || '';
   const nextLine = next && ROUTES[String(next).toLowerCase()] ? link(html`${t(ROUTES[String(next).toLowerCase()][1])}${icon('arrow')}`, String(next).toLowerCase(), 'text-btn') : '';
   const known = code && (CODE_WORDS[code] || STATES[String(code).toLowerCase()]);
@@ -820,11 +837,10 @@ function refCell(uri) {
   const kind = m ? codeWords(segment.replace(/-/g, '_')) : t('Reference'), id = m ? short(m[4], SHORT.id) : ''; // never a local named `short`: it would shadow the library's own (2026-09-22: a Task's step list threw)
   return html`<span class="run-ref"><span class="run-ref-kind">${kind}</span>${m ? html`<span class="mono" data-tip="${s}">${id}</span>` : locatorWords(s)}${btnAttrs(icon('copy'), 'copy-text', s, 'icon-btn compact', html`aria-label="${t('Copy the reference')}" data-tip="${t('Copy the reference')}"`)}</span>`;
 }
-/* A hash as one cell: its leading `n` characters, the whole on hover, the copy glyph beside it. */
-function hashCell(h, n = SHORT.hash) {
-  if (!h) return '';
-  const s = String(h), hex = s.replace(/^[a-z][a-z0-9]*:(?=[0-9a-f]{32,}$)/i, ''); // a typed hash shows its hex, as short() cuts it
-  return html`<span class="run-ref"><span class="mono" data-tip="${s}">${hex.length > n ? hex.slice(0, n) + '…' : hex}</span>${btnAttrs(icon('copy'), 'copy-text', s, 'icon-btn compact', html`aria-label="${t('Copy')}" data-tip="${t('Copy')}"`)}</span>`;
+/* Copy the full reference without making it the name of the thing it opens. */
+function hashCell(h) {
+  const words = t('Copy the reference');
+  return h ? html`<span class="run-ref is-copy-only">${btnAttrs(html`${icon('copy')}${words}`, 'copy-text', String(h), 'text-btn compact', html`aria-label="${words}"`)}</span>` : '';
 }
 /* A locator or a path by its ends -- its scheme and host, then its last segment, the middle elided --
  * cut at its column's edge if even that is too long, whole on hover; `locatorCell` adds the copy glyph. */
@@ -882,7 +898,7 @@ function observationLine(v, declared) {
   return {at: when(v.occurred_at || v.observed_at), by, words: v.availability && v.availability !== 'AVAILABLE' ? html`${words} · ${codeWords(v.availability)}` : words, code: code || '', stage: v.stage_id || '', key: v.observation_id, ic};
 }
 /* A line of the log: a grey mark for the kind of thing that happened (Linear's activity), the instant, who, the words; a reference (a hash, a path) as code. */
-function logLine({at = '', by = '', words = '', code = '', stage = '', key = '', cls = '', ic = 'activity'}) {
+function logLine({at = '', by = '', words = '', code = '', stage = '', key = '', cls = '', ic = 'file'}) {
   return html`<div class="log-line${cls ? ' ' + cls : ''}"${stage ? html` data-stage="${stage}"` : ''}${key ? html` data-key="${key}"` : ''}>${tile(ic, 'neutral')}<time>${at}</time>${by ? html`<span class="log-by">${by}</span>` : ''}<span class="log-words">${words}${code ? html` <code class="log-code line-cut" data-tip="${code}">${code}</code>` : ''}</span></div>`;
 }
 /* The log's scroll owner (from the work area): a log follows its end until the reader
@@ -926,7 +942,7 @@ function earlierStopRows(row, render) {
     const task = old.object || Data.taskOf(old.task_id || old.raw?.task_id);
     const detail = task?.detail || old.raw?.detail;
     const code = task?.latest_failure_code || old.raw?.failure_code;
-    return detail ? t(detail) : code ? codeWords(code) : '';
+    return detail ? said(detail, code) : code ? codeWords(code) : '';
   };
   const first = earlier.length === 1 ? reason(earlier[0]) : '';
   const fact = row.successorReference;
@@ -1171,7 +1187,7 @@ function objectHead(name, meta, actions = '', state = '', tools = [], details = 
   // a lede that is the whole meta leaves nothing: an empty remainder is no box (B1: it lowered two book tabs' tabs by the context's gap)
   const after = m ? String(meta).slice(m[0].length).trim() : '';
   const rest = m ? (after ? raw(after) : '') : typeof meta === 'string' ? '' : meta;
-  const identity=details.id ? html`<span class="object-id"><code data-tip="@overflow">${details.id}</code>${btnAttrs(icon('copy'),'copy-text',details.id,'icon-btn code-copy',html`aria-label="${t('Copy object ID')}" data-tip="${t('Copy object ID')}"`)}</span>` : '';
+  const identity=hashCell(details.id);
   // a record opened from a list steps through that list — its position and the pair
   const step = typeof Inspect !== 'undefined' && Inspect.stepping ? Inspect.stepping() : null;
   const stepper = step ? html`<span class="object-step"><b class="num">${count(step.index + 1)} / ${count(step.total)}</b>${btnAttrs(icon('chevron'),'step-prev','','icon-btn compact step-up',html`aria-label="${t('Previous record in the list')}" data-tip="${t('Previous record in the list')}" data-tip-key="["${step.prev ? '' : html` aria-disabled="true"`}`)}${btnAttrs(icon('chevron'),'step-next','','icon-btn compact',html`aria-label="${t('Next record in the list')}" data-tip="${t('Next record in the list')}" data-tip-key="]"${step.next ? '' : html` aria-disabled="true"`}`)}</span>` : '';
@@ -1846,6 +1862,9 @@ const CODE_WORDS = {
   "ACCEPTED": "Accepted",
   "ACTIVATED": "Activated",
   "ACTIVE": "Active",
+  "CLOSING": "strategy_activation.state_closing",
+  "INACTIVE": "strategy_activation.state_inactive",
+  "MOVED": "strategy_activation.state_moved",
   "ARCHIVED": "Archived",
   "AGENT_BUNDLE_READY": "Ready",
   "ALL_SLEEVES": "All sleeves",
@@ -1914,7 +1933,7 @@ const CODE_WORDS = {
   "CHANGED_ALIGNED": "Changed and aligned",
   "ABSENT_LATER": "Absent in the later filing",
   "UNRESOLVED": "Unresolved",
-  "NOTHING_FILED": "Nothing filed",
+  "NOTHING_FILED": "Nothing to read",
   "ANNOUNCED": "Announced",
   "DISPUTED": "Disputed",
   "FROZEN_CANDIDATE": "Frozen candidate",
@@ -2156,13 +2175,6 @@ const CODE_WORDS = {
   "INSUFFICIENT": "Insufficient",
   "OPEN": "state|Open",
   "REJECTED": "Rejected",
-  "claude-code": "Claude Code",
-  "cursor": "workbench.app.cursor",
-  "deepseek-harness": "workbench.app.deepseek_harness",
-  "opencode": "workbench.app.opencode",
-  "vs-code": "workbench.app.vs_code",
-  "agent": "Agent",
-  "codex": "Codex",
   "model": "Model",
   "assignment": "Assignment",
   "question": "Question",
@@ -2427,11 +2439,13 @@ Object.assign(CODE_LINES, {
 /* A code whose words live in the product's message catalog (config/registries/messages.json, their one home):
  * its words in the reader's language, through t(). */
 const catalogWord = (code) => (typeof MESSAGE_WORDS === 'object' && typeof code === 'string' && Object.hasOwn(MESSAGE_WORDS, code) ? code : '');
+/* What one of the product's own factors measures, in the reader's words; none for a factor it did not name. */
+const factorSays = (factor) => { const code = catalogWord('workbench.page.factor_says_' + factor); return code ? t(code) : ''; };
 const explainCode = (message) => { const s = String(message || ''); const code = Object.keys(CODE_LINES).find((k) => s.includes(k)); const listed = catalogWord(s.match(/^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+/)?.[0]); return code ? t(CODE_LINES[code]) : listed ? t(listed) : ''; };
 /* LABELS from labels.json owns installed titles and their Chinese form; ids stay in code cell tips/copy. */
 const labelOf = (id) => (typeof LABELS !== 'undefined' && id !== null && id !== undefined && Object.prototype.hasOwnProperty.call(LABELS, String(id)) ? LABELS[String(id)] : null);
 const labelWords = (label) => (typeof I18N !== 'undefined' && I18N.locale === 'zh-CN' ? label.title_zh : label.title);
-const declaredCodeWord = (code) => CODE_WORDS[code] || (typeof TOOL_WORDS === 'object' && TOOL_WORDS[code]) || STATES[String(code ?? '').toLowerCase()]?.word || (typeof MESSAGE_KINDS === 'object' && MESSAGE_KINDS[code]?.[0]) || stageWord(code)?.word || catalogWord(code);
+const declaredCodeWord = (code) => CODE_WORDS[code] || AGENT_APPS[code]?.name || (typeof TOOL_WORDS === 'object' && TOOL_WORDS[code]) || STATES[String(code ?? '').toLowerCase()]?.word || (typeof MESSAGE_KINDS === 'object' && MESSAGE_KINDS[code]?.[0]) || stageWord(code)?.word || catalogWord(code);
 const codeWords = (code) => {
   if (code === null || code === undefined || code === '') return '';
   if (labelOf(code)) return labelWords(labelOf(code));
@@ -2451,7 +2465,8 @@ const featureList = (ids, n = 3) => { const list = ids || []; return html`${list
  * the agent through the automation API is the agent; a hook's producer names the host session
  * (Codex, Claude Code); a subagent keeps its retained name. */
 const ACTORS = {HOST_FALLBACK: 'Host', HUMAN: 'You', EXTERNAL_AUTOMATION: 'Agent · API', INSTALLED_AGENT: 'Installed Agent', SERVICE_AUTOMATION: 'Service', EXTERNAL_CLIENT: 'External client', TASK_CONTROL: 'Task Control'};
-const PRODUCERS = {codex: 'Codex', 'codex-cli': 'Codex', 'openai-codex': 'Codex', 'claude-code': 'Claude Code', claude_code: 'Claude Code', claude: 'Claude Code'};
+const PRODUCERS = Object.fromEntries(Object.entries(AGENT_APPS).flatMap(([host, app]) =>
+  app.nativeAnswers ? [host, ...app.aliases].map(name => [name, app.title]) : []));
 /* an owner's attribution sentence (`Assessed by HUMAN: local-web-human.`) reads as the role;
  * the id stays on hover, and beside the words where the reader asked for facts (`o.facts`). */
 const ATTRIBUTION_ROLES = {HUMAN: 'a human reviewer', EXTERNAL_AUTOMATION: 'an external automation', INSTALLED_AGENT: 'the installed Agent', SERVICE_AUTOMATION: 'the service'};
@@ -2520,10 +2535,11 @@ function prerequisitesPanel(pr, input = null) {
 /* A result's standing: what it can claim, one statement a mark in the owner's order (the comparison first),
  * each in the owner's words; a mark an owner's code holds says the code in words where the statement names it. */
 const STANDING_MARKS = [['comparison', 'Baseline comparison'], ['execution', 'Run'], ['contract', 'Contract'], ['evidence', 'Evidence'], ['activation', 'Activation']];
-function standingPanel(st) {
+function standingPanel(st, holdout) {
   if (!st || !Array.isArray(st.statements) || st.statements.length !== STANDING_MARKS.length) return '';
   const said = (field, i) => {
     const s = String(st.statements[i]), code = st.reasons?.[field];
+    if (field === 'evidence' && holdout?.words) return html`${t(s)}<br>${holdout.words[I18N.locale]}`;
     if (!code || !s.includes(code)) return t(s);
     const [a, b = ''] = t(s.replace(code, '{reason}')).split('{reason}'); // the owner's template, its code in words
     return html`${a}${codedSubject(code)}${b}`;

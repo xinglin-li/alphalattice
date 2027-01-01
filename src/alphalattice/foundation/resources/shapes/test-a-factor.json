@@ -1,0 +1,213 @@
+{
+ "name": {
+  "en": "Test a factor",
+  "zh": "检验一个因子"
+ },
+ "asks": {
+  "en": [
+   "Do firms that keep buying back their shares go on to do better?",
+   "Do cheap stocks beat expensive ones? Test it as a factor.",
+   "Is the momentum factor still working?"
+  ],
+  "zh": [
+   "持续回购股票的公司，后来表现更好吗？",
+   "低估值的股票会跑赢高估值的吗？当作因子检验一下。",
+   "动量因子现在还有效吗？"
+  ]
+ },
+ "gives": {
+  "en": "How well the factor ranked the returns that followed, and whether that is significant after every look taken. The large list adds a test inside sectors on held-out days.",
+  "zh": "因子排名与之后收益的相关程度，以及按已尝试次数校正后是否显著。使用大名单时，还可在行业内做样本外检验。"
+ },
+ "steps": {
+  "a": {
+   "kind": "rule",
+   "says": {
+    "en": "Define the factor and how far ahead",
+    "zh": "定义因子与预测期"
+   },
+   "option": "own-factor",
+   "commands": [
+    "feature list"
+   ]
+  },
+  "b": {
+   "kind": "get",
+   "says": {
+    "en": "Get the list's price history",
+    "zh": "获取股票池历史行情"
+   },
+   "option": "list-history",
+   "commands": [
+    "data show"
+   ]
+  },
+  "p": {
+   "kind": "test",
+   "says": {
+    "en": "Split fitting days from held-out days",
+    "zh": "划分拟合期与样本外区间"
+   },
+   "option": "held-out",
+   "commands": [
+    "study run"
+   ],
+   "methods": [
+    "walk-forward"
+   ]
+  },
+  "t": {
+   "kind": "test",
+   "says": {
+    "en": "Test whether it foretells the return",
+    "zh": "检验能否预测收益"
+   },
+   "option": "factor-test",
+   "commands": [
+    "analyze table",
+    "study run"
+   ],
+   "methods": [
+    "decile-spread",
+    "mean-over-overlapping-days"
+   ]
+  },
+  "m": {
+   "kind": "test",
+   "says": {
+    "en": "Correct for the factors tested",
+    "zh": "按已检验因子数校正"
+   },
+   "option": "tries",
+   "commands": [
+    "study run"
+   ],
+   "methods": [
+    "false-discovery-rate"
+   ]
+  },
+  "s": {
+   "kind": "test",
+   "says": {
+    "en": "Still significant?",
+    "zh": "校正后是否显著"
+   },
+   "option": "factor-test",
+   "gate": true,
+   "commands": [
+    "analyze table",
+    "study show"
+   ]
+  },
+  "e": {
+   "kind": "record",
+   "says": {
+    "en": "Record the result and the tries",
+    "zh": "记录结果与尝试次数"
+   },
+   "option": "lessons",
+   "commands": [
+    "experience record"
+   ]
+  },
+  "q": {
+   "kind": "rule",
+   "says": {
+    "en": "Change the factor?",
+    "zh": "是否调整因子定义"
+   },
+   "option": "own-factor",
+   "gate": true,
+   "commands": []
+  },
+  "d": {
+   "kind": "report",
+   "says": {
+    "en": "Give its performance and significance",
+    "zh": "列出因子表现与显著性"
+   },
+   "option": "text",
+   "commands": []
+  }
+ },
+ "roads": [
+  {
+   "from": "in",
+   "to": "a"
+  },
+  {
+   "from": "a",
+   "to": "b"
+  },
+  {
+   "from": "b",
+   "to": "p"
+  },
+  {
+   "from": "p",
+   "to": "t"
+  },
+  {
+   "from": "t",
+   "to": "m"
+  },
+  {
+   "from": "m",
+   "to": "s"
+  },
+  {
+   "from": "s",
+   "to": "d",
+   "when": {
+    "en": "Significant",
+    "zh": "显著"
+   }
+  },
+  {
+   "from": "s",
+   "to": "e",
+   "when": {
+    "en": "Not significant",
+    "zh": "不显著"
+   }
+  },
+  {
+   "from": "e",
+   "to": "q"
+  },
+  {
+   "from": "q",
+   "to": "a",
+   "when": {
+    "en": "Change and retry",
+    "zh": "调整后重试"
+   }
+  },
+  {
+   "from": "q",
+   "to": "d",
+   "when": {
+    "en": "End the test",
+    "zh": "结束检验"
+   }
+  },
+  {
+   "from": "d",
+   "to": "out"
+  }
+ ],
+ "carries": {
+  "en": "The factor's name, how far ahead it looks, and the study's id.",
+  "zh": "因子名称、预测期和研究编号。"
+ },
+ "edges": [
+  "seen-days",
+  "every-try",
+  "known-then"
+ ],
+ "walked": {
+  "right": 0,
+  "of": 2,
+  "day": "2026-12-28"
+ }
+}

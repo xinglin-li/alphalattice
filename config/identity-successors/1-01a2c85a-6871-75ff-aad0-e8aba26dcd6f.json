@@ -1,0 +1,27 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:03e5193bc047f8584c58f727e160ce6fe5c3143a66bb67f4f15718cdd69eee5b",
+   "successor": "blake3:8ff57c1ebb30a7632accece8493caf9a94e46814fd6456973dd795dd88125d52",
+   "change": "Each strategy's day is read, limited and told by its own record",
+   "reason": "The same inputs give the same values. Days decided from here on count a sector limit by the strategy's own sectors, and a day that stopped on a name learned later is read"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:9cd47746616a8a466ef0f8cdc5eb7e162d9bea8536a3a1ed08eca9402b5a07dd",
+   "successor": "blake3:9b2b280074e9ba74883c3ebeaaf6c9c2978b150e76d5da476830fc26c4dbfea7",
+   "change": "Each strategy's day is read, limited and told by its own record",
+   "reason": "The same inputs give the same values. Days decided from here on count a sector limit by the strategy's own sectors, and a day that stopped on a name learned later is read"
+  },
+  {
+   "role": "product_host.strategy_file_daily",
+   "predecessor": "blake3:3a35473d16d7df338d225ae5e6425ad6a586ea6b5fc84ec8fc20d10fc1f8d951",
+   "successor": "blake3:e8828e48764189f7aa236f94010828c9fd58f7f33c2bf0608674ea1623fe29ee",
+   "change": "Each strategy's day is read, limited and told by its own record",
+   "reason": "The same inputs give the same values. Days decided from here on count a sector limit by the strategy's own sectors, and a day that stopped on a name learned later is read"
+  }
+ ]
+}

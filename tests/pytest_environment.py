@@ -16,7 +16,7 @@ import time
 import traceback
 import types
 from collections.abc import Iterable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from shutil import copyfile
 from typing import TYPE_CHECKING, Any, TextIO
@@ -86,6 +86,29 @@ def owning(*roots: Path) -> Iterator[None]:
     finally:
         for root in roots:
             OWNED_ROOTS.remove(root)
+
+
+_REPLACED: list[tuple[Any, str, Any, Any]] = []
+
+
+def replace_for_good(owner: Any, name: str, kept: Any) -> None:
+    """From now on `owner.name` is `kept` for every test of this process but a unit test."""
+    if getattr(owner, name) is not kept:
+        _REPLACED.append((owner, name, getattr(owner, name), kept))
+        setattr(owner, name, kept)
+
+
+@contextmanager
+def as_shipped() -> Iterator[None]:
+    """The product as it is while a unit test runs, whichever tests ran here before it."""
+    aside = [*_REPLACED]
+    for owner, name, shipped, _ in reversed(aside):
+        setattr(owner, name, shipped)
+    try:
+        yield
+    finally:
+        for owner, name, _, kept in aside:
+            setattr(owner, name, kept)
 
 
 def _owned(path: Path, roots: list[Path]) -> bool:
@@ -427,26 +450,38 @@ def serve_apart(workspace: Path) -> Path:
     from tests._support import require_isolated_roots
 
     require_isolated_roots()
+    from alphalattice.control.product_host.composition.research_workspace import named_workspace_id
     from alphalattice.control.task_control.upgrade import carry_tasks  # lazy: a served Host's only
     from alphalattice.foundation.data_layer.history import (
         carry_arrays,
         carry_knowledge_snapshots,
         carry_research_inputs,
     )
+    from tests._support.sector_tables import bring_apart
+    from tests.workspace_maintenance import kept_panels
+    from tests.workspace_maintenance.registries import carry_list_updates
 
     workspace.mkdir(parents=True, exist_ok=True)
     carry_tasks(workspace, workspace)
+    carry_list_updates(workspace, workspace)
     carry_arrays(workspace, workspace)
     carry_research_inputs(workspace, workspace)
     carry_knowledge_snapshots(workspace, workspace)
-    return served_root(workspace)
+    root = served_root(workspace)
+    with owning(root):
+        if (named := named_workspace_id(workspace)) is not None:
+            kept_panels.lay_on(root, workspace, named)
+        bring_apart(workspace, root)
+    return root
 
 
 def released(root: Path) -> None:
     """Return once a killed Host's hold on the data root `root` is gone: Windows frees a dead
     process's file locks a moment after the process ends (about 16 ms idle, more under load)."""
-    from alphalattice.foundation.data_layer.log import hold  # lazy: a killed Host's only
-    from alphalattice.kernel.storage import host_lease_path
+    from alphalattice.kernel.storage import (
+        hold,  # lazy: a killed Host's only
+        host_lease_path,
+    )
 
     lock, deadline = host_lease_path(root), time.monotonic() + 30
     if not lock.is_file():
@@ -466,10 +501,12 @@ def with_its_tasks(workspace: Path) -> Path:
         carry_knowledge_snapshots,
         carry_research_inputs,
     )
+    from tests.workspace_maintenance.registries import carry_list_updates
 
     root = served_root(workspace)
     with owning(root):  # the golden's served root, which a carrier may open as its Data root
         carry_tasks(workspace, workspace, root=root)
+        carry_list_updates(workspace, workspace, root=root)
         carry_arrays(workspace, workspace, root=root)
         carry_research_inputs(workspace, workspace, root=root)
         carry_knowledge_snapshots(workspace, workspace, root=root)
@@ -566,17 +603,22 @@ def carry_served_copy(workspace: Path, copy: Path) -> None:
 
 def _with_its_market_selections(copy: Path, source: Path, target: Path) -> None:
     """`copy` moved from `source` to `target` as a Host serving it there needs: the workspace
-    re-admitted (`world.carry_workspace`) and each binding it carries keeping its versions, carried
-    into `target`'s catalog (`world.carry_selection`)."""
+    re-admitted (`world.carry_workspace`), its sectors and own records with it, and each binding it
+    carries keeping its versions, carried into `target`'s catalog (`world.carry_selection`)."""
     from alphalattice.control.product_host.composition.research_workspace import (
         named_workspace_id,  # lazy: a golden copy's only
     )
     from alphalattice.foundation.data_layer import history
     from alphalattice.foundation.data_layer.inputs import CARRIED
     from alphalattice.foundation.market_data_ops.storage import world
+    from tests._support.sector_tables import bring_apart, write_back
 
-    if (copy / "market-data.duckdb").is_file():
-        world.carry_workspace(source, copy / "market-data.duckdb")
+    whose, database = str(named_workspace_id(copy)), copy / "market-data.duckdb"
+    if database.is_file():
+        with history.own_root(source):
+            write_back(database, whose)
+        world.carry_workspace(source, database)
+        bring_apart(copy, target)
     carried = copy / CARRIED
     bindings = [
         carried / digest.partition(":")[2]
@@ -587,12 +629,29 @@ def _with_its_market_selections(copy: Path, source: Path, target: Path) -> None:
     if not bindings:
         return
     with history.own_root(target):
-        history.open_history(str(named_workspace_id(copy)), copy.name, copy.resolve())
+        history.open_history(whose, copy.name, copy.resolve())
         try:
-            for database in bindings:
-                world.carry_selection(source, database)
+            for bound in bindings:
+                world.carry_selection(source, bound)
         finally:
             history.close_history()
+
+
+def on_its_own_root(copy: Path, root: Path | None = None) -> None:
+    """Name in a copied workspace's own manifest the data root it is served on, its own unless
+    `root` is given."""
+    from alphalattice.capabilities.domain_contracts.project_layout import (
+        recorded_data_root,  # lazy: only a copied workspace reads its manifest
+    )
+    from alphalattice.control.product_host.composition.research_workspace import (
+        publish_research_workspace_manifest,  # lazy: a golden copy's only
+        read_research_workspace_manifest,
+    )
+
+    target = str((served_root(copy) if root is None else root).resolve())
+    if recorded_data_root(copy) not in (None, target):
+        manifest = read_research_workspace_manifest(copy).model_copy(update={"data_root": target})
+        publish_research_workspace_manifest(copy, manifest)
 
 
 def with_its_outcomes(
@@ -600,24 +659,19 @@ def with_its_outcomes(
 ) -> Path:
     """`copy`, a copy of a workspace served on the data root `source`, its execution outcomes
     and catalog-held Risk and Portfolio results carried into `root`, the copy's own served root
-    unless named, and the world rows its market selections name
-    (`_with_its_market_selections`). A Host on a fresh root needs those catalog rows to read or back
+    unless named, the world rows its market selections name (`_with_its_market_selections`) and
+    what was decided of its list. A Host on a fresh root needs those catalog rows to read or back
     up the copied workspace. The recorded review shares that root, so its nested Evidence
     locators need their exact original bodies there too. Rebind the copy's own manifest to the
     root that carries these outcomes. An in-process Host names its data root explicitly. The
     catalog results the workspace `origin` (the copy itself unless named) keeps on `source`, its
     Data Operations surface chunks among them, cross through their owner (`carry_results`), and the
     copy's history opens with the checks its Host admits them by, so none waits in the copy."""
-    from alphalattice.capabilities.domain_contracts.project_layout import (
-        recorded_data_root,  # lazy: only a copied workspace reads its manifest
-    )
     from alphalattice.control.product_host.composition.application_session import (
         carried_result_checks,  # lazy: the checks a copy's Host admits its carried results by
     )
     from alphalattice.control.product_host.composition.research_workspace import (
         named_workspace_id,  # lazy: a golden copy's only
-        publish_research_workspace_manifest,
-        read_research_workspace_manifest,
     )
     from alphalattice.foundation.causal_outcomes.execution.readers import (
         committed_outcome_chunks,
@@ -628,17 +682,14 @@ def with_its_outcomes(
         covariance_chunks,
     )
     from alphalattice.investment.risk_research.surfaces.artifacts import RiskArtifactError
+    from tests.workspace_maintenance.registries import carry_list_updates
 
     target = served_root(copy) if root is None else root
-    recorded = recorded_data_root(copy)
-    if recorded is not None and recorded != str(target.resolve()):
-        manifest = read_research_workspace_manifest(copy)
-        publish_research_workspace_manifest(
-            copy, manifest.model_copy(update={"data_root": str(target.resolve())})
-        )
+    on_its_own_root(copy, target)
     if Path(os.path.realpath(target)) != Path(os.path.realpath(source)):
         with owning(source, target):
             _with_its_market_selections(copy, source, target)
+            carry_list_updates(copy if origin is None else origin, copy, root=source)
     held = sorted(
         {c.content_hash for _store, c, file in committed_outcome_chunks(copy) if not file.exists()}
     )
@@ -695,12 +746,15 @@ def served_here(copy: Path) -> Path:
     """`copy`, a golden's copy a Host in this process is about to serve, its execution outcomes
     carried from the copy's own served root to this process's data root, the root that Host
     opens. Called where the Host is composed, before it opens: there the root is known to serve
-    the copy, which the shared copy path cannot know."""
+    the copy, which the shared copy path cannot know. What lies beside the copy, its Panel in use
+    among it, is taken in as that Host opens it, whatever else this process ran before."""
     from tests._support import require_isolated_roots
 
     require_isolated_roots()
     from alphalattice.foundation.data_layer import history
+    from tests.workspace_maintenance.registries import read_kept_workspaces
 
+    read_kept_workspaces()
     return with_its_outcomes(copy, served_root(copy), history.data_root())
 
 
@@ -764,6 +818,26 @@ def closure_on_log(workspace: Path) -> Path:
     return workspace
 
 
+def documents_on_log(workspace: Path, workspace_id: str) -> None:
+    """The documents of the Panels and outcomes a workspace's builders wrote in its folder, outside
+    a Host, put on the log this process holds as a start puts them: the Host then opens with no
+    upgrade to run."""
+    from alphalattice.control.product_host.upgrades.proof_documents_move import FOLDERS, MOVED
+    from alphalattice.foundation.data_layer import history
+    from alphalattice.foundation.data_layer.store_move import Moving
+
+    documents = [path for name in FOLDERS for path in (workspace / name).glob("*.json")]
+    if not documents:
+        return
+    store: Any = types.SimpleNamespace(root=history.data_root(), log=history.held())
+    with tempfile.TemporaryDirectory(dir=workspace) as laid:
+        moving = Moving(workspace_id, Path(laid), lambda: store, nullcontext, home=workspace)
+        MOVED.carry(moving)
+        MOVED.take(moving)
+    for path in documents:
+        path.unlink()
+
+
 _UNBUILT = pytest.StashKey[dict[str, str]]()
 
 
@@ -791,7 +865,7 @@ def _refuse_unbuilt(fixture: str, request: Any) -> None:
 def admitted(workspace: Path) -> Path:
     """`workspace`, a plain copy of a folder a Host served, admitted as a Host's open admits it
     (`history.move_carried`): what it carries goes onto this test's log, so a read outside a Host
-    sees the closure that Host kept."""
+    sees the closure and the Panel's documents that Host kept."""
     from alphalattice.control.product_host.composition.research_workspace import (
         named_workspace_id,
     )

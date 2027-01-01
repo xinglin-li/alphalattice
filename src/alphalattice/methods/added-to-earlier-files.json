@@ -26,19 +26,31 @@
   "zh": "此前策略的固定权重组合无法解释的超额收益。"
  },
  "how": {
-  "en": "Use daily leads on the same list. Include at most one earlier strategy per {each} sessions, starting with the strongest correlations in absolute value. Center each series and fit the weights by least squares. Apply those weights to the original daily leads and subtract the result from the new strategy’s lead. The mean difference is the daily contribution. A difference that is constant within rounding error counts as zero contribution. The adjustment to the block standard error grows with the number of strategies included.",
-  "zh": "在同一股票池上，先计算新策略与此前各策略日超额收益的相关系数。按相关系数的绝对值从高到低选取策略，每 {each} 个交易日最多纳入一个。各序列减去各自的均值后，用最小二乘法估计组合权重。将权重用于原始序列，算出组合的日超额收益，再从新策略的日超额收益中扣除。差值的均值就是日均增量。若差值在舍入误差范围内保持不变，增量记为零。纳入的策略越多，区块标准误的上调幅度越大。"
+  "en": "The new strategy's daily lead is regressed on the leads of earlier strategies on the same list, over the days they were all tested on. The most correlated ones come first, at most one for every {each} trading days. The intercept is the lead they do not explain.",
+  "zh": "以同一股票池上旧策略的日超额收益，对新策略的日超额收益作回归，只使用它们都检验过的交易日。优先纳入相关性最高的旧策略，每 {each} 个交易日最多一个。截距就是旧策略无法解释的部分。"
  },
  "formulas": [
   {
    "gives": {
-    "en": "Average daily contribution",
-    "zh": "日均增量"
+    "en": "What earlier strategies do not explain",
+    "zh": "旧策略无法解释的部分"
    },
-   "tex": "a = \\begin{cases} \\bar{d} - \\sum_j \\beta_j \\bar{d}_j & \\lVert e - \\bar{e} \\rVert > \\varepsilon \\lVert d - \\bar{d} \\rVert \\\\ 0 & \\lVert e - \\bar{e} \\rVert \\le \\varepsilon \\lVert d - \\bar{d} \\rVert \\end{cases} \\qquad \\mathrm{se}(a) = \\mathrm{se}_b(e) \\sqrt{\\frac{n}{n - k}}",
+   "tex": "(\\hat a, \\hat\\beta) = \\arg\\min_{a,\\, \\beta} \\sum_{t=1}^{n} \\Big(d_t - a - \\sum_{j=1}^{k} \\beta_j\\, d_{j,t}\\Big)^2",
    "where": {
-    "en": "d is the new strategy’s daily lead and dⱼ is the daily lead of earlier strategy j. The fit uses n sessions and k earlier strategies. β gives the least-squares weights. Subtracting the weighted sum of earlier leads from d gives the difference e. The formula uses its block standard error. If the variation in e is at most ε = {same:g} times the variation in d, the test treats it as rounding error. The two series then differ by at most a constant, and both the contribution and its standard error are zero.",
-    "zh": "d 为新策略的日超额收益，dⱼ 为此前第 j 个策略的日超额收益。用 n 个交易日的数据和 k 个此前的策略，按最小二乘法估计权重 β。e 为新策略与该组合的日超额收益之差，采用区块法估计标准误。若 e 的波动不超过 d 的波动的 ε 倍（ε = {same:g}），则按舍入误差处理。此时两条序列至多相差一个常数，增量和标准误都记为零。"
+    "en": "$d_t$ is the new strategy's lead over its list on day $t$, and $d_{{j,t}}$ the lead of earlier strategy $j$. Least squares over the $n$ days they share and $k$ earlier strategies gives the weights $\\hat\\beta_j$ and the intercept $\\hat a$, the mean daily lead that the weights leave over. Without earlier strategies, $\\hat a$ is the mean of $d_t$.",
+    "zh": "$d_t$ 为新策略第 $t$ 日的超额收益，$d_{{j,t}}$ 为此前第 $j$ 个策略当日的超额收益。用共同检验过的 $n$ 个交易日和 $k$ 个旧策略作最小二乘拟合，得到权重 $\\hat\\beta_j$ 和截距 $\\hat a$。截距就是这些权重无法解释的日均超额收益。没有旧策略时，$\\hat a$ 为 $d_t$ 的均值。"
+   },
+   "source": "huberman87"
+  },
+  {
+   "gives": {
+    "en": "Standard error of the intercept",
+    "zh": "截距的标准误"
+   },
+   "tex": "\\hat e_t = d_t - \\sum_{j=1}^{k} \\hat\\beta_j\\, d_{j,t}, \\qquad \\widehat{\\mathrm{se}}(\\hat a) = \\widehat{\\mathrm{se}}(\\bar e)\\, \\sqrt{\\frac{n}{n - k}}",
+   "where": {
+    "en": "$\\hat e_t$ is what the weights in (1) leave of day $t$, and $\\widehat{{\\mathrm{{se}}}}(\\bar e)$ the block standard error of its mean. The root allows for the $k$ weights fitted. If $\\hat e_t$ varies by no more than {same:g} of the variation of $d_t$, that is rounding, and both $\\hat a$ and its error are set to zero.",
+    "zh": "$\\hat e_t$ 为扣除 (1) 中各权重后第 $t$ 日的余量，$\\widehat{{\\mathrm{{se}}}}(\\bar e)$ 为其均值的区块标准误。根号项用于补偿拟合 $k$ 个权重所占用的自由度。$\\hat e_t$ 的波动不超过 $d_t$ 波动的 {same:g} 倍时视为舍入误差，$\\hat a$ 及其标准误均记为零。"
    }
   }
  ],
@@ -51,18 +63,18 @@
   "harvey21"
  ],
  "ours": {
-  "en": "AlphaLattice estimates the standard error in blocks of trading days. If an earlier strategy has no data for a day, its lead for that day counts as zero.",
-  "zh": "按交易日区块估计标准误。此前的策略在某个交易日缺少数据时，当日超额收益按零计。"
+  "en": "AlphaLattice estimates the standard error in blocks of trading days. An earlier strategy that would leave fewer than half of the new one's days is left out.",
+  "zh": "按交易日区块估计标准误。若纳入某个旧策略会使共同交易日少于新策略的一半，则不纳入该策略。"
  },
  "library": [
   "numpy.linalg.lstsq"
  ],
  "why": {
-  "en": "A mix of strategies selected for their past performance can inherit a lead due to chance. Its t statistic can far exceed the cutoff for the number of tries.",
+  "en": "A mix of strategies selected for their past performance can inherit a lead due to chance. Its t statistic can far exceed the threshold for the number of tries.",
   "zh": "从多次检验中挑出表现最好的策略再组合，可能保留挑选时的偶然优势。即使领先纯属偶然，组合的 t 值也可能远高于按检验次数调整的临界值。"
  },
  "aside": {
-  "en": "Raising the cutoff for the number of tries alone still lets such combinations pass.",
+  "en": "Raising the threshold for the number of tries alone still lets such combinations pass.",
   "zh": "即使按检验次数提高临界值，这类组合仍能通过检验。"
  },
  "assumes": {

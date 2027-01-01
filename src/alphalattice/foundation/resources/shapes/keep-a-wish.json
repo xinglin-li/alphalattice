@@ -1,0 +1,165 @@
+{
+ "name": {
+  "en": "Keep a standing requirement",
+  "zh": "记录研究要求"
+ },
+ "asks": {
+  "en": [
+   "Leave casinos out of everything you do for me.",
+   "From now on, always test against the S&P 500.",
+   "Forget what I said about avoiding banks."
+  ],
+  "zh": [
+   "凡是替我做的研究，都不要包含博彩公司。",
+   "以后检验都和标普 500 比。",
+   "之前说不碰银行股，那条取消。"
+  ]
+ },
+ "gives": {
+  "en": "Your requirements as you said them, which every later research is handed.",
+  "zh": "按原话保存的要求，今后每项研究开始时都会提供。"
+ },
+ "steps": {
+  "a": {
+   "kind": "record",
+   "says": {
+    "en": "Recognise a standing requirement",
+    "zh": "识别长期研究要求"
+   },
+   "option": "wishes",
+   "commands": []
+  },
+  "g": {
+   "kind": "record",
+   "says": {
+    "en": "New, changed or withdrawn?",
+    "zh": "要求的变更类型"
+   },
+   "option": "wishes",
+   "gate": true,
+   "commands": [
+    "direction list"
+   ]
+  },
+  "b": {
+   "kind": "record",
+   "says": {
+    "en": "Keep it in your own words",
+    "zh": "按原文保存"
+   },
+   "option": "wishes",
+   "commands": [
+    "direction keep"
+   ]
+  },
+  "m": {
+   "kind": "record",
+   "says": {
+    "en": "Withdraw it and record it anew",
+    "zh": "撤回后重新记录"
+   },
+   "option": "wishes",
+   "commands": [
+    "direction take-back",
+    "direction keep"
+   ]
+  },
+  "w": {
+   "kind": "record",
+   "says": {
+    "en": "Withdraw it",
+    "zh": "撤回原有要求"
+   },
+   "option": "wishes",
+   "commands": [
+    "direction take-back"
+   ]
+  },
+  "d": {
+   "kind": "report",
+   "says": {
+    "en": "List the requirements in force",
+    "zh": "列出当前有效的要求"
+   },
+   "option": "text",
+   "commands": [
+    "direction list"
+   ]
+  },
+  "r": {
+   "kind": "record",
+   "says": {
+    "en": "Handed to every later research as it opens",
+    "zh": "后续研究开始时自动提供"
+   },
+   "option": "wishes",
+   "commands": [
+    "goal open"
+   ]
+  }
+ },
+ "roads": [
+  {
+   "from": "in",
+   "to": "a"
+  },
+  {
+   "from": "a",
+   "to": "g"
+  },
+  {
+   "from": "g",
+   "to": "b",
+   "when": {
+    "en": "New",
+    "zh": "新增"
+   }
+  },
+  {
+   "from": "g",
+   "to": "m",
+   "when": {
+    "en": "Change",
+    "zh": "修改"
+   }
+  },
+  {
+   "from": "g",
+   "to": "w",
+   "when": {
+    "en": "Withdraw",
+    "zh": "撤回"
+   }
+  },
+  {
+   "from": "b",
+   "to": "d"
+  },
+  {
+   "from": "m",
+   "to": "d"
+  },
+  {
+   "from": "w",
+   "to": "d"
+  },
+  {
+   "from": "d",
+   "to": "r"
+  },
+  {
+   "from": "r",
+   "to": "out"
+  }
+ ],
+ "carries": {
+  "en": "The person's own words, unchanged.",
+  "zh": "用户的原话，不作改写。"
+ },
+ "edges": [],
+ "walked": {
+  "right": 0,
+  "of": 2,
+  "day": "2026-12-28"
+ }
+}

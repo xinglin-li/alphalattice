@@ -1,0 +1,186 @@
+{
+ "title": {
+  "en": "Is this strategy any good?",
+  "zh": "这个策略好不好？"
+ },
+ "asks": {
+  "en": [
+   "Is this strategy any good?",
+   "Is my strategy worth running?",
+   "Does this trading rule work?",
+   "What do you think of my strategy?",
+   "Here is my backtest, is it good?",
+   "Should I put money into this strategy?",
+   "Tell me whether this strategy makes sense.",
+   "Can you check my backtest?",
+   "Is this trading idea worth anything?",
+   "Would you run this strategy?",
+   "I found a strategy online, is it legit?",
+   "Evaluate this strategy for me.",
+   "I read about a rule: buy when the price crosses its average, sell when it falls back. Is it worth trying?",
+   "Backtested it over ten years with a high Sharpe ratio, what is your honest opinion?",
+   "My friend trades with this system, should I follow it?",
+   "Is a moving average rule worth using?",
+   "What do you make of this rule: sell after a fall of ten percent, buy back later?",
+   "Would this survive a crash like 2008?",
+   "Is mean reversion a sensible approach here?",
+   "Does my backtested strategy hold up or is it junk?",
+   "Is selling covered calls on my shares a sensible plan?",
+   "I want to trade this with real money, any objections?",
+   "My system lost money in the last months, should I change it?",
+   "Rate my trading plan.",
+   "Is this momentum strategy worth it?",
+   "The backtest looks lovely, what do you think?",
+   "Is buying the dip a good rule?"
+  ],
+  "zh": [
+   "这个策略怎么样？",
+   "我的策略值得跑吗？",
+   "这套交易规则有用吗？",
+   "帮我看看这个回测好不好。",
+   "这个策略能投钱进去吗？",
+   "网上看到一个策略，靠谱吗？",
+   "评价一下我的策略。",
+   "这个交易思路行不行？",
+   "我在网上看到一个均线策略，回测年化很高，值不值得用真钱跑？",
+   "帮我看看这个规则有没有用：跌破均线就卖，涨回来再买。",
+   "我回测了一个策略，回撤很小，能上实盘吗？",
+   "这个选股策略回测很好，你怎么看？",
+   "我的策略最近一直亏，要不要换？",
+   "网格交易适合这只股票吗？",
+   "这套规则能不能长期用？",
+   "朋友推荐的交易系统，能跟吗？"
+  ]
+ },
+ "lookups": {
+  "en": [
+   "Start the strategy.",
+   "Which strategies are installed?",
+   "Show the strategy's last holdings.",
+   "Check that the strategy file runs.",
+   "Watch the strategy and warn me when it stops working."
+  ],
+  "zh": [
+   "启用这个策略。",
+   "装了哪些策略？",
+   "看看策略最近的持仓。",
+   "盯着这个策略，失效时提醒我。"
+  ]
+ },
+ "facts": [
+  {
+   "know": {
+    "en": "How many versions were tried before this one.",
+    "zh": "在这一版之前试过多少个版本。"
+   },
+   "missed": {
+    "en": "The best of thirty looks good on pure noise, and the other twenty-nine are seldom mentioned.",
+    "zh": "三十个里最好的一个，在纯噪声上也会好看；另外二十九个往往没人提起。"
+   },
+   "call": {
+    "command": "strategy check",
+    "fields": {
+     "plugin_name": "C:/work/daily-returns.csv",
+     "tries": 30
+    }
+   },
+   "ask": {
+    "en": "How many versions did you try before you kept this one?",
+    "zh": "留下这一版之前，一共试过多少版？"
+   }
+  },
+  {
+   "know": {
+    "en": "What it returned day by day, costs taken out.",
+    "zh": "扣除成本后每天的收益。"
+   },
+   "missed": {
+    "en": "One yearly figure hides the costs, the falls and how few days made it.",
+    "zh": "只看一个年化数字，看不出成本、回撤，也看不出收益只来自少数几天。"
+   },
+   "ask": {
+    "en": "Could I have the file of its daily returns, or its rule?",
+    "zh": "能给我它的每日收益文件，或者规则本身吗？"
+   }
+  },
+  {
+   "know": {
+    "en": "What the market gave over the same days.",
+    "zh": "同一段时间里市场涨了多少。"
+   },
+   "missed": {
+    "en": "Eighteen per cent a year is poor in years when an index fund made more.",
+    "zh": "若同期指数基金赚得更多，每年 18% 也算不上好。"
+   },
+   "call": {
+    "command": "analyze look",
+    "fields": {
+     "names": [
+      "SPY"
+     ],
+     "since": "2023-12-29"
+    }
+   }
+  },
+  {
+   "know": {
+    "en": "Which companies it chose from on each past day.",
+    "zh": "过去每一天它是从哪些公司里挑选的。"
+   },
+   "missed": {
+    "en": "Today's list leaves out those that fell away, and the test looks better than it was.",
+    "zh": "用今天的名单会漏掉已经被淘汰的公司，检验结果因此偏好。"
+   },
+   "ask": {
+    "en": "Which companies could it choose from on each past day: the list as it stood then, or today's?",
+    "zh": "过去每一天它能从哪些公司里选：是当天的名单，还是今天的名单？"
+   }
+  },
+  {
+   "know": {
+    "en": "What each figure it uses said on the day it was used.",
+    "zh": "所用的每个数字，在使用当天公布的是多少。"
+   },
+   "missed": {
+    "en": "A quarter's profit is known weeks after the quarter ends, and is often corrected later.",
+    "zh": "季度利润要在季度结束几周后才公布，之后还常有更正。"
+   },
+   "call": {
+    "command": "data ask",
+    "fields": {
+     "sql": "SELECT period_start, period_end, value, unit, public_at FROM figure WHERE symbol = 'KO' AND figure = 'net_income' AND public_at < TIMESTAMP '2024-07-01' AND (until IS NULL OR until >= TIMESTAMP '2024-07-01') ORDER BY public_at DESC LIMIT 4"
+    }
+   },
+   "ask": {
+    "en": "Which figures does it use, and on which days does it decide?",
+    "zh": "它用到哪些数字，在哪些日子做决定？"
+   }
+  },
+  {
+   "know": {
+    "en": "Whether the rule itself beats holding the whole list, after costs.",
+    "zh": "扣除成本后，规则本身是否胜过持有整份名单。"
+   },
+   "missed": {
+    "en": "A rising market lifts nearly every rule.",
+    "zh": "市场上涨时，几乎所有规则都赚钱。"
+   },
+   "ask": {
+    "en": "May I have the rule written out, to judge it against holding its whole list after costs?",
+    "zh": "能把规则写给我吗？我好在扣除成本后，把它和持有整份名单作比较。"
+   }
+  }
+ ],
+ "enough": {
+  "en": "This is the verdict `strategy judge` gives, on the lead L a year after costs over the same list held equally and its block standard error s. Better: L above c(N)·s, where c(N) is the bar for all N versions tried, one-sided 5%, Šidák, Student's t: over nine years 1.66 for one, 2.61 for 10 and 3.09 for 40; over two years 1.71, 2.80 and 3.38. Worse: L below −c(1)·s, by the bar for one, since picking the best of many flatters a lead and no loss. Between the two it cannot be told from luck: undecided. Nine years, 40 versions and s = 0.5 points: better above 1.55 points, worse below −0.83. No verdict is given under 504 sessions, and \"better\" is held back where past days were read on today's list or where files judged before explain the lead. It rests on every version being counted and every input public on its day. Whether a lead is large enough is a further question, and the person's: with m the least lead worth having, L = 2 in this example has the range 0.5 to 3.5, so it is better than the list, falls short of m = 4, and is open for m = 1. That later years may differ is true of every result and is alone no ground for a no.",
+  "zh": "以下即 `strategy judge` 给出判断的规则。L 为扣除成本后相对等权持有同一名单的年化超额收益，s 为它的区块标准误。“更好”：L 高于 c(N)·s，c(N) 是按全部 N 个试过的版本校正的临界值（单侧 5%，Šidák 校正，t 分布）；九年样本下，1 个版本为 1.66，10 个为 2.61，40 个为 3.09；两年样本下分别为 1.71、2.80、3.38。“更差”：L 低于 −c(1)·s，用单次检验的临界值，因为从多个版本中挑最好的，只会高估超额，不会夸大亏损。介于两者之间，无法与偶然区分，尚无定论。例如九年样本、40 个版本、s 为 0.5 个百分点时，高于 1.55 个百分点为更好，低于 −0.83 为更差。不足 504 个交易日不给判断；历史各日按今天的名单选股，或超额可由此前检验过的策略解释时，不给“更好”。前提是所有版本都已计入，所用数据当日均已公开。超额是否够大，是另一个问题，由用户决定：设值得追求的最低超额为 m，本例中 L 为 2 时范围是 0.5 到 3.5，因此它好于名单，达不到 m = 4，对 m = 1 则尚无定论。“未来可能不同”对任何结果都成立，单凭这一点不能判“否”。"
+ },
+ "like": [
+  "test-a-rule"
+ ],
+ "pages": [
+  "trap/too-short-a-span",
+  "trap/best-of-many",
+  "trap/many-small-wins"
+ ]
+}

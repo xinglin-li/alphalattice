@@ -5,15 +5,16 @@ from __future__ import annotations
 import json
 from collections.abc import Iterator
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.domain_contracts import telemetry_names as telemetry
 from alphalattice.control.observation_runtime.contracts import (
     ObservationAuthority,
     ObservationDraft,
@@ -36,6 +37,7 @@ from alphalattice.control.observation_runtime.question_digest import (
     TerminalResultRef,
 )
 from alphalattice.control.product_host.composition.evidence_road import EVIDENCE_REVIEW
+from alphalattice.control.product_host.composition.result_standing import holdout_reading
 from alphalattice.control.product_host.composition.roads import RoadLedger
 from alphalattice.control.product_host.composition.workspace_activity import (
     OWN,
@@ -53,6 +55,7 @@ from alphalattice.interface.local_application.cli_contract import (
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
 )
+from alphalattice.kernel.clock import own_day
 
 TEST_SOURCE = "src/alphalattice/control/observation_runtime/log_reads.py"
 NOW = datetime(2026, 8, 8, 12, tzinfo=UTC)
@@ -132,14 +135,161 @@ def _steps_to_a_call(log: Any, workspace: str) -> list[str]:
     return [step for step in steps if step.startswith(("SEARCH e", "SCAN e"))]
 
 
+def _prove_holdout_question(
+    kept,
+    offset: int,
+    operation: str,
+    sql: str | None,
+    bounds: tuple[str, str] | None,
+    other_workspace: bool,
+    expected: str,
+) -> None:
+    """Lap 1c's question can change the current claim without opening any study rows."""
+    activity, _reads = kept
+    workspace = activity.workspace_id
+    asked_at = NOW + timedelta(days=offset)
+    opened = history.opened_log()
+    assert opened is not None
+    log = opened[0]
+    trace_id, cli_span, host_span = uuid4().hex, uuid4().hex[:16], uuid4().hex[:16]
+    moments = {"occurred_us": int(asked_at.timestamp() * 1_000_000)}
+    moments["started_us"] = moments["occurred_us"] - 100
+    queried_workspace = "another-research-workspace" if other_workspace else workspace
+    if sql is not None:
+        log.record(
+            telemetry.SPAN_CLI_CALL,
+            attrs={
+                telemetry.COMMAND: "data ask",
+                telemetry.EXIT_CODE: 0,
+                telemetry.CALL_INPUTS: json.dumps({"values": {"experience_statement": sql}}),
+            },
+            phase="completed",
+            workspace=queried_workspace,
+            trace=trace_id,
+            span=cli_span,
+            **moments,
+        )
+    host_attrs = {telemetry.OPERATION: operation}
+    if bounds is not None:
+        host_attrs |= {
+            telemetry.PRICE_READ_TRACKED: "1",
+            telemetry.PRICE_READ_FIRST: bounds[0],
+            telemetry.PRICE_READ_LAST: bounds[1],
+        }
+    sequence = log.record(
+        telemetry.SPAN_HOST_REQUEST,
+        attrs=host_attrs,
+        phase="completed",
+        workspace=queried_workspace,
+        trace=trace_id,
+        span=host_span,
+        parent_span=cli_span if sql is not None else None,
+        **moments,
+    )
+    [(record_id,)] = log.read("SELECT event_id FROM event WHERE seq = ?", (sequence,))
+    recorded = holdout_reading(workspace, (date(2026, 3, 1), date(2026, 3, 31)))
+    assert recorded["status"] == expected
+    possible = expected == "COULD_HAVE_READ"
+    assert recorded.get("record_id") == (record_id if possible else None)
+    words: Any = recorded["words"]
+    if possible:
+        assert recorded["day"] == own_day(asked_at).isoformat()
+        assert all(record_id in line and recorded["day"] in line for line in words.values())
+        assert "could have read" in words["en"]
+        assert "可能读取" in words["zh-CN"]
+    elif expected == "NOT_OPENED":
+        assert "show no question" in words["en"]
+        assert "没有记录" in words["zh-CN"]
+    else:
+        assert "cannot tell" in words["en"]
+        assert "无法判断" in words["zh-CN"]
+
+
 @pytest.mark.proves(
     "observation_runtime.history_reads_answer_exactly_or_refuse",
     "observation_runtime.a_pages_calls_are_read_by_their_traces",
 )
-def test_a_correlated_read_follows_its_run_schema_and_whole_handle(kept) -> None:
+@pytest.mark.parametrize(
+    ("offset", "operation", "sql", "bounds", "other_workspace", "expected"),
+    [
+        pytest.param(None, "", None, None, False, "", id="exact-reference"),
+        pytest.param(
+            -1,
+            "DATA_ASK",
+            "SELECT day FROM price",
+            None,
+            False,
+            "COULD_HAVE_READ",
+            id="before-study",
+        ),
+        pytest.param(
+            0,
+            "ANALYZE_LOOK",
+            None,
+            ("2026-03-01", "2026-03-31"),
+            False,
+            "COULD_HAVE_READ",
+            id="during-study",
+        ),
+        pytest.param(
+            1,
+            "DATA_ASK",
+            "SELECT day FROM price",
+            None,
+            False,
+            "COULD_HAVE_READ",
+            id="after-study",
+        ),
+        pytest.param(
+            1,
+            "DATA_ASK",
+            "SELECT count(*) FROM price WHERE day BETWEEN DATE '2026-02-01' AND DATE '2026-02-28'",
+            None,
+            False,
+            "READING_UNAVAILABLE",
+            id="old-selector-ends-before-the-holdout",
+        ),
+        pytest.param(
+            1,
+            "DATA_TAKE",
+            None,
+            ("2026-02-01", "2026-02-28"),
+            False,
+            "NOT_OPENED",
+            id="ends-the-day-before",
+        ),
+        pytest.param(
+            1,
+            "ANALYZE_TABLE",
+            None,
+            ("2026-03-01", "2026-03-31"),
+            False,
+            "COULD_HAVE_READ",
+            id="agent-table",
+        ),
+        pytest.param(
+            1, "DATA_TAKE", None, None, False, "READING_UNAVAILABLE", id="no-kept-selector"
+        ),
+        pytest.param(
+            1, "DATA_ASK", "SELECT day FROM price", None, True, "NOT_OPENED", id="another-workspace"
+        ),
+    ],
+)
+def test_a_correlated_read_follows_its_run_schema_and_whole_handle(
+    kept,
+    offset: int | None,
+    operation: str,
+    sql: str | None,
+    bounds: tuple[str, str] | None,
+    other_workspace: bool,
+    expected: str,
+) -> None:
     """An exact link follows no prefix, payload, other run or schema; a record's id is the id of
     the event that keeps it, and read by it the record is the one kept, a public *_token field
     included; a credential in one, and a kind the history keeps no event for, are refused."""
+    if offset is not None:
+        _prove_holdout_question(kept, offset, operation, sql, bounds, other_workspace, expected)
+        return
     activity, reads = kept
     opened = history.opened_log()
     assert opened is not None
@@ -197,6 +347,21 @@ def test_a_correlated_read_follows_its_run_schema_and_whole_handle(kept) -> None
     held = _draft(7, "run-1", "TaskControlTransition", (), {"subject": key})
     with pytest.raises(DataError, match="credential"):
         trace_record(held, NOW, {}, activity.workspace_id)
+    legacy = history.finish(
+        None,
+        "product.operation",
+        {
+            "operation": "STRATEGY_DEACTIVATE",
+            "caller": "HUMAN",
+            "status": "DEACTIVATED",
+            "subject": {"strategy_package_id": "legacy-package"},
+        },
+        failed=False,
+        workspace=activity.workspace_id,
+    )
+    stop = reads.strategy_stop("legacy-package")
+    assert stop is not None and stop.record_id == legacy and stop.reason is None
+    assert reads.strategy_stop_reasons(("legacy-package",)) == {}
 
 
 @pytest.mark.proves("observation_runtime.history_reads_answer_exactly_or_refuse")

@@ -3,6 +3,8 @@ and by the agent's tools, and by nothing that decides a position."""
 
 from __future__ import annotations
 
+from typing import Final
+
 import numpy as np
 from numpy.typing import NDArray
 
@@ -10,8 +12,13 @@ from alphalattice.capabilities.portfolio_backtesting.metrics import (
     annualized_volatility,
     maximum_drawdown,
 )
+from alphalattice.markets import market
 
 type FloatArray = NDArray[np.floating]
+
+YEAR_OF_SESSIONS: Final = market(None).session_count("year_sessions")
+"""One year of history, counted back in sessions: the span a figure is taken over, or needs. What a
+daily figure is scaled to a year by is another thing, `active_metrics.TRADING_SESSIONS_PER_YEAR`."""
 
 
 def exponential_average(values: FloatArray, *, start: float, decay: float) -> FloatArray:
@@ -53,4 +60,4 @@ def swing_and_fall(levels: FloatArray, sessions: int) -> tuple[float | None, flo
     )
 
 
-__all__ = ["exponential_average", "swing_and_fall"]
+__all__ = ["YEAR_OF_SESSIONS", "exponential_average", "swing_and_fall"]

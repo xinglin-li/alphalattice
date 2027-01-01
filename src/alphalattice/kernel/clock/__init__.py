@@ -3,7 +3,7 @@
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from threading import Lock
 from time import get_clock_info, monotonic, time, time_ns
 from typing import Any
@@ -19,6 +19,7 @@ __all__ = [
     "clock_metadata",
     "hold_writer_clock",
     "observation_time",
+    "own_day",
     "task_observation",
     "utc_now",
     "wall_time",
@@ -125,6 +126,12 @@ def utc_now() -> datetime:
     return _wall() if owner is None else owner()
 
 
+def own_day(at: datetime) -> date:
+    """The day a moment fell on by this machine's own clock, as a person is told of it. What is
+    kept stays UTC, and a session is its exchange's day."""
+    return at.astimezone().date()
+
+
 def wall_time() -> float:
     """Read Unix wall time in seconds."""
     return time()
@@ -159,6 +166,10 @@ def carry_observation[T](call: Callable[[], T]) -> Callable[[], T]:
             return call()
 
     return run
+
+
+STEERED_RATE = 500e-6
+"""The most NTP steers a system clock by, in seconds a second; past it, the clock was set."""
 
 
 class ReplayClock:
@@ -206,10 +217,12 @@ class ReplayClock:
         return self._increasing()
 
     def phase_metadata(self) -> dict[str, Any]:
-        """Bind a phase or RPC and report drift beyond measured sampling uncertainty."""
+        """Bind a phase or RPC and report a system clock that was set since the origin: past the
+        sampling uncertainty and what a time service steers it by in the time elapsed."""
         lo, wall, hi = self._sample()
-        drift = (wall - self._origin).total_seconds() - ((lo + hi) / 2 - self._tick)
-        bound = self._uncertainty + (hi - lo) / 2 + self._precision
+        elapsed = (lo + hi) / 2 - self._tick
+        drift = (wall - self._origin).total_seconds() - elapsed
+        bound = self._uncertainty + (hi - lo) / 2 + self._precision + STEERED_RATE * elapsed
         return dict(clock_ref=self.reference, clock_drift=abs(drift) > bound)
 
 

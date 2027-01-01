@@ -53,6 +53,7 @@ class RoadWake(NamedTuple):
     goal: str | None
     held: bool = False
     """Whether the road's ledger holds it, for a Host that stops before it is decided."""
+    vendor: str | None = None
 
 
 class Told(NamedTuple):
@@ -105,12 +106,12 @@ class SessionsAtWork:
         self._clock = clock
         self._timer = timers.job("codex-wake", clock, decide)
         self._started = clock()
-        self._asked: dict[str, datetime] = {}
-        self._asking: Counter[str] = Counter()
+        self._asked: dict[tuple[str | None, str], datetime] = {}
+        self._asking: Counter[tuple[str | None, str]] = Counter()
         self._lock = Lock()
 
     @contextmanager
-    def asking(self, thread: str) -> Iterator[None]:
+    def asking(self, thread: tuple[str | None, str]) -> Iterator[None]:
         """One request of the session, from its arrival until its answer is sent."""
         with self._lock:
             self._asking[thread] += 1
@@ -123,13 +124,13 @@ class SessionsAtWork:
                     del self._asking[thread]
                 self._asked[thread] = self._clock()
 
-    def worked(self, thread: str) -> None:
+    def worked(self, thread: tuple[str | None, str]) -> None:
         """A helper of this session answered its road: the session is at work, though its own
         thread asked nothing."""
         with self._lock:
             self._asked[thread] = self._clock()
 
-    def silent(self, thread: str) -> bool:
+    def silent(self, thread: tuple[str | None, str]) -> bool:
         """Whether the session has asked nothing for `QUIET_SECONDS`; while it has not, the timer
         is armed for when it could have."""
         with self._lock:

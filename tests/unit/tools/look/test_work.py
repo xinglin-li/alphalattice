@@ -9,7 +9,7 @@ from typing import Any
 import numpy as np
 import pytest
 
-from alphalattice.protocols.plugin_contract.readers import BookNow, Course, NotHeld
+from alphalattice.protocols.plugin_contract.readers import AtWork, BookNow, Course, NotHeld
 from alphalattice.protocols.plugin_contract.tool import Figure
 from alphalattice.tools.look import work
 
@@ -141,7 +141,8 @@ def test_a_look_counts_the_last_252_sessions_and_the_year_so_far_beside_them() -
     assert figures["falls_of_5pct"] == 1
     since = one.figures["return"]
     assert (since.first, since.last, since.count) == (DAYS[-253].item(), date(2026, 12, 21), 252)
-    assert told.sentence.startswith("lately(252, 2026-12-21, then(one_came_swing_fall_in_them(")
+    assert told.sentence.startswith("through_close(2026-12-21)")
+    assert "lately(252, 2026-12-21, then(one_came_swing_fall_in_them(" in told.sentence
     year = one.figures["return_this_year"]
     assert (year.first, year.count) == (date(2025, 12, 31), len(DAYS) - 1 - NEW_YEAR)
     assert _values(_look(_course(), since="2026-01-05").subjects[0])["return_this_year"] == (
@@ -165,9 +166,8 @@ def test_a_young_share_has_no_swing_of_a_year_and_no_return_before_its_first_pri
     young = _course(first=NEW_YEAR + 100)
     lately = _look(young)
     assert lately.subjects[0].figures["return"].count == len(young.sessions) - 1 < 252
-    assert lately.sentence.startswith(
-        f"lately({len(young.sessions) - 1}, 2026-12-21, then(one_came("
-    )
+    assert lately.sentence.startswith("through_close(2026-12-21)")
+    assert f"lately({len(young.sessions) - 1}, 2026-12-21, then(one_came(" in lately.sentence
     assert "return_this_year" in {one.figure for one in lately.lacks}
     told = _look(young, since="2025-12-31")
     figures = _values(told.subjects[0])
@@ -176,7 +176,7 @@ def test_a_young_share_has_no_swing_of_a_year_and_no_return_before_its_first_pri
     left = ("return", "volatility_annualized", "deepest_fall")
     assert not {*left} & set(figures)
     assert {name: lacks[name] for name in left} == dict.fromkeys(left, has)
-    assert told.sentence.startswith("no_price_by(2025-12-31")
+    assert "no_price_by(2025-12-31" in told.sentence
     first = str(DAYS[NEW_YEAR + 100])
     assert told.following["since_its_first_day"]["since"] == first
 
@@ -207,7 +207,13 @@ def test_each_strategys_days_are_told_with_the_cost_they_bear() -> None:
 def test_with_the_book_among_the_names_all_are_counted_from_the_next_open() -> None:
     """A strategy asked from a close buys at the open after it, so the others start there too."""
     book = _course("book", kind="BOOK", clock="OPEN", price=None, traded=None)
-    held = BookNow(day=date(2026, 12, 22), task="day", weights={"KO": 0.7, "PEP": 0.3})
+    held = BookNow(
+        day=date(2026, 12, 22),
+        task="day",
+        weights={"KO": 0.7, "PEP": 0.3},
+        position_basis="OBSERVED_RESEARCH_ENTRY",
+        readback_operation="RESEARCH_UPDATE_READBACK",
+    )
     told = _look(_course(clock="OPEN"), book, held=held)
     share, own = told.subjects
     assert told.basis == "OPEN_TO_OPEN"
@@ -221,6 +227,72 @@ def test_with_the_book_among_the_names_all_are_counted_from_the_next_open() -> N
         "of": 2,
         "positions_for": "2026-12-22",
     }
+    assert told.following["the_books_risk"] == {"operation": "BOOK_RISK", "task_id": "day"}
+
+
+@pytest.mark.proves("tools.a_look_tells_what_its_prices_came_to")
+@pytest.mark.parametrize(
+    ("in_use", "basis", "known"),
+    [
+        (True, "OBSERVED_RESEARCH_ENTRY", True),
+        (False, "OBSERVED_RESEARCH_ENTRY", False),
+        (True, "CONDITIONAL_ESTIMATE", False),
+    ],
+)
+def test_a_shares_answer_only_names_an_observed_position_of_the_running_book(in_use, basis, known):
+    held = BookNow(date(2026, 12, 22), "day", {"KO": 0.5}, "Trend", in_use, position_basis=basis)
+    (one,) = _look(_course(name="KO"), held=held).subjects
+    assert ("in_the_book" in one.facts) == known
+
+
+@pytest.mark.proves("tools.a_look_tells_what_its_prices_came_to")
+@pytest.mark.parametrize("in_use", [True, False])
+def test_the_first_delivery_tells_its_holdings_and_offers_the_dated_risk(in_use):
+    """The book is known even when it has no returns to calculate."""
+
+    def courses(_names):
+        raise NotHeld("analysis.strategy_without_a_day", asked="book")
+
+    held = BookNow(
+        date(2026, 12, 22),
+        "day",
+        {"KO": 0.7, "PEP": 0.2},
+        "Trend",
+        in_use,
+        position_basis="OBSERVED_RESEARCH_ENTRY",
+        readback_operation="RESEARCH_UPDATE_READBACK",
+        other_running=(("second", "Another Strategy"),) if in_use else (),
+        stopped_on=None if in_use else date(2026, 12, 23),
+    )
+    told = work.answer(
+        names=["book"],
+        say=lambda key, **_: key,
+        courses=courses,
+        book_now=lambda: held,
+        last_filings=lambda _: (),
+    )
+    (own,) = told.subjects
+    assert (told.basis, own.title) == ("POSITIONS", "Trend")
+    assert _values(own) == {"holdings": 2, "largest_weight": 0.7}
+    assert own.facts == {
+        "largest": "KO",
+        "positions_for": "2026-12-22",
+        "positions_strategy": "Trend",
+        "positions_in_use": in_use,
+        "position_basis": "OBSERVED_RESEARCH_ENTRY",
+        **(
+            {"other_running_strategies": ["Another Strategy"]}
+            if in_use
+            else {"stopped_on": "2026-12-23"}
+        ),
+    }
+    if in_use:
+        assert told.following["other_strategy_1"] == {
+            "operation": "RESEARCH_UPDATE_READBACK",
+            "strategy_package_id": "second",
+        }
+    else:
+        assert "holdings_stopped" in told.sentence
     assert told.following["the_books_risk"] == {"operation": "BOOK_RISK", "task_id": "day"}
 
 
@@ -302,3 +374,129 @@ def test_a_book_that_holds_cash_alone_is_told_without_a_largest_holding() -> Non
     assert told.figures["holdings"].value == 0
     assert "largest_weight" not in told.figures and "largest" not in told.facts
     assert told.facts["positions_for"] == "2026-12-22"
+
+
+@pytest.mark.proves("tools.a_look_tells_what_its_prices_came_to")
+def test_with_several_at_work_each_stands_in_the_first_lines() -> None:
+    """Each with its day or what it waits for, before the one that is told whole."""
+    each = (
+        AtWork("Trend", "trend", date(2026, 12, 22), 2, "Its prices are not in."),
+        AtWork("Calm", "calm", None, None, "Calm has no day yet."),
+    )
+    held = BookNow(date(2026, 12, 22), "day", {"KO": 0.7, "PEP": 0.2}, "Trend", True, at_work=each)
+
+    def courses(_names):
+        raise NotHeld("analysis.strategy_without_a_day", asked="book")
+
+    told = work.answer(
+        names=["book"],
+        say=lambda key, **slots: " ".join([key, *map(str, slots.values())]),
+        courses=courses,
+        book_now=lambda: held,
+        last_filings=lambda _: (),
+    )
+    places = [
+        told.sentence.index(part)
+        for part in (
+            *("holdings_several 2", "holdings_settled Trend 2026-12-22 2"),
+            *("holdings_put_off Trend Its prices", "Calm has no day yet."),
+            *("holdings_apart", "holdings_told Trend"),
+        )
+    ]
+    assert places == sorted(places)
+    (own,) = told.subjects
+    assert [row["positions_for"] for row in own.facts["strategies_at_work"]] == ["2026-12-22", None]
+
+
+@pytest.mark.proves("tools.a_look_tells_what_its_prices_came_to")
+@pytest.mark.parametrize("check", ["legacy reader", "proposal basis"])
+def test_a_holdings_answer_reads_its_own_delivery_and_names_its_basis(check):
+    """A legacy delivery has its old reader, and a proposal is identified as such."""
+    held = BookNow(
+        day=date(2026, 12, 22),
+        task="legacy-day",
+        weights={"KO": 1.0},
+        strategy="Trend",
+        in_use=True,
+        position_basis="CONDITIONAL_ESTIMATE",
+        readback_operation="PORTFOLIO_UPDATE_READBACK",
+    )
+
+    def courses(_names):
+        raise NotHeld("analysis.strategy_without_a_day", asked="book")
+
+    told = work.answer(
+        names=["book"],
+        say=lambda key, **_: key,
+        courses=courses,
+        book_now=lambda: held,
+        last_filings=lambda _: (),
+    )
+    if check == "legacy reader":
+        assert told.following == {
+            "dated_positions": {"operation": "PORTFOLIO_UPDATE_READBACK", "task_id": "legacy-day"},
+        }
+    else:
+        (own,) = told.subjects
+        assert own.facts.get("position_basis") == "CONDITIONAL_ESTIMATE"
+        assert "holdings_proposed" in told.sentence
+
+
+@pytest.mark.proves("tools.a_look_tells_what_its_prices_came_to")
+def test_a_historical_look_uses_the_requested_span_for_every_figure() -> None:
+    one = _course()
+    daily = one.worth[NEW_YEAR + 1 : NEW_YEAR + 5, 0] / one.worth[NEW_YEAR : NEW_YEAR + 4, 0] - 1
+    first = date(2025, 12, 31)
+    last = date(2026, 1, 6)
+    told = _look(one, since=first.isoformat(), until=last.isoformat())
+    assert "known_today" in told.sentence
+    figures = told.subjects[0].figures
+    assert figures["return"].value == pytest.approx(0.2)
+    assert figures["volatility_annualized"].value == pytest.approx(
+        np.std(daily, ddof=1) * np.sqrt(252)
+    )
+    assert all(figure.first is None or first <= figure.first for figure in figures.values())
+    assert all(figure.last is None or figure.last <= last for figure in figures.values())
+    weekend = _look(one, since=first.isoformat(), until="2026-01-04")
+    assert weekend.subjects[0].figures["return"].last == date(2026, 1, 2)
+    assert weekend.sentence.startswith("through_previous_close(2026-01-02, 2026-01-04)")
+    # a swing over the asked days is never told as the last 252 sessions', nor of a few days at all
+    assert "one_came(Coca-Cola, +20.0%)" in told.sentence
+    longer = _look(one, since="2025-06-02", until="2026-03-31").sentence
+    assert "one_came_swing_fall_in_them(Coca-Cola, +20.0%, " in longer
+    younger = _look(one, since="2025-01-02", until="2026-03-31").sentence
+    assert "no_price_by(2025-01-02, one_swing_fall_in_them(Coca-Cola, " in younger
+
+
+@pytest.mark.proves("tools.a_look_tells_what_its_prices_came_to")
+@pytest.mark.parametrize(
+    ("until", "code"),
+    [("2025-12-30", "analysis.until_before_since"), ("2027-01-01", "analysis.until_after_close")],
+)
+def test_a_historical_look_refuses_an_invalid_end_by_name(until: str, code: str) -> None:
+    with pytest.raises(NotHeld, match=code) as error:
+        _look(_course(), since="2025-12-31", until=until)
+    assert error.value.said["until"] == until
+
+
+@pytest.mark.proves("tools.a_look_tells_what_its_prices_came_to")
+@pytest.mark.parametrize(
+    ("today", "place"), [(0.05, "99.9"), (-0.05, "0.1")], ids=["a rise", "a fall"]
+)
+def test_a_look_opens_with_its_last_day_beside_the_swing_it_had_until_then(today, place):
+    """The day itself is no part of the swing it is set beside, a day asked from has none, and a
+    session without a price among the 21 leaves it untold."""
+    daily = np.r_[np.random.default_rng(5).normal(0, 0.01, len(DAYS) - 2), today]
+    worth = np.r_[1.0, (1 + daily).cumprod()]
+    course = _course(worth=worth[:, None], price=50.0 * worth)
+    told = _look(course)
+    times = told.subjects[0].figures["last_day_in_swings"]
+    assert times.value == pytest.approx(0.05 / np.std(daily[-22:-1], ddof=1))
+    assert (times.first, times.last, times.count) == (DAYS[-22].item(), date(2026, 12, 21), 21)
+    said = f"today_first(today(Coca-Cola, {today:+.1%}, 2026-12-21, {times.value:.1f}, {place})"
+    assert said in told.sentence
+    assert "today" not in _look(course, since="2026-01-05").sentence.replace("known_today", "")
+    worth[-12] = np.nan
+    halted = _look(_course(worth=worth[:, None], price=50.0 * worth))
+    assert "last_day_in_swings" not in halted.subjects[0].figures
+    assert "last_day" in halted.subjects[0].figures and "today_first" not in halted.sentence

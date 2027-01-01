@@ -8,17 +8,72 @@
    "multiple testing",
    "data snooping",
    "t-value",
-   "many tries"
+   "many tries",
+   "p-hacking",
+   "too many backtests",
+   "selection bias"
   ],
   "zh": [
    "多重检验",
    "反复尝试",
-   "数据挖掘"
+   "数据挖掘",
+   "择优偏误"
+  ]
+ },
+ "asks": {
+  "en": [
+   "I ran dozens of backtests and picked the winner, how good is it really?",
+   "I tried many parameters and this set came out on top.",
+   "Out of all my variants one looks great, is it luck?",
+   "How many attempts are too many before the best one means nothing?",
+   "The optimiser found the best settings, can I trust them?",
+   "We compared a hundred rules and the winner made the most.",
+   "After many attempts one finally works, should I believe it?",
+   "I kept changing the rule until the backtest looked good.",
+   "The computer searched for the best parameters, are they real or fitted?",
+   "Only one of my twenty ideas passed the test.",
+   "I dropped the versions that did badly.",
+   "Is this overfitted?",
+   "Which of my versions should I keep, if any?",
+   "Is any of these variations worth keeping?",
+   "I made dozens of variations, should I go on with one of them?"
+  ],
+  "zh": [
+   "试了几十个参数，挑出最好的那个，可信吗？",
+   "跑了很多版回测，最好的一版是不是运气？",
+   "参数优化出来的结果能信多少？",
+   "改了很多次，终于有一版赚钱了，能用吗？",
+   "我把不赚钱的版本都扔了，剩下这个可信吗？",
+   "这是不是过拟合？",
+   "这么多版本里，哪一个值得留下？",
+   "试了几十个版本，有没有值得继续用的？"
+  ]
+ },
+ "lookups": {
+  "en": [
+   "Test this rule with twenty different parameters.",
+   "List the versions I have tried.",
+   "Compare version two with version three.",
+   "Which version has the highest return?",
+   "Try several settings and show the results.",
+   "Search for the parameters with the highest ratio.",
+   "Did we try this before?",
+   "What have we tried already?",
+   "Is this backtest just luck?"
+  ],
+  "zh": [
+   "用二十组参数测一下这个规则。",
+   "列出我试过的所有版本。",
+   "哪个版本收益最高？",
+   "换几组参数再跑一遍。",
+   "这个想法以前试过没有？",
+   "我们之前试过哪些？",
+   "这份回测只是运气吗？"
   ]
  },
  "claim": {
-  "en": "The best of many tests looks good by luck alone. A new factor should clear a t-value of 3, not 2.",
-  "zh": "多次检验中表现最好的一个，仅凭运气也会显得出色。新因子的 t 值应超过 3，而不是 2。",
+  "en": "The best of many tests looks good by luck alone. A study of published factors asks a t-value of 3 of a new one, not 2.",
+  "zh": "多次检验中表现最好的一个，仅凭运气也会显得出色。一项针对已发表因子的研究认为，新因子的 t 值应超过 3，而不是 2。",
   "by": [
    "harvey16"
   ]
@@ -43,14 +98,26 @@
    "chen21"
   ]
  },
+ "enough": {
+  "en": "Hold the best of N against the bar for N: one-sided 5%, Šidák, Student's t by the blocks of 21 sessions the span holds. Over nine years it is 1.66 for one, 2.61 for 10, 2.99 for 30, 3.09 for 40 and 3.38 for 100; over two years 1.71, 2.80, 3.26, 3.38 and 3.76. Above it, that none of them has a lead is rejected at 5%, given that every try is counted; tell the lead L with its range, L ± c·s, s its standard error and c the bar. Below it, luck is not ruled out, and neither is a lead: undecided. The bar takes the tries as independent; for versions much alike it is stricter than need be.",
+  "zh": "用 N 次检验的临界值衡量 N 个版本中最好的一个：单侧 5%，Šidák 校正，t 分布，自由度按样本所含的 21 个交易日区块计算。九年样本下，1 个为 1.66，10 个为 2.61，30 个为 2.99，40 个为 3.09，100 个为 3.38；两年样本下分别为 1.71、2.80、3.26、3.38、3.76。高于临界值，且全部尝试都已计入，即可在 5% 水平上拒绝“没有一个版本领先”；此时应给出超额收益 L 及其范围 L ± c·s，s 为标准误，c 为临界值。低于临界值，既不能排除偶然，也不能排除确有超额，属尚无定论。该临界值假定各次尝试相互独立；版本彼此相近时偏严。"
+ },
  "measured": {
-  "en": "The best of twelve scores had a t-value of 2.07 over 1,751 trading days. Read alone its p-value is 0.02; read as the best of twelve it is 0.12. The same test would miss a true effect of that size three times in five.",
-  "zh": "十二个打分中最好的一个，在 1,751 个交易日上 t 值为 2.07：单独看 p 值为 0.02，按十二选一计为 0.12。同一检验对这一幅度的真实效应，五次中会漏掉三次。",
+  "en": "Of 30 versions with no skill and nothing in common, tested over 3 years, the best one shows a t-value of 2.0 in the middle case, and past 2.9 only one time in twenty (20,000 runs): so a best of 30 at 2.4 is no more than luck often gives.",
+  "zh": "30 个毫无能力且互不相关的版本各检验 3 年，最好的一个在中位情形下 t 值为 2.0，超过 2.9 的只有二十分之一（20,000 次模拟）；因此 30 个版本中最好的一个 t 值为 2.4，并未超出运气常能达到的水平。",
   "when": "2026-09"
  },
  "use": [
   "strategy judge",
+  "strategy check",
   "experience research"
  ],
+ "call": {
+  "command": "strategy check",
+  "fields": {
+   "plugin_name": "C:/work/daily-returns.csv",
+   "tries": 30
+  }
+ },
  "checked": "2026-12-25"
 }

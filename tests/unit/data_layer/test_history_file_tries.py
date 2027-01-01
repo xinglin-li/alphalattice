@@ -11,6 +11,7 @@ from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.data_layer import history_file_tries
 from alphalattice.foundation.data_layer.history_file_tries import (
     BriefAnswer,
+    Claim,
     Considered,
     Entered,
     FileFault,
@@ -54,7 +55,11 @@ IDEA = Considered("Hold ten names.", "The list has too few.")
         pytest.param(
             {"window": {**ENTRY.window, "universe": None}}, "window", id="a-window-with-no-list"
         ),
+        pytest.param(
+            {"window": {**ENTRY.window, "valid_from": None}}, "window", id="a-window-with-no-start"
+        ),
         pytest.param({"change": "c" * 151}, "change", id="a-change-too-long"),
+        pytest.param({"claim": Claim("s" * 201)}, "claim", id="a-source-too-long"),
         pytest.param({"considered": (IDEA,) * 6}, "considered", id="a-sixth-idea-not-run"),
         pytest.param(
             {"considered": (IDEA._replace(why=" "),)}, "considered", id="an-idea-with-no-reason"
@@ -95,6 +100,27 @@ def test_the_longest_entry_fits_the_log_and_a_longer_one_is_refused(said, fits):
     with pytest.raises(DataError, match=r"^answers: ") as refused:
         require_room(longest)
     assert refused.value.failure.code == "data_layer.file_entry_invalid"
+
+
+@pytest.mark.proves("data_layer.a_file_entry_out_of_form_is_refused")
+@pytest.mark.parametrize(
+    ("answers", "fits"),
+    [
+        pytest.param(1, True, id="beside-one-answer"),
+        pytest.param(3, False, id="beside-three-of-the-longest"),
+    ],
+)
+def test_what_a_publisher_said_has_room_beside_the_rest_or_is_refused_by_name(answers, fits):
+    """A source written in full, in Chinese, is kept; where the rest leaves no room for it, it is
+    the claim that is named."""
+    claim = Claim("源" * 200, "2026-06-02", 0.21, 2.5, "2019-01-02", "2025-05-30", 1_000_000)
+    given = (ANSWER._replace(why=chr(0x20000) * 120),) * answers
+    entry = replace(ENTRY, claim=claim, parent=ANSWER.trial, answers=given)
+    if fits:
+        require_room(entry)
+        return
+    with pytest.raises(DataError, match=r"^claim: with the label and the answers"):
+        require_room(entry)
 
 
 @pytest.mark.proves("data_layer.a_file_entry_out_of_form_is_refused")
@@ -190,8 +216,8 @@ def test_a_try_on_a_named_list_answers_for_its_own_names_alone(asked, found, sam
 def test_what_the_asker_found_of_the_list_is_not_written():
     """Only who the list holds is kept, on the selection: the same entry is the same bytes."""
     parts = {"selection_id": "s", "recipe_key": "r", "hypothesis_id": "h"}
-    found = registration(replace(ENTRY, same_list="t"), renews=None, **parts)
-    assert found == registration(ENTRY, renews=None, **parts)
+    found = registration(replace(ENTRY, same_list="t"), renews=None, spoken=None, **parts)
+    assert found == registration(ENTRY, renews=None, spoken=None, **parts)
 
 
 @pytest.mark.proves("data_layer.no_day_runs_without_its_entry")
@@ -252,13 +278,27 @@ def test_a_fault_of_ours_never_fails_a_try(ours):
 
 
 @pytest.mark.proves("data_layer.a_research_is_no_part_of_an_entry")
+def test_what_a_publisher_said_stands_beside_the_entry() -> None:
+    """Only what was said is kept, and the file is the same try whatever was said of it."""
+    parts = {"selection_id": "s", "recipe_key": "r", "hypothesis_id": "h"}
+    claim = Claim("a post", public="2026-06-02", yearly=0.21)
+
+    said = registration(replace(ENTRY, claim=claim), renews=None, spoken=None, **parts)
+
+    plain = registration(ENTRY, renews=None, spoken=None, **parts)
+    kept = said["context"].pop("claim")
+    assert kept == {"source": "a post", "public": "2026-06-02", "yearly": 0.21}
+    assert said == plain and Claim(**kept) == claim
+
+
+@pytest.mark.proves("data_layer.a_research_is_no_part_of_an_entry")
 def test_an_entry_is_written_the_same_whatever_research_asks_it() -> None:
     """The research stands on the idea beside the entry, never inside it."""
     parts = {"selection_id": "s", "recipe_key": "r", "hypothesis_id": "h"}
 
-    asked = registration(replace(ENTRY, goal="g"), renews=None, **parts)
+    asked = registration(replace(ENTRY, goal="g"), renews=None, spoken=None, **parts)
 
-    assert asked == registration(ENTRY, renews=None, **parts)
+    assert asked == registration(ENTRY, renews=None, spoken=None, **parts)
 
 
 @pytest.mark.proves("data_layer.a_version_is_known_by_its_file_and_its_rows")

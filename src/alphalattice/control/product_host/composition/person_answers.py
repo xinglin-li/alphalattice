@@ -34,6 +34,7 @@ from alphalattice.interface.local_application.goals import (
     decision_hash,
     page_answers,
 )
+from alphalattice.interface.local_application.message_catalog import catalog_words
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
 )
@@ -59,6 +60,7 @@ class _Host(Protocol):
 
     goals: Any
     roads: Any
+    automation: Any
     dispatcher: Any
     workspace_session: Any
     question_waits: MutableMapping[object, str]
@@ -189,7 +191,7 @@ def waiting(host: _Host, caller: str) -> list[dict[str, Any]]:
     rows: dict[str, dict[str, Any]] = {}
     found = _open(host)
     first = {asked.goal for asked in found if _opens_a_first_use(asked)}
-    folder = goes_with_its_task(host.workspace_session.workspace) if first else None
+    beside = _said_beside(host) if first else {}
     for asked in found:
         behind = asked.code == ANALYST_READS_QUESTION and asked.goal in first
         if behind and not asked.request.get("first_use_analyst_question"):
@@ -198,17 +200,29 @@ def waiting(host: _Host, caller: str) -> list[dict[str, Any]]:
             asked.id if asked.code in HOST_WORDED else asked.code,
             {
                 **_row(asked, caller),
-                **(
-                    {"beside": folder["en"], "beside_zh": folder["zh-CN"]}
-                    if folder is not None and _opens_a_first_use(asked)
-                    else {}
-                ),
+                **(beside if _opens_a_first_use(asked) else {}),
                 "asked_for": [],
             },
         )
         if asked.goal and asked.goal not in row["asked_for"]:
             row["asked_for"].append(asked.goal)
     return list(rows.values())
+
+
+def _said_beside(host: _Host) -> dict[str, str]:
+    """What stands beside a first use's question: that its workspace goes with its task, and that
+    the daily updates it asks about run already, where the person turned them on by themselves."""
+    told = [goes_with_its_task(host.workspace_session.workspace)]
+    settings = None if host.automation is None else host.automation.settings()
+    if settings is not None and settings.enabled:
+        told.append(catalog_words()["person_answer.updates_run_already"])
+    said = [one for one in told if one is not None]
+    if not said:
+        return {}
+    return {
+        "beside": " ".join(one["en"] for one in said),
+        "beside_zh": "".join(one["zh-CN"] for one in said),
+    }
 
 
 def waiting_by_goal(host: _Host) -> dict[str, list[tuple[str, str]]]:
@@ -275,7 +289,7 @@ def question_read(
     decisions, reader = host.goals.store.decisions, REQUEST_PROVENANCE.get()
 
     def read() -> AskedQuestion | None:
-        with host.goals.store.lock:  # an answer being written is read once its owner wrote it
+        with decisions.answering:  # an answer being written is read once its owner wrote it
             found = next(iter(decisions.asked(asked_id)), None)
         return found if found is not None and host.goals.asked(found, reader) else None
 

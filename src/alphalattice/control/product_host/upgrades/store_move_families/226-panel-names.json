@@ -1,0 +1,12 @@
+{
+  "name": "panel-names",
+  "factory": "alphalattice.foundation.data_layer.panels_move:moved_family",
+  "tables": [
+    "panel_materialization_receipt",
+    "active_feature_panel_binding",
+    "feature_panel_snapshot_manifest",
+    "artifacts/feature-panel"
+  ],
+  "bytes_per_row": 4000,
+  "seconds_per_million_rows": 1300
+}

@@ -1,7 +1,7 @@
 """A new Task reuses only a freshly proved, immutable workspace prefix."""
 
 import json
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import date, timedelta
 from functools import partial
 from types import SimpleNamespace
@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.product_host.composition.strategy_score_inputs import (
     PER_LISTING_EXTENSIONS,
     build_workspace_score_inputs,
@@ -29,6 +30,7 @@ from alphalattice.foundation.feature_engine.producers.factors.session_liquidity 
 from alphalattice.foundation.feature_engine.producers.factors.session_observation import (
     session_observation_factor_specs,
 )
+from alphalattice.foundation.feature_engine.storage.repositories import FeatureStateRepository
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.investment.alpha_research.experiments.development_contracts import (
     seal_current_contract,
@@ -38,6 +40,8 @@ from alphalattice.investment.alpha_research.publication.artifacts import AlphaCu
 from alphalattice.investment.alpha_research.publication.contracts import (
     FrozenScoreObservationSnapshot,
 )
+from alphalattice.kernel.identity import integrity_blake3, tagged_blake3
+from tests._support.factor_writes import write_again
 from tests._support.identity_fixtures import fixture_digest
 from tests._support.researcher_methodology_session_fixtures import (
     real_risk_workspace,
@@ -45,6 +49,7 @@ from tests._support.researcher_methodology_session_fixtures import (
 from tests._support.researcher_methodology_surface_hooks import offline_execution_environment
 from tests.researcher_methodology_surface.real_workspace import OBSERVED_AT
 from tests.researcher_methodology_surface.session_workspace import copy_workspace
+from tests.workspace_maintenance.registries import market_on_log
 
 pytestmark = pytest.mark.usefixtures("recording_history")  # it holds what they publish
 
@@ -150,18 +155,60 @@ def _activate(workspace):
 
 
 def _write_again(workspace, head):
-    """One listing's rows of the last kept session and of a closed year under a newer receipt,
-    and their years' seals removed, as the Feature store's writers do it."""
+    """One listing's rows of the last kept session and of a closed year built again."""
+    from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
     from alphalattice.foundation.feature_engine.storage.repositories import FeatureStateRepository
 
     closed = max(day for day in head.formation_sessions if day.year < FIRST.year)
-    with MarketDataRepository(workspace).database.connect(read_only=False) as connection:
-        connection.execute(
-            "UPDATE feature_daily_current SET action_set_hash = ? "
-            "WHERE listing_id = ? AND session_date IN (?, ?)",
-            [fixture_digest("a later action set"), head.ordered_listing_ids[1], FIRST, closed],
-        )
-        FeatureStateRepository(workspace)._clear_feature_year_seals(connection, [FIRST, closed])
+    write_again(
+        FeatureStateRepository(workspace),
+        FeatureCatalog.load().binding.catalog_hash,
+        head.ordered_listing_ids[1],
+        [closed, FIRST],
+        "a later action set",
+    )
+
+
+def _proved_by_values(feature, *, listing_ids, catalog_hash, start, ends, factor_ids, closed=()):
+    """The listings' proofs as a release before 0.3.4 made them: of a listing's sessions, then
+    each factor's values and null flags, its years before the last cutoff's apart."""
+    factors, proofs = tuple(sorted(factor_ids)), {}
+    said = {"catalog_hash": catalog_hash, "start": start, "end": ends[-1], "factor_ids": factors}
+    for listing in sorted(listing_ids):
+        rows = feature.feature_rows(
+            **{"listing_ids": (listing,), "catalog_hash": catalog_hash, "factor_ids": factors},
+            **{"start": start, "end": ends[-1]},
+        ).to_pandas()
+        days = rows["session_date"].to_numpy("datetime64[D]")
+        year = days < np.datetime64(date(ends[-1].year, 1, 1), "D")
+        parts = []
+        for held in (year, ~year):
+            text = days[held].astype(np.int64).tobytes()
+            for name in factors:
+                lane = rows[name].to_numpy(np.float64)[held]
+                text += lane.tobytes() + bytes(len(lane))  # a missing value is NaN, never null
+            parts.append(tagged_blake3(integrity_blake3(text)))
+        kept = {"kind": "FeatureSourceListingProofV2", "listing_id": listing, **said}
+        proofs[listing] = str(canonical_hash({**kept, "closed": parts[0], "rows": parts[1]}))
+    return (proofs,), tuple(fixture_digest(listing) for listing in proofs)
+
+
+@pytest.mark.proves("product_host.a_history_kept_before_0_3_4_is_taken_up_as_it_stands")
+def test_a_history_kept_by_an_earlier_release_rebuilds_no_company(daily_workspace, monkeypatch):
+    """A history an earlier release proved by the factors' values is taken up whole: no company
+    is worked out again, and the next head holds today's proofs."""
+    from alphalattice.control.product_host.composition import strategy_score_inputs
+
+    store = AlphaCurrentArtifactStore(daily_workspace / "artifacts")
+    with monkeypatch.context() as earlier:
+        earlier.setattr(strategy_score_inputs, "feature_source_listing_proofs", _proved_by_values)
+        prepared = _capture(daily_workspace, FIRST, WIDE)
+    earlier_prefix = fixture_digest("the prefix proof of an earlier release")
+    previous = _publish(store, replace(prepared, dependency_prefix_hash=earlier_prefix))
+    history = store.load_workspace_observation_history(HISTORY_SCOPE)
+    appended = _capture(daily_workspace, LAST, WIDE, history=history)
+    assert appended.reused_history_hash == previous.head_hash
+    _same_preparation(_capture(daily_workspace, LAST, WIDE), appended)
 
 
 @pytest.mark.proves("product_host.score_inputs_read_the_workspace_catalog")
@@ -188,7 +235,10 @@ def test_a_fresh_owner_appends_the_same_history_and_publishes_the_same_observati
         pytest.fail(f"the kept history was refused: {refused}")
     prepared_backings = {}
     full = _capture(daily_workspace, LAST, features, prepared_backings=prepared_backings)
-    assert appended.reused_history_hash == previous.head_hash
+    if catalog == "written_again":  # from other sources: read again, and no other listing
+        assert appended.restated_listing_ids == (previous.ordered_listing_ids[1],)
+    else:
+        assert appended.reused_history_hash == previous.head_hash
     _same_preparation(full, appended)
     if catalog != "shipped":
         return
@@ -256,15 +306,9 @@ def test_an_old_value_correction_rebuilds_what_it_touched_even_without_a_revisio
             "UPDATE raw_daily_bar_current SET open = open + 0.01 "
             "WHERE listing_id = ? AND session_date = ?"
         )
-        values = (
-            "UPDATE feature_daily_current SET dist_52w_high = dist_52w_high + 0.01, "
-            "mom_252_21 = mom_252_21 + 0.01 WHERE listing_id = ? AND session_date = ?"
-        )
         touched = {
             "bar": [(bar, ids[1], FIRST)],
             "cross_sectional": [(bar, ids[1], FIRST)],
-            "feature": [(values, ids[1], FIRST)],
-            "two": [(bar, ids[1], FIRST), (values, ids[2], FIRST)],
             "closed_year": [(bar, ids[1], closed)],
         }.get(correction, [])
         for statement, listing, day in touched:
@@ -277,12 +321,13 @@ def test_an_old_value_correction_rebuilds_what_it_touched_even_without_a_revisio
                 [OBSERVED_AT.replace(tzinfo=None), ids[3], previous.formation_sessions[-2]],
             )
         elif correction == "sector":
-            connection.execute(
-                "UPDATE sector_classification_current SET sector_name = "
-                "CASE WHEN sector_name = 'Energy' THEN 'Technology' ELSE 'Energy' END "
-                "WHERE listing_id = ?",
-                [ids[1]],
-            )
+            for table in ("sector_classification_current", "sector_classification_revision"):
+                connection.execute(
+                    f"UPDATE {table} SET sector_name = "
+                    "CASE WHEN sector_name = 'Energy' THEN 'Technology' ELSE 'Energy' END "
+                    "WHERE listing_id = ?",
+                    [ids[1]],
+                )
     # Each edit but the inserted action leaves the source identity as it was (no revision).
     assert (workspace_score_source_identity(daily_workspace) == old_identity) != (
         correction == "action"
@@ -292,8 +337,6 @@ def test_an_old_value_correction_rebuilds_what_it_touched_even_without_a_revisio
     assert actual.reused_history_hash is None
     restated = {
         "bar": (ids[1],),
-        "feature": (ids[1],),
-        "two": (ids[1], ids[2]),
         "action": (ids[3],),
         "closed_year": (ids[1],),
     }.get(correction, ())
@@ -533,10 +576,12 @@ def test_a_reference_adjusted_series_restated_keeps_the_kept_history_warm(daily_
     store = AlphaCurrentArtifactStore(daily_workspace / "artifacts")
     previous = _publish(store, _capture(daily_workspace, FIRST, WIDE[:1]))
     market = MarketDataRepository(daily_workspace)
+    feature_state = FeatureStateRepository(market.database, market_data=market)
     with market.database.transaction() as connection:
         connection.execute(
             "UPDATE provider_adjusted_close_current SET adjusted_close = adjusted_close * 1.001 "
-            "WHERE listing_id IN (SELECT listing_id FROM market_reference_current)"
+            "WHERE listing_id = ?",
+            [feature_state.market_reference()["listing_id"]],
         )
     history = store.load_workspace_observation_history(HISTORY_SCOPE)
     appended = _capture(daily_workspace, LAST, WIDE[:1], history)
@@ -660,7 +705,7 @@ def test_a_split_reaches_the_kept_history_the_frozen_read_and_the_next_day_as_st
     store = AlphaCurrentArtifactStore(daily_workspace / "artifacts")
     first = _capture(daily_workspace, FIRST, WIDE)
     _publish(store, first)
-    listing, market = first.ordered_listing_ids[1], MarketDataRepository(daily_workspace)
+    listing, market = first.ordered_listing_ids[1], market_on_log(daily_workspace)
     acquisition = build_quality_filtered_research_manifest(
         split_history.manifest, eligible_listing_ids=(listing,)
     )
@@ -701,7 +746,7 @@ def test_a_split_reaches_the_kept_history_the_frozen_read_and_the_next_day_as_st
         if noise:
             assert market.revision_count(listing) == revisions  # zero noisy-day bar revisions
         with market.database.read_transaction() as connection:
-            receipts = recorded(connection, (listing,))
+            receipts = recorded(connection, market.path, (listing,))
         assert len(receipts) == (1 if step < 3 else 2)
         with market.database.retain(read_only=True):
             history = store.load_workspace_observation_history(HISTORY_SCOPE)

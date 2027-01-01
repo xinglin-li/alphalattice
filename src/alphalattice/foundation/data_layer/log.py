@@ -75,6 +75,8 @@ from alphalattice.foundation.data_layer.project import (
 from alphalattice.foundation.data_layer.project import uuid7 as uuid7
 from alphalattice.foundation.data_layer.root import (
     SCHEMA_VERSION,
+    UNMOVED,
+    add_later_tables,
     build_log,
     data_root,
     require_log_schema,
@@ -84,7 +86,7 @@ from alphalattice.foundation.data_layer.root import (
 from alphalattice.kernel import storage
 from alphalattice.kernel.clock import wall_time_ns
 from alphalattice.kernel.execution import EVENTS
-from alphalattice.kernel.storage import host_lease_path, lock_byte
+from alphalattice.kernel.storage import hold, host_lease_path
 
 BATCH_SIZE: Final = 64
 """Events per batch commit: appends per second level off from 64 (12.7k at 64, 13.1k at 256).
@@ -123,11 +125,12 @@ def envelope(
     started_us: int | None = None,
     occurred_us: int | None = None,
     version: int | None = None,
+    event_id: str | None = None,
 ) -> dict[str, Any]:
     """A new event's envelope, of its type's `version` as given, else the one registered when the
-    log writes it (`HostLog.append`), with a UUIDv7 id and, when it carries text, the text's
-    digest. A finished step names its start: one with none is refused by name, never counted as
-    no time."""
+    log writes it (`HostLog.append`), with a UUIDv7 id unless given one and, when it carries text,
+    the text's digest. A finished step names its start: one with none is refused by name, never
+    counted as no time."""
     if phase in ENDED and started_us is None:
         raise DataError(
             f"a finished {type_} step names when it started",
@@ -136,7 +139,7 @@ def envelope(
     now = wall_time_ns() // 1000
     at = now if occurred_us is None else occurred_us
     return {
-        "event_id": uuid7(),
+        "event_id": event_id or uuid7(),
         "type": type_,
         "type_version": version,
         "phase": phase,
@@ -218,34 +221,56 @@ class HostLog:
                     "it from its last backup",
                     code="data_layer.chain_broken",
                 )
-            # Index existing observation references before the Host serves read requests.
+            add_later_tables(con)
+            # Index existing observation references and calls before the Host serves read requests.
             con.executescript("""
+                CREATE INDEX IF NOT EXISTS event_workspace_type ON event(workspace_id, type);
+                CREATE INDEX IF NOT EXISTS event_price_request
+                ON event(workspace_id, json_extract(attrs, '$.operation'),
+                         json_extract(attrs, '$.price_read_last'), occurred_us)
+                WHERE type = 'host.request' AND phase = 'completed';
+                CREATE INDEX IF NOT EXISTS event_price_export
+                ON event(subject_id, json_extract(attrs, '$.last'), occurred_us)
+                WHERE type = 'strategy_days.exported';
+                CREATE INDEX IF NOT EXISTS event_request_refusal_span
+                ON event(trace_id, span_id, workspace_id) WHERE type = 'request.refused';
+                CREATE INDEX IF NOT EXISTS event_cli_completed_span
+                ON event(trace_id, span_id, workspace_id, seq)
+                WHERE type = 'cli.call' AND phase = 'completed';
+                CREATE INDEX IF NOT EXISTS task_study_holdout
+                ON task(json_extract(record_json, '$.input.payload.plan.workspace_id'),
+                        json_extract(record_json,
+                                     '$.input.payload.plan.execution_preview.sealed_holdout_days[0]'),
+                        json_extract(record_json,
+                                     '$.input.payload.plan.execution_preview.sealed_holdout_days[1]'))
+                WHERE lifecycle = 'SUCCEEDED'
+                  AND json_type(record_json,
+                                '$.input.payload.plan.execution_preview.sealed_holdout_days')
+                      = 'array';
                 CREATE INDEX IF NOT EXISTS event_reflection_goal
                 ON event(workspace_id, json_extract(attrs, '$.subject.goal_id'), seq)
                 WHERE type = 'product.operation';
                 CREATE INDEX IF NOT EXISTS event_reflection_task
                 ON event(workspace_id, json_extract(attrs, '$.task_id'), seq)
                 WHERE type = 'product.operation';
-
-                -- Private working state, like the deletion queue. It is not replayed.
-                CREATE TABLE IF NOT EXISTS goal_end_pending (
-                    workspace_id TEXT NOT NULL REFERENCES workspace(workspace_id),
-                    goal_id TEXT NOT NULL REFERENCES goal(goal_id),
-                    revision TEXT NOT NULL,
-                    host TEXT,
-                    model TEXT,
-                    PRIMARY KEY (workspace_id, goal_id)
-                ) WITHOUT ROWID;
-                CREATE TABLE IF NOT EXISTS goal_direction_pending (
-                    workspace_id TEXT NOT NULL REFERENCES workspace(workspace_id),
-                    goal_id TEXT NOT NULL REFERENCES goal(goal_id),
-                    revision TEXT NOT NULL,
-                    position INTEGER NOT NULL,
-                    direction_id TEXT NOT NULL,
-                    followed INTEGER NOT NULL CHECK (followed IN (0, 1)),
-                    why TEXT,
-                    PRIMARY KEY (workspace_id, goal_id, position)
-                ) WITHOUT ROWID;
+                CREATE INDEX IF NOT EXISTS event_call
+                ON event(workspace_id, occurred_us) WHERE type = 'cli.call';
+                CREATE INDEX IF NOT EXISTS event_app_call
+                ON event(workspace_id, occurred_us)
+                WHERE type = 'host.request' AND json_extract(attrs, '$.agent_app') IS NOT NULL;
+                CREATE INDEX IF NOT EXISTS event_usage
+                ON event(workspace_id, json_extract(attrs, '$.subject.goal_id'))
+                WHERE type = 'agent.activity'
+                AND json_extract(attrs, '$.event_kind') = 'NATIVE_AGENT_USAGE';
+                -- A goal by its workspace, its revision by its hash, and one opened again by the
+                -- declaration and opener of its first.
+                CREATE INDEX IF NOT EXISTS event_goal ON event(workspace_id, subject_id)
+                WHERE type = 'goal.revised';
+                CREATE UNIQUE INDEX IF NOT EXISTS event_goal_hash
+                ON event(json_extract(attrs, '$.goal_hash')) WHERE type = 'goal.revised';
+                CREATE UNIQUE INDEX IF NOT EXISTS event_goal_declared
+                ON event(workspace_id, json_extract(attrs, '$.declared'))
+                WHERE type = 'goal.revised' AND json_extract(attrs, '$.declared') IS NOT NULL;
                 """)
         except BaseException:
             try:
@@ -445,15 +470,17 @@ class HostLog:
         text: str | None = None,
         body: bytes | None = None,
         committed: Callable[[bool], None] | None = None,
+        durable: bool = False,
         **more: Any,
     ) -> int:
-        """Append a new event of `type_`, its envelope made by `envelope`."""
+        """Append a new event of `type_`, its envelope made by `envelope`; `durable` as `append`
+        has it."""
         row = envelope(type_, subject, attrs, text=text, **more)
         if (type_, row["type_version"]) in COMPATIBLE_VERSIONS:
             with self.unit() as con:
                 self._register_compatible(con, type_, row["type_version"])
-                return self.append(row, text, body, committed=committed)
-        return self.append(row, text, body, committed=committed)
+                return self.append(row, text, body, committed=committed, durable=durable)
+        return self.append(row, text, body, committed=committed, durable=durable)
 
     def carry(self, row: Mapping[str, Any], text: str | None, body: bytes | None) -> int:
         """Append an event another log holds, with the id and the times it has there."""
@@ -858,7 +885,11 @@ def attach(root: Path, *, shared: bool = False) -> sqlite3.Connection:
 _committed_guard = RLock()
 _committed_host: tuple[Path, HostLog] | None = None
 _committed_reader: tuple[Path, tuple[int, int], sqlite3.Connection] | None = None
-"""The active root's single idle reader. Other roots are held only for their read scope."""
+"""The active root's single reader: idle between reads in the root's own Host and its workers,
+and elsewhere open for the outermost read alone."""
+_worker_of: set[Path] = set()
+"""The roots this process works in as a Task worker (`record_worker`), which a return of the root
+waits for."""
 
 
 @contextmanager
@@ -867,11 +898,15 @@ def read_committed_log(root: Path) -> Iterator[sqlite3.Connection]:
 
     Each statement sees the latest committed state. A caller that needs one snapshot establishes
     its transaction inside this scope. Replacing the log file ends the old reader's lifetime.
+    Only the root's Host and its workers keep the reader for the next scope. Another process, an
+    app's tool server among them, may live as long as its app: between two reads it has no file of
+    the root open, which on Windows would hold the folder in its place.
     """
     global _committed_reader
     root = root.resolve()
     with _committed_guard:
-        if root == (_committed_host[0] if _committed_host is not None else data_root().resolve()):
+        host = _committed_host[0] if _committed_host is not None else None
+        if root == (host or data_root().resolve()):
             try:
                 stat = (root / "machine" / "log.sqlite").stat()
                 stamp = (stat.st_dev, stat.st_ino)
@@ -893,6 +928,8 @@ def read_committed_log(root: Path) -> Iterator[sqlite3.Connection]:
                     reader.close()
                 elif not joined and reader.in_transaction:
                     reader.rollback()
+                if cached is None and host is None and root not in _worker_of:
+                    release_committed_log(root)
             return
     with closing(attach(root)) as reader:
         yield reader
@@ -970,39 +1007,6 @@ def _verify_profile_text(con: sqlite3.Connection, after: int) -> bool:
         )
 
 
-def hold(path: Path) -> IO[bytes] | None:
-    """An exclusive hold on `path`, kept while the returned handle is open; None when another
-    handle, in this process or another, holds it, or when the file it locked is no longer the one
-    at `path` (`drop` removed it between the open and the lock). The holder's death releases it."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    handle = path.open("a+b", buffering=0)
-    try:
-        lock_byte(handle)
-        if os.path.samestat(os.fstat(handle.fileno()), os.stat(path)):
-            return handle
-    except OSError:
-        pass  # held by another, or removed after the open: no hold either way
-    handle.close()
-    return None
-
-
-def drop(handle: IO[bytes], path: Path) -> None:
-    """Give up a hold and remove its file, so no later `hold` takes a file no longer at `path`.
-
-    POSIX removes the file while it is still held. Windows cannot remove an open file, so the
-    hold ends first; a handle that opened the file meanwhile keeps it, since the removal fails.
-    """
-    if sys.platform != "win32":
-        path.unlink(missing_ok=True)
-        handle.close()
-        return
-    handle.close()
-    try:
-        path.unlink(missing_ok=True)
-    except PermissionError:
-        return  # another handle opened it after the hold ended: the file is that holder's now
-
-
 def _take_lock(path: Path) -> IO[bytes]:
     """The data root's lock, held by its open handle for the Host's life.
 
@@ -1040,6 +1044,7 @@ def record_worker(root: Path, *, host: int) -> None:
         "host": host,
         "host_created": host_created,
     }
+    _worker_of.add(root.resolve())
     folder = root / "machine" / WORKERS
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / f"{me.pid}.json"
@@ -1266,7 +1271,8 @@ def replay(source: sqlite3.Connection, path: Path) -> sqlite3.Connection:
                 text, body = event["text"], event["body"]
                 admit(row, text, _spec(con, row), _superseded(con), live=False, body=body)
                 _write(con, row, text, body, live=False, legacy_identity=legacy_identity)
-            con.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+            number = next(source.execute("PRAGMA user_version"))[0]
+            con.execute(f"PRAGMA user_version = {number if number == UNMOVED else SCHEMA_VERSION}")
     except BaseException:
         con.close()
         raise

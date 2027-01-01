@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import errno
 import itertools
 import json
 import math
@@ -11,10 +12,11 @@ import sqlite3
 import statistics
 import uuid
 import weakref
-from contextlib import closing
+from contextlib import closing, nullcontext
 from copy import deepcopy
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -34,15 +36,26 @@ from alphalattice.foundation.data_layer import (
     reading,
     return_series,
     sql_read,
+    taken,
 )
 from alphalattice.foundation.data_layer import history_forward_record as forward_record
 from alphalattice.foundation.data_layer import lessons as lessons_owner
 from alphalattice.foundation.data_layer import log as log_module
 from alphalattice.foundation.data_layer.chain import canonical
+from alphalattice.foundation.data_layer.factor_view import Factors
 from alphalattice.foundation.data_layer.log import HostLog, envelope, uuid7
+from alphalattice.foundation.data_layer.member_days import FILING_COLUMNS
 from alphalattice.foundation.data_layer.project import lineage, recipe_key
 from alphalattice.foundation.data_layer.reading import compare, reading_session
 from alphalattice.foundation.data_layer.store import as_columns, stage
+from alphalattice.foundation.feature_engine.storage.lake_values import (
+    BUILT,
+    RECEIPTS,
+    PartRows,
+    publish,
+    told_after,
+)
+from alphalattice.foundation.feature_engine.storage.value_reads import ValueRows
 from alphalattice.interface.local_application.answers import ResearchHistoryAnswer
 from tests._support.history_fixtures import open_store_fixture
 from tests.integration.data_layer import test_project as project_fixture
@@ -885,7 +898,9 @@ def test_compare_converts_an_older_metric_version_to_the_newer(tmp_path):
     assert row["relation"] == "convertible"
 
 
-def _market(root, *, basis="unadjusted", splits=(("2026-12-02", 4.0),), return_gaps=False):
+def _market(
+    root, *, basis="unadjusted", splits=(("2026-12-02", 4.0),), return_gaps=False, ip_dispute=False
+):
     """A world of shares under the names a person asks by, over four sessions: SPLT split four for
     one before the last, or as `splits` say, its prices as traded; NEWN was OLDN once and has a
     split to come; two listings have had DUPL and one trades still; HELD has passed to a listing
@@ -908,6 +923,11 @@ def _market(root, *, basis="unadjusted", splits=(("2026-12-02", 4.0),), return_g
         ("NEWN", days[2], "dividend", None, 1.0),
         ("NEWN", "2026-12-10", "split", 2.0, None),
     ]
+    provider_name = "raw"
+    if ip_dispute:
+        days = ["2026-12-04", "2026-12-07", "2026-12-08", "2026-12-09"]
+        prices["SPLT"] = [32.73, 32.05, 32.28, 32.14]
+        provider_name = "yfinance"
     market = str(uuid.UUID(int=99))
     friday = "2026-11-27"
     if return_gaps:
@@ -919,7 +939,7 @@ def _market(root, *, basis="unadjusted", splits=(("2026-12-02", 4.0),), return_g
         ]
     with HostLog.open(root) as log:
         for family, name, spec in (
-            ("provider", "raw", {"daily_price_basis": basis}),
+            ("provider", provider_name, {"daily_price_basis": basis}),
             ("provider", "mute", {}),
             ("provider", "display", {}),
             ("provider", "SEC_EDGAR", {}),
@@ -932,7 +952,7 @@ def _market(root, *, basis="unadjusted", splits=(("2026-12-02", 4.0),), return_g
             log.record("definition.registered", ("definition", f"{family}/{name}"), key, text=text)
         raw, mute, display, sec, brought = (
             log.require_lineage("provider", name)
-            for name in ("raw", "mute", "display", "SEC_EDGAR", "ISSUER_RECORDED")
+            for name in (provider_name, "mute", "display", "SEC_EDGAR", "ISSUER_RECORDED")
         )
         listed = log.require_lineage("universe", "index-list/SP500")
         seen = {"source_observed_at": "2026-12-04"}
@@ -984,7 +1004,11 @@ def _market(root, *, basis="unadjusted", splits=(("2026-12-02", 4.0),), return_g
             (
                 "provider_symbol",
                 display,
-                [alias(one, one, days[0]) for one in MARKET if one not in ("gone", "ended")]
+                [
+                    alias(one, "IP" if ip_dispute and one == "SPLT" else one, days[0])
+                    for one in MARKET
+                    if one not in ("gone", "ended")
+                ]
                 + [alias("gone", "DUPL", "2020-01-02"), alias("ended", "HELD", "2020-01-02")],
             ),
             (
@@ -1129,7 +1153,8 @@ def _the_register_holds_every_line(agent_reader, tmp_path) -> None:
     with closing(sql_read.lock(reading_session(root), root)) as session:
         for name, view in sql_read.VIEWS.items():
             stands = [column for column, *_ in session.execute(f"DESCRIBE {name}").fetchall()]
-            assert stands == list(view["columns"]), name
+            laid = {"name", *FILING_COLUMNS} if name == "member" else ()
+            assert stands == [one for one in view["columns"] if one not in laid], name
             assert all((view["line"], *view["columns"].values())), name
         said = Mock(wraps=session.execute)
         sql_read.described(SimpleNamespace(execute=said, sql=session.sql))
@@ -1138,7 +1163,11 @@ def _the_register_holds_every_line(agent_reader, tmp_path) -> None:
             assert sum(one.endswith(f" FROM {name}") for one in asked) == 1, name
     for view in (*shown["market"].values(), *shown["sources"].values()):
         for ask in view["asks"]:
-            assert reader.read("sql", statement=ask["statement"])["columns"], ask
+            statement = ask["statement"]
+            past = " member " in statement and (" day " in statement or "until >=" in statement)
+            unlaid = pytest.raises(DataError, match=r"is not held|No fund filing of this list")
+            with unlaid if past else nullcontext():  # a past list, which this store has not laid
+                assert reader.read("sql", statement=statement)["columns"], ask
     late = {"waits": lambda: "a newer name waits"}
     assert reader.read("surface", **late)["notes"] == ["a newer name waits"]
     for view, told in (("company", ["a newer name waits"]), ("experience", [])):
@@ -1189,18 +1218,31 @@ def test_a_statement_is_written_whole_with_when_each_column_was_known(agent_read
         assert refused.value.failure.code == code
 
 
-@pytest.mark.proves("data_layer.a_table_begins_from_every_row_of_a_statement")
-@pytest.mark.parametrize("order", [1, -1], ids=["as-they-came", "the-last-recorded-first"])
-def test_several_splits_are_put_back_in_the_order_of_their_days(tmp_path, order):
-    """To the last bit: another order of the same ratios is another number, and the engine's own
-    changes from one run to the next."""
-    splits = (("2026-12-01", 1.01), ("2026-12-02", 1.02), ("2026-12-03", 1.03))
-    assert 1.01 * 1.02 * 1.03 != 1.03 * 1.02 * 1.01
+@pytest.mark.proves(
+    "data_layer.a_table_begins_from_every_row_of_a_statement",
+    "data_layer.an_agent_statement_reads_one_select_with_nothing_in_reach",
+)
+@pytest.mark.parametrize(
+    "order", [1, -1, None], ids=["as-they-came", "the-last-recorded-first", "a-disputed-split"]
+)
+def test_close_as_traded_puts_back_the_splits_that_it_can(tmp_path, order):
+    """Known splits multiply in date order and a disputed split leaves the earlier price empty."""
     create_data_root(tmp_path)
-    _market(tmp_path, basis="split_adjusted", splits=splits[::order])
-    asked = "SELECT close_as_traded FROM price WHERE symbol = 'SPLT' ORDER BY day LIMIT 1"
+    splits = (("2026-12-01", 1.01), ("2026-12-02", 1.02), ("2026-12-03", 1.03))
+    held = splits[::order] if order is not None else (("2026-12-07", 1.118),)
+    _market(tmp_path, basis="split_adjusted", splits=held, ip_dispute=order is None)
     with closing(reading_session(tmp_path)) as session:
-        assert session.execute(asked).fetchone() == (80.0 * (1.01 * 1.02 * 1.03),)
+        if order is not None:
+            assert 1.01 * 1.02 * 1.03 != 1.03 * 1.02 * 1.01
+            asked = "SELECT close_as_traded FROM price WHERE symbol = 'SPLT' ORDER BY day LIMIT 1"
+            assert session.execute(asked).fetchone() == (80.0 * (1.01 * 1.02 * 1.03),)
+            return
+        asked = "SELECT close, close_as_traded FROM price WHERE symbol = 'IP' ORDER BY day LIMIT 2"
+        answer = sql_read.answer(session, statement=asked, root=tmp_path)
+    assert answer["rows"] == [[32.73, None], [32.05, 32.05]]
+    assert any(
+        "IP" in note and "2026-12-07" in note and "1.118" in note for note in answer["notes"]
+    )
 
 
 @pytest.mark.proves("data_layer.an_agent_statement_reads_one_select_with_nothing_in_reach")
@@ -1327,7 +1369,12 @@ def test_several_splits_are_put_back_in_the_order_of_their_days(tmp_path, order)
         pytest.param("SELECT * FROM range(1500)", None, [[n] for n in range(1000)], id="row-bound"),
         pytest.param("SELECT * FROM prices", OFF, "read `price`", id="nearest-view"),
         pytest.param("SELECT * FROM raw_bar_latest", OFF, "read `price`", id="an-inner-view"),
-        pytest.param("SELECT * FROM factor", OFF, "data show", id="a-factor"),
+        pytest.param(
+            "SELECT * FROM factor",
+            "experience.sql_names_no_workspace",
+            "this question names none",
+            id="factors-of-no-workspace",
+        ),
         pytest.param(
             "SELECT clos FROM price", REFUSED, "the nearest is close", id="nearest-column"
         ),
@@ -1371,7 +1418,10 @@ def test_several_splits_are_put_back_in_the_order_of_their_days(tmp_path, order)
             "SELECT * FROM read_csv('{folder}/plain.csv')", OFF, "read_csv", id="read-csv"
         ),
         pytest.param(
-            "SELECT 1; SELECT 2", "experience.sql_invalid", "send one at a time", id="two"
+            "SELECT 1; SELECT 2",
+            "experience.sql_invalid",
+            "`SELECT 1` and then `SELECT 2`",
+            id="two",
         ),
         pytest.param(
             "INSERT INTO log.event VALUES (1)",
@@ -1416,6 +1466,11 @@ def test_an_agent_statement_is_one_select_answered_with_no_file_network_or_path(
         where = f"FROM price WHERE symbol = '{symbol}' AND day = '{day}'"
         answered = reader.read("sql", statement=f"SELECT dividend, total_return {where}")
         assert answered["rows"] == [[dividend, total_return]]
+        assert answered["notes"] == [sql_read.ONE_DAYS]
+        aggregate = reader.read("sql", statement=f"SELECT max(total_return) AS level {where}")
+        assert aggregate["notes"] == [sql_read.ONE_DAYS]
+        own = reader.read("sql", statement=f"SELECT sum(close) AS total_return {where}")
+        assert own["notes"] == [], "this alias does not read the daily return"
         assert "since" in reader.read("surface")["market"]["price"]["columns"]
         dated = reader.read("sql", statement=f"SELECT since {where}")
         assert dated["rows"] == [[since]]
@@ -1448,7 +1503,10 @@ def test_an_agent_statement_is_one_select_answered_with_no_file_network_or_path(
         read = reader.read("sql", statement=asked)
         assert read["rows"] == words
         assert read["truncated"] == ("range(1500)" in asked)
-        assert bool(read["notes"]) == ("FROM member" in asked), "a list says from when it is known"
+        daily_notes = read["notes"].count(sql_read.ONE_DAYS)
+        assert daily_notes == int("total_return" in asked)
+        list_notes = [note for note in read["notes"] if note != sql_read.ONE_DAYS]
+        assert bool(list_notes) == ("FROM member" in asked), "a list says from when it is known"
         return
     with pytest.raises(DataError) as refused:
         reader.read("sql", statement=asked)
@@ -1456,6 +1514,177 @@ def test_an_agent_statement_is_one_select_answered_with_no_file_network_or_path(
     assert refused.value.failure.code == code and words in said, said
     assert folder.as_posix().lower() not in said.replace("\\", "/").lower(), said
     assert "secret-workspace" not in said, said
+
+
+BASE, OWN = ("blake3:" + letter * 64 for letter in "ab")
+"""The part of a catalog every workspace has, and the part of one's own factor."""
+
+
+def _values(port, workspace, part, values, *, began_us):
+    """A build of one part: each factor's value by share and day."""
+    keys = [*dict.fromkeys(key for given in values.values() for key in given)]
+    told = [
+        f"{part[-1]}{share}{day}{[v[share, day] for v in values.values()]}" for share, day in keys
+    ]
+    listing = {one: str(uuid.UUID(int=n + 1)) for n, one in enumerate(MARKET)}
+    rows = {
+        "listing_id": [listing[share] for share, _ in keys],
+        "session_date": pa.array([date.fromisoformat(day) for _, day in keys]),
+        "input_digest": told,
+        "row_hash": told,
+        "cutoff_set_hash": ["c"] * len(keys),
+    }
+    rows |= {name: [given[key] for key in keys] for name, given in values.items()}
+    text = dict.fromkeys(
+        ("receipt_hash", "raw_input_hash", "action_set_hash", "market_reference_revision"), "{}"
+    )
+    text |= {
+        "part": part,
+        "coverage": "{}",
+        "idempotency_key": "k",
+        "cutoffs": [],
+        "ineligible": [],
+    }
+    text |= {"first_session": date(2026, 11, 30), "last_session": date(2026, 12, 3)}
+    receipts = pa.Table.from_pylist(
+        [text | {"listing_id": one} for one in sorted(set(rows["listing_id"]))], RECEIPTS
+    )
+    publish(port, workspace, [PartRows(part, pa.table(rows))], receipts, began_us=began_us)
+
+
+@pytest.fixture(scope="module")
+def factors_asked(tmp_path_factory):
+    """The market with two workspaces' factor values: both chose NEWN's; w2 chose another value of
+    SPLT's; w1 has a factor of its own and, later, a corrected value of SPLT's last day; none has a
+    row on 2 December. What each workspace's Host hands down, w1's also as it read before."""
+    root = tmp_path_factory.mktemp("factors-asked") / "data"
+    create_data_root(root)
+    _market(root)
+    days = ("2026-11-30", "2026-12-01", "2026-12-03")
+
+    def momentum(splt):
+        by_day = [*(("SPLT", *one) for one in zip(days, splt, strict=True)), ("NEWN", days[2], 7.0)]
+        return {(share, day): value for share, day, value in by_day}
+
+    def layer(*parts):
+        made = [
+            SimpleNamespace(binding=SimpleNamespace(catalog_hash=part), factor_ids=names)
+            for part, names in parts
+        ]
+        return SimpleNamespace(parts=made)
+
+    given = {}
+    with HostLog.open(root) as log:
+        port = open_store_fixture(root, log)
+        ours = layer((BASE, ("momentum",)), (OWN, ("my_rule",)))
+
+        def asked(workspace, held, lines, own=(), seen_us=None):
+            later = () if seen_us is None else told_after(log.read, seen_us)
+            rows = ValueRows(port.lake, workspace, held, root=root, read=log.read, later=later)
+            return Factors(rows.asked(), {one: f"What {one} is." for one in lines}, frozenset(own))
+
+        try:
+            _values(port, "w1", BASE, {"momentum": momentum([1.0, 2.0, 3.0])}, began_us=1)
+            _values(port, "w1", OWN, {"my_rule": {("SPLT", days[2]): 0.5}}, began_us=2)
+            _values(port, "w2", BASE, {"momentum": momentum([1.0, 2.0, 30.0])}, began_us=3)
+            ((before,),) = log.read("SELECT max(occurred_us) FROM event WHERE type = ?", (BUILT,))
+            _values(port, "w1", BASE, {"momentum": {("SPLT", days[2]): 3.5}}, began_us=4)
+            named = ("momentum", "my_rule", "my_next")
+            given["w1"] = asked("w1", ours, named, ("my_rule", "my_next"))
+            given["w1 before"] = asked("w1", ours, named, ("my_rule", "my_next"), before)
+            given["w2"] = asked("w2", layer((BASE, ("momentum",))), ("momentum",))
+            given["w3"] = asked("w3", layer((BASE, ("momentum",))), ("momentum",))
+        finally:
+            port.close()
+    with closing(asking.statement_reader(root)) as reader:
+        yield reader, given
+
+
+_OF_SPLT = "SELECT day, momentum FROM factor WHERE symbol = 'SPLT' ORDER BY day"
+_SHARED = "momentum: the machine's values, which its workspaces share, as this one chose them"
+_GAP = "on 3 days from 2026-11-30 to 2026-12-03; none on 1 trading day between: 2026-12-02"
+
+
+@pytest.mark.proves("data_layer.a_workspace_asks_its_own_factor_values")
+@pytest.mark.parametrize(
+    ("workspace", "statement", "last", "words"),
+    [
+        pytest.param("w1", _OF_SPLT, ["2026-12-03", 3.5], [_SHARED, _GAP], id="its-newest"),
+        pytest.param("w2", _OF_SPLT, ["2026-12-03", 30.0], [_SHARED, _GAP], id="another-choice"),
+        pytest.param("w1 before", _OF_SPLT, ["2026-12-03", 3.0], [_GAP], id="as-known-then"),
+        pytest.param(
+            "w1",
+            "SELECT day, my_rule FROM factor WHERE my_rule IS NOT NULL",
+            ["2026-12-03", 0.5],
+            ["my_rule: this workspace's own, on 2026-12-03 alone"],
+            id="a-factor-of-its-own",
+        ),
+        pytest.param(
+            "w1",
+            "SELECT f.momentum, p.close FROM factor f JOIN price p USING (symbol, day)"
+            " WHERE symbol = 'NEWN'",
+            [7.0, 12.1],
+            [_SHARED],
+            id="beside-the-price",
+        ),
+        pytest.param(
+            "w2",
+            "SELECT my_rule FROM factor",
+            "experience.sql_refused",
+            "`factor` has symbol, day, known_since, momentum",
+            id="another-workspaces-factor",
+        ),
+        pytest.param(
+            "w1",
+            "SELECT my_next FROM factor",
+            "experience.sql_refused",
+            "my_next is a factor of this workspace with no value here yet",
+            id="not-worked-out-yet",
+        ),
+        pytest.param(
+            "w3", _OF_SPLT, "experience.no_factor_values", "prepare its data first", id="no-value"
+        ),
+    ],
+)
+def test_a_workspace_asks_the_factor_values_it_chose(
+    factors_asked, workspace, statement, last, words
+):
+    """Its own choice as it stands or stood, whose the values are and the days with none; never
+    another's, and an empty table for no name it lacks."""
+    reader, given = factors_asked
+    if isinstance(last, str):
+        with pytest.raises(DataError) as refused:
+            reader.read("sql", statement=statement, factors=given[workspace])
+        assert refused.value.failure.code == last and words in str(refused.value)
+        return
+    read = reader.read("sql", statement=statement, factors=given[workspace])
+    assert read["rows"][-1] == last
+    said = " ".join(read["notes"])
+    assert all(one in said for one in words) and "were told on 20" in said, said
+    assert not reader.read("sql", statement="SELECT max(day) FROM price")["notes"]
+
+
+@pytest.mark.proves("data_layer.a_workspace_asks_its_own_factor_values")
+def test_the_register_shows_a_workspace_its_own_factors(factors_asked):
+    """What one may ask is said for the workspace that asks, every column of it with its line, and
+    a table that begins from it knows its values at their day's close."""
+    reader, given = factors_asked
+    shown = reader.read("surface", factors=given["w1"])["market"]["factor"]
+    assert (shown["rows"], shown["first_day"], shown["last_day"]) == (4, "2026-11-30", "2026-12-03")
+    assert shown["columns"]["my_rule"] == "What my_rule is."
+    whole = reader.read("sql", statement="SELECT * FROM factor", factors=given["w1"])
+    assert whole["columns"] == [*shown["columns"]]
+    assert (
+        "my_rule" not in reader.read("surface", factors=given["w2"])["market"]["factor"]["columns"]
+    )
+    assert "factor" not in reader.read("surface")["market"]
+    statement = "SELECT symbol, day, momentum, known_since FROM factor"
+    file = reader.root / "staging" / "asked.parquet"
+    asked = {"statement": statement, "file": file, "at_most": 10**6, "factors": given["w1 before"]}
+    told = reader.read("table", **asked, cutoff_us=2 * 10**15)
+    known = [(one["name"], one["known"]) for one in told["columns"]]
+    assert known == [("symbol", 0), ("day", 0), ("momentum", 0), ("known_since", None)]
+    assert 3.0 in pq.read_table(file)["momentum"].to_pylist()
 
 
 @pytest.mark.proves("data_layer.a_statement_is_taken_to_the_one_folder")
@@ -1530,8 +1759,8 @@ def test_a_whole_table_is_written_where_no_statement_reads(
 
 
 @pytest.mark.proves("data_layer.a_statement_is_taken_to_the_one_folder")
-def test_the_session_writes_to_no_other_folder(agent_reader, tmp_path) -> None:
-    """The engine itself refuses a file beside the folder, past every check of a statement."""
+def test_the_session_writes_to_no_other_folder(agent_reader, tmp_path, monkeypatch) -> None:
+    """Restrict exports to their folder and place a complete file under a free name."""
     folder, _ = agent_reader
     root = folder / "data"
     with (
@@ -1539,6 +1768,43 @@ def test_the_session_writes_to_no_other_folder(agent_reader, tmp_path) -> None:
         pytest.raises(duckdb.PermissionException, match="disabled by configuration"),
     ):
         session.execute(f"COPY (SELECT 1) TO '{(tmp_path / 'x.csv').as_posix()}'")
+    reader = agent_reader[1]
+    reader.taken.mkdir(parents=True, exist_ok=True)
+    statement = "SELECT i, uuid() AS nonce, i::HUGEINT AS big FROM range(1001) AS numbers(i)"
+    file = reader.taken / "capped.parquet"
+    said = reader.read("sql", statement=statement, count_all=True, file=file)
+    assert said["truncated"] and (said["shown_rows"], said["total_rows"]) == (1000, 1001)
+    assert said["rows"][0][2] == 0 and type(said["rows"][0][2]) is int
+    assert said["whole_table"]["rows"] == 1001
+    assert pq.read_table(file).column("nonce").to_pylist()[:1000] == [
+        row[1] for row in said["rows"]
+    ]
+
+    outside = tmp_path / "outside.parquet"
+    refused = reader.read("sql", statement=statement, count_all=True, file=outside)
+    assert not outside.exists()
+    assert len(refused["rows"]) == 1000
+    assert refused["file_issue"] == {"code": "data_take.not_written"}
+
+    def unsupported(_target, _source):
+        raise OSError(errno.EOPNOTSUPP, "hard links are unsupported")
+
+    with monkeypatch.context() as volume:
+        volume.setattr(Path, "hardlink_to", unsupported)
+        for collision in (False, True):
+            folder = reader.taken / str(collision)
+            with taken.staged(folder, parquet=True, wait_seconds=0) as table:
+                if collision:
+                    table.file.write_bytes(b"the existing file")
+                table.staged.write_bytes(b"the complete table")
+                published = table.name_it()
+                assert published.read_bytes() == b"the complete table"
+                if collision:
+                    assert published != table.file
+                    assert table.file.read_bytes() == b"the existing file"
+                else:
+                    assert published == table.file
+            assert not table.staged.exists()
 
 
 HOUR_US = 3_600_000_000
@@ -1626,6 +1892,12 @@ def forward_log(tmp_path_factory):
             forward_record.record_review(log, "w1", publication=day, review="review-" + day)
         log.clock(at_least=start + 30 * HOUR_US)  # every holding has ended
         forward_record.record_review(log, "w1", publication="d6", review="review-d6")
+        reviews = ["review-d2", "review-d6", "review-never-booked"]
+        assert forward_record.reviewed_publications(log, "w1", reviews) == {
+            "review-d2": "d2",
+            "review-d6": "d6",
+        }
+        assert forward_record.reviewed_publications(log, "another", reviews) == {}
         before = log.clock()
         for day, net in (("d1", 0.01), ("d3", -0.03), ("d5", 0.04), ("d6", 0.05)):
             settle(day, day, net)
@@ -1704,3 +1976,43 @@ def test_a_forward_record_links_only_days_known_before_their_outcome(
             " WHERE json_extract(target, '$.publication') = 'd2'"
         ).fetchall()
     assert retried == (1, 1)
+
+
+@pytest.mark.proves("data_layer.a_statement_is_taken_to_the_one_folder")
+def test_a_failed_tail_leaves_the_read_preview(tmp_path):
+    """The bounded first result survives an error later in the same DuckDB stream."""
+    requested_batches = []
+    with duckdb.connect(config={"threads": 1}) as session:
+
+        class ObservedSession:
+            def __getattr__(self, name):
+                return getattr(session, name)
+
+            def sql(self, statement):
+                relation = session.sql(statement)
+
+                def batch_reader(rows):
+                    requested_batches.append(rows)
+                    return relation.to_arrow_reader(rows)
+
+                return SimpleNamespace(
+                    columns=relation.columns, types=relation.types, to_arrow_reader=batch_reader
+                )
+
+        session.execute("CREATE VIEW price AS FROM range(2500001) AS source(i)")
+        sql = (
+            "SELECT CASE WHEN i < 2500000 THEN i ELSE error('tail unreadable') END AS i FROM price"
+        )
+        told = sql_read.answer(
+            ObservedSession(),
+            statement=sql,
+            root=tmp_path,
+            rows=1000,
+            count_all=True,
+            file=tmp_path / "staged.parquet",
+        )
+    assert requested_batches == [1001]
+    assert told["rows"] == [[one] for one in range(1000)]
+    assert told["truncated"] is True
+    assert told["file_issue"]["code"] == "experience.sql_refused"
+    assert "whole_table" not in told

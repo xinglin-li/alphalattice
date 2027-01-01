@@ -21,7 +21,8 @@
   },
   "takes": [
     "SHARE",
-    "INDEX"
+    "INDEX",
+    "FILE"
   ],
   "input_schema": {
     "type": "object",
@@ -34,7 +35,7 @@
         "items": {
           "type": "string"
         },
-        "description": "Exactly two names of stocks, funds or indices, in the order to fit them."
+        "description": "Exactly two names of stocks, funds or indices, in the order to fit them. A CSV or Parquet file of your own stands by its path: `prices.csv`, or `prices.csv:close` for one column."
       }
     }
   },
@@ -82,6 +83,10 @@
     }
   },
   "facts": {
+    "own_file": {
+      "type": "object",
+      "description": "Of a file of your own: the `column` read, what it was `read_as`, how far apart its rows stand (`a_row_is`), its days, each column `left_out` with why, and what is `not_in_it`."
+    },
     "verdict": {
       "type": "string",
       "description": "The three tests' joint answer over the first half."
@@ -109,6 +114,7 @@
   },
   "readers": [
     "courses",
+    "market_comparison",
     "pair_look"
   ],
   "shelf": {

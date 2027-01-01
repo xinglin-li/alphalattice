@@ -16,9 +16,6 @@ from uuid import UUID
 
 import pytest
 
-from alphalattice.control.data_platform.maintenance.registry import (
-    DuckDbWorkspaceMaintenanceRegistry,
-)
 from alphalattice.control.product_host.composition.local_web_session import (
     LocalPortfolioWebSession,
 )
@@ -31,6 +28,7 @@ from alphalattice.interface.local_application.cli import main
 from alphalattice.investment.portfolio_strategy_lab.application.advancement_task import (
     ADVANCEMENT_TASK_KIND,
 )
+from devtools.architecture.answer_continuations import saved_offer_line
 from tests._support.alternative_evidence_desk_fixtures import (
     review_on_the_store as review_on_the_store,
 )
@@ -45,6 +43,7 @@ from tests.portfolio_strategy_lab.host_requests import (
     with_lifecycle,
 )
 from tests.workspace_maintenance.local_data_provider import HeldDataProvider
+from tests.workspace_maintenance.registries import registry_of, upkeep_changes
 
 
 @pytest.mark.proves("data_platform.a_deferred_update_resumes_once_due_on_its_own_universe")
@@ -105,9 +104,7 @@ def test_an_update_the_provider_defers_waits_with_it_and_resumes_once_due(
         assert early["next_requests"] == {"run": run}, early  # the same run, once that time comes
         assert len(provider.calls) == asked
         assert registry.task(UUID(task)).record_hash == held
-        binds = DuckDbWorkspaceMaintenanceRegistry(
-            live.workspace / "market-data.duckdb", gate=live.session.mutation_gate
-        )
+        binds = registry_of(live.workspace / "market-data.duckdb")
         own, second = binds.working_binds()[-1], tmp_path / "second.json"
         input_plan = registry.task(UUID(task)).input.payload["plan"]["data_plan"]["request"]
         assert own.owner_task == task, {
@@ -131,7 +128,7 @@ def test_an_update_the_provider_defers_waits_with_it_and_resumes_once_due(
             at = json.loads(saved.read_text(encoding="utf-8"))["retry_after_at"]
             clock[0] = datetime.fromisoformat(at) + timedelta(hours=1)
             return cli(
-                "request", "--from", str(saved), "--action", "resume", "--wait",
+                *saved_offer_line(saved, "resume"), "--wait",
                 "--output", str(answer),
             )[1]  # fmt: skip
 
@@ -160,7 +157,7 @@ def test_an_update_the_provider_defers_waits_with_it_and_resumes_once_due(
             _, read = cli("task", "show", task, "--output", str(read_at))
             assert read["data"]["next_requests"]["replan"]["recovery_task_id"] == task, read
             code, replanned = cli(
-                "request", "--from", str(read_at), "--action", "replan",
+                *saved_offer_line(read_at, "replan"),
                 "--output", str(replanned_at),
             )  # fmt: skip
             assert (code, replanned["data"]["status"]) == (0, "PLANNED"), replanned
@@ -188,7 +185,7 @@ def test_an_update_the_provider_defers_waits_with_it_and_resumes_once_due(
         provider.unavailable, provider.fetch_current_sector = False, limited
         clock[0] = datetime.fromisoformat(retry) + timedelta(minutes=1)
         code, resumed = cli(
-            "request", "--from", str(deferred_at), "--action", "resume", "--wait",
+            *saved_offer_line(deferred_at, "resume"), "--wait",
             "--output", str(second),
         )  # fmt: skip
         seen = with_lifecycle(resumed, registry, task)
@@ -212,7 +209,7 @@ def test_an_update_the_provider_defers_waits_with_it_and_resumes_once_due(
             bind_another()
             asked, again_at = len(provider.calls), resumed["data"]["retry_after_at"]
             clock[0] = datetime.fromisoformat(again_at) + timedelta(hours=1)
-            code, again = cli("request", "--from", str(second), "--action", "resume")
+            code, again = cli(*saved_offer_line(second, "resume"))
             assert (code, again["failure_code"]) == (2, "research_update.binding_changed"), again
             assert len(provider.calls) == asked
             return
@@ -223,6 +220,9 @@ def test_an_update_the_provider_defers_waits_with_it_and_resumes_once_due(
         assert published["data"]["lifecycle"] == "SUCCEEDED", seen
         assert bound()[1:] == ["sector_partial_exclusion"], seen
         assert published["data"]["task_id"] == task, seen
+        report = live.operations.research_updates.readback(UUID(task))["html"]
+        assert isinstance(report, str), seen
+        assert report.count("DVS was left out because its sector was unavailable.") == 1
 
 
 @pytest.mark.proves("data_platform.a_research_update_audits_a_restated_price_itself")
@@ -249,12 +249,7 @@ def test_an_update_that_meets_a_restated_price_audits_it_and_asks_nobody(
         (task,) = [t for t in registry.tasks() if t.task_kind == ADVANCEMENT_TASK_KIND]
         assert task.failure_code != "data.full_history_audit_approval_required", task
         assert attempts(str(task.task_id))["update_inputs"] == 1, task
-        with MarketDataRepository(live.workspace).database.read_transaction() as connection:
-            [(stored,)] = connection.execute(
-                "SELECT change_json FROM current_universe_maintenance_listing"
-                " WHERE symbol = 'SAA' AND state = 'UPDATED' ORDER BY updated_at DESC LIMIT 1"
-            ).fetchall()
-        change = json.loads(stored)
+        change = upkeep_changes(MarketDataRepository(live.workspace), "SAA")[-1]
         assert change["audit_scope"] == "FULL" and change["raw_correction_sessions"], change
 
 

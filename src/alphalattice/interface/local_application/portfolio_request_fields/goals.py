@@ -96,7 +96,7 @@ class RequestFields(RequestFieldModel):
     goal_reference_id: str | None = Field(default=None, min_length=1, max_length=64)
     """The reference ID saved in the exact goal revision; only that reference is verified."""
     goal_declaration: dict[str, Any] | None = None
-    """The goal as written: its statement, scope and completion rule (`goal schema`)."""
+    """The goal as written: its statement, scope and completion rule (`schema show goal`)."""
     goal_reference: dict[str, Any] | None = None
     """What to attach to the goal: a Task, a study, a result or a publication, by reference."""
     goal_statement: dict[str, Any] | None = None
@@ -104,13 +104,13 @@ class RequestFields(RequestFieldModel):
     goal_submission: dict[str, Any] | None = None
     """The completion document claiming the goal is met, naming its evidence."""
     person_sentence: str | None = Field(default=None, min_length=1, max_length=700)
-    """The person's own sentence that asked for the work, as they typed it; never your wording.
+    """The person's own sentence that asked for it, as they typed it; never your wording.
     No report, bundle or shared page carries it."""
     from_step: str | None = Field(default=None, pattern=r"^[0-9a-f]{8}-[a-p]$")
     """The open next step this goal takes up, by the name `record show` gives it: the last eight
     characters of that work's id and the step's letter, as in 3f9a21bc-a."""
     change_reason: str | None = None
-    """Why the goal changes, kept in its record beside the change."""
+    """The person's reason kept with a goal change or a strategy stop."""
     opening_asks: bool | None = Field(default=None, strict=True)
     """true asks for a first use's opening questions to put to the person now; granted once."""
     page_size: int | None = Field(default=None, ge=1, le=50, strict=True)

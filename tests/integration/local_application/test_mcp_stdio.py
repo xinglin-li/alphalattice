@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import sysconfig
+from collections.abc import Callable
 from contextlib import asynccontextmanager, contextmanager, nullcontext, suppress
 from contextvars import ContextVar
 from dataclasses import fields, replace
@@ -20,12 +21,13 @@ from pathlib import Path
 from threading import Event
 from time import monotonic
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Final
 from unittest.mock import Mock
 from uuid import UUID, uuid4
 
+import psutil
 import pytest
-from mcp import types
+from mcp import Client
 from mcp.types import CONNECTION_CLOSED
 from scripts.release import install_smoke, release_boot
 
@@ -33,6 +35,7 @@ from alphalattice.capabilities.domain_contracts.environment import package_versi
 from alphalattice.capabilities.domain_contracts.project_layout import (
     RESEARCH_WORKSPACE_MANIFEST_NAME,
     RESEARCH_WORKSPACE_RECORD,
+    question_home,
     record_research_workspace,
 )
 from alphalattice.capabilities.domain_contracts.telemetry_names import EVENT_ARTIFACT_VERIFIED
@@ -46,22 +49,28 @@ from alphalattice.control.product_host.composition.portfolio_operations_core imp
 from alphalattice.control.product_host.composition.portfolio_research_operations import (
     PortfolioRunCommand,
 )
+from alphalattice.control.product_host.composition.research_workspace import (
+    ResearchWorkspaceManifest,
+    create_research_workspace_manifest,
+)
 from alphalattice.control.task_control.contracts import TaskLifecycle
 from alphalattice.foundation.data_layer import history
 from alphalattice.interface.local_application import (
     cli,
+    cli_invocation,
     lead_steps,
     mcp_stdio,
     native_bridge,
     plain_agents,
+    stands_here,
     thin_cli,
-    tool_forms,
     tool_lines,
 )
 from alphalattice.interface.local_application.answer_heads import PRINT_BYTES
 from alphalattice.interface.local_application.cli_contract import (
     BUNDLE_WORKSPACE,
     DELIVERY_LOST,
+    READ_OPERATIONS,
     REQUEST_PROVENANCE,
     RequestProvenance,
     worded,
@@ -72,6 +81,7 @@ from alphalattice.interface.local_application.client import (
     LocalResearchClientError,
     saved_answer_json,
 )
+from alphalattice.interface.local_application.command_cards import command_card
 from alphalattice.interface.local_application.goals import (
     DAILY_NETWORK_ASK,
     FIRST_USE_HOURS,
@@ -91,12 +101,17 @@ from alphalattice.interface.local_application.mcp_stdio import (
 )
 from alphalattice.interface.local_application.native_bridge import (
     BINDING_NAME,
+    PROJECT_BINDING_FOLDER,
     NativeResearchBinding,
 )
+from alphalattice.interface.local_application.native_setup import bind_session, declare_project
+from alphalattice.interface.local_application.native_usage import native_configuration
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest as Request,
 )
 from alphalattice.interface.local_application.questions import person_question
+from alphalattice.interface.local_application.search_docs import NAMED_BYTES
+from alphalattice.interface.local_application.tool_forms import FormRefused
 from alphalattice.interface.local_application.web import LocalWebResponse
 from alphalattice.kernel.config import DATA_ROOT_ENV, data_root
 from alphalattice.kernel.execution import EVENTS, execution_port
@@ -104,6 +119,7 @@ from tests._support.committee_fixtures import committee_readback
 from tests._support.identity_fixtures import fixture_digest
 from tests.portfolio_strategy_lab.goal_support import DECLARATION
 from tests.portfolio_strategy_lab.host_requests import _json
+from tests.workspace_maintenance.registries import market_on_log
 
 TEST_SOURCE = "src/alphalattice/interface/local_application/mcp_stdio.py"
 
@@ -241,6 +257,31 @@ async def _connected(command, workspace, diagnostic, **launch):
                 await asyncio.wait_for(process.wait(), timeout=20)
 
 
+async def _told_once_to_each_agent(wire, told):
+    """What stands here is in the first answer that reaches an agent, whoever of its app asked
+    before it, and in every answer where the app names no agent."""
+    asks = {"name": "search_docs"}
+    asks["arguments"] = {"sentence": "How much could I lose with these positions?"}
+
+    async def facts(**call):
+        answer = (await wire.call("tools/call", **asks, **call))["result"]["structuredContent"]
+        assert answer["found"] == told["found"]
+        return {*answer} & {*stands_here.STANDS}
+
+    assert {*told} > {*stands_here.STANDS} == await facts()  # neither says whose it is
+    helper, parent = ({"_meta": {"threadId": one}} for one in ("helper-thread", "parent-thread"))
+    assert [len(await facts(**one)) for one in (helper, parent, helper, parent)] == [3, 3, 0, 0]
+    both = {"_meta": {"threadId": "two-at-once"}}
+    for number in (9101, 9102):
+        await wire.send("tools/call", number=number, params=asks | both)
+    answers = [(await wire.receive())["result"]["structuredContent"] for _ in range(2)]
+    assert sorted(len({*one} & stands_here.STANDS) for one in answers) == [0, 3]
+    late = {"_meta": {"threadId": "late-thread"}}
+    await wire.send("tools/call", number=9001, params=asks | late)
+    await wire.send("notifications/cancelled", params={"requestId": 9001})
+    assert len(await facts(**late)) == 3  # its first answer never came
+
+
 async def _read_workspace(wire, live):
     tools = (await wire.call("tools/list"))["result"]["tools"]
     assert {tool["name"] for tool in tools} == _TOOLS
@@ -254,10 +295,16 @@ async def _read_workspace(wire, live):
     assert [hints["run"][one] for one in ("readOnlyHint", "destructiveHint")] == [False, False]
     told = await wire.tool("search_docs", sentence="How much could I lose with these positions?")
     assert "portfolio" in [one.get("family") for one in told["found"]]
-    malformed = await wire.call("tools/call", name="task_show", arguments={})
-    assert malformed["error"]["code"] == -32602
+    await _told_once_to_each_agent(wire, told)
+    longest = {"sentence": "first-use prepare"}  # the card with the most to say, by its bare name
+    named = (await wire.call("tools/call", name="search_docs", arguments=longest))["result"]
+    assert len(named["content"][0]["text"].encode()) <= NAMED_BYTES
+    malformed = (await wire.call("tools/call", name="task_show", arguments={}))["result"]
+    assert malformed["isError"] and malformed["structuredContent"]["fields"] == ["task_id"]
     cursor = await wire.call("tools/call", name="activity_list", arguments={"after": "a" * 257})
-    assert cursor["error"]["code"] == -32602
+    assert "256 characters" in cursor["result"]["structuredContent"]["detail"]
+    unknown = await wire.call("tools/call", name="no_tool", arguments={})
+    assert unknown["error"]["code"] == -32602
     assert (await wire.call("resources/list"))["result"]["resources"] == []
 
     overview = (await wire.call("tools/call", name="workspace_show"))["result"]
@@ -361,6 +408,13 @@ async def _task_controls(wire, live, monkeypatch, reconnect):
             async with asyncio.timeout(3):
                 waited = await wire.tool("wait_task", **task, deadline_seconds=3)
             assert waited["task_id"] == task["task_id"] and waited["lifecycle"] == "QUEUED"
+            # Its call ended first: the same Task's wait is offered, and starts nothing.
+            assert waited["workspace"] == str(live.workspace)
+            onward = waited["next_requests"]["wait"]["mcp_tool"]
+            assert onward["name"] == "wait_task" and task.items() <= onward["arguments"].items()
+            admitted = len(registry.tasks())
+            again = await wire.tool("wait_task", **{**onward["arguments"], "deadline_seconds": 3})
+            assert again["task_id"] == task["task_id"] and len(registry.tasks()) == admitted
 
             queued_wait.clear()
             await follow(task, 100, _meta={"progressToken": "portfolio"})
@@ -578,10 +632,14 @@ async def _person_grant_roundtrip(wire, live):
     competing = await wire.call(
         "tools/call", name="resolve_data_issue", arguments={**args, "task_id": str(uuid4())}
     )
-    assert competing["error"]["code"] == -32602, competing
+    assert competing["result"]["isError"], competing
+    refused = competing["result"]["structuredContent"]
+    assert refused["failure_code"] == "local_client.call_invalid", refused
     assert panel.feature_input_resolution(case.case_token) is None
 
-    foreign = DataIssueDelegation(live.workspace.parent / "other-grant-owner").issue(
+    other = live.workspace.parent / "other-grant-owner"
+    market_on_log(other)
+    foreign = DataIssueDelegation(other).issue(
         case=case,
         option=option,
         task_id=str(task.task_id),
@@ -781,6 +839,65 @@ def _bound(live, tmp_path):
     return project, env, bind
 
 
+@pytest.mark.proves("local_application.mcp_stdio_reaches_the_workspace_door")
+def test_research_update_answer_names_its_issuing_connection(live, tmp_path, monkeypatch):
+    project, env, _bind = _bound(live, tmp_path)
+    binding = project / ".codex" / BINDING_NAME
+    record = json.loads(binding.read_text(encoding="utf-8"))
+    binding.write_text(json.dumps({**record, "host": "claude-code"}), encoding="utf-8")
+    env["CLAUDE_CODE_SESSION_ID"] = env.pop("CODEX_THREAD_ID")
+    package = "recorded-example-strategy"
+    performance = {"return": 0.031}
+    owner = {
+        "status": "OUTCOME_SETTLED",
+        "task_id": str(uuid4()),
+        "realized_performance": performance,
+        "positions": [{"symbol": "EXAMPLE", "identity": "held " * 4000}],
+    }
+    application = live.web.application
+    dispatch = application.dispatch
+
+    def update(route, body):
+        if body and (request := json.loads(body)).get("operation") == "RESEARCH_UPDATE_READBACK":
+            assert request["strategy_package_id"] == package
+            return LocalWebResponse(HTTPStatus.OK, saved_answer_json(owner), "text/json")
+        return dispatch(route, body)
+
+    monkeypatch.setattr(application, "dispatch", update)
+
+    async def replay():
+        async with _installed(project, env, tmp_path / "reader.log") as reader:
+            await reader.initialize("claude-code", "2025-11-25", {})
+            async with _installed(project, env, tmp_path / "issuer.log") as issuer:
+                await issuer.initialize("claude-code", "2025-11-25", {})
+                told = await issuer.tool("research_update_show", strategy_package_id=package)
+                assert told["status"] == owner["status"], told
+                assert "resource_uri" in told, list(told.get("summary", told))
+                uri = told["resource_uri"]
+                part = {
+                    "command": "answer show",
+                    "workspace": str(live.workspace),
+                    "fields": {"file": uri, "section": "realized_performance"},
+                }
+                assert (await issuer.tool("read", **part))["data"]["value"] == performance
+                replied = await reader.call("tools/call", name="read", arguments=part)
+                refusal = replied["result"]["structuredContent"]
+                assert replied["result"]["isError"] and refusal["failure_code"] == (
+                    "local_client.document_missing"
+                )
+                assert refusal["detail"] == worded("local_client.mcp_answer_elsewhere")
+                assert not any(name in refusal for name in ("next_requests", "next_commands"))
+        async with _installed(project, env, tmp_path / "restarted.log") as restarted:
+            await restarted.initialize("claude-code", "2025-11-25", {})
+            resource = await restarted.call("resources/read", uri=uri)
+            assert resource["error"]["message"] == "local_client.document_missing"
+            assert resource["error"]["data"]["detail"] == worded(
+                "local_client.mcp_answer_elsewhere"
+            )
+
+    asyncio.run(replay())
+
+
 def _installed(project, env, log):
     """The server the plugin starts, installed or through the release boot: the installed
     tool's MCP entry point by name on its own path, on a wire in the agent project. The boot
@@ -847,6 +964,48 @@ def test_the_start_answers_each_opening_question_as_the_server_does(
     asyncio.run(replay())
 
 
+@pytest.mark.proves("local_application.a_tool_server_keeps_no_file_of_the_data_root")
+def test_a_tool_server_between_two_calls_leaves_the_data_root_free(tmp_path):
+    """The commands that need no Host run in the server's own process, which lives as long as the
+    app that started it. A passed check reads the log; once it is answered the folder can be set
+    aside, as the way back to an earlier release does, while the server stays."""
+    root, workspace, aside = tmp_path / "data", tmp_path / "research", tmp_path / "aside"
+    workspace.mkdir()
+    create_research_workspace_manifest(workspace, ResearchWorkspaceManifest.research_only("test"))
+    with history.own_root(root):
+        history.open_history("w", "w", workspace)
+        history.release_history()
+
+    calls = [
+        ("strategy new", "mine", "WRITTEN"),
+        ("strategy check", "mine", "PASSED"),
+        ("strategy check", "gone", "FAILED"),
+    ]
+
+    def held(pid: int) -> list[str]:
+        """What the server has open under the root, where a renamed folder does not say it."""
+        open_ = [] if os.name == "nt" else psutil.Process(pid).open_files()
+        return [one.path for one in open_ if Path(one.path).is_relative_to(root.resolve())]
+
+    async def asked() -> None:
+        command = [sys.executable, "-m", mcp_entry.__name__]
+        named = {"name": "claude-code", "version": "1"}
+        env = {**os.environ, DATA_ROOT_ENV: str(root)}
+        async with _connected(command, None, tmp_path / "log", cwd=tmp_path, env=env) as wire:
+            opening = {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": named}
+            await wire.call("initialize", **opening)
+            await wire.send("notifications/initialized")
+            for line, name, status in calls:
+                called = {"command": line, "fields": {"name": name}, "workspace": str(workspace)}
+                reply = await wire.call("tools/call", name="run", arguments=called)
+                assert reply["result"]["structuredContent"]["status"] == status, reply
+                assert held(wire.process.pid) == []
+                root.rename(aside)  # Windows refuses it while any file below is open
+                aside.rename(root)
+
+    asyncio.run(asked())
+
+
 async def _history_of_wait_arguments(wire) -> None:
     task = str(uuid4())
     await wire.call(
@@ -861,7 +1020,8 @@ async def _history_of_wait_arguments(wire) -> None:
             "caller_only_word": "free wording",
         },
     )
-    assert rejected["error"]["code"] == types.INVALID_PARAMS
+    told = rejected["result"]
+    assert told["isError"] and "`caller_only_word`" in told["content"][0]["text"]
     history.flush()
     opened = history.opened_log()
     assert opened is not None
@@ -895,8 +1055,21 @@ async def _history_of_wait_arguments(wire) -> None:
 def test_a_question_opens_its_folder_and_says_how_long_the_host_goes_on(
     client: str, ended: int, lives: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The first question makes the workspace; a later one, whose Host has ended, starts it."""
+    """The first question makes a workspace outside the folder; a later one, whose Host has ended,
+    starts it."""
     starts = []
+    for tool, command, opens in (
+        ("read", "data show", True),
+        ("run", "goal list", True),
+        ("run", "strategy check", True),
+        ("read", "goal open", False),
+        ("read", "schema show", False),
+        ("read", "workspace show", False),
+        ("run", "host stop", False),
+        ("run", "road cancel", False),
+        ("run", "unknown command", False),
+    ):
+        assert mcp_stdio._opens_for_command(tool, {"command": command}) is opens, command
 
     def launch(workspace: Path, root: Path | None, **asked: Any) -> tuple[int, str]:
         starts.append((workspace, root, asked["may_leave"]))
@@ -908,15 +1081,156 @@ def test_a_question_opens_its_folder_and_says_how_long_the_host_goes_on(
     monkeypatch.setattr(mcp_stdio, "serve_held", launch)
     for name in ("CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDECODE"):
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.chdir(tmp_path)
+    (project := tmp_path.resolve() / "project").mkdir()
+    monkeypatch.chdir(project)
     first = mcp_stdio.opened_by_a_question(None, None, client)
     again = mcp_stdio.opened_by_a_question(None, None, client)
     assert first is not None and again is not None
-    own, held = tmp_path.resolve() / "workspaces" / "my-research", client != "claude-code"
-    root = tmp_path.resolve() / "alphalattice-data" if held else None
-    assert starts == [(own, root, not held)] * 2
-    assert str(own) in first["opened"] and "opened" not in again
+    held = client != "claude-code"
+    root = project / "alphalattice-data" if held else None
+    home = question_home(project, root or data_root().resolve())
+    assert starts == [(home, root, not held)] * 2
+    assert str(home) in first["opened"] and "opened" not in again
+    assert not (project / "workspaces").exists()
     assert first["lives"] == again["lives"] == str(worded(f"host.lives.{lives}_the_app"))
+    # a table handed over below a workspace goes to that one, and none is made inside it
+    (below := home / "tests").mkdir()
+    monkeypatch.chdir(below)
+    assert mcp_stdio.opened_by_a_question(None, None, client, by_line=True) is None
+    # and a folder nothing can be made in keeps what is asked there elsewhere, as any other does
+    (shut := tmp_path / "shut").mkdir()
+    (shut / "workspaces").write_text("a file stands in the way", encoding="utf-8")
+    monkeypatch.chdir(shut)
+    assert mcp_stdio.opened_by_a_question(None, None, client, by_line=True) is not None
+    assert starts[2:] and starts[-1][0].name == question_home(shut, home).name
+    assert question_workspace(shut) is None
+
+
+@pytest.mark.proves("local_application.a_question_opens_its_folder")
+def test_a_line_that_a_tool_runs_tells_how_the_start_of_its_host_went(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A command's own line starts the Host it needs. A launch that is refused is the call's
+    answer, as it is a question's, and no fault of the server; the folder that a start makes a
+    workspace of is told as a terminal's is."""
+    why = {"status": "REFUSED", "failure_code": "local_web.detached_host_exited", "detail": "why"}
+
+    def line(_: list[str]) -> int:
+        raise thin_cli.HostStartRefusal(dict(why))
+
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "ret.csv").write_text("day,ret\n", encoding="utf-8")
+    called = {"command": "strategy check", "fields": {"file": "ret.csv"}}
+    reply = mcp_stdio._command_answer(
+        *("run", called, None, lambda _: nullcontext()),
+        line=line,
+        thread=None,
+        served=None,
+        arrived=0.0,
+    )
+    assert reply.answer == why
+
+    monkeypatch.setattr(thin_cli, "configured_residency", lambda: True)
+    for outcome in (thin_cli.HostStartOutcome.REFUSED, thin_cli.HostStartOutcome.READY):
+        asked = thin_cli.OPENING.set(opening := thin_cli.Opening(tmp_path / "new"))
+        starter = thin_cli.HOST_STARTER.set(lambda _, told=outcome: told)
+        try:
+            assert thin_cli.start_host(opening.workspace) is outcome
+        finally:
+            thin_cli.HOST_STARTER.reset(starter)
+            thin_cli.OPENING.reset(asked)
+        assert opening.made == (outcome is thin_cli.HostStartOutcome.READY)
+
+
+@pytest.mark.proves("local_application.a_read_opens_the_one_workspace_that_stands")
+@pytest.mark.parametrize("found", ["ABSENT", "OCCUPIED", "SERVING", "REFUSED"])
+def test_a_read_starts_the_one_workspace_that_stands_and_remembers_no_choice(
+    found: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On one open connection: only what a link leads to, one, a second beside it, whose next read
+    is told of both and a change goes to neither, the first alone and recorded, then the project
+    itself, which no read starts. A Host of any build is asked and left as it is."""
+    for name in ("CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDECODE"):
+        monkeypatch.delenv(name, raising=False)
+    (project := tmp_path.resolve() / "project").mkdir()
+    monkeypatch.chdir(project)
+    started, went, ran, left = [], [], [], []
+
+    def line(typed: list[str]) -> int:
+        named = typed[1] if typed[0] == thin_cli.WORKSPACE_OPTION else None
+        left.append(thin_cli.leaving_hosts())
+        ran.append(named)
+        unbound = {"status": "REFUSED", "failure_code": "local_client.workspace_unbound"}
+        cli_invocation.cli_print(json.dumps({"status": "OK"} if named else unbound))
+        return 0
+
+    def launch(workspace: Path, *_: object, **__: object) -> tuple[int, str]:
+        started.append(workspace)
+        left.append(thin_cli.leaving_hosts())
+        return 0, "the launch line"
+
+    def reached(workspace: Path, **_: object) -> Mock:
+        went.append(workspace)
+        left.append(thin_cli.leaving_hosts())
+        return Mock(exchange=lambda _: ({"status": "OK"}, b"{}"))
+
+    def stand(folder: Path) -> None:
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / RESEARCH_WORKSPACE_MANIFEST_NAME).write_text("{}", encoding="utf-8")
+
+    mine, other = project / "mine", project / "workspaces" / "other"
+    stand(tmp_path / "theirs")
+    if os.name == "nt":
+        __import__("_winapi").CreateJunction(str(tmp_path / "theirs"), str(project / "theirs"))
+    else:
+        (project / "theirs").symlink_to(tmp_path / "theirs", target_is_directory=True)
+    contact = Mock(return_value=thin_cli.HostContact(found))
+    monkeypatch.setattr(mcp_stdio, "connect_current_host", contact)
+    monkeypatch.setattr(mcp_stdio, "serve_held", launch)
+    monkeypatch.setattr(mcp_stdio, "LocalResearchClient", reached)
+    monkeypatch.setattr(mcp_stdio, "workspace_connection_key", str)
+    work = execution_port().open_threads("mcp-stdio-reads", workers=CONNECTION_WIDTH + 1)
+    kept, grant = mcp_stdio._Resources(tmp_path), ConnectionGrant(work)
+    server = mcp_stdio._server(None, lambda _: nullcontext(), line, kept, grant)
+    show, by_line = ("workspace_show", {}), ("read", {"command": "workspace show"})
+    change = ("task_cancel", {"task_id": str(uuid4())})
+
+    async def told() -> list[dict[str, Any]]:
+        said = []
+        async with Client(server) as app:
+            for stands, calls in (
+                (None, [show]),
+                (mine, [show, by_line]),
+                (other, [show, by_line, change]),
+                (project / ".alphalattice", [("goal_show", {})]),
+                (project, [show]),
+            ):
+                if stands is not None:
+                    stand(stands)
+                if stands == project / ".alphalattice":  # the first alone again, and recorded
+                    (other / RESEARCH_WORKSPACE_MANIFEST_NAME).unlink()
+                    record_research_workspace(project, mine)
+                elif stands is project:
+                    for one in (mine, project / ".alphalattice"):
+                        (one / RESEARCH_WORKSPACE_MANIFEST_NAME).unlink()
+                for name, arguments in calls:
+                    answer = await app.call_tool(name, arguments)
+                    said.append(json.loads(answer.content[0].text))
+        return said
+
+    none, one, one_by_line, several, several_by_line, changed, again, _ = asyncio.run(told())
+    work.close()
+    assert (none["status"], none["workspaces"]) == ("NO_WORKSPACE", [])
+    assert one["status"] == again["status"] == "OK"
+    assert started == ([mine, mine] if found == "ABSENT" else [])
+    assert went == [mine, mine, project]
+    assert all("mode" not in asked.kwargs for asked in contact.call_args_list)  # never to retire
+    assert left and all(left)  # nor does the launch, the line or the client
+    assert (one_by_line["status"], ran) == ("OK", [str(mine), None])
+    assert several["status"] == several_by_line["status"] == "SEVERAL_WORKSPACES"
+    assert several["workspaces"] == [str(mine), str(other)]
+    assert {*several["next_requests"]} == {"mine", "workspaces/other"}
+    assert changed["failure_code"] == "local_client.workspace_unbound"
 
 
 _ASKED: dict[str, dict[str, Any]] = {
@@ -1027,11 +1341,9 @@ def test_a_yes_sent_wrong_is_offered_again_whole_and_then_admitted(
         )
         return mcp_stdio._tool_result(reply, resources, name="run").structured_content
 
-    call = tool_forms.described("goal open")["example"]["mcp_tool"]["arguments"]["fields"]
+    call = command_card("goal open")["example"]["run"]["fields"]
     goal = call["goal_declaration"] | {"title": "Winners", "objective": "Do winners go on?"}
     goal["criteria"][0]["text"] = "The result stands."
-    goal["deliverables"][0]["description"] = "The result."
-    goal["research"]["comparison_design"] = "Against the list."
     for folder in (project, tmp_path):
         (folder / "goal.json").write_text(json.dumps(goal), encoding="utf-8")
     outside = run("goal open", file=str(tmp_path / "goal.json"))
@@ -1060,11 +1372,16 @@ def test_a_yes_sent_wrong_is_offered_again_whole_and_then_admitted(
     (project / "large.json").write_text("x" * (128 * 1024 + 1), encoding="utf-8")
     large = run("goal open", file="large.json")
     assert large["failure_code"] == "local_client.document_too_large"
-    named = tool_lines.settled("goal open", {"file": "large.json"})
+    named = tool_lines.settled("goal open", {"file": "large.json"}, [project])
     with pytest.raises(LocalResearchClientError, match="document_too_large"):  # by the first read
         tool_lines.documents_read("goal open", named, [project])
     opened = run("goal open", file="goal.json", sentence="Do winners go on?")
     assert "failure_code" not in opened, opened
+    (project / "notes.txt").write_text("not a call's to read", encoding="utf-8")
+    for said in ("@notes.txt", "@@notes.txt"):  # a text that is no document names no file
+        kept = run("direction keep", direction_said=said)
+        assert "failure_code" not in kept and f'"{said}"' in json.dumps(kept), kept
+        assert "not a call's to read" not in json.dumps(kept)
 
     (first,) = run("network set", network_enabled=True)["person_questions"]
     named = {"network_enabled": True, "question_code": first["code"]}
@@ -1076,7 +1393,7 @@ def test_a_yes_sent_wrong_is_offered_again_whole_and_then_admitted(
     ((again,),) = [one["on_yes"] for one in short["person_questions"]]
     yes = again["mcp_tool"]["arguments"]["fields"]
     yes["person_confirmation"]["words"] = "Yes."
-    assert run("network set", **yes)["next_action"] == "RETRY_THE_REFUSED_STEP"
+    assert run("network set", **yes)["data"]["network_allowed"]
 
 
 def _checkout_serving_reply(tmp_path, monkeypatch):
@@ -1096,9 +1413,8 @@ def _checkout_serving_reply(tmp_path, monkeypatch):
     contact = thin_cli.HostContact("SERVING", record, exchange)
     observe = Mock(return_value=contact)
     monkeypatch.setattr(mcp_stdio, "connect_current_host", observe, raising=False)
-    monkeypatch.setattr(
-        mcp_stdio, "serve_target", partial(mcp_stdio.serve_target, installation=inside)
-    )
+    outside = mcp_stdio.serve_target
+    monkeypatch.setattr(mcp_stdio, "serve_target", partial(outside, installation=inside))
     start = Mock(side_effect=AssertionError("A serving workspace must never be started again."))
     monkeypatch.setattr(mcp_stdio, "serve_held", start)
     answer = mcp_stdio.serve_workspace(named, cwd=project)
@@ -1116,6 +1432,18 @@ def _checkout_serving_reply(tmp_path, monkeypatch):
     assert "your own terminal" in refused["detail"]
     assert "--workspace" in refused["detail"] and str(workspace) in refused["detail"]
     start.assert_not_called()
+
+    # The tool says that its call may be sent again: sent twice, it starts one Host.
+    monkeypatch.setattr(mcp_stdio, "serve_target", outside)
+
+    def stands(*_: object, **__: object) -> tuple[int, str]:
+        observe.return_value = contact
+        return 0, "started"
+
+    start.side_effect = stands
+    twice = [mcp_stdio.serve_workspace(named, cwd=project)["status"] for _ in range(2)]
+    assert twice == ["STARTED", "ALREADY_SERVING"]
+    start.assert_called_once()
 
 
 @pytest.mark.proves("local_application.mcp_stdio_reaches_the_workspace_door")
@@ -1194,6 +1522,40 @@ def test_mcp_stdio_speaks_only_protocol_through_workspace_reads(live, tmp_path, 
     asyncio.run(replay())
 
 
+async def _left_by_reads(wire, live, monkeypatch):
+    """The running Host is another build's: a read that names no workspace leaves it, through the
+    session's own binding and where it came after the look, which the launch itself then finds."""
+    published = thin_cli.endpoint_path(data_root(), live.workspace)
+    as_served = published.read_bytes()
+    earlier = json.loads(as_served) | {"build_code": "0" * 64, "build_stamp": None}
+    published.write_text(json.dumps(earlier), encoding="utf-8")
+    told, stops = [], []
+
+    def stop() -> dict[str, str]:  # what a Host answers one that takes its place over
+        stops.append("asked")
+        return {"status": "HOST_STOPPING"}
+
+    monkeypatch.setattr(live.operations, "stop_host", stop)
+    for name, arguments in (("workspace_show", {}), ("read", {"command": "workspace show"})):
+        answer = await wire.call("tools/call", name=name, arguments=arguments)
+        told.append(answer["result"]["structuredContent"]["failure_code"])
+    with monkeypatch.context() as unbound:
+        for name in ("CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDECODE"):
+            unbound.delenv(name, raising=False)
+        unbound.chdir(live.workspace.parent)
+        nobody = thin_cli.HostContact("ABSENT")
+        unbound.setattr(mcp_stdio, "connect_current_host", lambda *_, **__: nobody)
+        unbound.setattr(mcp_stdio, "host_lease_held", lambda _: False)
+        late = await asyncio.to_thread(mcp_stdio.opened_by_a_read, None, None, "claude-code")
+    assert (told, stops) == (["data_layer.host_running"] * 2, [])
+    assert late is not None and late["status"] == "REFUSED", late
+    assert json.loads(published.read_bytes()) == earlier
+    published.write_bytes(as_served)
+    shown = (await wire.call("tools/call", name="workspace_show"))["result"]
+    assert shown["isError"] is False  # the same Host, still serving
+    assert json.loads(published.read_bytes())["instance"] == live.host_instance
+
+
 @pytest.mark.proves("local_application.mcp_stdio_reaches_the_workspace_door")
 def test_mcp_stdio_reattaches_a_replaced_host_and_follows_its_tasks(live, tmp_path, monkeypatch):
     with monkeypatch.context() as checkout:
@@ -1209,6 +1571,7 @@ def test_mcp_stdio_reattaches_a_replaced_host_and_follows_its_tasks(live, tmp_pa
             assert (await wire.call("tools/call", name="workspace_show"))["result"][
                 "isError"
             ] is False
+            await _left_by_reads(wire, live, monkeypatch)
             previous = live.host_instance
             live.stop()
             successor = type(live)(
@@ -1271,7 +1634,19 @@ def test_a_committee_member_speaks_and_reads_its_floor_through_the_tools(live, t
             )
             taken = spoken["result"]["structuredContent"]
             assert taken["status"] == "COMMITTEE_MESSAGE_ACCEPTED", taken
-            said = await wire.tool("committee_submit", **member, committee_message=stance)
+            # A stance sent with an outcome is offered back without it, as the call that passes.
+            decided = {**stance, "outcome": "REJECT"}
+            fields = {**member, "committee_message": decided}
+            for name, arguments in (
+                ("committee_submit", fields),
+                ("run", {"command": "committee submit", "fields": fields}),
+            ):
+                spoken = await wire.call("tools/call", name=name, arguments=arguments)
+                refused = spoken["result"]["structuredContent"]
+                assert refused["failure_code"].endswith(":SHAPE"), refused
+                assert "next_templates" not in refused["detail"] and "file" not in refused["detail"]
+            offered = refused["next_requests"]["corrected"]["mcp_tool"]
+            said = await wire.tool(offered["name"], **offered["arguments"])
             assert said["status"] == "COMMITTEE_MESSAGE_ACCEPTED", said
             again = await wire.tool("committee_submit", **member, committee_message=stance)
             assert again["message_id"] == said["message_id"]  # a resent keyed turn is one turn
@@ -1310,13 +1685,13 @@ def _concluded(store, goal_id, now, state, *, vendor="codex", session="lead-thre
     return store.publish(Goal.seal(**content), goal.goal_hash)
 
 
-def _led_first_use(goals, now):
+def _led_first_use(goals, now, objective="The positions I'd hold, reviewed."):
     """An open first use, as its command opens it, led by the Codex session `lead-thread`."""
     session = target_sessions(now.date(), now)["entry_session"]
     words = f"The positions for {session}, with their review, stand for the person."
     declaration = {
         "title": "First use",
-        "objective": "The positions I'd hold, reviewed.",
+        "objective": objective,
         "kind": "FIRST_USE",
         "criteria": [{"criterion_id": "positions", "text": words}],
         "target_date": str(session),
@@ -1332,13 +1707,24 @@ def _led_first_use(goals, now):
 @pytest.mark.parametrize("closed", ["OPEN", "ABANDONED", "COMPLETE"])
 @pytest.mark.proves("local_application.a_first_uses_steps_run_under_its_yes")
 def test_a_first_use_that_ends_between_two_requests_stops_its_step_there(live, monkeypatch, closed):
-    """Ended by its hours, given up or finished, it still gives its own lead the command."""
+    """An ended first use leaves its lead a command for the original literal sentence."""
     goals = live.operations.goals
     now, sent = [goals.clock()], []
     monkeypatch.setattr(goals, "clock", lambda: now[0])
     monkeypatch.setattr(native_bridge, "first_use_setup", lambda *_: ({}, None))
     monkeypatch.setattr(plain_agents, "session_reads_only", lambda _environment: True)
-    goal_id = _led_first_use(goals, now[0])
+    source = live.workspace / "objective.txt"
+    source.write_text("Different words for this fixture.\n", encoding="utf-8")
+    objective = f"@{source}"
+    goal_id = _led_first_use(goals, now[0], objective)
+    open_file, file_reads = Path.open, []
+
+    def read(path, *args, **options):
+        if path == source:
+            file_reads.append(path)
+        return open_file(path, *args, **options)
+
+    monkeypatch.setattr(Path, "open", read)
     door = type(live.operations)
     execute = door.execute
 
@@ -1364,11 +1750,16 @@ def test_a_first_use_that_ends_between_two_requests_stops_its_step_there(live, m
         ).answer
 
     answer = step()
+    assert not file_reads
     assert answer["failure_code"] == "goal.lead_step_not_covered", answer
     assert sent == ["GOAL_SHOW", "GOAL_OPEN", "DATA_ISSUES", "WORKSPACE_PREPARE_PLAN"], sent
     kept = goals.store.attributed(goal_id)
     assert not [entry for entry in kept if entry.get("operation")], kept  # no work was done
-    assert " first-use prepare --sentence " in answer["next_command"]
+    fallback = tool_lines.as_call(
+        answer["next_command"], tool_lines.Door(live.workspace, live.workspace)
+    )
+    assert fallback is not None
+    assert fallback["mcp_tool"]["arguments"]["fields"]["objective"] == objective
     if closed != "OPEN":
         _concluded(goals.store, goal_id, now[0], closed)
     sent.clear()  # and one that had ended before its step began
@@ -1591,7 +1982,8 @@ def test_a_first_uses_lead_sends_its_steps_through_the_server_under_the_open_goa
                 {**controls, "package": "-h"},  # never an option of the command it runs
                 {"command": "review continue", "dir": "--help"},
             ):
-                assert "error" in await step("lead-thread", **wrong)
+                refused = await step("lead-thread", **wrong)
+                assert refused["failure_code"] == "local_client.call_invalid", refused
             unread = await step("lead-thread", command="strategy-book review")  # no package named
             assert unread["failure_code"] == "local_client.usage_invalid", unread
             folder = str(live.workspace / "output/review")
@@ -1934,6 +2326,188 @@ def test_reflection_tools_read_terminal_questions_without_starting_work(
     record_property("reflection_wire", json.dumps({"host": vendor, "fixtures": fixtures}))
 
 
+_STANCE: Final = {
+    "update_task_id": str(uuid4()),
+    "committee_role": "PM",
+    "committee_key": "a" * 32,
+    "committee_message": {"kind": "STANCE", "text": "The book stands."},
+}
+_TWO: Final = "local_client.workspace_one_of_two"
+_REPLACED: Final = "local_client.workspace_replaced"
+_UNVERIFIED: Final = "local_client.workspace_binding_unverified:native_bridge."
+
+
+@pytest.mark.proves("local_application.a_change_goes_where_only_one_workspace_can_be_meant")
+@pytest.mark.parametrize(
+    ("served", "recorded", "binding", "read", "change"),
+    [
+        pytest.param(
+            *("", "", "", "NO_WORKSPACE", "local_client.workspace_unbound"), id="nothing-stands"
+        ),
+        pytest.param("a", "", "", "served", "served", id="served"),
+        pytest.param("new", "", "", "served", "served", id="served-a-new-folder"),
+        pytest.param("", "a", "", "recorded", "recorded", id="recorded"),
+        pytest.param("", "=a", "", "recorded", "recorded", id="the-one-that-stands"),
+        pytest.param("a", "=b", "", "served", "served", id="served-beside-another"),
+        pytest.param("a", "a", "", "served", "served", id="both-one-workspace"),
+        pytest.param("a", "b", "", "served", _TWO, id="two-workspaces"),
+        pytest.param("new", "b", "", "served", _TWO, id="a-new-folder-and-another"),
+        pytest.param("a>b", "", "", "served", _REPLACED, id="the-served-folder-replaced"),
+        pytest.param("a>b", "b", "", "served", _REPLACED, id="replaced-by-the-recorded-one"),
+        pytest.param("a>", "a", "", "served", _REPLACED, id="the-served-folder-emptied"),
+        pytest.param(
+            *("a", "unreadable", "", "served"),
+            "local_client.research_workspace_record_unreadable",
+            id="an-unreadable-record",
+        ),
+        pytest.param(
+            *("a", "a", "unreadable", "served", f"{_UNVERIFIED}binding_invalid"),
+            id="an-unreadable-binding",
+        ),
+        pytest.param(
+            *("a", "a", "another project's", "served", f"{_UNVERIFIED}project_mismatch"),
+            id="another-projects-binding",
+        ),
+        pytest.param("a", "a", "own", "bound", "bound", id="bound"),
+        pytest.param("a", "a", "the caller's", "served", "bound", id="bound-by-its-own-thread"),
+    ],
+)
+def test_a_change_that_names_no_workspace_goes_where_only_one_can_be_meant(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    served: str,
+    recorded: str,
+    binding: str,
+    read: str,
+    change: str,
+) -> None:
+    """A read falls back on the workspace this server served, then on the project's. A change does
+    only for a session with no binding, while the two hold one workspace by its id and the folder
+    served still holds it; else it is refused, with each folder's own line that binds."""
+    project, bound = tmp_path / "opened", tmp_path / "bound"
+    folders = {"served": project / "served", "recorded": project / "recorded", "bound": bound}
+    project.mkdir()
+
+    def holds(folder: Path, name: str) -> None:
+        manifest = folder / RESEARCH_WORKSPACE_MANIFEST_NAME
+        manifest.unlink(missing_ok=True)
+        if name:
+            manifest.write_text(json.dumps({"workspace_id": name}), encoding="utf-8")
+
+    for folder in folders.values():
+        folder.mkdir()
+    holds(folders["bound"], "c")
+    started = None
+    if served:
+        first, moved, later = served.partition(">")
+        holds(folders["served"], "" if first == "new" else first)
+        started = mcp_stdio._Served.at(folders["served"])
+        if moved:
+            holds(folders["served"], later)
+            started = mcp_stdio._Served.kept(started, folders["served"])  # a question asked since
+    if recorded == "unreadable":
+        (project / RESEARCH_WORKSPACE_RECORD).parent.mkdir(parents=True)
+        (project / RESEARCH_WORKSPACE_RECORD).write_text("{}", encoding="utf-8")
+    elif recorded:
+        holds(folders["recorded"], recorded.strip("="))
+        if not recorded.startswith("="):  # else it only stands in the project
+            record_research_workspace(project, folders["recorded"])
+    session, sender = str(uuid4()), None
+    for name in ("CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDECODE"):
+        monkeypatch.delenv(name, raising=False)
+    if binding:
+        host = "claude-code" if binding == "another project's" else "codex"
+        settings = project / native_configuration(host)
+        settings.parent.mkdir(parents=True, exist_ok=True)
+        settings.write_text("" if host == "codex" else "{}", encoding="utf-8")
+        declare_project(project, host)
+        if binding == "unreadable":
+            kept = project / PROJECT_BINDING_FOLDER / BINDING_NAME
+            kept.parent.mkdir(parents=True, exist_ok=True)
+            kept.write_text("[]", encoding="utf-8")
+        elif host == "codex":
+            roles = ("alphalattice_cro",)
+            bind_session(project, host="codex", session_id=session, workspace=bound, roles=roles)
+        if binding == "the caller's":
+            sender = ("codex", session)
+        else:
+            monkeypatch.setenv("CODEX_THREAD_ID", session)
+    monkeypatch.chdir(project)
+    reached: list[Path] = []
+
+    class Reached(Exception):
+        """The workspace a call opened its Host contact in; no Host serves here."""
+
+    @contextmanager
+    def bind(chosen: Path):
+        reached.append(chosen)
+        raise Reached
+        yield
+
+    host_of_any = SimpleNamespace(exchange=lambda _: ({"status": "ADMITTED"}, b"{}"))
+    for name in ("attached", "LocalResearchClient"):
+        monkeypatch.setattr(mcp_stdio, name, lambda *_, **__: host_of_any)
+    monkeypatch.setattr(mcp_stdio, "workspace_connection_key", lambda _: None)
+
+    @contextmanager
+    def serves(chosen: Path):
+        reached.append(chosen)
+        yield
+
+    def goes(send: Callable[[], Any]) -> str:
+        reached.clear()
+        try:
+            reply = send()
+        except Reached:
+            return next(name for name, folder in folders.items() if folder == reached[0])
+        answer = reply.answer
+        if reached:  # a change that named none says where it went
+            went = next(name for name, folder in folders.items() if folder == reached[0])
+            shown = mcp_stdio._tool_result(reply, mcp_stdio._Resources(tmp_path)).structured_content
+            unnamed = reply.sent["operation"] not in READ_OPERATIONS and went != "bound"
+            assert shown.get("workspace") == (str(reached[0]) if unnamed else None)
+            return went
+        if "failure_code" not in answer:
+            return answer["status"]
+        ways = answer.get("next_commands") or {}
+        if answer["failure_code"] in (_TWO, _REPLACED):
+            known = {"served"} | ({"recorded"} if recorded else set())
+            assert ways.keys() == known, answer
+            for name, line in ways.items():
+                assert str(folders[name]) in answer["detail"] and line.endswith("session bind")
+                call = tool_lines.as_call(line, tool_lines.Door())["mcp_tool"]
+                assert call["arguments"]["workspace"] == str(folders[name]), call
+        return answer["failure_code"]
+
+    def by_command(tool: str, words: str, fields: dict[str, Any]) -> str:
+        thread = sender[1] if sender else None
+        return goes(
+            lambda: mcp_stdio._command_call(
+                tool,
+                {"command": words, "fields": fields},
+                None,
+                bind,
+                line=run_line,
+                thread=thread,
+                served=started,
+                arrived=monotonic(),
+                host="codex",
+            )
+        )
+
+    def sent(name: str, arguments: dict[str, Any]) -> str:
+        document = tool_request(name, arguments)
+        return goes(
+            lambda: mcp_stdio._request(None, serves, document, served=started, sender=sender)
+        )
+
+    assert sent("workspace_show", {}) == read
+    assert sent("committee_submit", _STANCE) == change
+    if served or recorded:  # with neither, the line itself says what it needs one for
+        assert by_command("read", "workspace show", {}) == read
+        assert by_command("run", "committee submit", _STANCE) == change
+
+
 @pytest.mark.proves("local_application.stdio_exchanges_run_on_the_connection_grant")
 def test_a_full_connection_grant_still_runs_a_cancel_and_frees_a_waiting_exchange(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -2026,18 +2600,21 @@ def test_a_full_connection_grant_still_runs_a_cancel_and_frees_a_waiting_exchang
         yield
 
     wait = tool_request("wait_task", {"task_id": str(uuid4()), "deadline_seconds": 5})
+    started_here = mcp_stdio._Served.at(served)
     for chosen in (None, named):
         with pytest.raises(Reached):
-            mcp_stdio._request(chosen, bind, wait, deadline=monotonic() + 5, served=served)
+            mcp_stdio._request(chosen, bind, wait, deadline=monotonic() + 5, served=started_here)
     assert reached == [served, named]
 
     monkeypatch.chdir(tmp_path)
     overview = tool_request("workspace_show", {})
-    unbound = mcp_stdio._request(None, bind, overview).answer
+    assert mcp_stdio._request(None, bind, overview).answer["status"] == "NO_WORKSPACE"
+    change = tool_request("task_cancel", {"task_id": str(uuid4())})
+    unbound = mcp_stdio._request(None, bind, change).answer
     assert unbound["failure_code"] == "local_client.workspace_unbound"
     assert "serve_workspace" in unbound["detail"]
     serve = unbound["next_requests"]["serve"]["mcp_tool"]
-    assert serve["name"] == "serve_workspace"  # with the folder it opens: a call without is refused
+    assert serve["name"] == "serve_workspace"  # with the folder it opens, else it is refused
     assert serve["arguments"] == {"workspace": str(tmp_path / "workspaces" / "my-research")}
     # A sentence needs no workspace, and one that does not open takes nothing from its answer.
     asked = "How much could I lose with these positions?"
@@ -2106,3 +2683,17 @@ def test_a_full_connection_grant_still_runs_a_cancel_and_frees_a_waiting_exchang
     assert refused["failure_code"] == "local_client.research_workspace_record_unreadable"
     assert str(tmp_path) in refused["detail"]
     assert reached == [served, named, named, named, served, named, named]
+
+
+@pytest.mark.proves("local_application.a_refused_form_is_told_in_the_answer")
+def test_a_refused_form_is_answered_with_a_call_that_its_tool_takes() -> None:
+    """The answer is a result, as any refusal is, and its card's example can be sent as it is."""
+    resources, refused = mcp_stdio._Resources(Path()), FormRefused("local_client.call_invalid", "-")
+    for name in mcp_stdio.TOOLS:
+        reply = mcp_stdio._OwnerReply(mcp_stdio._form_answer(name, refused))
+        result = mcp_stdio._tool_result(reply, resources, name=name)
+        answer = result.structured_content
+        assert result.is_error and answer["detail"] == "-", name
+        assert len(result.content[0].text) < mcp_stdio._SUMMARY_BYTES, name
+        ((tool, call),) = ((t, c) for t, c in answer["card"]["example"].items() if t != "line")
+        mcp_stdio.tool_request(tool, call)

@@ -23,7 +23,7 @@ import sys
 import threading
 import time
 import warnings
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from concurrent.futures import ProcessPoolExecutor
 from contextlib import ExitStack, closing, contextmanager, suppress
 from ctypes import wintypes
@@ -61,7 +61,6 @@ if sys.platform == "win32":
 DEFAULT_TIMEOUT = 300.0
 REAP_TIMEOUT = 5.0
 _OBSERVER_READY_SECONDS = 2 * REAP_TIMEOUT + 1
-_CREATE_SUSPENDED = 0x4
 _LOG = logging.getLogger(__name__)
 
 
@@ -384,9 +383,17 @@ class is; the processes a worker starts inherit it."""
 
 
 def lower_worker_priority() -> None:
-    """Keep a worker, or the Host, below the person's foreground processes, from its start: on
-    Windows the below-normal class, elsewhere `WORKER_NICENESS`; what it starts inherits either.
-    Linux keeps a niceness per thread, so every thread already running is lowered too."""
+    """Keep a worker, or the Host, below the person's foreground processes, from its start. An app's
+    sandbox may refuse it: it is a courtesy, so the work starts all the same, at the priority it
+    was given."""
+    with suppress(PermissionError):
+        _lower_priority()
+
+
+def _lower_priority() -> None:
+    """On Windows the below-normal class, elsewhere `WORKER_NICENESS`; what the process starts
+    inherits either. Linux keeps a niceness per thread, so every thread already running is lowered
+    too."""
     if sys.platform == "win32":
         kernel = ctypes.WinDLL("kernel32", use_last_error=True)
         kernel.GetCurrentProcess.restype = wintypes.HANDLE
@@ -411,11 +418,33 @@ def lower_worker_priority() -> None:
                         os.setpriority(os.PRIO_PROCESS, int(task), WORKER_NICENESS)
 
 
-def watch_parent() -> None:
+@contextmanager
+def parent_channel(args: list[str], options: dict[str, Any]) -> Iterator[list[str]]:
+    """Keep a parent's pipe open for a child that watches it. The Windows Job already owns it."""
+    if sys.platform == "win32":
+        yield args
+        return
+    read, write = os.pipe()
+    with os.fdopen(read, "rb") as child_end, os.fdopen(write, "wb"):
+        options["pass_fds"] = (*options.get("pass_fds", ()), child_end.fileno())
+        yield [*args, str(child_end.fileno())]
+
+
+def watch_spawn_parent(pipe: int) -> None:
+    """End a one-shot child when its spawn owner disappears, including during native work."""
+    os.set_inheritable(pipe, False)
+    threading.Thread(target=watch_parent, args=(pipe,), name="parent-watch", daemon=True).start()
+
+
+def watch_parent(pipe: int | None = None) -> None:
     """End a kept worker after its parent's sentinel becomes ready."""
-    parent = multiprocessing.parent_process()
-    if parent is not None:
-        multiprocessing.connection.wait([parent.sentinel])
+    if pipe is None:
+        parent = multiprocessing.parent_process()
+        if parent is not None:
+            multiprocessing.connection.wait([parent.sentinel])
+    else:
+        with os.fdopen(pipe, "rb", buffering=0) as owner:
+            owner.read(1)
     os._exit(3)
 
 
@@ -553,19 +582,16 @@ def attached(
                     handles.append(handle)
             setattr(startup, field, handle)
         startup.lpAttributeList = {"handle_list": handles}
-        process, thread, pid, _ = _winapi.CreateProcess(
+        process, pid = job.start(
             None,
             subprocess.list2cmdline(args),
-            None,
-            None,
-            bool(handles),
-            _CREATE_SUSPENDED,
-            {**env, "GIT_TERMINAL_PROMPT": "0"},
-            None,
-            startup,
+            inherit=bool(handles),
+            flags=0,
+            env={**env, "GIT_TERMINAL_PROMPT": "0"},
+            directory=None,
+            startup=startup,
         )
         try:
-            job.assign_and_resume(process, thread)
             if memory is not None:
                 label(pid, memory.kind)
             wait_ms = int(DEFAULT_TIMEOUT * 1000)
@@ -577,7 +603,6 @@ def attached(
             stop_tree(pid, processes=processes)
             raise
         finally:
-            _winapi.CloseHandle(thread)
             _winapi.CloseHandle(process)
     if memory is not None:
         memory.check()
@@ -1678,7 +1703,7 @@ def _retire_unready(observer: Any, answer: bytes) -> str:
 
 
 class JobProcess(subprocess.Popen[Any]):
-    """Keep Popen's pipe and wait ownership while admitting its primary thread to a Job."""
+    """Keep Popen's pipe and wait ownership of a child that is made inside a Job."""
 
     def __init__(
         self,
@@ -1689,10 +1714,10 @@ class JobProcess(subprocess.Popen[Any]):
         creationflags: int,
         **kwargs: Any,
     ) -> None:
-        """Start ``args`` suspended, so ``job`` admits it before its first instruction."""
+        """Start ``args`` inside ``job``, which it is in before its first instruction."""
         self._job = job
         self._default_environment = default_environment
-        super().__init__(args, creationflags=creationflags | _CREATE_SUSPENDED, **kwargs)
+        super().__init__(args, creationflags=creationflags, **kwargs)
 
     if sys.platform == "win32":
 
@@ -1766,42 +1791,21 @@ class JobProcess(subprocess.Popen[Any]):
                 args = f'{command_shell} /c "{args}"'
             sys.audit("subprocess.Popen", program, args, directory, env)
 
-            process = thread = None
             try:
-                try:
-                    process, thread, pid, _ = _winapi.CreateProcess(
-                        program,
-                        args,
-                        None,
-                        None,
-                        bool(handles) or not close_fds,
-                        creationflags,
-                        env,
-                        directory,
-                        startup,
-                    )
-                finally:
-                    native._close_pipe_fds(p2cread, p2cwrite, c2pread, c2pwrite, errread, errwrite)
-                self._job.assign_and_resume(process, thread)
-                native._handle = vars(subprocess)["Handle"](process)
-                self.pid = pid
-                native._child_created = True
-            except BaseException:
-                if process is not None:
-                    try:
-                        if _winapi.WaitForSingleObject(process, 0) == _winapi.WAIT_TIMEOUT:
-                            _winapi.TerminateProcess(process, 1)
-                            if (
-                                _winapi.WaitForSingleObject(process, int(REAP_TIMEOUT * 1000))
-                                == _winapi.WAIT_TIMEOUT
-                            ):
-                                raise TreeNotStopped("spawn.tree_not_stopped: Job admission failed")
-                    finally:
-                        _winapi.CloseHandle(process)
-                raise
+                process, pid = self._job.start(
+                    program,
+                    args,
+                    inherit=bool(handles) or not close_fds,
+                    flags=creationflags,
+                    env=env,
+                    directory=directory,
+                    startup=startup,
+                )
             finally:
-                if thread is not None:
-                    _winapi.CloseHandle(thread)
+                native._close_pipe_fds(p2cread, p2cwrite, c2pread, c2pwrite, errread, errwrite)
+            native._handle = vars(subprocess)["Handle"](process)
+            self.pid = pid
+            native._child_created = True
 
 
 def run(
@@ -2160,8 +2164,9 @@ class InteractiveSession:
             self.failure = error
 
     def check(self) -> None:
-        """Report an expired deadline or an unproved stop to the caller."""
-        if self._resource is not None:
+        """Report an expired deadline or an unproved stop to the caller. One that has stopped
+        only tells how it ended: nothing of its Task's is used by that."""
+        if self._resource is not None and not self.stopped:
             self._resource.check_owner()
         if self.failure is not None:
             raise TreeNotStopped("spawn.session_stop_unconfirmed") from self.failure
@@ -2349,6 +2354,50 @@ class _NotificationLimits(ctypes.Structure):
     ]
 
 
+class _Startup(ctypes.Structure):
+    """STARTUPINFOEXW."""
+
+    _fields_ = [
+        ("cb", wintypes.DWORD),
+        ("lpReserved", wintypes.LPWSTR),
+        ("lpDesktop", wintypes.LPWSTR),
+        ("lpTitle", wintypes.LPWSTR),
+        ("dwPlace", wintypes.DWORD * 7),
+        ("dwFlags", wintypes.DWORD),
+        ("wShowWindow", wintypes.WORD),
+        ("cbReserved2", wintypes.WORD),
+        ("lpReserved2", ctypes.c_void_p),
+        ("hStdInput", wintypes.HANDLE),
+        ("hStdOutput", wintypes.HANDLE),
+        ("hStdError", wintypes.HANDLE),
+        ("lpAttributeList", ctypes.c_void_p),
+    ]
+
+
+class _Made(ctypes.Structure):
+    """PROCESS_INFORMATION."""
+
+    _fields_ = [
+        ("hProcess", wintypes.HANDLE),
+        ("hThread", wintypes.HANDLE),
+        ("dwProcessId", wintypes.DWORD),
+        ("dwThreadId", wintypes.DWORD),
+    ]
+
+
+_EXTENDED_STARTUP, _UNICODE_ENVIRONMENT = 0x80000, 0x400
+_INHERITED, _IN_JOBS = 0x20002, 0x2000D  # PROC_THREAD_ATTRIBUTE_HANDLE_LIST and _JOB_LIST
+
+
+def _environment_block(env: Mapping[str, str]) -> str:
+    """The environment as CreateProcessW reads it: sorted by name whatever its case, each once."""
+    named = {name.upper(): (name, value) for name, value in env.items()}
+    for name, value in named.values():
+        if not name or "=" in name[1:] or "\0" in name + value:
+            raise ValueError("illegal environment variable name")
+    return "".join(f"{name}={value}\0" for _, (name, value) in sorted(named.items())) + "\0"
+
+
 _JOB_MEMORY_LIMIT = 0x200
 _JOB_MEMORY_MESSAGE = 10
 _JOB_NOTIFICATION_MESSAGE = 11
@@ -2432,8 +2481,22 @@ class ChildJob:
             wintypes.DWORD,
         ]
         self.kernel.WaitForMultipleObjects.restype = wintypes.DWORD
-        self.kernel.ResumeThread.argtypes = [wintypes.HANDLE]
-        self.kernel.ResumeThread.restype = wintypes.DWORD
+        self.kernel.InitializeProcThreadAttributeList.argtypes = [
+            ctypes.c_void_p,
+            wintypes.DWORD,
+            wintypes.DWORD,
+            ctypes.POINTER(ctypes.c_size_t),
+        ]
+        self.kernel.UpdateProcThreadAttribute.argtypes = [
+            *(ctypes.c_void_p, wintypes.DWORD, ctypes.c_size_t, ctypes.c_void_p),
+            *(ctypes.c_size_t, ctypes.c_void_p, ctypes.c_void_p),
+        ]
+        self.kernel.DeleteProcThreadAttributeList.argtypes = [ctypes.c_void_p]
+        self.kernel.DeleteProcThreadAttributeList.restype = None
+        self.kernel.CreateProcessW.argtypes = [
+            *(wintypes.LPCWSTR, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, wintypes.BOOL),
+            *(wintypes.DWORD, ctypes.c_void_p, wintypes.LPCWSTR, ctypes.c_void_p, ctypes.c_void_p),
+        ]
         self.handle = self.kernel.CreateJobObjectW(None, None)
         if not self.handle:
             raise OSError("owned Job unavailable")
@@ -2600,13 +2663,63 @@ class ChildJob:
         if not self.kernel.AssignProcessToJobObject(self.handle, process):
             raise ctypes.WinError(ctypes.get_last_error())
 
-    def assign_and_resume(self, process: int, thread: int) -> None:
-        """Admit the suspended child before it can run any Host code."""
+    def start(
+        self,
+        program: str | None,
+        command: str,
+        *,
+        inherit: bool,
+        flags: int,
+        env: Mapping[str, str] | None,
+        directory: str | None,
+        startup: subprocess.STARTUPINFO,
+    ) -> tuple[int, int]:
+        """Make a child that is in this Job from its first moment; its handle and its pid. One made
+        first and admitted after would stand suspended for good where its parent ended between."""
         if sys.platform != "win32":
             raise OSError("Windows Jobs are unavailable")
-        self.assign(process)
-        if self.kernel.ResumeThread(thread) == 0xFFFFFFFF:
+        sys.audit("_winapi.CreateProcess", program, command, directory)
+        given = [int(one) for one in (startup.lpAttributeList or {}).get("handle_list", ())]
+        lists = [(_IN_JOBS, (wintypes.HANDLE * 1)(self.handle))]
+        if given:
+            lists.append((_INHERITED, (wintypes.HANDLE * len(given))(*given)))
+        size = ctypes.c_size_t()
+        self.kernel.InitializeProcThreadAttributeList(None, len(lists), 0, ctypes.byref(size))
+        attributes = ctypes.create_string_buffer(size.value)
+        if not self.kernel.InitializeProcThreadAttributeList(
+            attributes, len(lists), 0, ctypes.byref(size)
+        ):
             raise ctypes.WinError(ctypes.get_last_error())
+        made, asked = _Made(), _Startup()
+        asked.cb, asked.lpAttributeList = ctypes.sizeof(asked), ctypes.addressof(attributes)
+        asked.dwFlags, asked.wShowWindow = startup.dwFlags, startup.wShowWindow
+        asked.hStdInput, asked.hStdOutput, asked.hStdError = (
+            None if one is None else int(one)
+            for one in (startup.hStdInput, startup.hStdOutput, startup.hStdError)
+        )
+        try:
+            for kind, values in lists:
+                if not self.kernel.UpdateProcThreadAttribute(
+                    attributes, 0, kind, values, ctypes.sizeof(values), None, None
+                ):
+                    raise ctypes.WinError(ctypes.get_last_error())
+            if not self.kernel.CreateProcessW(
+                program,
+                ctypes.create_unicode_buffer(command),
+                None,
+                None,
+                inherit,
+                flags | _EXTENDED_STARTUP | _UNICODE_ENVIRONMENT,
+                None if env is None else ctypes.create_unicode_buffer(_environment_block(env)),
+                directory,
+                ctypes.byref(asked),
+                ctypes.byref(made),
+            ):
+                raise ctypes.WinError(ctypes.get_last_error())
+        finally:
+            self.kernel.DeleteProcThreadAttributeList(attributes)
+        _winapi.CloseHandle(made.hThread)
+        return int(made.hProcess), int(made.dwProcessId)
 
     def terminate(self, *, exit_code: int = 1) -> None:
         """Stop this Job and prove each captured member exited, keeping the Job readable."""

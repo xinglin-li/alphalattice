@@ -6,14 +6,16 @@ import json
 import os
 import re
 import subprocess
+import sys
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from functools import cached_property
+from functools import cached_property, partial
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 from alphalattice.capabilities.domain_contracts import spawn
+from devtools.architecture.structural import kept_fact
 from devtools.testing.layout import rule_patterns  # the mover's own rule projection
 from devtools.testing.requirements import LAYOUT_SCHEMA, schema_file
 
@@ -213,34 +215,53 @@ class CallableSite:
 
 
 CallableMove = tuple[CallableSite, CallableSite]
-_CallableBodies = dict[tuple[str, str], tuple[CallableSite, str] | None]
+_Callables = dict[tuple[str, str], CallableSite | None]  # none for a scope defined twice
 LocatedFinding = tuple[str, str, int]  # path, rule, line
 
 
-def _callables(sources: Mapping[str, str]) -> _CallableBodies:
-    """Name each callable by its lexical scope and retain its unchanged source bytes."""
-    found: _CallableBodies = {}
+def _callables_in(path: str, data: bytes) -> list[list[Any]]:
+    """Each callable of one source, once per lexical scope: its scope, its first and last line, and
+    whether the source defines that scope once."""
+    found: dict[str, list[Any]] = {}
 
-    def visit(path: str, lines: list[str], owner: ast.AST, scope: str = "") -> None:
+    def visit(owner: ast.AST, scope: str = "") -> None:
         for node in ast.iter_child_nodes(owner):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 name = scope + node.name
                 start = min((item.lineno for item in node.decorator_list), default=node.lineno)
-                stop = node.end_lineno or node.lineno
-                key = (path, name)
-                found[key] = (
-                    None
-                    if key in found
-                    else (CallableSite(path, name, start, stop), "".join(lines[start - 1 : stop]))
-                )
-                visit(path, lines, node, name + ".")
+                found[name] = [name, start, node.end_lineno or node.lineno, name not in found]
+                visit(node, name + ".")
             elif isinstance(node, ast.ClassDef):
-                visit(path, lines, node, scope + node.name + ".")
+                visit(node, scope + node.name + ".")
             else:
-                visit(path, lines, node, scope)
+                visit(node, scope)
 
+    visit(ast.parse(data.decode("utf-8", errors="surrogateescape"), filename=path))
+    return list(found.values())
+
+
+def _callable_rows(value: Any) -> bool:
+    """The kept shape of ``_callables_in``; a stored value of another shape is computed again."""
+    return isinstance(value, list) and all(
+        isinstance(row, list) and [type(item) for item in row] == [str, int, int, bool]
+        for row in value
+    )
+
+
+def _callables(sources: Mapping[str, str]) -> _Callables:
+    """Name each callable by its lexical scope; each source's are kept by its bytes where a
+    running scan keeps this module's facts."""
+    found: _Callables = {}
     for path, source in sources.items():
-        visit(path, source.splitlines(keepends=True), ast.parse(source, filename=path))
+        rows = kept_fact(
+            sys.modules[__name__],
+            "callables",
+            source.encode("utf-8", errors="surrogateescape"),
+            partial(_callables_in, path),
+            _callable_rows,
+        )
+        for scope, start, stop, once in rows:
+            found[(path, scope)] = CallableSite(path, scope, start, stop) if once else None
     return found
 
 
@@ -249,16 +270,19 @@ def callable_moves(before: Mapping[str, str], after: Mapping[str, str]) -> tuple
     old, new = _callables(before), _callables(after)
 
     def by_source(
-        rows: _CallableBodies, other: _CallableBodies
+        rows: _Callables, other: _Callables, sources: Mapping[str, str]
     ) -> dict[tuple[str, str], list[CallableSite]]:
         groups: dict[tuple[str, str], list[CallableSite]] = {}
+        lines: dict[str, list[str]] = {}
         for key in rows.keys() - other.keys():
-            if record := rows[key]:
-                site, body = record
+            if site := rows[key]:
+                if site.path not in lines:
+                    lines[site.path] = sources[site.path].splitlines(keepends=True)
+                body = "".join(lines[site.path][site.start - 1 : site.end])
                 groups.setdefault((site.scope, body), []).append(site)
         return groups
 
-    removed, added = by_source(old, new), by_source(new, old)
+    removed, added = by_source(old, new, before), by_source(new, old, after)
     return tuple(
         (sites[0], added[key][0])
         for key, sites in removed.items()
@@ -463,6 +487,9 @@ class CensusInputs:
             else []
         )
         self.sources = {p for p in listing if p.startswith("src/") and p.endswith(".py")}
+        self.message_scripts = {
+            p for p in listing if p.startswith("src/") and p.endswith((".js", ".cjs"))
+        }
         self.registries = [
             p
             for p in listing

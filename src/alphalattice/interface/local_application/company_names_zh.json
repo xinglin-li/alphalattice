@@ -7,7 +7,7 @@
     "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
     "query": "PREFIX wd: <http://www.wikidata.org/entity/>\nPREFIX wdt: <http://www.wikidata.org/prop/direct/>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\n\nSELECT DISTINCT ?item ?cik ?label WHERE {\n  ?item wdt:P5531 ?cik ; rdfs:label ?label .\n  FILTER(LANG(?label) IN (\"zh-hans\", \"zh-cn\", \"zh\"))\n  FILTER NOT EXISTS { ?item wdt:P31 wd:Q5 . }\n}\n",
     "converter": "opencc-python-reimplemented 0.1.7 (t2s)",
-    "corrected": "40 issuers by READ_BY_EYE, build_company_names.py"
+    "corrected": "43 issuers by READ_BY_EYE, build_company_names.py"
   },
   "names": {
     "0000001800": "美国雅培",
@@ -1200,6 +1200,7 @@
     "0001835724": "知乎",
     "0001836833": "行星实验室",
     "0001838125": "REA集团",
+    "0001841666": "阿帕奇",
     "0001843586": "欧特力",
     "0001845815": "派安盈",
     "0001848117": "斯凯迪欧无人机",
@@ -1213,11 +1214,16 @@
     "0001866581": "荷兰兄弟咖啡",
     "0001872342": "户户送",
     "0001880661": "德州太平洋集团",
+    "0001895262": "诺布尔",
     "0001900304": "赫力昂",
     "0001921449": "钟渊化工",
     "0001949048": "日挥建设株式会社",
+    "0001996862": "邦基集团",
     "0001999001": "六旗游乐园",
+    "0002012383": "贝莱德",
+    "0002115436": "埃克森美孚",
     "0002120882": "海力士",
+    "0002134688": "西斯科",
     "0002160755": "贝尔X"
   }
 }

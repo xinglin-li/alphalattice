@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digest
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.runtime_resources import message_entries
 from alphalattice.capabilities.domain_contracts.sealing import (
     scoped_model_digest,
     seal_payload_digest,
@@ -385,7 +386,9 @@ class FrozenComponentScoreSnapshot(_Contract):
             score_maximum=high,
             score_range_display="Unavailable"
             if low is None or high is None
-            else f"{low:.6f} to {high:.6f}",
+            else message_entries()["workbench.page.watch_range"]["words"]["en"].format(
+                low=f"{low:.6f}", high=f"{high:.6f}"
+            ),
         )
 
 

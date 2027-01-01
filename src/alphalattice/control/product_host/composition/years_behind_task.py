@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import date, timedelta
+from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Final, Protocol
 
 from alphalattice.capabilities.domain_contracts.environment import offline
@@ -24,6 +25,7 @@ from alphalattice.control.product_host.composition.behind_task import (
     Paused,
     replans,
 )
+from alphalattice.control.product_host.composition.first_use_road import first_use_again
 from alphalattice.control.product_host.composition.strategy_judge_task import example_has_years
 from alphalattice.control.product_host.composition.task_kinds import (
     STRATEGY_JUDGE_TASK_KIND,
@@ -38,6 +40,7 @@ from alphalattice.control.task_control.strategy_authoring import example
 from alphalattice.control.workspace_runtime.network_access import persons_setting
 from alphalattice.foundation.data_layer.history_file_results import file_result, newest_try
 from alphalattice.foundation.data_layer.history_file_tries import ledger
+from alphalattice.foundation.feature_engine.producers.reference_data import SPY_REFERENCE_ID
 from alphalattice.foundation.feature_engine.runtime.dated_days import (
     MEMBERS_KNOWN,
     REFERENCE_NOT_IN,
@@ -56,8 +59,12 @@ from alphalattice.foundation.market_data_ops.sources.providers import ProviderFe
 from alphalattice.foundation.market_data_ops.storage import world_reads
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.foundation.market_data_ops.storage.filing_lists import FilingLists
+from alphalattice.interface.local_application.cli_contract import (
+    first_use_command,
+    waits_for,
+    worded,
+)
 from alphalattice.interface.local_application.goals import FIRST_USE_HOURS, NASDAQ_100
-from alphalattice.investment.portfolio_strategy_lab.application.dated_trial import YEARS_NOT_IN
 
 if TYPE_CHECKING:
     from alphalattice.foundation.market_data_ops.sources.providers import (
@@ -70,12 +77,45 @@ if TYPE_CHECKING:
     from .research_workspace import ResearchWorkspaceManifest
     from .strategy_judge_task import StrategyJudgeCommand
 
-_REFERENCE: Final = "SPY"
+_REFERENCE: Final = SPY_REFERENCE_ID
 _BEFORE: Final = timedelta(days=400)
 """How far before the first known members the market reference is read: the year they rank by."""
 GAVE_WAY: Final = "years_behind.gave_way"
 NOT_PERMITTED: Final = "years_behind.not_permitted"
 UNSETTLED: Final = "years_behind.split_not_settled"
+_GOES_ON: Final = frozenset(
+    {
+        TaskLifecycle.QUEUED,
+        TaskLifecycle.RUNNING,
+        TaskLifecycle.SUCCEEDED,
+        TaskLifecycle.RECOVERY_REQUIRED,
+    }
+)
+"""Where a Task brings the years in, has just brought them, or is taken up again."""
+
+
+class Comes(StrEnum):
+    """What brings the years behind into a workspace, as it stands."""
+
+    READ = "read"
+    """Its Task reads them, has just read them or is taken up again."""
+    HELD = "held"
+    """Its Task waits for the network the person has not allowed it."""
+    BEGINS = "begins"
+    """The Host begins that Task at its next idle moment, and says so where it lacks a yes."""
+    FIRST_USE = "first_use"
+    """A first use on the Nasdaq-100 is still to have its first portfolio."""
+    NEVER = "never"
+    """Nothing here: no such first use can come, or its Task was ended."""
+
+
+_WAY_ON: Final = {
+    Comes.READ: "WAIT_FOR_THAT_TASK_THEN_JUDGE_AGAIN",
+    Comes.HELD: "READ_THE_NETWORK_ACCESS_THEN_JUDGE_AGAIN",
+    Comes.BEGINS: "READ_THE_TASKS_THEN_JUDGE_AGAIN",
+    Comes.FIRST_USE: "GO_ON_WITH_THE_FIRST_USE_THEN_JUDGE_AGAIN",
+    Comes.NEVER: "TELL_THE_PERSON_WHAT_THIS_WORKSPACE_HOLDS",
+}
 
 
 class _Host(BehindHost, Protocol):
@@ -212,32 +252,68 @@ class YearsBehind(Behind[YearsBehindCommand]):
         task = self.command.task()
         return task is not None and self.command.paused(task) and self.command.permitted()
 
+    def comes(self) -> Comes:
+        """What brings the years in now: the one rule the Host begins by and a judgement that
+        lacks them is told by."""
+        task, goals = self.command.task(), self._host.goals
+        if task is not None:
+            waits = self.command.paused(task)
+            if waits and not self.command.permitted():
+                return Comes.HELD
+            return Comes.READ if waits or task.lifecycle in _GOES_ON else Comes.NEVER
+        first = goals.store.first_use()
+        if first is None:  # none can be opened once the workspace was prepared without it
+            return Comes.NEVER if goals.preparation_completed() else Comes.FIRST_USE
+        if first.declaration.first_use_list != NASDAQ_100:
+            return Comes.NEVER
+        if self._host.current_manifest.decision_updates:
+            workspace = self._host.workspace_session.workspace
+            return Comes.BEGINS if example_has_years(workspace) else Comes.NEVER
+        return Comes.FIRST_USE if first.state == "OPEN" else Comes.NEVER
+
+    def way_on(self) -> dict[str, Any]:
+        """What a judgement that stopped for want of these years is told: what brings them in
+        (`comes`) with the call that goes on by it, and the same command after it; or that nothing
+        will, from which day this workspace holds prices and where such a file can be judged."""
+        comes, task = self.comes(), self.command.task()
+        workspace = self._host.workspace_session.workspace
+        first = self._host.goals.store.first_use()
+        said: dict[str, str] = {}
+        ways: dict[str, Any] = {"next_requests": {"tasks": {"operation": "TASKS"}}}
+        if task is not None and comes in (Comes.READ, Comes.HELD):
+            ways, said = waits_for(str(task.task_id)), {"task": str(task.task_id)}
+            if comes is Comes.HELD:  # no wait ends before the person's yes
+                read = ways["next_requests"]["read"]
+                ways = {"next_requests": {"network": {"operation": "NETWORK_ACCESS"}, "read": read}}
+        elif comes is Comes.FIRST_USE:
+            begins = first_use_command(workspace, "<their exact sentence>", "<date>")
+            line = begins if first is None else first_use_again(workspace, first)
+            ways = ways | {"next_commands": {"first_use": line}}
+        elif comes is Comes.NEVER:
+            said = {"since": sessions_held(workspace)[0].isoformat()}
+            said["judged_from"] = MEMBERS_KNOWN.isoformat()
+            apart = workspace.with_name(f"{workspace.name}-nasdaq-100")
+            line = first_use_command(apart, "<their exact sentence>", "<date>")
+            shows = {"workspace": {"operation": "WORKSPACE_SHOW"}}
+            ways = {"next_requests": shows, "next_commands": {"first_use_apart": line}}
+        words = str(worded(f"strategy_judge.years.{comes}")).format(**said)
+        return {"detail": words, "next_action": _WAY_ON[comes], **ways}
+
     def go_on(self, task: TaskRecord | None) -> None:
         """Begin, take up what waits, or follow one an error left; and have the example judged once
         the years are in."""
         if task is None:
-            if self._begins():
-                self._host.dispatcher.submit(self.command)
+            if self.comes() is Comes.BEGINS:
+                self._host.dispatcher.begin(self.command)
         elif self.command.paused(task):
             self.take_up(task)
         elif task.lifecycle is TaskLifecycle.SUCCEEDED:
             self._ended = self._judged(task)
         elif task.lifecycle is TaskLifecycle.RECOVERY_REQUIRED:
             if self.command.followed(task) and self.command.permitted():
-                self._host.dispatcher.submit(self.command)
+                self._host.dispatcher.begin(self.command)
         elif task.lifecycle in (TaskLifecycle.CANCELLED, TaskLifecycle.BLOCKED):
             self._ended = True
-
-    def _begins(self) -> bool:
-        """Whether a first use on the Nasdaq-100 has its first portfolio, and years to be judged.
-        Without a permission its Task begins too, and says that it waits for one."""
-        session, first = self._host.workspace_session, self._host.goals.store.first_use()
-        return (
-            first is not None
-            and first.declaration.first_use_list == NASDAQ_100
-            and bool(self._host.current_manifest.decision_updates)
-            and example_has_years(session.workspace)
-        )
 
     def _judged(self, read: TaskRecord) -> bool:
         """Whether the example has its judgement on the years `read`, which is asked for here. One
@@ -255,12 +331,12 @@ class YearsBehind(Behind[YearsBehindCommand]):
             if task.task_kind == STRATEGY_JUDGE_TASK_KIND and task.input.payload["trial"] == trial
         ]
         place, judge = judges[-1] if judges else (-1, None)
-        if judge is not None and judge.failure_code not in (YEARS_NOT_IN, REFERENCE_NOT_IN):
+        if judge is not None and judge.failure_code not in self._host.judge_task.waits_for_years:
             return judge.lifecycle in (TaskLifecycle.BLOCKED, TaskLifecycle.CANCELLED)
         if place > tasks.index(read):
-            self._host.dispatcher.submit(self.command)
+            self._host.dispatcher.begin(self.command)
         else:
-            self._host.dispatcher.submit(self._host.judge_task.for_try(trial, file))
+            self._host.dispatcher.begin(self._host.judge_task.for_try(trial, file))
         return False
 
 

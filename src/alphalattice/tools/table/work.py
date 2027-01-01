@@ -9,13 +9,15 @@ from datetime import date
 from decimal import Decimal
 from difflib import get_close_matches
 from functools import partial
-from typing import Any, Final
+from typing import Any, Final, cast
 
 import numpy as np
 
 from alphalattice.foundation.feature_engine.producers.factors.formula_language import signatures
 from alphalattice.kernel.clock import utc_now
+from alphalattice.markets import market as market_of
 from alphalattice.protocols.plugin_contract.readers import (
+    Course,
     FactorDay,
     ModelOrigin,
     NotHeld,
@@ -27,10 +29,20 @@ from alphalattice.protocols.plugin_contract.readers import (
 )
 from alphalattice.protocols.plugin_contract.tool import CheckState, Say
 
-from . import blocks, check, model_dates
+from . import blocks, check, curve, later, model_dates, positions
 from .frame import BY_A_FILE, DAY, NAME, OF_A_FILE, Shape, Table, table
 
 TAKES: Final[Mapping[str, tuple[str, ...]]] = {
+    "positions": ("of",),
+    "curve": (
+        "of",
+        "kept",
+        "beside",
+        "pool",
+        "cash",
+        "as",
+        "tries",
+    ),
     "transform": ("known", "made_by", "join", "new", "left", "groups", "after", "less"),
     "describe": ("columns", "expected", "outcome"),
     "check": ("columns", "expected"),
@@ -41,6 +53,8 @@ TAKES: Final[Mapping[str, tuple[str, ...]]] = {
 """What each block is asked with, a transform's in the order they are done."""
 FURTHEST: Final = 252
 """How many sessions ahead a return may run."""
+MONTH: Final = 21
+"""How many sessions stand for a month, and from where on a return ahead says what it counts."""
 _AHEAD: Final = re.compile(r"after_(\d{1,3})(_less_market)?")
 _OFTEN: Final = {
     "avg": "ts_mean",
@@ -69,6 +83,11 @@ _OFTEN: Final = {
     "neutralize": "sector_demean",
 }
 """The language's word for one written from another's habit."""
+_FIRST: Final[Mapping[str, Callable[..., dict[str, TableColumn]]]] = {
+    "positions": positions.on_sessions,
+    "curve": curve.on_sessions,
+}
+"""The blocks a file handed over is read by before any table leaves out its days of no session."""
 _DECEIVES: Final = ("shares_today", "industry_today", BY_A_FILE, OF_A_FILE)
 
 
@@ -84,6 +103,7 @@ class _Host:
     share_coverage: bool
     say: Say
     session_after: Callable[[date, int], date]
+    courses: Callable[..., tuple[Course, ...]]
     looks: int | None = None
     last_sort: blocks.Sorted | None = None
     last_sort_model: ModelOrigin | None = None
@@ -91,7 +111,22 @@ class _Host:
     overlapping: bool = False
     market_advanced: bool = False
     market_from_seq: int | None = None
+    tries: Callable[[Mapping[str, TableColumn], int | None], int] | None = None
+    handed_over: Mapping[str, TableColumn] = field(default_factory=dict)
+    """The columns a curve is read from, as they were handed over."""
+    curve_read: dict[str, Any] = field(default_factory=dict)
+    """How the column of a curve handed over was read."""
+    compared: dict[str, None] = field(default_factory=dict)
+    """Each signal whose names were ranked beside the whole list of their day."""
+    all_priced_last: bool = False
+    """Whether what came after was read for several shares, and each has a price on the last day
+    the market has one."""
+    ahead: dict[str, int] = field(default_factory=dict)
+    """Each return ahead of a month or more a question asked for, with its sessions."""
     checks: dict[str, CheckState] = field(default_factory=dict)
+    by_the_price_traded: str | None = None
+    last_sort_back: str | None = None
+    """What the last sort says of why it is no verdict; None where it may give one."""
 
     def checked(self, name: str, state: CheckState) -> None:
         order = ("not_applicable", "passed", "not_run", "failed")
@@ -116,6 +151,8 @@ class _Done:
     """What it says, worked out already: each look at returns ahead is counted, and its bar set.
     None of a transform."""
     prepare: Callable[[], Callable[[], dict[str, Any]]] | None = None
+    drivers: tuple[Table, Sequence[str]] | None = None
+    """What it compares by: the table and the columns."""
 
 
 def answer(
@@ -132,6 +169,8 @@ def answer(
     save_as: str | None = None,
     keep_always: bool = False,
     table_cases: Callable[..., Sequence[TableDataCase]] | None = None,
+    courses: Callable[..., tuple[Course, ...]] | None = None,
+    table_tries: Callable[[Mapping[str, TableColumn], int | None], int] | None = None,
 ) -> dict[str, object]:
     """What each step says, and the table they leave.
 
@@ -143,6 +182,9 @@ def answer(
         table_look: Counts one look at returns ahead, and says how many there are.
         table_factors: The Host's reader of where each name stood on each factor.
         table_cases: The Host's read of open cases and dated exclusions in a table's scope.
+        courses: The Host's reader of what a dollar in a fund or a share came to.
+        table_tries: Keeps how many versions these rows are said to be the best of, and says the
+            most that was ever told of them.
         keep_table: Keeps a table's rows under a name.
         say: The answer's warning and check words in the request language.
         session_after: Dates the next review using the exchange's sessions.
@@ -156,22 +198,33 @@ def answer(
             raise NotHeld("table.coverage_cases_not_held")
         return table_cases(*asked, **how)
 
+    notes: dict[str, None] = {}
+
+    def rows(source: str, **how: Any) -> TableRows:
+        """A source's rows, what is said of them kept for the answer: the source of a table made
+        again, and of one joined to it, speaks as the first does."""
+        read = table_rows(source, **how)
+        notes.update(dict.fromkeys(read.notes))
+        return read
+
     host = _Host(
-        table_rows,
+        rows,
         table_bars,
         table_look,
         table_factors,
         check.Question(table_bars, cases, say),
         say=say,
         session_after=session_after,
+        courses=courses or _no_course,
+        tries=table_tries,
         share_coverage=any(step.get("do") == "check" for step in steps),
     )
-    begun = table_rows(rows_from)
+    begun = rows(rows_from)
     check_only = bool(steps) and all(step.get("do") == "check" for step in steps)
     if check_only and begun.columns is None:
         raise NotHeld("table.check_needs_rows", asked=rows_from)
-    host.prices_through = begun.through
-    found, remade = _whole(host, begun)
+    host.prices_through, host.by_the_price_traded = begun.through, begun.by_the_price_traded
+    found, remade = _whole(host, begun, steps)
     again = None
     if remade:
         again = keep_table(
@@ -184,15 +237,15 @@ def answer(
     done, says = list(begun.steps["do"]), []
     for at, step in enumerate(steps, 1):
         try:
-            made = _done(host, found, _checked(step))
+            made = _without_later(host, _done(host, found, _checked(step)))
         except NotHeld as error:
             error.said |= {"step": at}
             raise
-        found = made.found
-        if made.say is None and made.prepare is None:
+        if made.found is not found or (made.say is None and made.prepare is None):
             done.append(made.step)
-        else:
+        if made.say is not None or made.prepare is not None:
             says.append((at, made))
+        found = made.found
     host.inspection.read_prices()
     answers = []
     for at, made in says:
@@ -202,7 +255,7 @@ def answer(
             error.said |= {"step": at}
             raise
         assert tell is not None
-        answers.append((made.step["do"], tell))
+        answers.append((made.step, tell))
     kept = None
     if save_as is not None:
         lineage = {**begun.steps, "do": done}
@@ -214,10 +267,20 @@ def answer(
             always=keep_always,
             market_from_seq=host.market_from_seq,
         )
+    if save_as is None and [step["do"] for step, _ in answers] == ["curve"] and len(steps) == 1:
+        measured = answers[0][1]()  # a curve alone: its rows are the person's own, told to nobody
+        words = measured.pop("in_words")
+        whole = {"in_words": words, "found": [{"do": "curve", **measured}]}
+        whole |= {"deceives": list(notes)} if notes else {}
+        return cast(dict[str, object], _plain({"status": "ANALYZE_TABLE", **whole}))
     card = _card(found, count_outcomes=not check_only)
-    first, deceives = _first(found), [*begun.notes, *_deceives(found, say)]
+    judged = any(step.get("do") in {"sort", "regress", "test"} for step in steps)
+    first, deceives = _first(found), _deceives(host, found, say, judged=judged)
     # all is worked out and nothing refuses the question from here: a look counted is a look told
-    said = [{"do": do, **tell()} for do, tell in answers]
+    said, in_words = [], []
+    for step, tell in answers:
+        said.append({"do": step["do"], **tell()})
+        in_words.append(_in_words(step, said[-1], host.looks, say))
     warnings = []
     if any(
         BY_A_FILE in one.hides and one.made_by is None
@@ -234,6 +297,7 @@ def answer(
     told: dict[str, object] = _plain(
         {
             "status": "ANALYZE_TABLE",
+            **({"in_words": spoken} if (spoken := _whole_answer(host, in_words)) else {}),
             "found": said,
             "table": {
                 "name": save_as,
@@ -245,7 +309,7 @@ def answer(
             },
             "first_rows": first,
             "looks": host.looks,
-            "deceives": deceives,
+            "deceives": [*notes, *deceives],
             "warnings": [{"code": code, "detail": say(code)} for code in warnings],
             "checks": [
                 {"name": name, "state": state, "reason": say(f"{name}_{state}")}
@@ -256,8 +320,16 @@ def answer(
     return told
 
 
-def _whole(host: _Host, begun: TableRows) -> tuple[Table, bool]:
-    """The table, and whether its rows were gone and are made again by its own steps."""
+def _no_course(*_asked: Any, **_how: Any) -> tuple[Course, ...]:
+    raise NotHeld("analysis.prices_not_held")  # a table made again by its steps has no curve
+
+
+def _whole(
+    host: _Host, begun: TableRows, steps: Sequence[Mapping[str, Any]] = ()
+) -> tuple[Table, bool]:
+    """The table the first of the `steps` begins on, and whether its rows were gone and are made
+    again by its own. Where that step reads what somebody handed over, a day without a session has
+    its place first, since any other table leaves it out."""
     if begun.columns is not None:
         host.market_advanced |= begun.market_advanced
         source_seq = begun.market_from_seq
@@ -265,9 +337,24 @@ def _whole(host: _Host, begun: TableRows) -> tuple[Table, bool]:
             host.market_from_seq is None or source_seq < host.market_from_seq
         ):
             host.market_from_seq = source_seq
-        return table(begun.columns, begun.sessions), False
+        columns = begun.columns
+        if steps and (first := _FIRST.get(do := str(steps[0].get("do")))) is not None:
+            if do == "curve":
+                named = _listed(steps[0], "of")
+                words = ("kept", "pool", "as")
+                one = {it: _asked(steps[0], it) for it in words if it in steps[0]}
+                host.handed_over = columns
+                columns, host.curve_read = curve.handed_over(
+                    columns,
+                    named,
+                    one.get("kept"),
+                    pool=one.get("pool"),
+                    said=one.get("as"),
+                )
+            columns = first(columns, begun.sessions)
+        return table(columns, begun.sessions), False
     first = host.rows(str(begun.steps["from"]), exact=begun.steps.get("exact", False))
-    found, _ = _whole(host, first)
+    found, _ = _whole(host, first, begun.steps["do"])
     for step in begun.steps["do"]:
         found = _done(host, found, step).found
     return found, True
@@ -287,6 +374,20 @@ def _checked(step: Mapping[str, Any]) -> Mapping[str, Any]:
 def _done(host: _Host, found: Table, step: Mapping[str, Any]) -> _Done:
     if step["do"] == "transform":
         return _transformed(host, found, step)
+    if step["do"] == "positions":
+        if shut := found.dropped.get("not_a_session"):
+            raise NotHeld("table.positions_first", rows=shut)
+        laid, told = positions.laid_out(found, _asked(step, "of"))
+        return _Done(laid, step, lambda: told)
+    if step["do"] == "curve":
+        index = str(step.get("beside") or market_of(None).reference).upper()
+        said = (("tries", "tries"), ("rate", "cash"))
+        how = {name: step.get(one) for name, one in said}
+        how |= {"read": host.curve_read, "named": bool(step.get("beside"))}
+        if host.tries is not None:
+            how["counted"] = partial(host.tries, host.handed_over)
+        column = host.curve_read.get("column") or _asked(step, "of")
+        return _Done(found, step, curve.beside(found, column, index, host.courses, host.say, **how))
     if step["do"] == "describe":
         if "expected" in step:
             return _coverage(host, found, step)
@@ -324,9 +425,10 @@ def _done(host: _Host, found: Table, step: Mapping[str, Any]) -> _Done:
                 say=host.say,
                 look=host.looked,
             )
-            return _Done(found, step, told)
+            return _Done(found, step, told, drivers=(found, [column]))
         pairs = blocks.moves_first(found, column, market)
-        return _Done(found, step, lambda: pairs(host.looked(1)))
+        by = found, [column]
+        return _Done(found, step, lambda: pairs(host.looked(1)), drivers=by)
     if step["do"] == "test" and "regime" in step:
         regime = _asked(step, "regime")
         if host.last_sort is None:
@@ -348,9 +450,10 @@ def _done(host: _Host, found: Table, step: Mapping[str, Any]) -> _Done:
                 say=host.say,
                 look=host.looked,
             )
-            return _Done(found, step, told)
+            return _Done(found, step, told, drivers=(made, names))
         told = blocks.regimes(made, sort, names[0])
-        return _Done(found, step, lambda: told(host.looked(spans)))
+        by = made, names
+        return _Done(found, step, lambda: told(host.looked(spans)), drivers=by)
     if step["do"] == "regress":
         return _regressed(host, found, step)
     outcome = _asked(step, "outcome")
@@ -360,7 +463,10 @@ def _done(host: _Host, found: Table, step: Mapping[str, Any]) -> _Done:
     for name in drivers:
         seen.driver(name)
     spans = seen.outcome(outcome).spans
+    if spans >= MONTH:
+        host.ahead[outcome] = spans
     beside = {"shape": found.shape, "outcome": outcome}
+    by = seen, drivers
     origin = seen.made_by([*drivers, outcome])
     if step["do"] == "test":
         if origin is not None:
@@ -379,14 +485,16 @@ def _done(host: _Host, found: Table, step: Mapping[str, Any]) -> _Done:
                 say=host.say,
                 look=host.looked,
             )
-            return _Done(found, step, lambda: beside | told())
+            return _Done(found, step, lambda: beside | told(), drivers=by)
         told = blocks.test(seen, drivers[0], outcome)
-        return _Done(found, step, lambda: beside | told(host.looked(spans)))
+        return _Done(found, step, lambda: beside | told(host.looked(spans)), drivers=by)
     if len(drivers) > 2:
         raise NotHeld("table.by_too_many", asked=drivers)
     groups = int(step.get("groups", min(5, len(found.names)) if len(found.names) > 1 else 5))
     if not 2 <= groups <= 10:
         raise NotHeld("table.groups_invalid", asked=groups)
+    if found.shape is Shape.LIST and len(drivers) == 1:
+        host.compared[drivers[0]] = None
     if origin is not None:
         return _model_sorted(host, found, seen, step, drivers, outcome, groups, origin, beside)
     sorts = blocks.sort(seen, drivers, outcome, groups=groups)
@@ -413,7 +521,7 @@ def _done(host: _Host, found: Table, step: Mapping[str, Any]) -> _Done:
         host.checked("factor_adjustment", "passed" if rest["months"] else "not_run")
         return beside | result | {"beyond_our_factors": rest}
 
-    return _Done(found, step, say)
+    return _Done(found, step, say, drivers=by)
 
 
 def _model_sorted(
@@ -464,7 +572,7 @@ def _model_sorted(
     told = windows.answer(
         prior, post, joined.any(axis=1) & groups_fit, later.spans, say=host.say, look=host.looked
     )
-    return _Done(found, step, lambda: beside | told())
+    return _Done(found, step, lambda: beside | told(), drivers=(seen, drivers))
 
 
 def _regressed(host: _Host, found: Table, step: Mapping[str, Any]) -> _Done:
@@ -477,7 +585,27 @@ def _regressed(host: _Host, found: Table, step: Mapping[str, Any]) -> _Done:
     seen = _with_size_and_beta(host, _with_outcome(host, found, outcome), [signal, *controls])
     spans = seen.outcome(outcome).spans
     regression = blocks.regress(seen, signal, controls, outcome)
-    return _Done(found, step, lambda: regression(host.looked(spans)))
+    by = seen, [signal, *controls]
+    return _Done(found, step, lambda: regression(host.looked(spans)), drivers=by)
+
+
+def _without_later(host: _Host, made: _Done) -> _Done:
+    """A step that compares by what a later split settles, told as a look back: its figures, why
+    they are no verdict, and neither a bar nor a word on whether they stand."""
+    if made.drivers is None or made.say is None:
+        return made
+    said = later.settled(*made.drivers)
+    if said is not None and said[0] == "rows_by_later_splits" and host.by_the_price_traded:
+        said = "rows_by_a_price_of_today", {"statement": host.by_the_price_traded}
+    why = None if said is None else host.say(said[0], **said[1])
+    if "regime" in made.step:
+        why = why or host.last_sort_back
+    elif made.step["do"] == "sort":
+        host.last_sort_back = why
+    if why is None:
+        return made
+    tell = made.say
+    return replace(made, say=lambda: {"detail": why, **model_dates.looked_back(tell())})
 
 
 def _described(
@@ -711,7 +839,11 @@ def _with_outcome(host: _Host, found: Table, name: str) -> Table:
     if not 1 <= ahead <= FURTHEST:
         raise NotHeld("table.too_far", asked=ahead, furthest=FURTHEST)
     bars = host.bars(*_span(found), ahead=ahead, beside=bool(asked[2]))
-    return blocks.after(found, name, ahead, bars.returns, bars.market if asked[2] else None)
+    less = bars.market if asked[2] else None
+    market = np.flatnonzero(np.isfinite(bars.market))
+    priced = len(market) > 0 and bool(np.isfinite(bars.returns[market[-1]]).all())
+    host.all_priced_last = priced and found.shape is not Shape.ONE
+    return blocks.after(found, name, ahead, bars.returns, less, bars.ends)
 
 
 def _with_size_and_beta(host: _Host, found: Table, of: Sequence[str]) -> Table:
@@ -807,7 +939,7 @@ def _first(found: Table) -> list[dict[str, Any]]:
     return [{name: values[at] for name, values in shown.items()} for at in last]
 
 
-def _deceives(found: Table, say: Say) -> list[str]:
+def _deceives(host: _Host, found: Table, say: Say, *, judged: bool) -> list[str]:
     said = []
     for word in _DECEIVES:
         own = [
@@ -817,14 +949,77 @@ def _deceives(found: Table, say: Say) -> list[str]:
         ]
         if own:
             said.append(say(word, columns=", ".join(own)))
-    return [*said, say("current_list_only")] if found.shape is Shape.LIST else said
+    said += [say("ranked_across_the_list", signal=signal) for signal in host.compared]
+    said += [say("sessions_ahead", outcome=name, spans=n) for name, n in host.ahead.items()]
+    if judged:
+        said.append(say("later_corrections"))
+    if found.shape is not Shape.LIST:
+        return said
+    last = int((found.places[0] == len(found.sessions) - 1).sum())
+    names, day = f"{len(found.names):,}", str(found.sessions[-1])
+    said.append(say("names_in_the_table", names=names, last=f"{last:,}", day=day))
+    dated = BY_A_FILE in found.column(NAME).hides and last < len(found.names)
+    return said if dated else [*said, say("not_each_days_list")]
+
+
+def _whole_answer(host: _Host, in_words: Sequence[str]) -> list[str]:
+    """Each step's sentence, and after them what it would mean that every share here is priced to
+    the end: nothing here knows when the list was drawn up, so that stays an if."""
+    said = [one for one in in_words if one]
+    return [*said, host.say("all_priced_last")] if said and host.all_priced_last else said
+
+
+def _in_words(step: Mapping[str, Any], told: Mapping[str, Any], looks: int | None, say: Say) -> str:
+    """The answer of a sort, a test or a regression in one sentence; nothing where it has none."""
+    said = _judged_in_words(step, told, looks, say)
+    if not (stopped := told.get("prices_stopped")):
+        return said
+    key = "sort" if "highest" in stopped else "test" if "held" in stopped else "rows"
+    lost = stopped.get("if_all_lost")
+    own = told.get("spread") or told.get("gap")
+    turns = lost is not None and own is not None and own.stands and lost * own.value < 0
+    first = say("may_not_hold") if turns else ""
+    slots = {name: count for name, count in stopped.items() if name != "if_all_lost"}
+    rows = say(f"stopped_{key}", **slots)
+    return " ".join(one for one in (first, said, rows, say("stopped_counts")) if one)
+
+
+def _judged_in_words(
+    step: Mapping[str, Any], told: Mapping[str, Any], looks: int | None, say: Say
+) -> str:
+    if "detail" in told:  # a look back, which says itself why it is no verdict
+        return str(told["detail"])
+    figure = {"sort": "spread", "test": "gap", "regress": "slope"}.get(step["do"], "")
+    if figure not in told:
+        return ""
+    own, asked = told[figure], step.get({"sort": "by", "test": "when"}.get(step["do"], "on"))
+    signal = asked if isinstance(asked, str) else ", ".join(asked or ())
+    if own is None:
+        if step["do"] != "sort":
+            return ""
+        return say("sort_ties" if told.get("tied") else "sort_none", signal=signal)
+    side = "higher" if own.value > 0 else "lower"
+    word = {None: "few", False: "luck", True: side}[own.stands]
+    size = abs(own.value) if own.stands else own.value
+    return say(
+        f"{step['do']}_{word}",
+        signal=signal,
+        outcome=told["outcome"],
+        spans=told.get("spans"),
+        gap=f"{100 * size:.2f}%",
+        error=f"{100 * (own.error or 0.0):.2f}%",
+        days=own.days,
+        looks=looks,
+        controls=", ".join(told.get("controls", ())),
+    )
 
 
 def _plain(value: Any) -> Any:
     """An answer in JSON's types, a number to six figures and none where there is none."""
     if isinstance(value, blocks.Mean):
         told = {"value": value.value, "error": value.error, "days": value.days, "bar": value.bar}
-        return _plain(told | {"stands": value.stands})
+        beside = {} if value.names is None else {"names_a_day": value.names}
+        return _plain(told | {"stands": value.stands} | beside)
     if isinstance(value, Mapping):
         return {str(key): _plain(one) for key, one in value.items()}
     if isinstance(value, list | tuple):

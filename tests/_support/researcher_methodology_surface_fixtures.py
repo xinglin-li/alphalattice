@@ -48,6 +48,8 @@ from tests.researcher_methodology_surface.factor_web_support import (
 from tests.researcher_methodology_surface.real_workspace import (
     DEVELOPMENT_SYMBOLS,
     FACTOR_SCALE,
+    FEW_STANDARD,
+    FEW_SYMBOLS,
     SUFFICIENT_SYMBOLS,
     RealRiskWorkspace,
     build_real_risk_workspace,
@@ -59,6 +61,7 @@ from tests.researcher_methodology_surface.session_workspace import (
     retire_children,
     session_workspace,
 )
+from tests.workspace_maintenance.registries import carry_list_updates
 
 CASE_ROOT = PLAYPEN_ROOT / "tests" / "researcher_methodology_surface"
 
@@ -178,15 +181,17 @@ def input_seed(tmp_path_factory: pytest.TempPathFactory, request: pytest.Fixture
 def session_factor_input_seed(factory: pytest.TempPathFactory, variant: str | None) -> Path:
     """Build and bind a Factor input once on the machine that published its Panel."""
     development = variant == "development"
-    symbols = DEVELOPMENT_SYMBOLS if development else SUFFICIENT_SYMBOLS
-    if variant == "f120":
-        symbols = tuple(f"F{index:03d}" for index in range(120))
+    symbols, standard = {
+        None: (FEW_SYMBOLS, FEW_STANDARD),
+        "development": (DEVELOPMENT_SYMBOLS, development_universe.STANDARD),
+        "sufficient": (SUFFICIENT_SYMBOLS, FACTOR_SCALE),
+    }[variant]
 
     def build(root: Path) -> dict:
         data = build_real_risk_workspace(
             factory.mktemp("factor-input-source"),
             symbols=symbols,
-            standard=development_universe.STANDARD if development else FACTOR_SCALE,
+            standard=standard,
             fresh=development,
         )
         # The Portfolio artifact is deliberately not consumed by this Factor-only
@@ -204,6 +209,7 @@ def session_factor_input_seed(factory: pytest.TempPathFactory, variant: str | No
         publish_research_workspace_manifest(root, manifest)
         from alphalattice.foundation.data_layer import history
         from alphalattice.foundation.market_data_ops.storage import world
+        from tests._support.sector_tables import taken_too
 
         history.open_history("factor-seed", "factor seed", root)
         try:
@@ -211,6 +217,7 @@ def session_factor_input_seed(factory: pytest.TempPathFactory, variant: str | No
             assert opened is not None
             # The input lives in a separate source, outside the Host's workspace-open admission.
             world.admit_universe(data.workspace / "market-data.duckdb", opened[1])
+            taken_too(data.workspace / "market-data.duckdb", manifest.workspace_id)
             outcome, _ref = publish_causal_outcomes(data, at=datetime(2026, 8, 2, tzinfo=UTC))
             first = bind_factor_inputs(
                 workspace=root,
@@ -228,6 +235,7 @@ def session_factor_input_seed(factory: pytest.TempPathFactory, variant: str | No
             )
             assert (root / "research-workspace.json").read_bytes() == before
             assert read_research_workspace_manifest(root).strategy_artifacts == (artifact,)
+            carry_list_updates(data.workspace, root)  # the list the input's source stands on
             kept = factor_input_paths(root, first.binding_hash)[0].parent
             assert not tuple(kept.rglob("sealed-holdout"))
         finally:

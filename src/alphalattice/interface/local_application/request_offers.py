@@ -127,11 +127,48 @@ def _powershell_native_argument(part: str) -> str:
     return '"' + literal.replace("\r", "`r").replace("\n", "`n") + '"'
 
 
-def join(parts: list[str], quoting: str, *, native: bool = False) -> str:
-    """One command line from its parts, each quoted as the shell reads it back.
+_BARE: Final = re.compile(r"[\w.:/=+-]+")
+_SPLIT_BY_POWERSHELL: Final = re.compile(r"-[^\W\d_].*[.:]")
+_SHARE: Final = re.compile(r"\\\\[^\\/?.]+\\[^\\/]")
+_QUOTED: Final = re.compile(r"(?!.*\\\\)(?:[^\"`$!\r\n\u201c-\u201e]|!(?=\s|$))*(?<!\\)")
 
-    PowerShell takes single quotes (a quote doubled inside), quotes a leading ``@``, which it
-    would read as splatting, and runs a quoted program through ``&``; POSIX takes `shlex`.
+
+def _word(part: str) -> str | None:
+    """One argument as PowerShell, cmd and Git Bash all read it: bare or in double quotes, a
+    network share with the slashes Git Bash keeps. None where one of them would expand or drop
+    something in it."""
+    if _SHARE.match(part):
+        part = part.replace("\\", "/")
+    if _BARE.fullmatch(part) and not _SPLIT_BY_POWERSHELL.match(part):
+        return part
+    return f'"{part}"' if part and _QUOTED.fullmatch(part) else None
+
+
+def _program(part: str) -> str | None:
+    """A program as all three start it. A path in quotes keeps its drive's letter outside them:
+    PowerShell then runs it instead of echoing it."""
+    path = part.replace("\\", "/")
+    if "/" not in path:
+        return path if _BARE.fullmatch(path) else None
+    if not re.match(r"[A-Za-z]:/", path) or (word := _word(path)) is None:
+        return None
+    return word if word == path else f'{path[0]}"{path[1:]}"'
+
+
+def _in_every_shell(parts: Sequence[str]) -> str | None:
+    """The one line that PowerShell, cmd and Git Bash all read back as these parts, or None."""
+    if not parts or sum(part.count("%") for part in parts) > 1:  # cmd fills in `%NAME%`
+        return None
+    words = [_program(parts[0]), *map(_word, parts[1:])]
+    return None if None in words else " ".join(filter(None, words))
+
+
+def join(parts: list[str], quoting: str, *, native: bool = False) -> str:
+    """One command line from its parts: the only place that writes one for a person or an agent.
+
+    On Windows nothing says which terminal a line is pasted into, so it is written as PowerShell,
+    cmd and Git Bash all read it. A part that one of them would expand leaves the line to its one
+    shell, `quoting`, and an answer that offers it names that shell (`one_shell`).
 
     Args:
         parts: The program and its arguments.
@@ -141,8 +178,23 @@ def join(parts: list[str], quoting: str, *, native: bool = False) -> str:
     Returns:
         The command line.
     """
+    parts = [str(part) for part in parts]
+    line = _in_every_shell(parts) if os.name == "nt" else None
+    return shells_own(parts, quoting, native=native) if line is None else line
+
+
+def _needs_the_binder(part: str) -> bool:
+    return any(c in part for c in '"\r\n') or (" " in part and part.endswith("\\"))
+
+
+def shells_own(parts: list[str], quoting: str, *, native: bool = False) -> str:
+    """The line as one shell alone reads it back, each part quoted by its rules.
+
+    PowerShell takes single quotes (a quote doubled inside), quotes a leading ``@``, which it
+    would read as splatting, and runs a quoted program through ``&``; POSIX takes `shlex`.
+    """
     if quoting == "powershell":
-        if native and any(character in part for part in parts[1:] for character in '"\r\n'):
+        if native and any(_needs_the_binder(part) for part in parts[1:]):
             # Win32 quoting survives the legacy binder used by Windows PowerShell. Scope that
             # binder to this call for newer PowerShell, and encode newlines as shell escapes.
             arguments = " ".join(_powershell_native_argument(part) for part in parts[1:])
@@ -157,12 +209,41 @@ def join(parts: list[str], quoting: str, *, native: bool = False) -> str:
     return " ".join(shlex.quote(str(part)) for part in parts)
 
 
+def _read_back(line: str) -> list[str] | None:
+    """The parts of a line that every shell of Windows reads, or None for any other line."""
+    words = shlex.shlex(line, posix=True, punctuation_chars=False)
+    words.whitespace_split, words.commenters, words.escape, words.quotes = True, "", "", '"'
+    try:
+        parts = list(words)
+    except ValueError:
+        return None
+    return parts if parts and _in_every_shell(parts) == line else None
+
+
+def one_shell(*lines: str) -> str | None:
+    """The one shell some of these lines are written for, by its name; None where a person may
+    paste each into any terminal of their system."""
+    if os.name != "nt" or all(_read_back(line) is not None for line in lines):
+        return None
+    return "PowerShell" if shell() == "powershell" else "Git Bash"
+
+
+def line_of_a_page(parts: Sequence[str]) -> str:
+    """A command as a page shows it: one line, which a reader of any system copies. A part that some
+    shell would change has no place on a page: its example gives it in a file."""
+    if (line := _in_every_shell(parts)) is None:
+        raise ValueError(f"no line that every shell reads: {' '.join(parts)}")
+    return line
+
+
 _POWERSHELL_WORD: Final = re.compile(r"'((?:[^'\u2018-\u201b]|(['\u2018-\u201b])\2)*)'|(\S+)")
 
 
 def split(line: str, quoting: str) -> list[str] | None:
     """The parts of a line `join` made, as its shell reads them back; None for any other line, or
     one these rules would not write again letter for letter."""
+    if os.name == "nt" and (read := _read_back(line)) is not None:
+        return read
     if quoting == "powershell":
         found = _POWERSHELL_WORD.finditer(line.removeprefix("& "))
         parts = [word[3] or re.sub(r"(['\u2018-\u201b])\1", r"\1", word[1] or "") for word in found]
@@ -171,7 +252,7 @@ def split(line: str, quoting: str) -> list[str] | None:
             parts = shlex.split(line)
         except ValueError:
             return None
-    return parts if parts and join(parts, quoting) == line else None
+    return parts if parts and shells_own(parts, quoting) == line else None
 
 
 STAND_IN: Final = re.compile(r"<[^<>]+>")
@@ -186,7 +267,7 @@ def stand_in(line: str, part: str, name: str, quoting: str) -> str | None:
         if quoting == "powershell"
         else (shlex.quote(part),)
     )
-    held = next((form for form in forms if form in line), None)
+    held = next((form for form in (f'"{part}"', *forms) if form in line), None)
     return None if held is None else line.replace(held, f'"<{name}>"', 1)
 
 

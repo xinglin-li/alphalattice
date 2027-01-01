@@ -14,12 +14,15 @@ from alphalattice.capabilities.validation.chance import (
 )
 from alphalattice.interface.local_application.message_catalog import catalog_words
 from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import (
+    MANY,
     REPEATS_SAID,
     UNTOLD_SAID,
     UNTOLD_WAY,
+    Adds,
     Lead,
     Word,
     lead,
+    tries_borne,
     word,
 )
 
@@ -96,6 +99,18 @@ def test_the_bar_rises_with_the_files_tried_and_on_a_shorter_span(
 
 
 @pytest.mark.proves("portfolio_strategy_lab.a_files_word_follows_its_lead_and_the_files_tried")
+@pytest.mark.parametrize("sessions", [504, 1000, 2261])
+def test_the_tries_a_lead_bears_are_those_whose_bar_it_passes(sessions: int) -> None:
+    """Held against the bar itself, count by count: the last it passes, and the next it does not."""
+    bars = np.array([bar(files, sessions) for files in range(1, MANY + 1)])
+    leads = np.linspace(-1.0, 5.0, 31)
+    said = [tries_borne(Lead(lead, 1.0), sessions) for lead in leads]
+    assert said == [np.count_nonzero(lead > bars) for lead in leads] and {0, MANY} < set(said)
+    assert tries_borne(Lead(bar(7, sessions), 1.0), sessions) == 6, "on its bar is not above it"
+    assert tries_borne(Lead(0.0, 0.0), sessions) == 0, "the list itself"
+
+
+@pytest.mark.proves("portfolio_strategy_lab.a_files_word_follows_its_lead_and_the_files_tried")
 @pytest.mark.parametrize(
     ("found", "files", "missing", "said"),
     [
@@ -114,7 +129,7 @@ def test_the_word_a_lead_is_given(found: Lead | None, files: int, missing: int, 
     on a span one session too short. On today's members the one word that changes is better."""
     sessions = SPOKEN_FROM - missing
     assert word(found, files, sessions, adds=None, todays_members=False) is said
-    assert word(found, files, sessions, adds=found, todays_members=False) is said
+    assert word(found, files, sessions, adds=found and Adds(*found), todays_members=False) is said
     on_todays = Word.UNTOLD if said is Word.BETTER else said
     assert word(found, files, sessions, adds=None, todays_members=True) is on_todays
 
@@ -123,18 +138,18 @@ def test_the_word_a_lead_is_given(found: Lead | None, files: int, missing: int, 
 @pytest.mark.parametrize(
     ("adds", "said"),
     [
-        pytest.param(Lead(0.0272, 0.0158), Word.BETTER, id="all-its-own"),
-        pytest.param(Lead(0.0270, 0.0158), Word.REPEATS, id="a-hair-under-the-bar"),
-        pytest.param(Lead(0.0, 0.0), Word.REPEATS, id="a-mix-of-them"),
-        pytest.param(Lead(-0.01, 0.0158), Word.REPEATS, id="less-than-they-give"),
-        pytest.param(Lead(0.003, 0.0001), Word.REPEATS, id="a-small-steady-saving"),
-        pytest.param(Lead(0.0400, 0.0250), Word.REPEATS, id="its-own-and-too-uncertain"),
+        pytest.param(Adds(0.0272, 0.0158), Word.BETTER, id="all-its-own"),
+        pytest.param(Adds(0.0270, 0.0158), Word.REPEATS, id="a-hair-under-the-bar"),
+        pytest.param(Adds(0.0, 0.0), Word.REPEATS, id="a-mix-of-them"),
+        pytest.param(Adds(-0.01, 0.0158), Word.REPEATS, id="less-than-they-give"),
+        pytest.param(Adds(0.003, 0.0001), Word.REPEATS, id="a-small-steady-saving"),
+        pytest.param(Adds(0.0400, 0.0250), Word.REPEATS, id="its-own-and-too-uncertain"),
+        pytest.param(Adds(0.0272, 0.0158, 260), Word.REPEATS, id="on-fewer-days"),
     ],
 )
-def test_a_lead_that_earlier_files_had_shown_is_not_better(adds: Lead, said: Word) -> None:
-    """What it adds passes the same bar by the wider of its own error and the whole lead's, or it is
-    no edge: a small steady saving is none. A lead that is luck or worse stays so whatever it adds,
-    and a list of today's members still says first that it cannot tell."""
+def test_a_lead_that_earlier_files_had_shown_is_not_better(adds: Adds, said: Word) -> None:
+    """What it adds passes the bar of its own days by the wider of its error and the whole lead's.
+    Luck or worse stays so whatever it adds, and today's members are still said first."""
     lead_, sessions = Lead(0.0600, 0.0158), SPOKEN_FROM
 
     assert word(lead_, 1, sessions, adds=adds, todays_members=False) is said

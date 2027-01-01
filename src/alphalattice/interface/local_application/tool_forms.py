@@ -8,23 +8,11 @@ goes out bounded, with its parts by name. A field with nothing in it is left out
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
-from typing import Any, Final
+from collections.abc import Iterable, Mapping, Sequence
+from typing import Any, Final, Protocol
 
 from alphalattice.interface.local_application import answer_heads, answers
-from alphalattice.interface.local_application.cli_contract import command_table, join, shell
-from alphalattice.interface.local_application.cli_invocation import command_prefix
-from alphalattice.interface.local_application.cli_profile import ROOT_COMMANDS
-from alphalattice.interface.local_application.questions import question_codes_for
-from alphalattice.interface.local_application.tool_lines import (
-    call_named,
-    effect_of,
-    fields_of,
-    line_of,
-    local_row,
-    names,
-    only_terminal,
-)
+from alphalattice.interface.local_application.cli_contract import command_table
 
 _SENTENCE: Final = re.compile(r"(?<=[.!?]) (?=[A-Z])")
 _CHECKED_HERE: Final = frozenset(
@@ -46,23 +34,10 @@ _CHECKED_HERE: Final = frozenset(
 )
 _GIVEN_WHOLE: Final = frozenset({"step"})
 """What an agent takes from an answer as it stands: its own fields are checked here, not listed."""
-_BY_AN_ANSWER: Final = frozenset({"port", "resident", "no_resident"})
-"""How a refused start says to start again: its own call gives them, and no list names them."""
-_FIGURE: Final = re.compile(r"`(\w+)` \((fraction|ratio|usd|count|years)\)")
+_BY_AN_ANSWER: Final = frozenset({"port", "resident", "no_resident", "document"})
+"""What an answer's own call gives whole, as one that starts again does: no list names it."""
 _EVERY: Final = frozenset({"status", "error_info", "read_request", "next_requests", "network_use"})
 """What any answer may hold beside its own, which no tool says of itself."""
-_ASKED_AS: Final = "question"
-_RELAYED: Final = frozenset(
-    {
-        *("person_confirmation", "person_question_code", "person_asked", "question_id"),
-        *("person_repeat", "person_said", "asked"),
-    }
-)
-"""The options by which a line relays the person's answer; a call gives them as one document."""
-_ANY: Final = frozenset(
-    {"workspace", "view", "request_timeout", "goal", "list_next", "next_from", "notify"}
-)
-"""What any command takes, for how its line prints or where it goes; a call needs none of them."""
 
 
 def output_schema(operation: str | None) -> dict[str, Any]:
@@ -121,18 +96,8 @@ def _fields(operation: str) -> dict[str, Any]:
         kinds = sorted({str(one["type"]) for one in options(node) if "type" in one})
         if node.get("default", "") is None and "null" not in kinds:
             kinds.append("null")
-        said = _units(str(node.get("description", "")))
-        kind = {"type": kinds[0] if len(kinds) == 1 else kinds} if kinds else {}
-        found[name] = {**kind, **({"description": said} if said else {})}
+        found[name] = {"type": kinds[0] if len(kinds) == 1 else kinds} if kinds else {}
     return found
-
-
-def _units(words: str) -> str:
-    """The figures a field holds, by their units."""
-    by_unit: dict[str, list[str]] = {}
-    for figure, unit in dict(_FIGURE.findall(words)).items():
-        by_unit.setdefault(unit, []).append(figure)
-    return "; ".join(f"{unit}: {', '.join(held)}" for unit, held in by_unit.items())
 
 
 def input_schema(schema: Mapping[str, Any]) -> dict[str, Any]:
@@ -167,137 +132,128 @@ def input_schema(schema: Mapping[str, Any]) -> dict[str, Any]:
     return listed
 
 
-_PLACES: Final[Mapping[str, str]] = {
-    "words": "<their words>",
-    _ASKED_AS: "<the one-line question as you asked it>",
+class FormRefused(ValueError):
+    """A known tool's call that its declaration does not take."""
+
+    def __init__(self, code: str, detail: str | None = None, fields: Sequence[str] = ()) -> None:
+        """The refusal's code, what is wrong in plain words (None where the code has its own) and
+        the fields at fault."""
+        super().__init__(code if detail is None else f"{code}: {detail}")
+        self.code, self.detail, self.fields = code, detail, list(dict.fromkeys(fields))
+
+
+class Broken(Protocol):
+    """What the validator says of one rule that a call breaks."""
+
+    absolute_path: Iterable[str | int]
+    validator: str
+    validator_value: Any
+    instance: Any
+    schema: Mapping[str, Any]
+    context: Sequence[Any]
+    schema_path: Sequence[str | int]
+
+
+_KINDS: Final = {
+    "string": "text",
+    "array": "a list",
+    "object": "a group of named fields",
+    "integer": "a whole number",
+    "number": "a number",
+    "boolean": "true or false",
 }
-"""How a call names what it still wants, where the field's own name does not say it."""
-
-_GOAL: Final[Mapping[str, Any]] = {
-    "title": "<what it is, in a few words>",
-    "objective": "<what is to be found out>",
-    "kind": "RESEARCH",
-    "criteria": [{"criterion_id": "answered", "text": "<what must stand when it is done>"}],
-    "deliverables": [
-        {"deliverable_id": "result", "kind": "RESULT", "description": "<what is handed over>"}
-    ],
-    "research": {
-        "purpose": "NEW_RESEARCH",
-        "comparison_design": "<what the result is compared with>",
-        "required_stages": ["ALPHA"],
-    },
-}
-"""A goal as `goal open` takes it, for the example a lookup of that command gives."""
+_WRITTEN: Final = (
+    (re.compile(r"\\d\{4\}-\\d\{2\}-\\d\{2\}"), "a day, written YYYY-MM-DD"),
+    (re.compile(r"blake3|\{32\}"), "a key, whole, as an answer gives it"),
+    (re.compile(r"\{8\}.*\{(3|12)\}|\{8,36\}"), "an id, as an answer gives it"),
+)
+"""What a value of each pattern is, in words."""
+_CHOICES_SHOWN: Final = 12
 
 
-def described(name: str) -> dict[str, Any] | None:
-    """One command for the call that takes it: its fields, what comes back and one example. None
-    for words that are no command."""
-    if name not in names():
-        return None
-    table = command_table()
-    operations = table["commands"].get(name, ())
-    row = local_row(name)
-    takes: dict[str, Any] = {}
-    for field, one in fields_of(name).items():
-        if field in _ANY:
-            continue
-        kind = (
-            "true"
-            if one.switch
-            else "list"
-            if one.many or one.repeated
-            else "document"
-            if one.document
-            else ""
-        )
-        takes[field] = {
-            **({"type": kind} if kind else {}),
-            **({"required": True} if one.required else {}),
-            **({"one_of": [*one.choices]} if one.choices else {}),
-            **({"about": one.words} if one.words else {}),
-        }
-    decided = any(op in table["person_only"] for op in operations)
-    person = decided or bool(row and row.asks)
-    if takes.keys() & _RELAYED:
-        codes = [code for op in operations for code in question_codes_for(op)]
-        coded = "question_id" in takes  # else it takes the words and their question alone
-        takes = {field: one for field, one in takes.items() if field not in _RELAYED}
-        takes["person_confirmation"] = _confirmation(codes, required=decided, coded=coded)
+def broken_rules(errors: Iterable[Broken]) -> list[tuple[str, str]]:
+    """Each field of a refused call that is wrong with what is wrong in it, in plain words. Neither
+    the declaration's own text nor the value is repeated."""
+    told: dict[str, str] = {}
+    for error in errors:
+        for field, words in _broken(error):
+            told.setdefault(field, words)
+    return [*told.items()]
+
+
+def _broken(error: Broken) -> list[tuple[str, str]]:
+    path = ".".join(str(part) for part in error.absolute_path)
+    rule, value, given = error.validator, error.validator_value, error.instance
+    if rule == "required":
+        lost = [f"{path}.{name}".lstrip(".") for name in value if name not in given]
+        return [(name, f"`{name}` is missing.") for name in lost]
+    if rule == "additionalProperties" and value is False:
+        known = error.schema.get("properties", {})
+        extra = [f"{path}.{name}".lstrip(".")[:100] for name in given if name not in known]
+        return [(name, f"There is no field `{name}` here.") for name in extra]
+    if rule in ("oneOf", "anyOf") and not path:
+        return _one_way(value, given)
+    if rule in ("oneOf", "anyOf"):
+        return _nearest(error)
+    return [(path, f"`{path}` {_rule(rule, value, given)}.")]
+
+
+def _one_way(ways: Sequence[Mapping[str, Any]], given: Mapping[str, Any]) -> list[tuple[str, str]]:
+    """A call whose tool takes one of several sets of fields and that gives none whole, or two."""
+    sets = [way["required"] for way in ways]
+    named = "; ".join(" with ".join(f"`{name}`" for name in one) for one in sets)
+    fields = [name for one in sets for name in one]
+    if any(all(name in given for name in one) for one in sets):
+        return [(name, f"Only one of these can be given: {named}.") for name in fields][:1]
+    return [(name, f"One of these is missing: {named}.") for name in fields][:1]
+
+
+def _nearest(error: Broken) -> list[tuple[str, str]]:
+    """What is wrong by the one of several forms that the value is nearest to: the first that takes
+    its kind, else the kinds they all take."""
+    forms: dict[str | int, list[Any]] = {}
+    for one in error.context:
+        forms.setdefault(one.schema_path[0], []).append(one)
+    depth = len([*error.absolute_path])
+    kinds = []
+    for found in forms.values():
+        wrong = [
+            one.validator_value
+            for one in found
+            if one.validator == "type" and len([*one.absolute_path]) == depth
+        ]
+        if not wrong:
+            return [said for one in found for said in _broken(one)]
+        kinds += [_KINDS[one] for one in wrong if one in _KINDS]
+    path = ".".join(str(part) for part in error.absolute_path)
+    return [(path, f"`{path}` has to be {' or '.join(dict.fromkeys(kinds))}.")]
+
+
+def _rule(rule: str, value: Any, given: Any) -> str:
+    """The rest of a sentence that begins with the field: the bound it breaks."""
+    if rule == "type":
+        return f"has to be {_KINDS.get(value, value)}"
+    if rule in ("enum", "const"):
+        choices = value if rule == "enum" else [value]
+        if len(choices) > _CHOICES_SHOWN:
+            return f"is none of the {len(choices)} names it can be"
+        return f"has to be {' or '.join(map(str, choices))}"
+    if rule == "format":
+        return "has to be an id, as an answer gives it"
+    if rule == "pattern":
+        if listed := re.fullmatch(r"\^\(([\w|]+)\)\$", value):
+            return f"has to be {listed[1].replace('|', ' or ')}"
+        meant = next((words for form, words in _WRITTEN if form.search(value)), None)
+        return f"has to be {meant}" if meant else f"has to match {value}"
+    if rule in ("maxItems", "minItems", "maxProperties"):
+        bound = "at least" if rule == "minItems" else "at most"
+        return f"holds {bound} {value}, and {len(given)} were given"
+    if rule == "minLength" and value == 1:
+        return "is empty"
     return {
-        "status": "FOUND",
-        "command": name,
-        "does": " Or: ".join(table["purposes"][op] for op in operations)
-        or (
-            row.purpose if row else ROOT_COMMANDS.get(name) or ROOT_COMMANDS[name.partition(" ")[0]]
-        ),
-        "leaves": effect_of(name),
-        "decides": "the person" if person else "you",
-        "takes": takes,
-        "gives": {
-            field: one.get("type", "any") for op in operations for field, one in _fields(op).items()
-        },
-        **_way(name, _needed(name)),
-    }
-
-
-def _needed(name: str) -> dict[str, Any]:
-    """The fields a command cannot be sent without, None where one is still to give."""
-    if name == "network set":  # the one that asks nothing first; an offer gives the other whole
-        return {"network_enabled": False, "person_confirmation": {"words": None}}
-    table, own = command_table(), fields_of(name)
-    operations = table["commands"].get(name, ())
-    needed: dict[str, Any] = {field: None for field, one in own.items() if one.required}
-    if own.keys() & _RELAYED and any(op in table["person_only"] for op in operations):
-        codes = [code for op in operations for code in question_codes_for(op)]
-        only = codes[0] if len(codes) == 1 else None
-        asked = {"question_code": only} if codes else {_ASKED_AS: None}
-        needed["person_confirmation"] = {"words": None, **asked}
-    if name == "goal open":
-        needed["goal_declaration"] = {**_GOAL}
-    return needed
-
-
-def sent_here(name: str) -> dict[str, Any]:
-    """The call that sends a command from an app: its tool with `command` and `fields`, each value
-    still to give named in its place; or why only a terminal sends it."""
-    if (why := only_terminal(name, {})) is not None:
-        return {"only_in_a_terminal": why}
-
-    def placed(field: str, value: Any) -> Any:
-        if isinstance(value, Mapping):
-            return {key: placed(key, part) for key, part in value.items()}
-        return _PLACES.get(field, f"<{field}>") if value is None else value
-
-    fields = {key: placed(key, value) for key, value in _needed(name).items()}
-    tool = "read" if effect_of(name) == "reads" else "run"
-    return {"example": {tool: {"command": name, **({"fields": fields} if fields else {})}}}
-
-
-def _way(name: str, needed: dict[str, Any]) -> dict[str, Any]:
-    """The call that sends a command, or why only a terminal can and the line to type there."""
-    if (why := only_terminal(name, {})) is None:
-        return {"example": call_named(name, needed)}
-    line = line_of(name, {field: f"<{field}>" for field in needed}, None)
-    return {"only_in_a_terminal": why, "next_command": join([*command_prefix(), *line], shell())}
-
-
-def _confirmation(codes: list[str], *, required: bool, coded: bool) -> dict[str, Any]:
-    """The person's answer as a call relays it, for the decisions that are theirs."""
-    issued = {
-        "question_id": "the id of the question an answer offered, where it gave one",
-        "nonce": "only for a next yes to a decision already made, as its refusal named it",
-    }
-    return {
-        "type": "document",
-        **({"required": True} if required else {}),
-        "about": "The person's own answer to the question you asked them, relayed whole. An answer "
-        "that asks them gives the call that relays it.",
-        "holds": {
-            "words": "their answer, in their own words",
-            **({"question_code": {"one_of": codes}} if codes else {}),
-            _ASKED_AS: "the one-line question as you asked it"
-            + (", in place of a code" if codes else ""),
-            **(issued if coded else {}),
-        },
-    }
+        "maxLength": f"is longer than {value} characters",
+        "minLength": f"is shorter than {value} characters",
+        "maximum": f"has to be at most {value}",
+        "minimum": f"has to be at least {value}",
+        "exclusiveMinimum": f"has to be above {value}",
+    }[rule]

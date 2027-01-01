@@ -103,7 +103,7 @@ const LiveActivity = (() => {
       const words = I18N.zh ? q.words_zh : q.words, road = q.road ? t(q.road === 'page' ? 'person_answer.on_the_page' : 'person_answer.relayed') : '';
       parts.push(locators ? html`<code>${q.code || ""}</code> ${q.state} ${road} ${words || ''}` : [q.code, q.state, road, words].filter(Boolean).join(' '));
     }
-    if (f.verified) parts.push(locators ? html`${codeWords(f.artifactKind)} ${hashCell(f.artifactHash, SHORT.id)}` : codeWords(f.artifactKind) + ' ' + shortRef(f.artifactHash));
+    if (f.verified) parts.push(locators ? html`${codeWords(f.artifactKind)} ${hashCell(f.artifactHash, SHORT.id)}` : codeWords(f.artifactKind));
     if (f.declared.length && !parts.length) parts.push(f.declared.at(-1).payload?.summary || '');
     return locators ? joinMarkup(parts) : parts.join(' · ');
   }
@@ -417,7 +417,8 @@ const LiveActivity = (() => {
     const way = f.verified ? {action: 'activity-open', value: g.key} : g.task_id ? {action: 'task', value: g.task_id} : null;
     const refusedSubject = f.state === 'REFUSED' ? subjectLine(f, g, true) : '';
     if (refusedSubject) meta[4] = joinMarkup([meta[4], refusedSubject].filter(Boolean));
-    const observations = html`${factsRef(html`${t('Exact observations')} · ${g.items.length}`, html`${meta.filter(Boolean).map(bit => html`<p>${bit}</p>`)}${exact}${f.payload.latency_milliseconds !== undefined ? html`<p>${t('Owner latency')}: ${f.payload.latency_milliseconds} ms</p>` : ''}`)}`;
+    const verifiedReference = f.verified && !refusedSubject ? html`<p>${codeWords(f.artifactKind)} ${hashCell(f.artifactHash)}</p>` : '';
+    const observations = html`${factsRef(html`${t('Exact observations')} · ${g.items.length}`, html`${meta.filter(Boolean).map(bit => html`<p>${bit}</p>`)}${verifiedReference}${exact}${f.payload.latency_milliseconds !== undefined ? html`<p>${t('Owner latency')}: ${f.payload.latency_milliseconds} ms</p>` : ''}`)}`;
     const values = Object.entries(f.call?.inputs?.values || {}).map(([name, value]) => name + '=' + JSON.stringify(value)).join(' ? ');
     const omitted = f.call?.inputs?.left_out || [];
     const request = [
@@ -615,8 +616,8 @@ const LiveActivity = (() => {
   }
   function usageNote(session, host) {
     // Team reads this notice separately from the exact facts it can attribute to one Session.
-    const unnamed = [...S.groups.values()].some((g) => g.items.some((item) => item.schema_kind === 'ProductOperationObserved' && item.source_kind === 'PRODUCT_OPERATION' && item.authority === 'OPERATIONAL_ASSERTION' && item.availability === 'AVAILABLE' && item.payload?.caller === 'EXTERNAL_AUTOMATION' && !(['codex', 'claude-code'].includes(item.payload?.subject?.agent_vendor) && typeof item.payload?.subject?.agent_session === 'string' && item.payload.subject.agent_session)));
-    const attribution = unnamed ? noteLine(t('Some sessions are unknown'), t('Some retained requests did not name a session; they cannot be assigned to one.'), 'neutral') : '';
+    const unnamed = [...S.groups.values()].some((g) => g.items.some((item) => item.schema_kind === 'ProductOperationObserved' && item.source_kind === 'PRODUCT_OPERATION' && item.authority === 'OPERATIONAL_ASSERTION' && item.availability === 'AVAILABLE' && item.payload?.caller === 'EXTERNAL_AUTOMATION' && !(AGENT_APPS[item.payload?.subject?.agent_vendor]?.nativeAnswers && typeof item.payload?.subject?.agent_session === 'string' && item.payload.subject.agent_session)));
+    const attribution = unnamed ? noteLine(t('Some sessions are unknown'), t('workbench.sessionless_requests_unassigned'), 'neutral') : '';
     const all = S.observer?.native_usage || null;
     const usage = usageOf(session, host);
     if (session && !usage && all?.status !== 'OFF') return html`${attribution}${noteLine(t('Session usage unknown'), t('No usage reading is recorded for this session.'), 'neutral')}`;

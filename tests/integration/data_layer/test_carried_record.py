@@ -25,6 +25,7 @@ from alphalattice.foundation.data_layer import (
     carried_record,
     directions,
     experiences,
+    goal_record,
     history,
     history_entries,
     history_forward_record,
@@ -36,6 +37,8 @@ from alphalattice.foundation.data_layer import (
 from alphalattice.foundation.data_layer import history_file_sets as sets
 from alphalattice.foundation.data_layer import history_file_tries as tries
 from alphalattice.foundation.data_layer import log as host_log
+from alphalattice.foundation.data_layer.goal_record import Entry, GoalRecord, session_key
+from alphalattice.foundation.data_layer.history_file_research import research
 from alphalattice.foundation.data_layer.history_file_results import file_result, record_result
 from alphalattice.foundation.data_layer.log import HostLog, read_committed_log, uuid7, verify_whole
 from alphalattice.foundation.data_layer.reading import condition_events
@@ -48,6 +51,7 @@ TEST_SOURCE = "src/alphalattice/foundation/data_layer/carried_record.py"
 LISTS = f"{carried_record.FOLDER.as_posix()}/{carried_record.TABLE}"
 
 
+TOLD_EVENTS = f"SELECT attrs FROM event WHERE type = '{tries.TRIES_TOLD}'"
 DRAWN = "They go on for a month."
 """The words of the conclusion a goal came to."""
 ONCE = carried_record.CARRIED.keys() - {"definition.registered", "recipe.defined"}
@@ -143,6 +147,32 @@ def test_a_log_with_tries_of_its_own_gives_the_names_its_own_ids(tmp_path: Path,
     with host(new, "w2") as log:
         own = begun(log, "judged", "w2")
         log.flush()
+    # Another workspace there was told of forty tries of the same bytes since. The backup of this
+    # one alone says so, beside nothing of who was told, and the mark stands here as it did.
+    with host(origin, "w2") as log:
+        claim = tries.Claim("a post", tried=40)
+        later = replace(ENTRY, file="blake3:judged", claim=claim)
+        tries.enter(log, "w2", later, actor=AGENT)
+        log.flush()
+        found = carried_record.read(origin, "w1")
+        assert found is not None
+    then, now = (
+        {row["event_id"]: row for _, t in one for row in said(t) if "definition" not in row["type"]}
+        for one in (months, found[1])
+    )
+    assert [row.pop("tries_told") for row in now.values() if "tries_told" in row] == [40]
+    assert now == then, "the number is all that another workspace adds"
+    alone = tmp_path / "third" / "data"
+    kept_alone = left(alone.parent / "w1", found[1])
+    with host(alone) as log:
+        for _ in range(2):  # a second open of the same backup adds nothing
+            carried_record.admit(kept_alone)
+            brought = file_result(log, judged)
+            assert brought is not None and brought.told == 40
+            left(kept_alone, found[1])
+        assert [json.loads(one[0]) for one in log.read(TOLD_EVENTS)] == [
+            {"tried": 40, "source": "backup"}
+        ]
 
     with host(new) as log:
         carried_record.admit(folder)
@@ -152,6 +182,11 @@ def test_a_log_with_tries_of_its_own_gives_the_names_its_own_ids(tmp_path: Path,
         result = file_result(log, judged)
         assert result is not None and result.files_then == 5
         assert tries.counted(log, own).files == 1 and tries.counted(log).files == 2
+        # The verdict brought stands for the days it was judged on, and for no other first day.
+        begun_later = {**ENTRY.window, "valid_from": "2018-01-02"}
+        other = begun(log, "judged", window=begun_later)
+        assert other != judged and tries.counted(log).files == 3
+        assert file_result(log, judged) is not None
 
     origin_start, restored_start = (
         next(
@@ -168,9 +203,11 @@ def test_a_log_with_tries_of_its_own_gives_the_names_its_own_ids(tmp_path: Path,
     assert recipes[0] == recipes[1] != json.loads(was["attrs"])["recipe_key"]
 
 
-def test_a_set_brought_back_keeps_the_bar_it_was_given(tmp_path: Path) -> None:
+@pytest.mark.parametrize("ended", [None, "before", "after"], ids=str)
+def test_a_set_brought_back_keeps_the_bar_it_was_given(tmp_path: Path, ended: str | None) -> None:
     """Its table and its result are read by the whole set there as here, whatever the other log
-    has tried, and the version that runs after it was brought back is held to the same."""
+    has tried, and the version that runs after it was brought back is held to the same. Ended with
+    one that never began, before it was carried or after, its bar counts that one no more."""
     old, new, set_id = tmp_path / "old" / "data", tmp_path / "new" / "data", uuid7()
     old.parent.mkdir()
     named = [replace(ENTRY, file=f"blake3:{name}", label=name) for name in ("ten", "twenty")]
@@ -190,6 +227,9 @@ def test_a_set_brought_back_keeps_the_bar_it_was_given(tmp_path: Path) -> None:
         asked = {"goal": None, "label": "how many", "idea": "Fewer lead.", "chance": 0.3}
         sets.enter_set(log, "w1", set_id, versions, **asked, valid_to="2025-12-19", actor=AGENT)
         first = run(log, 0)
+        ((moment,),) = log.read("SELECT max(recorded_us) FROM event")
+        if ended == "before":
+            sets.end_set(log, "w1", set_id, actor=AGENT)
         log.flush()
         found = carried_record.read(old, "w1")
     assert found is not None
@@ -200,6 +240,15 @@ def test_a_set_brought_back_keeps_the_bar_it_was_given(tmp_path: Path) -> None:
 
     with host(new) as log:
         carried_record.admit(folder)
+        if ended is not None:
+            sets.end_set(log, "w1", set_id, actor=AGENT)
+            came = file_result(log, first)
+            (stood, _) = sets.ran(log, sets.sets_of(log, "w1", None))[set_id].values()
+            assert came is not None and (came.files_then, came.files_from_backup) == (2, 2)
+            assert (stood.files_then, stood.files_now, stood.files_first) == (2, 2, 3)
+            then = research(log, "w1", None, known_us=moment).tries
+            assert [one.files_then for one in then if one.trial_id == first] == [3]
+            return
         second, one = run(log, 1), sets.read_set(log, "w1", set_id)
         results = [file_result(log, trial) for trial in (first, second)]
         assert one is not None
@@ -273,6 +322,7 @@ def researched(log: HostLog) -> dict[str, str]:
         named=experiences.about([note]),
     )
     say("goal.set", ("goal", later), {"title": "And small ones?"})
+    revised(later)
     ended = {"state": "done", "outcome": "NOT_ACHIEVED", "tell": "en"}
     say("goal.closed", ("goal", later), ended)
     history_work_facts.sent_on(log, "w1", later, "ARRIVED")
@@ -315,13 +365,33 @@ def researched(log: HostLog) -> dict[str, str]:
     return {"goal": goal, "trial": trial, "lesson": taught, "running": under_way}
 
 
+def revised(goal: str) -> None:
+    """The goal's own record: two revisions, the session that took it, what was filed and done under
+    it, its committee, and an update no goal owns."""
+    revision = {"state": "OPEN", "kind": "RESEARCH", "title": "And small ones?"}
+    asked = json.dumps({"declaration": {"objective": "Do small ones go on?"}})
+    with GoalRecord("w1").writing() as kept:
+        for number, parent in ((1, {}), (2, {"parent_hash": "hash 1"})):
+            said = {"goal_hash": f"hash {number}", "revision": number, **revision, **parent}
+            kept.revise(goal, asked, said, ("agent", "codex"))
+        kept.tell(goal_record.BOUND, session_key("codex", "s-1"), {"goal": goal})
+        kept.tell(goal_record.FILED, "a receipt", {"goal_id": goal})
+        kept.tell(goal_record.PLACED, "an update", {"goal_id": goal})
+        for ledger in (goal, "another update"):
+            kept.enter(ledger, Entry('{"operation": "RUN"}'), durable=False)
+
+
 def read_again(log: HostLog, ids: dict[str, str]) -> list[Any]:
     """What the owners answer of it: the experience, the lesson as it stands, the direction, the
     owner's limits, the person's word that stands, what the goal was told and its tries; and the
     finished works still to be sent on, which are none."""
     verdict = file_result(log, ids["trial"])
     assert verdict is not None
+    goals = GoalRecord("w1")
     return [
+        [goals.head(goal) for goal in goals.goals()],
+        [goals.entries(ledger) for ledger in (*goals.goals(), *goals.updates())],
+        (goals.bound("codex", "s-1"), goals.receipt("a receipt"), goals.committee("an update")),
         experiences.recorded(log, workspace="w1"),
         lessons.earlier(log, [ids["lesson"]]),
         directions.standing(log, "w1"),

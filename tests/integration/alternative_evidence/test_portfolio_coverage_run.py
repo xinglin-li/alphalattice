@@ -35,6 +35,11 @@ from alphalattice.control.product_host.composition.evidence_source_ways import P
 from alphalattice.control.task_control.contracts import TaskLifecycle, WorkItemLifecycle
 from alphalattice.control.task_control.registry import DuckDbTaskControlRegistry
 from alphalattice.evidence.alternative_evidence.analysis.contracts import EvidenceTopic
+from alphalattice.evidence.alternative_evidence.contracts import (
+    AlternativeEvidenceIssuerNumbers,
+    AlternativeEvidenceRequest,
+    seal_contract,
+)
 from alphalattice.evidence.alternative_evidence.publication.contracts import (
     AlternativeEvidenceAnalysisPublication,
 )
@@ -50,6 +55,10 @@ from alphalattice.evidence.alternative_evidence.runtime.task_adapter import (
     AlternativeEvidenceDocumentTaskAdapter,
 )
 from alphalattice.evidence.alternative_evidence.sources.admission import admit_official_source
+from alphalattice.evidence.alternative_evidence.sources.contracts import (
+    SecFilingInventoryRead,
+    inventory_read_key,
+)
 from alphalattice.foundation.data_layer import history
 from alphalattice.interface.local_application.cli import main as cli_main
 from alphalattice.interface.local_application.cli_contract import refusal_words
@@ -59,6 +68,7 @@ from alphalattice.oversight.chief_risk_officer.decision.book_evidence import Boo
 from alphalattice.oversight.chief_risk_officer.decision.portfolio_review import (
     PortfolioReviewDossier,
 )
+from devtools.architecture.answer_continuations import saved_request_line
 from tests.alternative_evidence_desk.planted_corpus import _NOW, PLANTED_CLAIMS
 from tests.alternative_evidence_desk.portfolio_coverage_support import (
     COVERAGE_BOOK_SIZE,
@@ -81,6 +91,7 @@ from tests.alternative_evidence_desk.review_dossiers import (
 )
 from tests.alternative_evidence_desk.review_http_support import (
     _service,
+    brought,
     build_workspace,
 )
 from tests.alternative_evidence_desk.sec_fixture_transport import unit_bounded_sec_read
@@ -236,9 +247,7 @@ def test_the_cro_cli_bundle_names_every_unreviewed_holding(
                     str(workspace),
                     "--view",
                     "full",
-                    "request",
-                    "--file",
-                    str(request_file),
+                    *saved_request_line(request_file),
                 ],
                 serve=lambda _arguments: 99,
             )
@@ -248,9 +257,9 @@ def test_the_cro_cli_bundle_names_every_unreviewed_holding(
         assert bundle["status"] == "AGENT_BUNDLE_READY", bundle
         assert [entry["name"] for entry in bundle["files"]] == ["README.md"]
         assert {path.name for path in directory.iterdir()} == {"README.md", "workspace.json"}
-        assert json.loads((directory / "workspace.json").read_text("utf-8")) == {
-            "workspace": str(workspace.resolve())
-        }
+        marker = json.loads((directory / "workspace.json").read_text("utf-8"))
+        assert marker["workspace"] == str(workspace.resolve())
+        assert marker["files"].keys() == {"README.md"}
         readme = (directory / "README.md").read_text(encoding="utf-8")
         all_text = " ".join(readme.split())
         assert {entity for entity in unreviewed if entity in all_text} == unreviewed
@@ -334,9 +343,10 @@ def test_a_fifty_name_book_is_prepared_analysed_and_reviewed_as_one_request(
         prepared = service.post("/api/evidence/prepare", _http(preview["next_requests"]["prepare"]))
         assert prepared["disposition"] == "ADMITTED", prepared
         task_id = UUID(prepared["task_id"])
-        assert set(prepared["next_requests"]) == {f"packet_{unit}" for unit in ids}
+        assert set(prepared["next_requests"]) == {"task"}
         assert service.evidence_cro()["state"] == "EVIDENCE_REFRESH_IN_PROGRESS"
         service.drain()
+        assert set(brought(service, prepared)) == {*(f"packet_{unit}" for unit in ids), "book"}
         task = service.registry.task(task_id)
         assert task.lifecycle is TaskLifecycle.SUCCEEDED
         assert task.input.payload["purpose"] == COVERAGE_RUN_PURPOSE
@@ -578,7 +588,10 @@ def test_a_fifty_name_book_is_prepared_analysed_and_reviewed_as_one_request(
 
 @pytest.mark.parametrize("built_book", [SMALL_BOOK], ids=["18"], indirect=True)
 def test_one_unit_failure_is_recorded_and_the_rest_of_the_book_goes_on(
-    book: Any, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    book: Any,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """One unit failure is recorded and the rest of the book goes on."""
 
@@ -638,7 +651,16 @@ def test_one_unit_failure_is_recorded_and_the_rest_of_the_book_goes_on(
         assert failures[0].exception_type == "UnitSourcesShort"
         assert failures[0].exception_message == code
 
-        completed = run_one(service, {"operation": "STATUS", "task_id": task_id})
+        reads: list[UUID] = []
+        read_states = type(adapter).unit_states
+        with monkeypatch.context() as patch:
+            patch.setattr(
+                type(adapter),
+                "unit_states",
+                lambda self, of: reads.append(of.task_id) or read_states(self, of),
+            )
+            completed = run_one(service, {"operation": "STATUS", "task_id": task_id})
+        assert reads == [task_id]  # its failures and its packets are told from one reading
         assert completed["lifecycle"] == "SUCCEEDED"
         assert completed["verified_stage_count"] == completed["total_stage_count"]
         assert completed["units_failed"] == 1
@@ -656,6 +678,8 @@ def test_one_unit_failure_is_recorded_and_the_rest_of_the_book_goes_on(
         ]
         assert completed["next_requests"]["coverage"] == {"operation": "EVIDENCE_CRO"}
         assert completed["next_requests"]["network"] == {"operation": "NETWORK_ACCESS"}
+        ready = {f"packet_{unit}" for unit, one in states.items() if one["state"] == "PREPARED"}
+        assert {name for name in completed["next_requests"] if name.startswith("packet_")} == ready
         assert "preview" not in completed["next_requests"]
         assert completed["source_ways"] == ways
         listed = run_one(service, {"operation": "TASKS"})
@@ -1051,7 +1075,7 @@ def test_units_prepared_under_two_packages_say_why_they_cannot_be_reviewed_toget
 
 
 def test_official_acquisition_reviews_a_wide_book_with_quiet_holdings_at_one_cutoff(
-    book: Any, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    book: Any, tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Official acquisition reviews a wide book with quiet holdings at one cutoff."""
 
@@ -1067,13 +1091,14 @@ def test_official_acquisition_reviews_a_wide_book_with_quiet_holdings_at_one_cut
 
     workspace, report = book
     # One quiet holding in each of three of the planned units: each filed its two periodic
-    # reports a quarter before the cutoff, outside the 30-day window.
-    quiet = ("QA03", "QA20", "QA41")
+    # reports a quarter before the cutoff, outside the 30-day window. A fourth filed since, on a
+    # form with no reading here, and so did a fifth, beside the two that are read.
+    quiet, foreign, beside = ("QA03", "QA20", "QA41"), "QA30", "QA31"
     registry = {item.ticker: (item.cik, item.legal_name) for item in coverage_registry().entries}
     filings: dict[str, list[ScenarioFiling]] = {}
     bodies: dict[str, bytes] = {}
     for entity, (cik, _name) in registry.items():
-        months = ("05", "04") if entity in quiet else ("08", "07")
+        months = ("05", "04") if entity in {*quiet, foreign} else ("08", "07")
         filings[cik] = [
             ScenarioFiling(
                 f"{cik}-26-{50 + index:06d}",
@@ -1087,6 +1112,9 @@ def test_official_acquisition_reviews_a_wide_book_with_quiet_holdings_at_one_cut
                 zip(("10-Q", "10-K"), months, ("2026-03-28", "2025-09-27"), strict=True)
             )
         ]
+        if entity in {foreign, beside}:
+            at = ("2026-08-03", "2026-08-03T20:00:00.000Z", "news.htm")
+            filings[cik].insert(0, ScenarioFiling(f"{cik}-26-000060", "6-K", *at))
         claim = PLANTED_CLAIMS[COVERAGE_TOPICS[entity]]
         for filing in filings[cik]:
             narrative = filing_body(filing.accession).decode()
@@ -1138,7 +1166,9 @@ def test_official_acquisition_reviews_a_wide_book_with_quiet_holdings_at_one_cut
         run = adapter.run_of(task)
         assert run is not None and tuple(sorted(run.nothing_filed)) == quiet
         assert not set(quiet) & set(run.ordered_entity_ids)
-        assert len(run.units) == -(-(COVERAGE_BOOK_SIZE - len(quiet)) // 8)
+        assert [one.entity_id for one in run.unread_alone] == [foreign]
+        assert [one.entity_id for one in run.unread_beside] == [beside]
+        assert len(run.units) == -(-(COVERAGE_BOOK_SIZE - len(quiet) - 1) // 8)
         assert {unit.request.evidence_as_of for unit in run.units} == {run.evidence_as_of}
         assert {value["state"] for value in adapter.unit_states(task).values()} == {"PREPARED"}
 
@@ -1160,9 +1190,121 @@ def test_official_acquisition_reviews_a_wide_book_with_quiet_holdings_at_one_cut
         states = {issuer.entity_id: issuer.review_state for issuer in dossier.issuers}
         assert {entity: states[entity] for entity in quiet} == dict.fromkeys(quiet, "NOTHING_FILED")
         assert (dossier.coverage.nothing_filed_ending_weight_coverage or 0.0) > 0.0
-        assert dossier.coverage.unreached_ending_weight_coverage == 0.0
+
+        def told(entity: str) -> str:
+            number = int(registry[entity][0])
+            return (
+                "reports filed and not read here in the last 30 days: 1, the newest a 6-K of "
+                f"2026-08-03, shown at https://www.sec.gov/Archives/edgar/data/{number}/"
+                f"{number:010d}26000060/news.htm by the SEC"
+            )
+
+        assert dossier.coverage.unavailable_reasons[-2:] == (
+            f"{foreign} is not reviewed: {told(foreign)}",
+            f"Beside what was read of {beside}: {told(beside)} (not covered by this review)",
+        )
+        assert foreign not in states and dossier.coverage.unreached_ending_weight_coverage > 0.0
+
+        # The next day one holding filed. The SEC's search names it: its index is read, and the two
+        # that could not be read before. With no answer, or the last read too old, every index is.
+        cik = registry["QA05"][0]
+        late = ScenarioFiling(
+            f"{cik}-26-000077", "NT 10-Q", "2026-08-13", "2026-08-12T22:00:00Z", "nt.htm"
+        )
+        transport.add_filing(cik, late, b"")
+        selector = BookSelector(result_hash=service.result_hash())
+
+        def asked(days: int) -> tuple[int, set[str]]:
+            transport.reset_calls()
+            at = run.evidence_as_of + timedelta(days=days)
+            service.review.resolve_coverage(selector, evidence_as_of=at, read_inventory=True)
+            return transport.search_calls, {u for u in transport.calls if "/submissions/" in u}
+
+        every = {f"https://data.sec.gov/submissions/CIK{cik}.json" for cik, _ in registry.values()}
+        transport.searchable = True
+        filed = f"https://data.sec.gov/submissions/CIK{cik}.json"
+        assert asked(1) == (1, {filed, *refused.values()})
+
+        # A plan carried on is as old as the index behind it: days later the question still starts
+        # before that read, and once it is a week old the index is read, however new the plan.
+        def carried(days: float, *read: float, former: str = "") -> tuple[int, set[str]]:
+            transport.reset_calls()
+            at = run.evidence_as_of + timedelta(days=days)
+
+            def request_for(one: tuple[str, ...]) -> AlternativeEvidenceRequest:
+                asked = service.review.evidence_policy.request(
+                    ordered_entity_ids=one, evidence_as_of=at
+                )
+                if not former or one != ("QA05",):
+                    return asked
+                several = AlternativeEvidenceIssuerNumbers(entity_id="QA05", ciks=(cik, former))
+                held = dict(asked) | {"issuer_numbers": (several,)}
+                del held["request_hash"]
+                return seal_contract(AlternativeEvidenceRequest, "request_hash", **held)
+
+            adapter.read_inventory(
+                entities=tuple(sorted(registry)),
+                evidence_as_of=at,
+                request_for=request_for,
+                earlier={run.evidence_as_of + timedelta(days=day) for day in read},
+            )
+            return transport.search_calls, {u for u in transport.calls if "/submissions/" in u}
+
+        assert carried(3, 0, 1) == (1, set())
+        (question,) = [url for url in transport.calls if "efts.sec.gov" in url]
+        assert f"startdt={run.evidence_as_of.date() - timedelta(days=1)}" in question
+        # A plan of one number does not stand for a company asked for under two.
+        both = {filed, filed.replace(cik, "0000999999")}
+        assert carried(3.5, 0, 1, 3, former="0000999999") == (1, both)
+        assert carried(7.5, 0, 1, 3) == (1, every - {filed, *refused.values()})
+        assert asked(8) == (0, every)
+        transport.searchable = False
+        assert asked(2) == (1, every)
+        _assert_an_earlier_versions_run_calls_nobody_quiet(
+            service, run, sorted((*quiet, foreign)), monkeypatch
+        )
     finally:
         service.session.stop()
+
+
+def _assert_an_earlier_versions_run_calls_nobody_quiet(service, run, unread, monkeypatch) -> None:
+    """Sealed with the indexes it rests on before other forms were counted: it is not taken again
+    where the indexes may be read, and its dossier says who read them and when."""
+    review, adapter = service.review, service.review.evidence_task_adapter
+    artifacts, policy = adapter.runtime.artifacts, run.units[0].request.source_policy
+    window, budget = policy.sec_recent_8k_days, policy.maximum_documents_per_issuer
+    held = {"evidence_as_of": run.evidence_as_of, "policy_budget": budget}
+
+    def before(sealed, identity, **changed):
+        kept = {k: v for k, v in dict(sealed).items() if k not in {identity, "unread"}}
+        return seal_contract(type(sealed), identity, **kept | changed)
+
+    for entity in unread:
+        now = adapter._inventory_read(entity, window_days=window, **held).plan
+        plan = before(now, "plan_hash")
+        named = {"entity_id": entity, "event_window_days": window, **held}
+        capacity = plan.unit_capacity
+        key = inventory_read_key(**named, unit_capacity=capacity, unread_counted=False)
+        read = SecFilingInventoryRead(plan=plan, read_hash=key)
+        artifacts.publish("sec-inventory-reads", key, read)
+    older = before(run, "run_hash", nothing_filed=tuple(unread))
+    selector = BookSelector(result_hash=service.result_hash())
+    with monkeypatch.context() as earlier:
+        earlier.setattr(adapter, "run_of", lambda _task: older)
+        assert review.resolve_coverage(selector, evidence_as_of=run.evidence_as_of).run is older
+        again = review.resolve_coverage(
+            selector, evidence_as_of=run.evidence_as_of, read_inventory=True
+        )
+        assert again.run.unread == run.unread
+        dossier, *_ = review._review_dossier_read(selector, evidence_as_of=run.evidence_as_of)
+    assert not dossier.coverage.nothing_filed_ending_weight_coverage
+    said = "its list of filings was read on {day} by an earlier version, which did not count the"
+    said = said.format(day=run.evidence_as_of.date())
+    assert [
+        reason.partition(" is not reviewed: ")[0]
+        for reason in dossier.coverage.unavailable_reasons
+        if said in reason
+    ] == unread
 
 
 def test_every_coverage_floor_is_judged_by_one_rule_that_leaves_quiet_holdings_out() -> None:
@@ -1184,7 +1326,7 @@ def test_every_coverage_floor_is_judged_by_one_rule_that_leaves_quiet_holdings_o
     assert short is not None and asked[-1] == ("E", "F", "G", "H")
     assert str(short) == (
         "alternative_evidence.minimum_entity_coverage_not_met:"
-        "4 of 6 issuers hold a source, 5 needed, 2 filed nothing"
+        "4 of 6 issuers hold a source, 5 needed, 2 filed nothing to read"
     )
     assert (short.held, short.issuers, short.needed, short.quiet) == (4, 6, 5, 2)
     assert short.uncovered == ("G", "H")
@@ -1467,12 +1609,9 @@ def test_a_single_unit_book_is_a_run_of_one_unit(single_service: Any) -> None:
     )
     (unit,) = run.units
     assert unit.preparation_intent_hash == planned["preparation_intent_hash"]
-    packets = [
-        value
-        for value in prepared["next_requests"].values()
-        if value.get("operation") == "EVIDENCE_PACKET"
-    ]
-    assert packets == [prepared["next_requests"][f"packet_{unit.unit_id}"]]
+    ways = brought(service, prepared)
+    packets = [value for value in ways.values() if value.get("operation") == "EVIDENCE_PACKET"]
+    assert packets == [ways[f"packet_{unit.unit_id}"]]
     assert packets[0]["task_id"] == prepared["task_id"]
     assert packets[0]["evidence_unit_id"] == unit.unit_id
     adapter = service.review.evidence_task_adapter
@@ -1541,8 +1680,7 @@ def test_a_review_stands_on_the_run_that_accounts_for_most_issuers(
             scope_hash="scope",
             resource_binding_hash="package",
             evidence_as_of=_NOW,
-            carried=held,
-            nothing_filed=(),
+            unpacked={*held},
             units=[
                 SimpleNamespace(
                     obligation=SimpleNamespace(obligation_hash=key), ordered_entity_ids=entities
@@ -1619,7 +1757,7 @@ def test_a_preparation_admitted_before_every_book_was_a_run_is_carried_into_the_
     assert _embedding_passes(service) == passes, "the single preparation was carried"
     states = adapter.unit_states(task)
     assert {value["state"] for value in states.values()} == {"PREPARED"}
-    packet = run_one(service, prepared["next_requests"][f"packet_{unit.unit_id}"])
+    packet = run_one(service, brought(service, prepared)[f"packet_{unit.unit_id}"])
     assert packet["status"] == "EVIDENCE_ANALYST_PACKET_READY"
     assert packet["prepared_task_id"] == prepared["task_id"]
     # the single Task's own packet still reads by its id

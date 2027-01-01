@@ -1,0 +1,13 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:08dd206331ca03c383260eec3dfae1072ea70509ad8c15cc15bc94c1f5b1f166",
+   "successor": "blake3:1ba6c71a3a8017b11ac11f39ae927d1f03c7d5d9bd5285683f4bfe9d8b0d8104",
+   "change": "A company a strategy file names that is held nowhere is told apart by the store of asked names itself",
+   "reason": "No book, score or verdict moves. The development replay of this change against its base, run on a Mac, read ALL EQUAL over 12,668 records and 11 listings."
+  }
+ ]
+}

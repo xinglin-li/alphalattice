@@ -1,0 +1,125 @@
+# Each change of a company's adjusted series, as one receipt. An Open Data Contract Standard file;
+# `customProperties` holds what the standard has no word for (world_tables.py).
+apiVersion: v3.2.0
+kind: DataContract
+id: series_revision
+version: "1"
+status: active
+schema:
+  - name: series_revision
+    physicalType: table
+    dataGranularityDescription: One reading of a company's adjusted series that differs from the one before it.
+    description: >-
+      A price source sends a company's whole adjusted series again when a dividend or a split rescales it. A
+      receipt says which of its returns moved, so what was made from the others stays. It is written once and
+      never changed.
+    properties:
+      - name: workspace_id
+        logicalType: string
+        physicalType: VARCHAR
+        primaryKey: true
+        primaryKeyPosition: 1
+        required: true
+        description: The workspace whose update wrote it.
+        customProperties:
+          - {property: identity, value: link}
+      - name: listing_id
+        logicalType: string
+        physicalType: UUID
+        primaryKey: true
+        primaryKeyPosition: 2
+        required: true
+        description: The company's listing.
+        customProperties:
+          - {property: identity, value: link}
+      - name: provider
+        logicalType: string
+        physicalType: VARCHAR
+        primaryKey: true
+        primaryKeyPosition: 3
+        required: true
+        description: The price source, by its registered name.
+        customProperties:
+          - {property: identity, value: "value: the registered name"}
+      - name: observed_at
+        logicalType: timestamp
+        physicalType: TIMESTAMPTZ
+        primaryKey: true
+        primaryKeyPosition: 4
+        required: true
+        description: When the series was read.
+        customProperties:
+          - {property: identity, value: "value: the moment; of two readings at one the second is a microsecond later"}
+      - name: known_as
+        logicalType: string
+        physicalType: VARCHAR
+        required: true
+        description: The name the workspace gives that listing in its own records and hashes.
+      - name: receipt_hash
+        logicalType: string
+        physicalType: VARCHAR
+        required: true
+        description: What the receipt hashes to, by which other records name it.
+      - name: prior_series_hash
+        logicalType: string
+        physicalType: VARCHAR
+        description: What the series hashed to before; empty for the first reading.
+      - name: next_series_hash
+        logicalType: string
+        physicalType: VARCHAR
+        required: true
+        description: What it hashes to now.
+      - name: scope_start
+        logicalType: date
+        physicalType: DATE
+        required: true
+        description: The first session read.
+      - name: scope_end
+        logicalType: date
+        physicalType: DATE
+        required: true
+        description: The last session read.
+      - name: full_history
+        logicalType: boolean
+        physicalType: BOOLEAN
+        required: true
+        description: Whether the whole history was read.
+      - name: changed_value_count
+        logicalType: integer
+        physicalType: INTEGER
+        required: true
+        description: How many adjusted closes differ.
+        customProperties:
+          - {property: unit, value: closes}
+      - name: changed_return_sessions_json
+        logicalType: string
+        physicalType: VARCHAR
+        required: true
+        description: The sessions whose return moved, as a JSON list of days.
+      - name: session_set_changed
+        logicalType: boolean
+        physicalType: BOOLEAN
+        required: true
+        description: Whether a session was added or taken away.
+      - name: uniform_rescale
+        logicalType: boolean
+        physicalType: BOOLEAN
+        required: true
+        description: Whether every close moved by one factor.
+      - name: source_receipt_hash
+        logicalType: string
+        physicalType: VARCHAR
+        required: true
+        description: The check of the company's distributions it came with.
+      - name: disclosed_json
+        logicalType: string
+        physicalType: VARCHAR
+        description: The precision kept, the segments and a tail that was only added, as JSON.
+    customProperties:
+      - {property: knownFrom, value: observed_at}
+      - {property: knownLagSeconds, value: 0}
+      - {property: marketClose, value: false}
+      - {property: judgedBy, value: observed_at}
+      - {property: source, value: workspace-updates}
+slaProperties:
+  - {property: retention, value: forever}

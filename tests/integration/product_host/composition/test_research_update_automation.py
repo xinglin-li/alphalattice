@@ -10,10 +10,9 @@ from functools import partial
 from pathlib import Path
 from threading import Thread
 from types import SimpleNamespace
-from typing import Any, Literal, get_args
+from typing import Any, Literal, cast, get_args
 from uuid import UUID
 
-import duckdb
 import pytest
 
 from alphalattice.control.data_platform.data_decision_rule import (
@@ -54,13 +53,13 @@ from alphalattice.control.product_host.data_preparation.remediation import (
     WorkspaceDataIssueApplication,
     stopped_days,
 )
-from alphalattice.control.product_host.publication.goals import GoalStore
 from alphalattice.control.task_control.contracts import TaskLifecycle
 from alphalattice.control.workspace_runtime.content_store import (
     CommittedIndex,
     ContentAddressedStore,
 )
 from alphalattice.foundation.feature_engine.storage.repositories import PanelStateRepository
+from alphalattice.foundation.market_data_ops.storage import world_reads
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.interface.local_application.cli_contract import refusal_words
 from alphalattice.interface.local_application.goals import (
@@ -76,8 +75,11 @@ from alphalattice.interface.local_application.portfolio_research import (
 )
 from alphalattice.interface.local_application.portfolio_research import decision_hash
 from alphalattice.kernel.identity import canonical_hash
+from alphalattice.markets import market
 from alphalattice.protocols.actor_execution import ActorKind
+from tests._support.goal_stores import goal_store
 from tests._support.identity_fixtures import fixture_digest
+from tests._support.portfolio_book_fixtures import advancement_plan_at_venue
 from tests._support.scheduled_workspaces import (
     BOOK,
     BOTH,
@@ -96,6 +98,7 @@ from tests._support.scheduled_workspaces import (
 )
 from tests.feature_engine.panel_workspace import fixture_manifest
 from tests.portfolio_strategy_lab.host_requests import _json
+from tests.workspace_maintenance.registries import market_on_log
 
 TEST_SOURCE = "src/alphalattice/control/product_host/composition/research_update_automation.py"
 pytestmark = pytest.mark.proves("product_host.a_schedule_stops_only_for_its_own_strategies_change")
@@ -244,7 +247,7 @@ class _Hosts:
 
     def __init__(self, root: Path) -> None:
         self.index = CommittedIndex(root, ContentAddressedStore(root, uri_prefix="test://daily"))
-        self.ledger = GoalStore(root / "goals", "scheduled")
+        self.ledger = goal_store(root / "goals", "scheduled")
         self.now = datetime(2026, 9, 9, 22, 30, tzinfo=UTC)
         self.asked: list[tuple[str, str | None]] = []
         self.answer: Callable[[str], dict[str, object]] = lambda _: {"status": "NOTHING_DUE"}
@@ -471,6 +474,10 @@ def test_each_strategys_refused_day_is_told_until_it_runs(tmp_path: Path) -> Non
     outcome = {**refusal_words(moved), **turns[BOOK]}
     told = {BOOK: {"observed_at": hosts.now.isoformat(), "outcome": outcome}}
     assert running.readback()["refused_days"] == told and outcome["detail"]
+    tries: Any = running.readback()["last_attempts"]
+    assert {name: one["outcome"]["status"] for name, one in tries.items()} == {
+        **{BOOK: "REFUSED", DRAFTED: "NOTHING_DUE"}
+    }
     assert hosts.host(BOTH).refused_days() == {}
     turns.clear()
     running.command_completed()  # the work under way ended: the day is asked again
@@ -733,7 +740,9 @@ SAID_YES = datetime(2026, 9, 9, 21, tzinfo=UTC)
 
 
 def _swapped(schedule: str | None) -> ResearchWorkspaceManifest:
-    """The one write of a swap: the drafted strategy runs in the installed book's place."""
+    """The one write of a swap: the drafted strategy runs in the installed book's place, which
+    stays bound until what it decided has settled."""
+    closing = book(BOOK, "first").model_copy(update={"closes_after": date(2026, 9, 8)})
     row = book(DRAFTED, "second").model_copy(
         update={
             "takeover": ResearchWorkspaceTakeover(
@@ -747,7 +756,7 @@ def _swapped(schedule: str | None) -> ResearchWorkspaceManifest:
     return workspace(
         research_strategies=(drafted("ACTIVE"),),
         score_inputs=(score(DRAFTED, "G9"),),
-        decision_updates=(row,),
+        decision_updates=(closing, row),
     )
 
 
@@ -827,6 +836,36 @@ def test_a_swap_beside_another_keeps_the_one_that_stays_on_the_schedule(tmp_path
     running.follow()
     settings = running.settings()
     assert settings is not None and settings.package_ids == tuple(sorted(("other", DRAFTED)))
+
+
+@pytest.mark.parametrize("stopped", [False, True], ids=("the-same-host", "stopped-between"))
+@pytest.mark.parametrize("moved", [False, True], ids=("nothing-else", "the-data-moved-too"))
+def test_a_stop_takes_its_own_strategy_off_the_schedule_and_nothing_of_anothers(
+    tmp_path: Path, moved: bool, stopped: bool
+) -> None:
+    """The other's day goes on under the yes it was given. What else moved still waits for one."""
+    hosts = _Hosts(tmp_path)
+    running = hosts.host(BOTH)
+    running.configure(enabled=True, package_ids=(BOOK, DRAFTED), chosen_by="HUMAN")
+    agreed = running.settings()
+    assert agreed is not None and hosts.next_day(running) == [BOOK, DRAFTED]
+    installed = {"research_strategies": (drafted("INSTALLED"),)}
+    after = workspace(**installed, **({"data_update": data("another-catalog")} if moved else {}))
+    if stopped:
+        hosts.next_start(after)
+        running = hosts.host(after)
+    else:
+        running.manifest = after
+        running.follow()
+    settings, read = running.settings(), running.readback()
+    assert settings is not None and settings.approval == agreed.approval
+    assert (settings.package_ids, settings.enabled) == ((BOOK,), True)
+    if moved:
+        assert read["changed"] == [{"strategy_package_id": None, "rows": ["data_update"]}]
+        return
+    assert read["status"] == "ENABLED_SERVICE_LIFETIME"
+    assert DRAFTED not in cast("dict[str, object]", read["last_attempts"])
+    assert hosts.next_day(running) == [BOOK]
 
 
 @pytest.mark.proves("product_host.one_yes_moves_the_schedule_with_the_strategy")
@@ -1263,7 +1302,7 @@ def test_a_stopped_day_past_the_rules_bound_names_what_it_passed(
     if lifecycles:
         research = ResearchWorkspaceManifest.research_only("day")
         publish_research_workspace_manifest(tmp_path, research)
-    store = GoalStore(tmp_path / "artifacts", "day")
+    store = goal_store(tmp_path / "artifacts", "day")
     passed = {"case_count": 12, "affected_listing_count": 14, "population_count": 470}
     rule = {"rule_hash": DataDecisionRule().rule_hash, "operation": "DATA_ISSUE_CONFIRM"}
     store.attribute(DAY, {**rule, **passed, "escalation_reason": "RULE_BOUND_EXCEEDED"})
@@ -1298,18 +1337,12 @@ def test_a_case_keeps_the_persons_choice_over_the_rules_until_one_takes_effect(
     tmp_path: Path, first: str
 ) -> None:
     """The person's stands whichever was saved first; once one is in effect another is refused."""
-    market = MarketDataRepository(tmp_path / "workspace")
+    market = market_on_log(tmp_path / "workspace")
     panel = PanelStateRepository(market.database, market_data=market)
     market.bootstrap(fixture_manifest())
-    with duckdb.connect(str(market.path)) as connection:
-        connection.execute(
-            """INSERT INTO feature_input_agent_case (
-                   case_token, manifest_revision, case_kind, failure_code, evidence_hash,
-                   listing_ids_json, option_catalog_hash, rediagnosis_count, lifecycle,
-                   created_at, case_json, case_record_hash
-               ) VALUES ('c', 'm', 'LISTING', 'f', 'e', '[]', 'o', 0, 'OPEN', ?, '{}', 'h')""",
-            [datetime(2026, 9, 9)],
-        )
+    with world_reads.decisions(market.path).deciding() as decided:
+        asked = {"manifest_revision": "m", "case_kind": "LISTING", "failure_code": "f"}
+        decided.ask("c", asked | {"case_hash": "h"}, 0, "{}")
     person, rule = ({"actor_submission": {"actor_kind": k}} for k in ("HUMAN", "HOST_FALLBACK"))
     refusal = r"^feature_input\.resolution_conflict:receipt$"
     if first == "HUMAN":
@@ -1337,16 +1370,17 @@ def test_a_finished_update_stays_readable_once_another_strategy_starts(change: s
         updates=SimpleNamespace(manifest=SimpleNamespace(workspace_id="workspace")),
         _owner_fields=lambda fields: fixture_digest(f"{held['fields']} {sorted(fields)}"),
     )
-    owner._bound_fields = lambda: owner._owner_fields(PLAN_FIELDS)
+    owner._bound_fields = partial(DecisionAdvancementApplication._bound_fields, owner)
     owner._score_plan = partial(DecisionAdvancementApplication._score_plan, owner)
-    plan = SimpleNamespace(
+    venue = market("XHKG")
+    plan = advancement_plan_at_venue(
+        venue,
         content_hash=fixture_digest("plan"),
-        workspace_manifest_hash=owner._bound_fields(),
+        workspace_manifest_hash=owner._bound_fields(of=venue),
         target=target,
-        file_hash=None,
-        requests=((0, target),),
+        score_requests=((0, target),),
         score_implementation_hash=fixture_digest("scoring"),
-        bindings=(
+        score_bindings=(
             ResearchWorkspaceScoreInput(
                 strategy_package_id="old",
                 strategy_package_hash=fixture_digest("old"),
@@ -1381,6 +1415,7 @@ READ_ONCE = {
     RUN: {"status": "ADMITTED", "task_id": str(DAY)},
 }
 NONE_RUNS = workspace(decision_updates=())
+MOVED = {"removals": ["NEB", "NTE"], "additions": []}
 """The schedule's strategy is installed, and none of the workspace's runs forward."""
 CHANGE_FIRST = {"failure_code": daily.INDEX_CHANGE_FIRST, "plan_hash": "e" * 64}
 
@@ -1654,12 +1689,16 @@ def test_one_question_takes_this_change_or_the_later_ones_too(
         confirmed.append((plan, caller))
         return SimpleNamespace(task_id=DAY, lifecycle="QUEUED")
 
+    continuations = "next_templates" if asks_index else "next_requests"
+    request: dict[str, object] = {"operation": "DATA_CHANGE_CONFIRM", "update_plan_hash": "f" * 64}
+    if asks_index:
+        request = {**request, "person_confirmation": {"question": None, "words": None}}
     host: Any = SimpleNamespace(
         automation=automation,
         data_update=SimpleNamespace(
             confirm=confirm,
             asks_index_change=lambda _: asks_index,
-            plan=lambda **_: {"next_requests": {"confirm": {"update_plan_hash": "f" * 64}}},
+            plan=lambda **_: {continuations: {"confirm": request}, "change": MOVED},
         ),
         dispatcher=SimpleNamespace(clock=lambda: hosts.now),
         workspace_session=SimpleNamespace(
@@ -1669,10 +1708,12 @@ def test_one_question_takes_this_change_or_the_later_ones_too(
         ),
     )
     offered = data_operations._data_update(host, Request(operation=DATA_PLAN), "HUMAN")
-    asks: Any = offered["next_requests"]
+    asks: Any = offered[continuations]
     assert set(asks) == ({"confirm", "confirm_and_later"} if offered_both else {"confirm"})
     if offered_both:
         assert asks["confirm_and_later"] == asks["confirm"] | {"later_index_changes": True}
+        said = cast(str, offered["detail"])
+        assert all(one in said for one in (*MOVED["removals"], "none", "`confirm_and_later`"))
     answer = Request(
         operation="DATA_CHANGE_CONFIRM", update_plan_hash="f" * 64, later_index_changes=later
     )

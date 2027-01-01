@@ -1,0 +1,162 @@
+{
+ "question": {
+  "en": "whether something tends to happen",
+  "zh": "某种现象是否经常发生"
+ },
+ "such_as": {
+  "en": [
+   "Do shares fall in the weeks after a chief executive leaves?",
+   "Do firms that borrow much swing more a year later?"
+  ],
+  "zh": [
+   "首席执行官离任后的几周，股价是否下跌？",
+   "负债较高的公司，一年后波动是否更大？"
+  ]
+ },
+ "not_for": {
+  "en": "What happened once (find-a-fact). Whether trading it would have paid (test-a-rule).",
+  "zh": "某一次发生了什么（find-a-fact）；据此交易能否获利（test-a-rule）。"
+ },
+ "nodes": {
+  "state-the-claim": {
+   "settles": {
+    "en": "What comes first, what should follow, for whom, within how long, and what would show it wrong.",
+    "zh": "先发生什么、随后应出现什么、针对哪些对象、多长时间内，以及何种结果说明它不成立。"
+   },
+   "gives": {
+    "en": "A claim that can fail, and how many looks at the data you will allow yourself.",
+    "zh": "一个可能不成立的命题，以及允许查看数据的次数。"
+   },
+   "sure": {
+    "en": "What comes first was public before what follows.",
+    "zh": "在先的信息在后续结果发生前已经公开。"
+   },
+   "commands": []
+  },
+  "gather-the-cases": {
+   "settles": {
+    "en": "Every case, not the remembered ones.",
+    "zh": "全部案例，而不只是记得的那些。"
+   },
+   "needs": {
+    "en": "The claim.",
+    "zh": "待检验的命题。"
+   },
+   "gives": {
+    "en": "The cases with their days, those where nothing followed among them.",
+    "zh": "各案例及其日期，包括随后没有变化的案例。"
+   },
+   "sure": {
+    "en": "Names that have since vanished are among them.",
+    "zh": "包含后来已经消失的公司。"
+   },
+   "commands": [
+    "data ask",
+    "data take",
+    "data fetch",
+    "evidence search",
+    "feature list",
+    "script run"
+   ]
+  },
+  "find-what-to-set-beside": {
+   "settles": {
+    "en": "What would have come anyway: the same names on other days, or other names on the same days.",
+    "zh": "本来就会出现的结果：同一对象在其他日期，或同一日期的其他对象。"
+   },
+   "gives": {
+    "en": "A group to compare with.",
+    "zh": "对照组。"
+   },
+   "sure": {
+    "en": "It differs in the thing claimed and in little else.",
+    "zh": "除命题所指的因素外，其余基本相同。"
+   },
+   "commands": []
+  },
+  "measure": {
+   "settles": {
+    "en": "How much more followed in the cases than beside them.",
+    "zh": "案例之后的变化比对照组多多少。"
+   },
+   "needs": {
+    "en": "The cases and what stands beside them.",
+    "zh": "案例与对照组。"
+   },
+   "gives": {
+    "en": "The difference and how much it varies.",
+    "zh": "差异及其波动。"
+   },
+   "sure": {
+    "en": "What was run is what the claim says. A study works out what was declared to it, not what followed any event: those cases are measured in a file of your own.",
+    "zh": "所运行的正是命题所指。研究命令只执行已声明的研究，并不计算任意事件之后的变化；此类案例须用自己的文件衡量。"
+   },
+   "commands": [
+    "analyze table",
+    "study run",
+    "script run"
+   ]
+  },
+  "judge": {
+   "settles": {
+    "en": "Whether chance gives as much, once every grouping, span and number looked at is counted.",
+    "zh": "计入看过的每种分组、期间与数值之后，偶然能否产生同样的差异。"
+   },
+   "gives": {
+    "en": "It holds, it does not, or there are too few cases to tell.",
+    "zh": "成立、不成立，或案例过少无法判断。"
+   },
+   "sure": {
+    "en": "Cases that overlap in time are not counted as several.",
+    "zh": "时间上重叠的案例不重复计数。"
+   },
+   "commands": [
+    "study run",
+    "study compare",
+    "analyze table",
+    "script run"
+   ]
+  },
+  "say": {
+   "settles": {
+    "en": "How it is told.",
+    "zh": "如何答复。"
+   },
+   "gives": {
+    "en": "The size, how sure it is, the days and names it rests on, and how many looks were taken.",
+    "zh": "差异大小、可信程度、所依据的日期与对象，以及查看数据的次数。"
+   },
+   "commands": [
+    "experience record"
+   ]
+  }
+ },
+ "ways": [
+  {
+   "from": "judge",
+   "to": "state-the-claim",
+   "when": {
+    "en": "It holds only for some, or in some years",
+    "zh": "仅对部分对象或部分年份成立"
+   },
+   "ends": {
+    "en": "The looks allowed are used up. A claim narrowed after a look is a new claim: it needs days that nobody has looked at.",
+    "zh": "允许的查看次数用完为止。看过数据后收窄的命题是新命题，须用从未查看过的日期检验。"
+   }
+  }
+ ],
+ "wrong": {
+  "en": "Striking cases remembered and dull ones forgotten. The same weeks counted many times. A grouping chosen after seeing which works. A link told as a cause. A tiny effect called useful because it is certain. A claim that was tested before, tested again and told as the first time.",
+  "zh": "只记得显著的案例而忽略平淡的；同一时段重复计数；看过效果后才选定分组；把关联说成因果；因为统计可靠就把微小差异称为有用；把以前检验过的命题重新检验，却说成首次。"
+ },
+ "joins": {
+  "en": "What holds can become a make-a-rule and then a test-a-rule, on days not used here. What was found goes to recall.",
+  "zh": "成立的命题可用于 make-a-rule，再以本次未使用的日期作 test-a-rule；所得结论留给 recall。"
+ },
+ "examples": [
+  "look-for-a-pattern",
+  "test-a-factor",
+  "rank-with-a-model",
+  "a-whole-research"
+ ]
+}

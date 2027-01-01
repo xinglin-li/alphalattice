@@ -27,15 +27,51 @@
   "zh": "最高分组与最低分组的后续平均收益率之差。"
  },
  "how": {
-  "en": "Divide stocks into equal-sized groups by score each day. Subtract the lowest group’s mean forward return from the highest group’s. Test the difference using a block standard error and a cutoff adjusted for all tests. For one stock, group each day by its score relative to its own history up to that day.",
-  "zh": "每天按得分将股票等分，用最高分组的后续平均收益率减去最低分组的对应值。用区块标准误和按全部检验次数调整的临界值检验差异。只有一只股票时，根据截至当天的历史得分确定当日分组。"
+  "en": "Each day the stocks are split by score into groups of equal size, and the return that follows is compared between the highest and the lowest group. For a single stock, each day is grouped by where its score stood among its own past values.",
+  "zh": "每天按得分把股票分为数量相等的几组，比较最高组与最低组之后的收益率。只看一只股票时，按当日得分在自身历史中的位置分组。"
  },
+ "formulas": [
+  {
+   "gives": {
+    "en": "Spread between the groups",
+    "zh": "组间收益差"
+   },
+   "tex": "d_t = \\bar y_{G,t} - \\bar y_{1,t}, \\qquad \\bar d = \\frac{1}{n} \\sum_{t=1}^{n} d_t",
+   "where": {
+    "en": "On day $t$ the stocks are split by score into $G$ groups of equal size. $\\bar y_{{g,t}}$ is the mean return that followed in group $g$, where group $1$ has the lowest scores. $d_t$ is the spread and $\\bar d$ its mean over $n$ days.",
+    "zh": "第 $t$ 日按得分把股票等分为 $G$ 组，第 $1$ 组得分最低。$\\bar y_{{g,t}}$ 为第 $g$ 组之后收益率的均值，$d_t$ 为收益差，$\\bar d$ 为其 $n$ 个交易日的均值。"
+   }
+  },
+  {
+   "gives": {
+    "en": "Hypotheses",
+    "zh": "原假设与备择假设"
+   },
+   "tex": "H_0:\\ \\mathbb{E}[d_t] = 0, \\qquad H_1:\\ \\mathbb{E}[d_t] \\ne 0",
+   "where": {
+    "en": "The null hypothesis $H_0$ says that the expected spread is zero. The alternative $H_1$ allows either group to lead.",
+    "zh": "原假设 $H_0$ 认为收益差的期望为零，备择假设 $H_1$ 认为不为零，任一组领先都算。"
+   },
+   "states": true
+  },
+  {
+   "gives": {
+    "en": "Rule of rejection",
+    "zh": "拒绝条件"
+   },
+   "tex": "T = \\frac{\\bar d}{\\widehat{\\mathrm{se}}(\\bar d)}, \\qquad |T| > c_{2m}",
+   "where": {
+    "en": "$T$ is the test statistic and $\\widehat{{\\mathrm{{se}}}}(\\bar d)$ the block standard error. Reject $H_0$ when $|T|$ exceeds the threshold $c_{{2m}}$ for $m$ tests, each read in both directions.",
+    "zh": "$T$ 为检验统计量，$\\widehat{{\\mathrm{{se}}}}(\\bar d)$ 为区块标准误。$|T|$ 大于临界值 $c_{{2m}}$ 时拒绝 $H_0$。$m$ 为检验次数，每次考虑正反两个方向。"
+   }
+  }
+ ],
  "numbers": {
   "least": "alphalattice.tools.table.blocks:IN_A_GROUP",
   "judged": "alphalattice.tools.table.blocks:JUDGED_FROM"
  },
  "ours": {
-  "en": "Sorting by score is standard practice. AlphaLattice adjusts the cutoff for the number of tests.",
+  "en": "Sorting by score is standard practice. AlphaLattice adjusts the threshold for the number of tests.",
   "zh": "按得分分组是通行做法。按检验次数调整临界值是 AlphaLattice 的规定。"
  },
  "why": {

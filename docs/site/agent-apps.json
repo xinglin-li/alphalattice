@@ -1,0 +1,274 @@
+{
+  "aiassistant": {
+    "target": "aiassistant",
+    "title": "aiassistant"
+  },
+  "aiderdesk": {
+    "target": "aiderdesk",
+    "title": "aiderdesk"
+  },
+  "amp": {
+    "target": "amp",
+    "title": "amp"
+  },
+  "antigravity-cli": {
+    "target": "antigravity-cli",
+    "title": "antigravity-cli"
+  },
+  "antigravity-ide": {
+    "target": "antigravity-ide",
+    "title": "antigravity-ide"
+  },
+  "augmentcode": {
+    "target": "augmentcode",
+    "title": "augmentcode"
+  },
+  "bb": {
+    "target": "bb",
+    "title": "bb"
+  },
+  "bob": {
+    "target": "bob",
+    "title": "bob"
+  },
+  "claude-code": {
+    "target": "claudecode",
+    "title": "Claude Code",
+    "verified": {
+      "date": "2026-12-27",
+      "levels": [
+        "installed",
+        "scripted_walk"
+      ]
+    }
+  },
+  "codebuddy": {
+    "target": "codebuddy",
+    "title": "codebuddy"
+  },
+  "codewhale": {
+    "target": "codewhale",
+    "title": "codewhale"
+  },
+  "codex": {
+    "target": "codexcli",
+    "title": "Codex",
+    "verified": {
+      "date": "2026-12-27",
+      "levels": [
+        "installed"
+      ]
+    }
+  },
+  "commandcode": {
+    "target": "commandcode",
+    "title": "commandcode"
+  },
+  "continue": {
+    "target": "continue",
+    "title": "continue",
+    "verified": {
+      "date": "2026-12-27",
+      "levels": [
+        "installed"
+      ]
+    }
+  },
+  "copilotcli": {
+    "target": "copilotcli",
+    "title": "copilotcli"
+  },
+  "crush": {
+    "target": "crush",
+    "title": "crush"
+  },
+  "cursor": {
+    "target": "cursor",
+    "title": "Cursor",
+    "verified": {
+      "date": "2026-12-27",
+      "levels": [
+        "installed"
+      ]
+    }
+  },
+  "deepagents": {
+    "target": "deepagents",
+    "title": "deepagents"
+  },
+  "deepcode": {
+    "target": "deepcode",
+    "title": "deepcode"
+  },
+  "deepseek-harness": {
+    "target": "dsh",
+    "title": "DeepSeek Harness"
+  },
+  "devin": {
+    "target": "devin",
+    "title": "devin"
+  },
+  "factorydroid": {
+    "target": "factorydroid",
+    "title": "factorydroid"
+  },
+  "gajaecode": {
+    "target": "gajaecode",
+    "title": "gajaecode"
+  },
+  "gitlabduo": {
+    "target": "gitlabduo",
+    "title": "gitlabduo"
+  },
+  "goose": {
+    "target": "goose",
+    "title": "goose"
+  },
+  "grokbuild": {
+    "target": "grokbuild",
+    "title": "grokbuild"
+  },
+  "jcode": {
+    "target": "jcode",
+    "title": "jcode"
+  },
+  "junie": {
+    "target": "junie",
+    "title": "junie"
+  },
+  "kilo": {
+    "target": "kilo",
+    "title": "kilo"
+  },
+  "kimchi": {
+    "target": "kimchi",
+    "title": "kimchi"
+  },
+  "kimi-code": {
+    "target": "kimi-code",
+    "title": "kimi-code"
+  },
+  "kiro": {
+    "target": "kiro",
+    "title": "kiro"
+  },
+  "kiro-cli": {
+    "target": "kiro-cli",
+    "title": "kiro-cli"
+  },
+  "kiro-ide": {
+    "target": "kiro-ide",
+    "title": "kiro-ide"
+  },
+  "maki": {
+    "target": "maki",
+    "title": "maki"
+  },
+  "mimocode": {
+    "target": "mimocode",
+    "title": "mimocode"
+  },
+  "omp": {
+    "target": "omp",
+    "title": "omp"
+  },
+  "opencode": {
+    "target": "opencode",
+    "title": "OpenCode",
+    "verified": {
+      "date": "2026-12-27",
+      "levels": [
+        "scripted_first_use",
+        "resume_after_close"
+      ]
+    }
+  },
+  "orca": {
+    "target": null,
+    "title": "Orca",
+    "verified": {
+      "date": "2026-12-26",
+      "levels": [
+        "real_first_use",
+        "host_survived_close"
+      ]
+    },
+    "first_request": {
+      "version": "1.4.323",
+      "guidance": "underlying",
+      "tools": "underlying"
+    }
+  },
+  "pi": {
+    "target": "pi",
+    "title": "pi"
+  },
+  "pool": {
+    "target": "pool",
+    "title": "pool"
+  },
+  "qoder": {
+    "target": "qoder",
+    "title": "qoder"
+  },
+  "qodercn": {
+    "target": "qodercn",
+    "title": "qodercn"
+  },
+  "qwencode": {
+    "target": "qwencode",
+    "title": "qwencode"
+  },
+  "reasonix": {
+    "target": "reasonix",
+    "title": "reasonix"
+  },
+  "roo": {
+    "target": "roo",
+    "title": "roo"
+  },
+  "rovodev": {
+    "target": "rovodev",
+    "title": "rovodev"
+  },
+  "tabnine": {
+    "target": "tabnine",
+    "title": "tabnine"
+  },
+  "theia": {
+    "target": "theia",
+    "title": "theia"
+  },
+  "trae": {
+    "target": "trae",
+    "title": "trae"
+  },
+  "vibe": {
+    "target": "vibe",
+    "title": "vibe"
+  },
+  "vs-code": {
+    "target": "copilot",
+    "title": "VS Code"
+  },
+  "warp": {
+    "target": "warp",
+    "title": "warp"
+  },
+  "xum": {
+    "target": "xum",
+    "title": "xum"
+  },
+  "zcode": {
+    "target": "zcode",
+    "title": "zcode"
+  },
+  "zed": {
+    "target": "zed",
+    "title": "zed"
+  },
+  "zoocode": {
+    "target": "zoocode",
+    "title": "zoocode"
+  }
+}

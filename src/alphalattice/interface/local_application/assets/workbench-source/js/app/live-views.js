@@ -1,6 +1,6 @@
 /* Backend-connected content in the supplied presentation components. No execution owner. */
 const LiveViews = (() => {
-  const mapped = new Set([...TOOL_PAGES.map((x) => x.id), 'overview', 'settings', 'advanced', 'requests', 'evaluation', 'members', 'strategies', 'history', 'portfolio', 'compare', 'alpha-compare', 'plugins', 'feature-research', 'goals', 'goal', 'goal-conversation', 'goal-results', 'cases', 'books', 'inputs', 'tasks', 'lab', 'evidence', 'evidence-stream', 'evidence-reading', 'report', 'handoff','factor','foundation','alpha','risk', 'advanced', 'kit', 'features', 'upgrade', 'performance', 'portfolio-studies']);
+  const mapped = new Set([...TOOL_PAGES.map((x) => x.id), 'overview', 'settings', 'advanced', 'requests', 'work-counts', 'tool-counts', 'evaluation', 'experience', 'members', 'strategies', 'history', 'portfolio', 'compare', 'alpha-compare', 'plugins', 'feature-research', 'goals', 'goal', 'goal-conversation', 'goal-results', 'cases', 'books', 'inputs', 'tasks', 'lab', 'evidence', 'evidence-stream', 'evidence-reading', 'report', 'handoff','factor','foundation','alpha','risk', 'advanced', 'kit', 'features', 'upgrade', 'performance', 'portfolio-studies']);
   /* The two execution modes the service states, and its one verification policy, in words. */
   const MODES = {RESEARCH_PREPARATION: 'Research preparation: no strategy package is installed; inputs, Features and research are maintained without activation.', DEVELOPMENT_REPLAY: 'Development replay: an installed strategy package is replayed for development; nothing is activated or traded.'};
   const VERIFICATION = {DISCOVERY_ONLY_SELECTED_OPERATIONS_REVALIDATE: 'Discovery reads are not re-validated; the selected operations re-validate what they use before running.'};
@@ -63,7 +63,8 @@ const LiveViews = (() => {
       // A missing package label is a naming absence, not the book's name. The
       // exact owner code remains metadata and the saved object's coded fact.
       parts.push(packageId);
-      words.push(packageId && (labelOf(packageId) || declaredCodeWord(packageId)) ? codeWords(packageId) : t('Installed strategy result'));
+      if (entry?.strategy_name) words.push(entry.strategy_name);
+      else words.push(packageId && (labelOf(packageId) || declaredCodeWord(packageId)) ? codeWords(packageId) : t('Installed strategy result'));
     }
     else if (kind === 'TASK_RECORD') {
       const taskKind = entry?.task_kind ? codeWords(entry.task_kind) : '';
@@ -123,7 +124,7 @@ const LiveViews = (() => {
     openDialog(t('Workspace · local'), t(view === 'create' ? 'Create a workspace' : 'Open an existing workspace'), html`<p>${t(`workbench.page.settings_${way}_does`)}</p>${toAsk(ask, [ask, command].filter(Boolean).join('\n'))}`, '', false, () => workspaceDialog(view));
   }
   /* The object language: the one name of a thing wherever it appears -- its kind and
-   * its subject -- and its truth (the owners' disclaimer) beside the name, never inside it. A
+   * its subject, a strategy's own name before the kind so that a narrow row keeps it -- and its truth (the owners' disclaimer) beside the name, never inside it. A
    * Task is named by the saved object it produced when the history has it, else by its kind; its
    * goal sentence is its truth. The evidence types read by the round-76 table (`EVIDENCE`). */
   function nameOf(x) {
@@ -137,7 +138,7 @@ const LiveViews = (() => {
     }
     const kind = t(x.name || x.kind || ''), subject = x.words || x.summary || '';
     const typed = x.raw?.kind === 'INSTALLED_RESULT' && subject === kind;
-    return {kind, subject, name: subject && !typed ? `${kind} · ${subject}` : kind, markup: subject && x.wordsMarkup ? html`${kind} · ${x.wordsMarkup}` : null, truth: ''}; // `markup`: the same name with an identifier in the mono, for a row's title
+    return {kind, subject, name: !subject || typed ? kind : x.raw?.strategy_name ? `${subject} · ${kind}` : `${kind} · ${subject}`, markup: subject && x.wordsMarkup ? html`${kind} · ${x.wordsMarkup}` : null, truth: ''}; // `markup`: the same name with an identifier in the mono, for a row's title
   }
   const truthOf = (x) => nameOf(x).truth;
   const taskSuccessor = (x) => {
@@ -388,6 +389,7 @@ const LiveViews = (() => {
       return html`${skeleton('head')}${skeleton('rows')}`;
     }
     if (Data.workspaceStatus === 'error') return notRead(t('workbench.page.workspace_not_read'), Data.workspaceError, '', btn(t('Try again'), 'workspace-refresh'));
+    if (app.page !== 'upgrade' && Data.workspaceFacts()?.execution_mode === 'UPGRADE') return Settings.upgradeNotice();
     if (LiveGoals.pages.has(app.page)) return LiveGoals.page() || '';
     if (LiveRanking.shows()) return LiveRanking.page();
     if (LiveFeatureResearch.pages.has(app.page)) return LiveFeatureResearch.page() || '';
@@ -397,6 +399,8 @@ const LiveViews = (() => {
     if (LiveVerdict.shows()) return LiveVerdict.page();
     if (LiveRecord.shows()) return LiveRecord.page();
     if (LiveEvaluation.shows()) return LiveEvaluation.page();
+    if (LiveLearned.shows()) return LiveLearned.page();
+    if (LiveCounts.shows()) return LiveCounts.page();
     if (LiveMembers.shows()) return LiveMembers.page();
     if (LiveShelf.shows()) return LiveShelf.page();
     if (LiveStrategies.shows()) return LiveStrategies.page();
@@ -420,12 +424,10 @@ const LiveViews = (() => {
     const read = Data.performanceMode() === 'forward' ? Data.raw()?.forward_holdings : Data.raw()?.holdings_basis, target = h.target == null || Number(h.target) === 100 * h.current_weight ? '' : num(h.target, 'percent');
     return LiveToday.dates(read?.formation_session, read?.entry_session, [[t('Target'), target]]);
   }
-  /* A saved Portfolio named for reading: kind, declared candidate, short task and holdings date;
-   * plain text for <option>, the same words elsewhere. Unknown members are named, never replaced. */
-  function optionLabel(task) {
-    const row = Data.history().find((r) => r.task_id === task && ['portfolio.policy-development','INSTALLED_RESULT'].includes(r.raw.kind));
-    if (!row) return `${t('Task')} ${shortRef(task)} · ${t('not in discovered history')}`;
-    return `${nameOf(row).name} · ${row.reference}${row.holdingsSession ? ' · ' + t('holdings') + ' ' + row.holdingsSession : ''}`;
+  /* A saved Portfolio by its declared name and holdings date. Unknown members are named. */
+  function optionLabel(row) {
+    if (!row) return `${t('Task')} · ${t('not in discovered history')}`;
+    return `${nameOf(row).name}${row.holdingsSession ? ' · ' + t('holdings') + ' ' + row.holdingsSession : ''}`;
   }
   /* The opened book in named facts beside its recorded sources. Policy, Alpha source, candidate and
    * Foundation come with the display projection of the same verified readback; the origin is the
@@ -474,8 +476,8 @@ const LiveViews = (() => {
     // a section on the ground (MA2): its label, the policy caveat as the label's (i), the primary clocks, the rest in Facts
     return panel(t('Research timing'),t('Source availability is declared policy, not measured provider arrival or PIT proof.'),html`${kv(primary,'kv-columns')}${factsRef(t('All research clocks and source policies'),detail)}`);
   }
-  function bookFactsSections() {
-    const s = Data.subject(), raw = Data.raw(), doc = raw.declaration || {}, src = raw.source || {};
+  function bookFactsSections(raw) {
+    const s = raw.subject, doc = raw.declaration || {}, src = raw.source || {};
     const committee=Data.performanceMode?.()==='forward' ? raw.forward_holdings?.committee_context : null, collaboration=collaborationRows(s.task_id,s.result_hash,committee?.update_task_id,committee?.review_selector?.update_publication_hash,committee);
     if (s.source_kind === 'INSTALLED_RESULT') {
       const clock=raw.positionClock || {}, policy=raw.bookPolicy || {};
@@ -549,7 +551,7 @@ const LiveViews = (() => {
     if (rows.length < 2) return '';
     const lines = [{key: 'a', cls: 'series', label: 'Study A'}, {key: 'b', cls: 'series series-b', label: 'Study B'}, {key: 'benchmark', cls: 'benchmark', label: 'Benchmark'}];
     const change=rows[0].a ? ((rows.at(-1).a/rows[0].a)-1)*100 : null;
-    return figureBox(t('Two saved paths'),html`<div id="compareChart">${chartHead(signed(change,'percent'),t('Study A'),dateRange(rows[0].date,rows.at(-1).date))}${chart('indexed', true, {id: 'compare', rows, lines, title: t('Two saved paths'), label: t('Two saved books indexed from 100; read-only chart.')})}</div><p class="table-note">${t('Both books indexed from 100 before their first common session, {from} — {to}, from the owner\'s published rows; nothing is aligned or recomputed, and a higher line is not a recommendation.', {from: rows[0].date, to: rows.at(-1).date})}</p>`,{cls:'compare-overlay',legend:html`<span class="chart-legend"><span><i class="legend-line"></i>${t('A')} · <span class="mono">${shortRef(left.task_id)}</span></span><span><i class="legend-line series-b"></i>${t('B')} · <span class="mono">${shortRef(right.task_id)}</span></span><span><i class="legend-line benchmark"></i>${t('Benchmark')}</span></span>`});
+    return figureBox(t('Two saved paths'),html`<div id="compareChart">${chartHead(signed(change,'percent'),t('Study A'),dateRange(rows[0].date,rows.at(-1).date))}${chart('indexed', true, {id: 'compare', rows, lines, title: t('Two saved paths'), label: t('Two saved books indexed from 100; read-only chart.')})}</div><p class="table-note">${t('Both books indexed from 100 before their first common session, {from} — {to}, from the owner\'s published rows; nothing is aligned or recomputed, and a higher line is not a recommendation.', {from: rows[0].date, to: rows.at(-1).date})}</p>`,{cls:'compare-overlay',legend:html`<span class="chart-legend"><span><i class="legend-line"></i>${t('A')}</span><span><i class="legend-line series-b"></i>${t('B')}</span><span><i class="legend-line benchmark"></i>${t('Benchmark')}</span></span>`});
   }
   function comparisonBody(v, s) {
     const dims = (list, title, sub) => (list.length ? html`<section class="panel section-gap" data-box="table"><div class="table-toolbar"><div class="panel-label"><h2>${title}</h2>${infoMark(sub)}</div></div>${list.map((d) => html`<h3>${codeWords(d.dimension)}</h3>${table([{label:t('Metric'),type:'text'},{label:t('Unit'),type:'text'},{label:t('Study A'),type:'num'},{label:t('Study B'),type:'num'}], d.metrics.map((m) => tr([m.label, m.unit || '', cell(m.left), cell(m.right)])))}`)}</section>` : '');
@@ -568,12 +570,12 @@ const LiveViews = (() => {
     const context = panel(t('Returned comparison context'), t('What the owner actually compared.'), html`${kv([
       [t('Compared position date'), html`${returnedDates}${infoMark(requested ? t('Both books were requested at {date}, the holdings date shown for A.', {date: requested}) : t('No date was requested; each book was read at its own default date.'))}${cursorDiffers ? html` <span class="sub-cell">${t('The owner returned a different date; the Portfolio page shows {cursor}.', {cursor: s.session})} ${link(html`${t('Open A at that date')} ${icon('arrow')}`, 'portfolio', 'button compact', {book: left.task_id, session: positionDate})}</span>` : ''}`],
       [t('Common support'), html`${support[0] || ''} — ${support.at(-1) || ''} <span class="sub-cell">${t('{n} formation sessions', {n: count(support.length)})}</span>`],
-      [t('A declaration'), html`<span class="mono">${shortRef(left.task_id)}</span> · ${policy(left)}`],
-      [t('B declaration'), html`<span class="mono">${shortRef(right.task_id)}</span> · ${policy(right)}`],
+      [t('A declaration'), policy(left)],
+      [t('B declaration'), policy(right)],
       [t('A limitations'), html`<span class="mono">${(left.limitations || []).join(' · ') || ''}</span>`],
       [t('B limitations'), html`<span class="mono">${(right.limitations || []).join(' · ') || ''}</span>`],
       [t('Risk'), html`${codeWords(v.risk?.status)}${infoMark(v.risk?.detail || '')}`],
-    ])}${factsRef(html`${t('Exact identity')}`, html`${kv([[t('A task'), html`<span class="mono">${left.task_id || ''}</span>`], [t('A receipt'), html`<span class="mono">${left.receipt?.receipt_hash || ''}</span>`], [t('B task'), html`<span class="mono">${right.task_id || ''}</span>`], [t('B receipt'), html`<span class="mono">${right.receipt?.receipt_hash || ''}</span>`], [t('Disposition'), v.disposition || '']])}`)}`);
+    ])}${factsRef(html`${t('Exact identity')}`, html`${kv([[t('A task'), hashCell(left.task_id)], [t('A receipt'), hashCell(left.receipt?.receipt_hash)], [t('B task'), hashCell(right.task_id)], [t('B receipt'), hashCell(right.receipt?.receipt_hash)], [t('Disposition'), v.disposition || '']])}`)}`);
     const sessionLevel = (d) => d.metrics.every((m) => Object.hasOwn(left.position || {}, m.label));
     const dimensions = v.dimensions || [];
     return html`${noteLine(t('Product comparison'), v.claim || v.disposition)}${overlayChart(left, right)}${context}${dims(dimensions.filter(sessionLevel), t('At the compared position date'), t('Session-level position, cost and return facts at {date}; not the whole report.', {date: positionDate || ''}))}${dims(dimensions.filter((d) => !sessionLevel(d)), t('Whole report interval'), t('Report-level performance over the common support; a different period from the position rows above.'))}`;
@@ -581,14 +583,33 @@ const LiveViews = (() => {
   /* The book in view beside a second one: with none chosen the choice stands open, and either is changed in the head. */
   function comparePage() {
     const s = Data.subject(), value = Data.comparison(), other = app.compareOther || '', kind = s.source_kind === 'INSTALLED_RESULT' ? s.source_kind : 'portfolio.policy-development';
-    const candidates = Data.portfolioEntries().filter((x) => x.task_id !== s.task_id && x.kind === kind).map((x) => [x.task_id, optionLabel(x.task_id)]);
-    const choices = other && !candidates.some(([id]) => id === other) ? [...candidates, [other, optionLabel(other)]] : candidates; // a routed member outside the discovered list stays visible, never replaced
+    const candidates = Data.portfolioEntries().filter((x) => x.task_id !== s.task_id && x.kind === kind).map((x) => x.task_id);
+    if (other && !candidates.includes(other)) candidates.push(other);
+    const keys = new Set([s.task_id, ...candidates]), labels = new Map(), counts = new Map();
+    const remember = (id, row) => {
+      const name = optionLabel(row), tail = String(id ?? '').slice(-SHORT.id);
+      const group = counts.get(name) || {total: 0, tails: new Map()};
+      group.total++;
+      group.tails.set(tail, (group.tails.get(tail) || 0) + 1);
+      counts.set(name, group);
+      labels.set(id, {name, tail, group});
+    };
+    for (const row of Data.history()) {
+      if (keys.has(row.task_id) && !labels.has(row.task_id) && ['portfolio.policy-development', 'INSTALLED_RESULT'].includes(row.raw.kind)) remember(row.task_id, row);
+    }
+    for (const id of keys) if (!labels.has(id)) remember(id);
+    const reference = (id) => {
+      const {tail, group} = labels.get(id);
+      return group.total < 2 ? '' : `${t('Task')} ${group.tails.get(tail) > 1 ? id : tail}`;
+    };
+    const named = (id) => [labels.get(id).name, reference(id)].filter(Boolean).join(' · ');
+    const choices = candidates.map((id) => [id, named(id)]);
     const subject = subjectChoice(t('Compare with'), 'compareSelect', [['', t('Choose a saved study')], ...choices], {selected: other});
     const lede = `${t('Compatibility and comparison values come from the product owner.')} ${t('What is compared: two saved books, both read at study A\'s holdings date -- the position facts of that one date and the whole-report performance over their common support, in the owner\'s units. The owner decides whether the pair is compatible and refuses otherwise with its reason; a larger number is not a recommendation, and no winner is inferred. The exact response is exportable as the owner returned it.')}`;
     const head = objectHead(t(dockWord('compare')), lede, value && Data.comparisonStatus === 'ready' ? btn(t('Export comparison JSON'), 'compare-export', '', 'button') : '', LiveHoldings.switcher(), [], {...(other ? {subject} : {})});
-    const book = (id, facts) => html`<div class="doc-facts">${kv([[t('Study'), optionLabel(id)], [t('Task'), html`<span class="mono" data-tip="${id}">${shortRef(id)}</span>`], ...facts])}</div>`;
+    const book = (id, facts) => html`<div class="doc-facts">${kv([[t('Study'), named(id)], [t('Task'), hashCell(id)], ...facts])}</div>`;
     const a = panel(t('Study A'), t('The open book; the owner reports the exact comparison scope.'), book(s.task_id, [[t('Holdings date shown'), s.session], [t('Declared interval'), `${s.support?.start || ''} — ${s.support?.end || ''}`]]));
-    if (!other) return html`${head}${a}<section class="compare-choice" aria-label="${t('Compare with')}"><h2>${t('Compare with')}</h2>${choices.length ? html`<div class="card-list">${choices.map(([id, words]) => objectRow({lead: icon('portfolio'), name: words, to: {page: 'compare', extra: {compare: id}}}, {key: id}))}</div>` : html`<p class="today-calm">${icon('portfolio')}<span>${t('workbench.page.compare_none')}</span></p>${link(t('New experiment'), 'lab', 'button', {experiment_kind: 'portfolio.policy-development'})}`}</section>`;
+    if (!other) return html`${head}${a}<section class="compare-choice" aria-label="${t('Compare with')}"><h2>${t('Compare with')}</h2>${choices.length ? html`<div class="card-list">${candidates.map((id) => objectRow({lead: icon('portfolio'), name: labels.get(id).name, why: reference(id), to: {page: 'compare', extra: {compare: id}}}, {key: id}))}</div>` : html`<p class="today-calm">${icon('portfolio')}<span>${t('workbench.page.compare_none')}</span></p>${link(t('New experiment'), 'lab', 'button', {experiment_kind: 'portfolio.policy-development'})}`}</section>`;
     const body = Data.comparisonStatus === 'error' ? refusal({code: Data.comparisonError, reason: t('The owner decides compatibility; the selection is kept and nothing is re-aligned, truncated or refitted.')}, TONE.attention, {word: t('Comparison not admitted')})
       : value ? comparisonBody(value, s) : skeleton('body');
     return html`${head}<div class="grid-2" data-stack-box="section">${a}${panel(t('Study B'), t('Choose explicitly; no nearest or best match is picked.'), book(other, []))}</div>${body}`;
@@ -617,7 +638,7 @@ const LiveViews = (() => {
   }
   /* The search names each page of the side, in its order, by its icon, its name and one line on what it holds; and, to words
    * that ask for them, the pages behind Data and Settings. A page that has left the side is not offered. */
-  const PAGE_LINES = {overview: 'find_overview', requests: 'requests_line', evaluation: 'evaluation_line', strategies: 'strategies_line', data: 'find_data', factor: 'find_factor', alpha: 'find_alpha', portfolio: 'holdings_line', changes: 'find_changes',
+  const PAGE_LINES = {overview: 'find_overview', requests: 'requests_line', 'work-counts': 'work_counts_line', 'tool-counts': 'tool_counts_line', evaluation: 'evaluation_line', experience: 'learned_line', strategies: 'strategies_line', data: 'find_data', factor: 'find_factor', alpha: 'find_alpha', portfolio: 'holdings_line', changes: 'find_changes',
     'portfolio-studies': 'find_studies', evidence: 'find_evidence', settings: 'find_settings', inputs: 'find_inputs', issues: 'find_issues', storage: 'find_storage', upgrade: 'find_upgrade'};
   function quickEntries() {
     const side = [...SIDE.flatMap(([, part]) => part), ...SIDE_FOOT], behind = [['inputs', 'cube'], ['issues', 'warning'], ['storage', 'archive'], ['upgrade', 'info']];

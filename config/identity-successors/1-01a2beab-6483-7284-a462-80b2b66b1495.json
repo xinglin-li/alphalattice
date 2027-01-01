@@ -1,0 +1,41 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:1c99d48751008d770f438d19cf53d90572574b5724f4c184deb9e60808410db8",
+   "successor": "blake3:3f18a68c4fa9e48443cfc4eaa8589ca9d9231af86d50d0c9a5381757cf20fdbd",
+   "change": "A Panel is one thing in one place",
+   "reason": "Its rows stand in the lake, its name, recipe and proof in the log, what was measured of its factors in a declared table; the replay's families, first use and next day are equal and its 26,610 records fewer are counted"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:1c99d48751008d770f438d19cf53d90572574b5724f4c184deb9e60808410db8",
+   "successor": "blake3:3f18a68c4fa9e48443cfc4eaa8589ca9d9231af86d50d0c9a5381757cf20fdbd",
+   "change": "A Panel is one thing in one place",
+   "reason": "Its rows stand in the lake, its name, recipe and proof in the log, what was measured of its factors in a declared table; the replay's families, first use and next day are equal and its 26,610 records fewer are counted"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:076fd18816b5d110fce552fc533aa091eaf9ee83c626889c52523e5c69ad6f5e",
+   "successor": "blake3:3deba21a6780a16596a28fa1a314f2502fe666b25d933fca10546200a848345d",
+   "change": "A Panel is one thing in one place",
+   "reason": "Its rows stand in the lake, its name, recipe and proof in the log, what was measured of its factors in a declared table; the replay's families, first use and next day are equal and its 26,610 records fewer are counted"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:7922fceac814de3c938a54d54067641d1bbdc583fb2189a166b424561b6c019a",
+   "successor": "blake3:cd3388b898c2141842550844ad4a49f6d0e1ff53e9750705b220a7308904d74e",
+   "change": "A Panel is one thing in one place",
+   "reason": "Its rows stand in the lake, its name, recipe and proof in the log, what was measured of its factors in a declared table; the replay's families, first use and next day are equal and its 26,610 records fewer are counted"
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:37b42579763318116465b2940ad93cbdbdc7366c6982c46f50dc4e2a56abd20e",
+   "successor": "blake3:672f7743f15c8c5e31d12cfccd2395651b869ef1f846a2bb51cbf06dc6420ee6",
+   "change": "A Panel is one thing in one place",
+   "reason": "Its rows stand in the lake, its name, recipe and proof in the log, what was measured of its factors in a declared table; the replay's families, first use and next day are equal and its 26,610 records fewer are counted"
+  }
+ ]
+}

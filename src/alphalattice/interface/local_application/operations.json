@@ -5,6 +5,15 @@
   "ANALYZE_TABLE"
  ],
  "alternatives": {
+  "EVIDENCE_SEARCH": [
+   [
+    "companies",
+    "filing_phrases"
+   ],
+   [
+    "filing_question"
+   ]
+  ],
   "EXPERIMENT_DECLARATION_CONVERT": [
    [
     "experiment_yaml"
@@ -42,6 +51,14 @@
    ],
    [
     "task_id"
+   ]
+  ],
+  "RESEARCH_STRATEGY_READBACK": [
+   [
+    "task_id"
+   ],
+   [
+    "strategy_package_id"
    ]
   ],
   "RESEARCH_UPDATE_AUTOMATION_CONFIGURE": [
@@ -251,9 +268,6 @@
   "evidence quote": [
    "EVIDENCE_QUOTE"
   ],
-  "evidence refresh": [
-   "EVIDENCE_REFRESH"
-  ],
   "evidence run": [
    "EVIDENCE_PREPARE"
   ],
@@ -381,9 +395,6 @@
   "goal revise": [
    "GOAL_REVISE"
   ],
-  "goal schema": [
-   "GOAL_SCHEMA"
-  ],
   "goal show": [
    "GOAL_SHOW"
   ],
@@ -452,9 +463,6 @@
   ],
   "network show": [
    "NETWORK_ACCESS"
-  ],
-  "operation list": [
-   "OPERATION_LIST"
   ],
   "plugin list": [
    "PLUGIN_LIST"
@@ -543,9 +551,6 @@
   "review finding": [
    "CRO_REVIEW_FINDING"
   ],
-  "review request": [
-   "CRO_REVIEW"
-  ],
   "review submit": [
    "CRO_REVIEW_SUBMIT"
   ],
@@ -585,14 +590,8 @@
   "storage confirm": [
    "STORAGE_CONFIRM"
   ],
-  "storage pin": [
-   "STORAGE_PIN"
-  ],
   "storage plan": [
    "STORAGE_PLAN"
-  ],
-  "storage rebuild": [
-   "STORAGE_EVIDENCE_REBUILD"
   ],
   "storage set": [
    "STORAGE_CAP_SET"
@@ -751,7 +750,7 @@
     "--last-day"
    ],
    "input": [
-    "<statement>",
+    "--sql",
     "--names",
     "--list"
    ]
@@ -777,6 +776,7 @@
   "analyst_reads_bundles": "The Analyst bundles a review hands out, or the count the person's answer covers.",
   "analyst_reads_bytes": "The total UTF-8 bytes of the prepared Analyst files being offered for reading.",
   "analyst_reads_mode": "How the lead reads a review's Analyst bundles: each by its own subagent, or itself.",
+  "another_comparison": "true: the number of versions your scripts compared is of another comparison than the same number said before with this file or set.",
   "automation_enabled": "true lets the daily research update run by itself; false stops it.",
   "automation_package_ids": "The strategy packages the automatic research update covers.",
   "awaited_request": "A request the caller waits for its Task to offer: a waiting STATUS answers as soon as it is offered, and WAKE_REGISTER also wakes once at its first offer.",
@@ -787,8 +787,8 @@
   "candidate_hash": "The frozen candidate to finalize, by its hash.",
   "candidate_id": "The Alpha candidate a Portfolio draft is built from.",
   "capability": "The installed capability to run, as `plugin list` names it.",
-  "change_reason": "Why the goal changes, kept in its record beside the change.",
-  "changed_from": "Use the earlier try ID, or a strategy file name for the bytes it holds now.",
+  "change_reason": "The person's reason kept with a goal change or a strategy stop.",
+  "changed_from": "The earlier try's id, or a strategy file's name for what it holds now.",
   "citation_entity_id": "The entity whose citation to open.",
   "citation_page": "Which page of the cited source to read, from 1.",
   "citation_unit_id": "The Evidence unit the citation belongs to.",
@@ -837,7 +837,7 @@
   "experience_limit": "How many experiences a recall returns, 1 to 20; 5 when absent.",
   "experience_method": "Only trials using this method.",
   "experience_query": "The text to recall experiences like, 1 to 512 characters.",
-  "experience_statement": "One read-only SELECT in DuckDB's SQL, over `price` (symbol, sector, day, open, high, low, close, volume, dividend, total_return), `figure` (symbol, figure, period_end, value, until), `company` (symbol, former_symbols, name, sector, first_day, last_day), `member` (list, symbol, since, until), `filing` (symbol, form, public_day, period_end, title) and the history's views.",
+  "experience_statement": "One DuckDB SELECT over `price` (symbol, sector, day, open, high, low, close, volume, dividend, total_return: that day's), `company` (symbol, former_symbols, name, sector, first_day, last_day), `member` (list, symbol, since, until), `figure` (symbol, figure, value, until) and `filing` (symbol, form, public_day, title), both with period_end, `factor` (symbol, day, a column a factor) and more.",
   "experience_trial": "The trial, by its ID, whose class to read.",
   "experience_width": "The class's width: the same recipe; the same method version with other parameters (the default); any version of the method.",
   "experience_workspace": "Only trials from this workspace ID.",
@@ -857,15 +857,17 @@
   "feature_preparation_hash": "The prepared Feature input whose controls a study reads, by its hash.",
   "feature_trial_id": "A feature trial, by the ID its request answered with.",
   "file_kind": "`model` for a model's file, in models/; without it, a strategy's, in strategies/.",
+  "filing_phrases": "The words the company's own filing would use for it, such as `gross booking value` or `full-time employees`; given again, any of them counts.",
   "filing_question": "The question asked of a list's filings, as in `{phrases: [labor shortage], companies: [DE, WMT], filed_from: 2026-10-01, filed_to: 2026-12-23}`: `companies` is a list of tickers or an index's name (SP500, NASDAQ100, DJIA), and `forms`, `first_since` and `press_releases` are optional.",
   "filing_quotes": "The filings to open or quote, as in `{0000320193-26-000026: null}`, by accession number: null opens one, and a sentence of it in place of null puts its company on the list.",
   "filing_search_id": "The filing search whose filings are opened or quoted.",
+  "filing_years": "The years whose annual reports are read, up to five; left out, its newest filings are.",
   "finding_handle": "A CRO finding, by its handle (FIND-...).",
   "first_day": "The span's first day, as YYYY-MM-DD.",
   "formation_session": "The session the scores are formed on, as YYYY-MM-DD.",
   "foundation_admission_hash": "The Foundation, by its admission hash.",
   "from_step": "The open next step this goal takes up, by the name `record show` gives it: the last eight characters of that work's id and the step's letter, as in 3f9a21bc-a.",
-  "goal_declaration": "The goal as written: its statement, scope and completion rule (`goal schema`).",
+  "goal_declaration": "The goal as written: its statement, scope and completion rule (`schema show goal`).",
   "goal_hash": "The goal's version as last read.",
   "goal_id": "The goal, by the id its GOAL_OPEN answered with.",
   "goal_reference": "What to attach to the goal: a Task, a study, a result or a publication, by reference.",
@@ -901,8 +903,8 @@
   "limit_removed": "The limit to remove.",
   "model_id": "An Alpha model, by the id its declaration names (`model list` lists them).",
   "model_lifecycle": "A component's model lifecycle: `LIGHT`, the default, or `FULL` by name.",
-  "names": "One to five: a company's symbol or name, `SPY`, `book` (the strategy at work), `strategy:<name>`, `sector:<name>`.",
-  "network_enabled": "true lets this workspace reach the network; false keeps it offline.",
+  "names": "1-5 symbols, company names, `SPY`, `book` (your latest research positions), `strategy:<name>`, `sector:<name>` or your own CSV or Parquet file: an account's `statement.csv`, money paid in and out left aside, or `prices.csv:close`.",
+  "network_enabled": "true lets this workspace reach the network; false keeps it offline, by the person's own words alone.",
   "observed_through": "The last session the update observes, as YYYY-MM-DD.",
   "opening_asks": "true asks for a first use's opening questions to put to the person now; granted once.",
   "operation": "The operation asked for; `alphalattice schema show <name>` lists its fields.",
@@ -913,7 +915,7 @@
   "params": "The capability's parameters as a JSON object, inline or `@` and a file; checked against its input schema before it runs.",
   "performance": "`latest` reads this exact book's latest retained Forward composite; omitted reads its saved report.",
   "person_confirmation": "The person's yes to this decision, asked in one line and relayed whole: `--person-said` their words and `--asked` your question, which the client binds to this request.",
-  "person_sentence": "The person's own sentence that asked for the work, as they typed it; never your wording.",
+  "person_sentence": "The person's own sentence that asked for it, as they typed it; never your wording.",
   "portfolio_scope": "`holdings` reads only this saved date's positions, without its Forward report.",
   "portfolio_session": "The session a dated view reads, as YYYY-MM-DD; for a book, names the book with the other book fields, as a book's offered requests fill them.",
   "position_basis": "The positions a book's update published them on.",
@@ -927,7 +929,7 @@
   "record_kind": "Only the entries of this kind.",
   "record_replaces": "The word this one replaces, by its id, as `record show` gives it; none where none stands.",
   "record_said": "What the person added to their word, as they typed it, never your wording.",
-  "record_state": "Only the entries that stand so; `open` is a goal nobody closed and nothing works on, and `reading` one of an earlier release whose end the Host has not read yet.",
+  "record_state": "Only the entries that stand so; `open` is a goal nobody closed and nothing works on.",
   "record_word": "The person's word on a finished work: `adopted`, to `redo` it, or `dropped`.",
   "record_words": "Only the entries whose id, title, question, conclusion or lesson holds each of these words.",
   "recovery_task_hash": "The exact stopped Task version named by `recovery_task_id`.",
@@ -956,42 +958,46 @@
   "road_decision": "The decision at the road's checkpoint named by `road_checkpoint`, as a JSON object, inline or `@` and a file; the road walks on from it, and the same decision sent again is the one recorded.",
   "road_id": "An approved road, as its approval answered it.",
   "road_inputs": "The road's inputs as a JSON object, inline or `@` and a file; a name the road does not declare is refused.",
-  "rows_from": "What the table begins from: the name of one kept here, a SELECT over the views `data show` lists with `symbol` and `day` among its columns, or the full path of a CSV or Parquet file.",
+  "rows_from": "A table kept here by name, a SELECT over the views of `data show` with `symbol` and `day`, or a CSV or Parquet file, by its name in the folder you are in or its full path.",
   "save_as": "The name to keep the table under, for a later question to begin from.",
   "schema_operation": "Only this operation's request schema and fields.",
   "score_plan_hash": "A score plan, by the hash its PLAN answered.",
   "score_snapshot_hash": "The scores a calibration reads, by their snapshot hash.",
-  "search_overrun_reason": "Why this goal's search needs one more version beyond its declared limit.",
+  "search_overrun_reason": "Why this search goes beyond the number of versions it declared.",
   "session_limit": "The most reading sessions the continued chain may hold.",
   "since": "The day to count from, at its close (YYYY-MM-DD).",
   "source_name": "A data source of the workspace's own, by its name: plan the deletion of every row it brought, in place of the clean-up, or confirm that plan.",
   "spec": "The Portfolio book's controls (`strategy-book controls` lists them); those left out keep their defaults.",
+  "sql": "One DuckDB SELECT over `price` (symbol, sector, day, open, high, low, close, volume, dividend, total_return: that day's), `company` (symbol, former_symbols, name, sector, first_day, last_day), `member` (list, symbol, since, until), `figure` (symbol, figure, value, until) and `filing` (symbol, form, public_day, title), both with period_end, `factor` (symbol, day, a column a factor) and more.",
   "status_section": "The optional Task status section to compute on an explicit read.",
-  "steps": "Steps in order: transform adds columns or declares a model with made_by, describe reads columns and optional expected keys, check reads data coverage and limitations without counting a look, sort groups by a signal, regress tests a numeric signal (on) against a forward return (outcome) with one to six controls (beside), and test compares outcomes or a sort spread by regime.",
+  "steps": "Steps in order, each by its `do`: transform, describe, check, sort, regress or test; positions or curve only first.",
   "storage_cap_bytes": "`auto`, or a positive whole byte cap for managed writes; changes no result identity.",
   "storage_plan_hash": "The storage clean-up plan to confirm, by the hash its PLAN answered.",
   "strategy_beside": "true: the strategy file runs beside what runs, and nothing goes.",
-  "strategy_chance": "The chance, from 0 to 1, that a strategy beats holding its list after costs, or that a model's scores rank what follows.",
-  "strategy_change": "The one thing changed from that try: what it is now and what it was before, in the language of the person's sentence; two versions of a research never share one.",
-  "strategy_considered": "What was considered and not run, up to five ideas, each with why; an empty list says that nothing was.",
-  "strategy_file": "The file to judge: its name in the workspace's folder of its kind, without .py.",
-  "strategy_idea": "The idea a new file tries, in one sentence in the language of the person's own; written down before its first day.",
-  "strategy_label": "A few words that name this version by what sets it apart, in the language of the person's sentence; two versions never share one.",
+  "strategy_chance": "A probability from 0 to 1 of beating the list after costs or ranking later returns.",
+  "strategy_change": "What changed from the previous try, in up to 150 characters in the person's language.",
+  "strategy_claim": "What the publisher of a strategy said: `source`, `public` (the day), `yearly` as a share, `costs` in basis points a side, `first`, `last`, `tried` versions.",
+  "strategy_considered": "Up to five ideas left untested, with up to 110 characters each for the idea and why.",
+  "strategy_file": "The file to judge: its name, or its path under the workspace's strategies/ or models/.",
+  "strategy_idea": "The idea a new file tries, in up to 300 characters in the person's language.",
+  "strategy_label": "A unique label of up to 60 characters in the person's language.",
   "strategy_name": "The strategy to put to work, by its name.",
+  "strategy_off_schedule": "true, with `strategy_beside`: the daily schedule leaves this strategy out, as they asked.",
   "strategy_package_id": "The installed strategy package, by its id.",
   "strategy_replaced": "The strategy that goes, by its name, where the question asks which.",
   "strategy_trial": "The judged try whose verdict is worked out again, by the id its scorecard shows.",
-  "strategy_vary": "A line at the top of the one strategy named, and the values to try in it: `names=10,20,30`.",
+  "strategy_vary": "A line at the top of the one strategy named, with the values to try: `names=10,20,30`.",
   "table_fields": "The table's columns, with commas between, of `price` and `company` as `data show` lists them; every number of a day when absent.",
   "table_format": "`csv`, which any Python and any spreadsheet opens, when absent; or `parquet`.",
   "table_list": "The companies of the table by their index list as it is today: SP500, NASDAQ100, DJIA.",
-  "table_names": "The companies of the table, with commas between: symbols, or names as `data show` spells them (`NVDA, Coca-Cola`).",
+  "table_names": "The companies, with commas between: for a table, symbols, or names as `data show` spells them (`NVDA, Coca-Cola`); for a preparation, 30 tickers or more of one other market (`0700.HK`).",
   "task_id": "The Task, by its id.",
   "tasks_running": "`auto`, or how many Tasks that may run beside others run at once, within the budget.",
   "tasks_waiting": "`auto`, or how many Tasks may wait behind the running one; `auto` gives one place per four processors, at least the 3 a first day's own Tasks can need at once.",
   "traded_a_day": "The most a strategy may buy in a day, and the most it may sell, as a share of its book.",
-  "tried_in_scripts": "How many versions your scripts compared before this file was chosen, 0 where they chose nothing.",
+  "tried_in_scripts": "How many versions your scripts compared to choose this file, 0 for none.",
   "tryout_ranking_hash": "The five-minute trial's exact illustrative ranking, as filled by its offered request.",
+  "until": "The ending close, inclusive (YYYY-MM-DD).",
   "update_plan_hash": "An update plan, by the hash its PLAN answered.",
   "update_publication_hash": "The Portfolio update's publication a book comes from.",
   "update_task_id": "The Portfolio update Task a book comes from.",
@@ -1058,8 +1064,7 @@
     "update_task_id"
    ],
    "required": [
-    "agent_role",
-    "bundle_directory"
+    "agent_role"
    ]
   },
   "ANALYST_READS": {
@@ -1084,7 +1089,8 @@
   "ANALYZE_COMPARE": {
    "allowed": [
     "names",
-    "since"
+    "since",
+    "until"
    ],
    "required": [
     "names"
@@ -1111,7 +1117,8 @@
    "allowed": [
     "amount",
     "names",
-    "since"
+    "since",
+    "until"
    ],
    "required": [
     "names"
@@ -1120,7 +1127,8 @@
   "ANALYZE_RELATE": {
    "allowed": [
     "names",
-    "since"
+    "since",
+    "until"
    ],
    "required": [
     "names"
@@ -1140,7 +1148,8 @@
   "BOOK_RISK": {
    "allowed": [
     "beside",
-    "task_id"
+    "task_id",
+    "update_publication_hash"
    ],
    "required": [
     "task_id"
@@ -1304,10 +1313,10 @@
   },
   "DATA_ASK": {
    "allowed": [
-    "experience_statement"
+    "sql"
    ],
    "required": [
-    "experience_statement"
+    "sql"
    ]
   },
   "DATA_CHANGE_CONFIRM": {
@@ -1408,9 +1417,9 @@
   },
   "DATA_TAKE": {
    "allowed": [
-    "experience_statement",
     "first_day",
     "last_day",
+    "sql",
     "table_fields",
     "table_format",
     "table_list",
@@ -1696,11 +1705,12 @@
   },
   "EVIDENCE_SEARCH": {
    "allowed": [
-    "filing_question"
+    "companies",
+    "filing_phrases",
+    "filing_question",
+    "filing_years"
    ],
-   "required": [
-    "filing_question"
-   ]
+   "required": []
   },
   "EVIDENCE_SELECT": {
    "allowed": [
@@ -2299,7 +2309,8 @@
     "change_reason",
     "goal_hash",
     "goal_id",
-    "goal_statement"
+    "goal_statement",
+    "person_confirmation"
    ],
    "required": [
     "change_reason",
@@ -2510,7 +2521,8 @@
   "PORTFOLIO_UPDATE_READBACK": {
    "allowed": [
     "strategy_package_id",
-    "task_id"
+    "task_id",
+    "update_publication_hash"
    ],
    "required": []
   },
@@ -2668,11 +2680,10 @@
   },
   "RESEARCH_STRATEGY_READBACK": {
    "allowed": [
+    "strategy_package_id",
     "task_id"
    ],
-   "required": [
-    "task_id"
-   ]
+   "required": []
   },
   "RESEARCH_UPDATE_AUTOMATION_CONFIGURE": {
    "allowed": [
@@ -2701,7 +2712,8 @@
   "RESEARCH_UPDATE_READBACK": {
    "allowed": [
     "strategy_package_id",
-    "task_id"
+    "task_id",
+    "update_publication_hash"
    ],
    "required": []
   },
@@ -2888,6 +2900,7 @@
   },
   "STRATEGY_DEACTIVATE": {
    "allowed": [
+    "change_reason",
     "person_confirmation",
     "strategy_package_id"
    ],
@@ -2899,6 +2912,7 @@
     "person_confirmation",
     "strategy_beside",
     "strategy_name",
+    "strategy_off_schedule",
     "strategy_replaced"
    ],
    "required": [
@@ -2907,12 +2921,14 @@
   },
   "STRATEGY_JUDGE": {
    "allowed": [
+    "another_comparison",
     "changed_from",
     "file_kind",
     "person_sentence",
     "search_overrun_reason",
     "strategy_chance",
     "strategy_change",
+    "strategy_claim",
     "strategy_considered",
     "strategy_file",
     "strategy_idea",
@@ -3084,7 +3100,8 @@
   "WORKSPACE_PREPARE_PLAN": {
    "allowed": [
     "recovery_task_hash",
-    "recovery_task_id"
+    "recovery_task_id",
+    "table_names"
    ],
    "required": []
   },
@@ -3122,6 +3139,7 @@
   "analyst_reads_bundles": "bundles",
   "analyst_reads_bytes": "analyst-reads-bytes",
   "analyst_reads_mode": "mode",
+  "another_comparison": "another-comparison",
   "automation_enabled": "enabled",
   "automation_package_ids": "packages",
   "awaited_request": "until-offered",
@@ -3202,9 +3220,11 @@
   "feature_preparation_hash": "preparation",
   "feature_trial_id": "trial",
   "file_kind": "file-kind",
+  "filing_phrases": "phrase",
   "filing_question": "file",
   "filing_quotes": "file",
   "filing_search_id": "search",
+  "filing_years": "year",
   "finding_handle": "finding",
   "first_day": "first-day",
   "formation_session": "session",
@@ -3311,6 +3331,7 @@
   "since": "since",
   "source_name": "source",
   "spec": "file",
+  "sql": "sql",
   "status_section": "section",
   "steps": "steps",
   "storage_cap_bytes": "cap-bytes",
@@ -3318,11 +3339,13 @@
   "strategy_beside": "beside",
   "strategy_chance": "chance",
   "strategy_change": "change",
+  "strategy_claim": "claim",
   "strategy_considered": "considered",
   "strategy_file": "strategy-file",
   "strategy_idea": "idea",
   "strategy_label": "label",
   "strategy_name": "strategy-name",
+  "strategy_off_schedule": "off-schedule",
   "strategy_package_id": "package",
   "strategy_replaced": "in-place-of",
   "strategy_trial": "trial",
@@ -3337,6 +3360,7 @@
   "traded_a_day": "traded-a-day",
   "tried_in_scripts": "tried-in-scripts",
   "tryout_ranking_hash": "tryout-ranking",
+  "until": "until",
   "update_plan_hash": "plan",
   "update_publication_hash": "update-publication",
   "update_task_id": "update",
@@ -3658,16 +3682,8 @@
      "Start the Local Web Host on this workspace."
     ],
     [
-     "request",
-     "Send one whole request, or a saved answer's next request."
-    ],
-    [
      "schema",
      "A command's request schema, its answer's and a template."
-    ],
-    [
-     "operation",
-     "Every operation with its fields."
     ],
     [
      "event",
@@ -3690,9 +3706,18 @@
    "decision_hash",
    "question",
    "words"
+  ],
+  "strategy_claim": [
+   "source"
   ]
  },
  "internal": [
+  "CRO_REVIEW",
+  "EVIDENCE_REFRESH",
+  "GOAL_SCHEMA",
+  "OPERATION_LIST",
+  "STORAGE_EVIDENCE_REBUILD",
+  "STORAGE_PIN",
   "STRATEGY_ACTIVATE_RUN"
  ],
  "journey": [
@@ -3758,7 +3783,7 @@
   "performance": "one of latest",
   "portfolio_scope": "one of holdings",
   "record_kind": "one of research, backtest, factor, day",
-  "record_state": "one of running, open, reading, finished, stopped, dropped, unreadable",
+  "record_state": "one of running, open, finished, stopped, dropped",
   "record_word": "one of adopted, redo, dropped",
   "remedy": "one of CANCEL, RECOVER, REPLAN",
   "review_verdict": "one of success, failure, inconclusive",
@@ -3778,8 +3803,8 @@
  "listed": {
   "AGENT_ANSWER_SUBMIT": "Use to hand in the answer a review bundle asks for.",
   "ANALYZE_COMPARE": "Use to compare stocks, funds or indexes: which had the better return, and whether the difference is real.",
-  "ANALYZE_FORETELL": "Use for a forecast of how far a stock, fund or index may move next: its volatility ahead, and how sure that is.",
-  "ANALYZE_LOOK": "Use for a stock, fund or index in daily market data: its last price quote, return, volatility and falls in its history.",
+  "ANALYZE_FORETELL": "Use for a forecast of how far a US-listed stock or fund may move next: its volatility ahead, and how sure that is.",
+  "ANALYZE_LOOK": "Use for a US stock or fund in daily market data: price quote, return, volatility, falls; of a Hong Kong one, its quote.",
   "ANALYZE_RELATE": "Use for the correlation and beta of a stock or fund with the market, an index or another, and whether it changed.",
   "COMMITTEE_SUBMIT": "Use in the committee, to say your member's stance, reply, ruling or verdict.",
   "DATA_ASK": "Use for any other figure, by one SELECT: price history, market data, revenue, earnings and filings. `data show` lists the views.",
@@ -3821,13 +3846,12 @@
   "BOOK_RISK": "task_id",
   "CANCEL": "task_id",
   "CRO_REVIEW_FINDING": "finding_handle",
-  "DATA_ASK": "experience_statement",
   "DATA_FETCH": "companies",
   "DATA_ISSUE_CONFIRM": "data_issue_case_token",
   "DATA_ISSUE_DELEGATE": "data_issue_case_token",
   "DATA_ISSUE_PREVIEW": "data_issue_case_token",
   "DATA_ISSUE_REOPEN": "data_issue_symbol",
-  "DATA_TAKE": "experience_statement",
+  "EVIDENCE_SEARCH": "companies",
   "EXPERIMENT_CONTINUE": "task_id",
   "EXPERIMENT_CURATE": "task_id",
   "EXPERIMENT_CURATION": "task_id",
@@ -3876,6 +3900,7 @@
   "STRATEGY_DEPLOY": "strategy_name",
   "STRATEGY_JUDGE": "strategy_file",
   "STRATEGY_REPRODUCE": "strategy_trial",
+  "STRATEGY_WATCH": "strategy_package_id",
   "TASK_RECOVERY": "task_id",
   "TASK_REMEDIATE": "incident_key",
   "UPGRADE_ACKNOWLEDGE": "upgrade_set_hash"
@@ -3904,7 +3929,7 @@
   "ACTIVITY_RECENT": "Lists the newest requests grouped by agent session and goal, each with its read.",
   "ACTIVITY_REFUSALS": "Counts refusals over the last days (30 by default), most frequent first.",
   "AGENT_ANSWER_SUBMIT": "Submits an agent's answer to its bundle; the Host accepts it or names each problem.",
-  "AGENT_BUNDLE_PREPARE": "Writes or continues a specialist's complete bundle in its own directory; names its answer file.",
+  "AGENT_BUNDLE_PREPARE": "Prepares a specialist's bundle and names its answer file, using the Task and role to choose a directory when none is given.",
   "ANALYST_READS": "Shows how the lead reads a review's Analyst bundles, the person's standing answer, and the bundle count it covers.",
   "ANALYST_READS_SET": "Relays the person's answer on who reads a review's Analyst bundles; it stands for later reviews within the limits of the question they answered.",
   "ANALYZE_COMPARE": "Which did better, and is the difference real?",
@@ -3912,7 +3937,7 @@
   "ANALYZE_GAP": "Does the gap between two prices close again?",
   "ANALYZE_LOOK": "How has it done, and how does it move?",
   "ANALYZE_RELATE": "What does it move with, and has that changed?",
-  "ANALYZE_TABLE": "Answers a question over one share, a few or the whole list in steps: describes a column, makes new ones, and says what came after a signal and whether chance alone would bring it.",
+  "ANALYZE_TABLE": "Answers a question over one share, a few or the whole list in steps: fetches the prices missing for a symbol its SELECT names, describes a column, makes new ones, and says what came after a signal and whether chance alone would bring it.",
   "BOOK_RISK": "Shows how a dated book could lose, and how much: what carries its risk, what past falls would have cost, and whether the model was right.",
   "CANCEL": "Requests cancellation of a Task, optionally against the Task version you read.",
   "COMMITTEE_DAILY_ASK": "Offers the person's Daily committee question without changing the workspace setting.",
@@ -3924,11 +3949,11 @@
   "CONTROLS": "Lists the controls of an installed strategy's Portfolio book, with defaults and limits.",
   "CPU_BUDGET_SET": "Sets the CPU budget (auto or a core count) or how many Tasks may wait.",
   "CPU_BUDGET_SHOW": "Shows the CPU budget, the machine's load and how many Tasks may wait.",
-  "CRO_REVIEW": "Requests a CRO review of a book; the product runs no model, so use `bundle prepare`.",
+  "CRO_REVIEW": "Requests a CRO review of a book with admitted model authority.",
   "CRO_REVIEW_DOSSIER": "Delivers a book's CRO dossier and answer contract, in parts when it is large.",
   "CRO_REVIEW_FINDING": "Delivers one CRO finding with its verified cited evidence.",
   "CRO_REVIEW_SUBMIT": "Submits a CRO's answer to its dossier; accepted risks publish as a Task.",
-  "DATA_ASK": "Answers one read-only SELECT over the views `data show` lists, at most 1,000 rows; a statement it refuses is told what to change.",
+  "DATA_ASK": "Answers one SELECT over the views listed by `data show` with up to 1,000 rows and saves a larger table as a workspace file when it fits the `data take` limits.",
   "DATA_CHANGE_CONFIRM": "Approves a proposed data change by plan hash, admitting its Task; `run` then applies it.",
   "DATA_FETCH": "Brings the daily prices, splits and dividends of up to 20 companies no index list here holds, by symbol or name, from Yahoo, and each company's list of filings and dated figures from the SEC; naming them is the yes, unless the person has the network off; what is held already is not asked for again.",
   "DATA_ISSUES": "Lists data issues with evidence, options, decisions and grants by page or exact case.",
@@ -3960,18 +3985,18 @@
   "EVIDENCE_PREPARE": "Prepares Evidence for a book or the five-minute trial's ranked holdings as a Task: acquires, reads and seals sources; no findings.",
   "EVIDENCE_PREVIEW": "Previews a book's evidence preparation: scope, sources and prerequisites; no Task or acquisition.",
   "EVIDENCE_QUOTE": "Opens filings a search found, or places a company on its list by a sentence its filing holds letter for letter.",
-  "EVIDENCE_REFRESH": "Requests an evidence refresh; the product runs no model, so use `bundle prepare`.",
-  "EVIDENCE_SEARCH": "Asks the SEC's own full-text search which filings of a list of companies hold a phrase, and reads when each was accepted; opens the text of none.",
+  "EVIDENCE_REFRESH": "Requests an evidence refresh with admitted model authority.",
+  "EVIDENCE_SEARCH": "Quotes what one named company's own SEC filings say in the words given, each sentence or table row with its filing and link, in one call; or, by a question in a file, asks which filings of a list of companies hold a phrase, and opens none.",
   "EVIDENCE_SELECT": "Records which published analysis a book's review reads; refuses one that is not eligible.",
   "EXPERIENCE_ABOUT": "Corrects what a recorded lesson is about, so that later work on the same finds it: the list given takes the place of the one it has.",
   "EXPERIENCE_BRIEF": "Reads what to know before new work on a goal within a token budget at the chosen time, with current decisions and lessons ahead of saved reviews and the goal's own reviews ahead of reviews from goals of the same kind in the workspace.",
   "EXPERIENCE_CLASS": "Reads every trial of a trial's class, across goals, workspaces and agents, as known at a time: each member and its measures, each metric's spread and the search's size.",
   "EXPERIENCE_READ": "Reads saved reviews alongside recorded trials, measures, conclusions and lessons.",
-  "EXPERIENCE_RECALL": "Recalls the experiences best by relevance to a query, recency and importance in a workspace, as known at a time, each with its text, its trials' classes and any cited fact that no longer stands; until the retrieval models are installed, from its full-text half alone, naming the missing vector half and its install.",
+  "EXPERIENCE_RECALL": "Recalls the experiences most like a query in a workspace, as known at a time, each with how alike it is, its text, its trials' classes and any cited fact that no longer stands, and says when none is like it; until the retrieval models are installed, from its full-text half alone, naming the missing vector half and its install.",
   "EXPERIENCE_RECORD": "Records a review's note on an ended trial or Task, or on a goal, with its verdict; the Host renders the note into an experience, and each of its lessons stands by itself.",
   "EXPERIENCE_RESEARCH": "Reads a goal's research whole, as known at a time: its question, what it taught, and each strategy file or study tried for it, in order, with what it came to and the mark it had to pass; without a goal, the tries made for none.",
   "EXPERIENCE_SQL": "Answers one read-only SELECT, as `data ask` does, over the history's views and the market's.",
-  "EXPERIENCE_WEIGH": "Records what a later work or lesson found of an earlier lesson: that it says the same or stands apart after all, or that what it says holds or fails there, and why.",
+  "EXPERIENCE_WEIGH": "Records what a later work or lesson found of an earlier lesson: that it says the same or stands apart after all, or that what it says holds or fails there, and why, which counts once that work has ended and only from a session of that work.",
   "EXPERIMENTS": "Lists every study Task with its kind, input and declared choices.",
   "EXPERIMENT_ALPHA_COMPARE": "Compares two saved Alpha candidates from stored evidence; names no winner, recomputes nothing.",
   "EXPERIMENT_COMPARE": "Compares two completed Portfolio books on the same input and support; names no winner.",
@@ -4041,7 +4066,7 @@
   "MODEL_TRAINING_INPUT_PREPARE": "Prepares planned model inputs as a Task, or reuses them; no model is fit or validated.",
   "MODEL_TRAINING_INPUT_READBACK": "Shows the model-input preparation Task, sources and support; fitting and validation are later Alpha study work.",
   "NETWORK_ACCESS": "Shows whether this workspace may reach the network and what decided it.",
-  "NETWORK_ACCESS_SET": "Turns this workspace's network access on, or off by the person's own words alone: `network set --enabled false --person-said \"<their words>\"`.",
+  "NETWORK_ACCESS_SET": "Turns this workspace's network access on, or off by the person's own words alone: `network set --enabled false --person-said \"@said.txt\"`.",
   "OPERATION_LIST": "Lists every operation with its required and allowed fields, and the request schema.",
   "PENDING_DECISIONS": "Lists everything waiting on a person, each with the request that takes it.",
   "PLAN": "Previews an installed strategy's book from its controls: window, reuse and work; nothing runs.",
@@ -4067,7 +4092,7 @@
   "RESEARCH_STRATEGY_INSTALL": "Installs a prepared strategy as non-default research in this workspace; the running service serves its packages at once.",
   "RESEARCH_STRATEGY_PLAN": "Plans a strategy preparation from promoted Alpha and Risk studies; nothing runs.",
   "RESEARCH_STRATEGY_PREPARE": "Prepares the planned strategy's Portfolio inputs from its Alpha and Risk studies, as a Task.",
-  "RESEARCH_STRATEGY_READBACK": "Shows a strategy preparation Task, what it prepared and what is still missing.",
+  "RESEARCH_STRATEGY_READBACK": "Shows a preparation Task or a named strategy's current state and recorded stop reason.",
   "RESEARCH_UPDATE_AUTOMATION_CONFIGURE": "Set --enabled with --packages to schedule updates, or --capital-usd with --package to declare one book's capital for the committee.",
   "RESEARCH_UPDATE_AUTOMATION_READBACK": "Shows whether the daily research update is on, its packages and next due time.",
   "RESEARCH_UPDATE_PLAN": "Plans the stages a running strategy needs through the latest completed session or the close before the trade date given by --date, with --package to name one of several strategies.",
@@ -4093,16 +4118,16 @@
   "STRATEGY_CALIBRATION_READBACK": "Shows a calibration Task, or a strategy's latest, and the Portfolio input it published.",
   "STRATEGY_CALIBRATION_RUN": "Prepares a package's Portfolio input from a calibration plan as a Task, or reuses it.",
   "STRATEGY_DAYS": "Writes what a strategy's file is given on each day of a span to a folder of Parquet files, for your own research; it ends a year before the last session.",
-  "STRATEGY_DEACTIVATE": "Stops the strategy that runs, or the one named; its history stays readable; a person's.",
-  "STRATEGY_DEPLOY": "Asks the person one question about putting a strategy to work: what starts, what stops, from which session and what the daily schedule does; their yes starts it.",
-  "STRATEGY_JUDGE": "Judges a checked strategy or model file, or up to thirty versions of a strategy as one set; a bare repeat reads the latest scorecard, or goes on after a stop or with a month of new days.",
+  "STRATEGY_DEACTIVATE": "Stops the named or only running strategy and records the person's optional reason.",
+  "STRATEGY_DEPLOY": "Asks the person one question about putting a strategy to work: what starts, what it takes the place of or, for a judged file, whether it runs beside what runs, from which session and what the daily schedule does; their yes starts it.",
+  "STRATEGY_JUDGE": "Judges a checked file, or up to thirty versions as one set; a bare repeat reads the latest scorecard, or goes on after a stop or with a month of new days.",
   "STRATEGY_LIMITS": "Shows the owner's limits on every strategy's book, with each one's last change, and the strategies that buy nothing because of a fall.",
   "STRATEGY_LIMITS_SET": "Proposes a limit on every strategy's book, or that a strategy buys again after a fall: asks the person one question and does it on their yes; a narrower limit needs none.",
   "STRATEGY_REPRODUCE": "Works a kept verdict out again from the prices known when it was judged and says whether it comes out the same; it enters no try and changes no result.",
   "STRATEGY_SCORE_PLAN": "Plans scoring of a package's models for a formation session; nothing is scored yet.",
   "STRATEGY_SCORE_READBACK": "Shows a scoring Task, or a strategy's latest, and the score snapshot it published.",
   "STRATEGY_SCORE_RUN": "Runs a planned scoring as a Task, or reuses the identical published score.",
-  "STRATEGY_WATCH": "Compares settled results with each running strategy's historical range to show when a sustained shortfall began, with daily results for a named strategy.",
+  "STRATEGY_WATCH": "Compares settled results with each running strategy's history, gives the first threshold crossing and estimated start separately, and lists a named strategy's daily results.",
   "TASKS": "Lists the workspace's Tasks with their states, or one agent session's, a page at a time.",
   "TASK_GUARDIAN": "Reads every unfinished Task: liveness, stages, kept work, incidents and permitted recovery.",
   "TASK_INCIDENTS": "Lists the supervisor's incident records, open first, with what was done about each.",
@@ -4279,6 +4304,11 @@
      "SUBAGENTS",
      "IN_SESSION"
     ]
+   }
+  ],
+  "another_comparison": [
+   {
+    "kind": "boolean"
    }
   ],
   "automation_enabled": [
@@ -4520,6 +4550,16 @@
   "filing_search_id": [
    {
     "kind": "id"
+   }
+  ],
+  "filing_years": [
+   {
+    "items": [
+     {
+      "kind": "integer"
+     }
+    ],
+    "kind": "list"
    }
   ],
   "first_day": [
@@ -4962,11 +5002,9 @@
     "values": [
      "running",
      "open",
-     "reading",
      "finished",
      "stopped",
-     "dropped",
-     "unreadable"
+     "dropped"
     ]
    }
   ],
@@ -5342,6 +5380,11 @@
     "kind": "name"
    }
   ],
+  "strategy_off_schedule": [
+   {
+    "kind": "boolean"
+   }
+  ],
   "strategy_package_id": [
    {
     "kind": "name"
@@ -5384,6 +5427,11 @@
   "tryout_ranking_hash": [
    {
     "kind": "id"
+   }
+  ],
+  "until": [
+   {
+    "kind": "day"
    }
   ],
   "update_plan_hash": [
@@ -5433,8 +5481,8 @@
   ]
  },
  "recorded_selects": {
-  "DATA_ASK": "experience_statement",
-  "DATA_TAKE": "experience_statement"
+  "DATA_ASK": "sql",
+  "DATA_TAKE": "sql"
  },
  "references": [
   "analysis_context_hash",
@@ -5540,6 +5588,8 @@
   "experiment_curation.expected_receipt_hash",
   "experiment_curation.limitations_acknowledged",
   "experiment_curation.limitations_acknowledged[]",
+  "filing_phrases[]",
+  "filing_years[]",
   "goal_declaration.budget",
   "goal_declaration.budget.maximum_model_calls",
   "goal_declaration.budget.maximum_numerical_calls",
@@ -5666,6 +5716,13 @@
   "review_answer.risks[].why",
   "review_answer.summary",
   "steps[]",
+  "strategy_claim.costs",
+  "strategy_claim.first",
+  "strategy_claim.last",
+  "strategy_claim.public",
+  "strategy_claim.source",
+  "strategy_claim.tried",
+  "strategy_claim.yearly",
   "strategy_considered[]",
   "strategy_considered[].idea",
   "strategy_considered[].why",
@@ -5714,6 +5771,9 @@
   ],
   "analyst_reads_mode": [
    "string"
+  ],
+  "another_comparison": [
+   "boolean"
   ],
   "automation_enabled": [
    "boolean"
@@ -5955,6 +6015,9 @@
   "file_kind": [
    "string"
   ],
+  "filing_phrases": [
+   "array"
+  ],
   "filing_question": [
    "object"
   ],
@@ -5963,6 +6026,9 @@
   ],
   "filing_search_id": [
    "string"
+  ],
+  "filing_years": [
+   "array"
   ],
   "finding_handle": [
    "string"
@@ -6282,6 +6348,9 @@
   "spec": [
    "object"
   ],
+  "sql": [
+   "string"
+  ],
   "status_section": [
    "string"
   ],
@@ -6303,6 +6372,9 @@
   "strategy_change": [
    "string"
   ],
+  "strategy_claim": [
+   "object"
+  ],
   "strategy_considered": [
    "array"
   ],
@@ -6318,6 +6390,9 @@
   ],
   "strategy_name": [
    "string"
+  ],
+  "strategy_off_schedule": [
+   "boolean"
   ],
   "strategy_package_id": [
    "string"
@@ -6359,6 +6434,9 @@
    "integer"
   ],
   "tryout_ranking_hash": [
+   "string"
+  ],
+  "until": [
    "string"
   ],
   "update_plan_hash": [

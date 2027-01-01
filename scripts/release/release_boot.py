@@ -95,7 +95,9 @@ class Session:
         tools = [dict(tool) for tool in self.tools]
         for tool in tools:  # the server's own rule, `tools_for`
             if tool["name"] in ("bundle_submit", "committee_submit") and not self.codex:
-                tool.pop("annotations", None)
+                said = tool.pop("annotations", {})
+                if again := {k: v for k, v in said.items() if k == "idempotentHint"}:
+                    tool["annotations"] = again
             elif tool["name"] == "run" and self.codex:
                 tool["annotations"] = {
                     **tool["annotations"],

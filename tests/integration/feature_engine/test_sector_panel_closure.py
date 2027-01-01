@@ -11,9 +11,7 @@ import pyarrow as pa
 import pytest
 
 from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digests
-from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceConflictError
 from alphalattice.control.workspace_runtime.artifacts import (
-    ArtifactResolver,
     feature_panel_manifest_identity,
 )
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
@@ -28,12 +26,6 @@ from alphalattice.foundation.feature_engine.contracts import (
     FeatureBuildRequest,
     FeatureBuildStatus,
     canonical_hash,
-)
-from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
-    PanelClosureArtifactStore,
-)
-from alphalattice.foundation.feature_engine.panels.feature_closure_ledger import (
-    FeatureClosureLedger,
 )
 from alphalattice.foundation.feature_engine.producers.cross_section import (
     SectorNeutralPanelMaterializer,
@@ -76,11 +68,10 @@ def _recorded_backoff(monkeypatch) -> list[float]:
     return waits
 
 
-def _activation(feature_state, gate, artifact_root):
+def _activation(feature_state, gate):
     return SectorRevisionMapActivationCoordinator(
         store=feature_state,
         mutation_gate=gate,
-        ledger=FeatureClosureLedger(PanelClosureArtifactStore(ArtifactResolver(artifact_root))),
     )
 
 
@@ -112,84 +103,6 @@ def test_small_sector_is_warning_without_changing_equal_mean_policy() -> None:
     assert panel.admission.research_admissible
     assert len(panel.admission.small_sector_warning_factors) == len(catalog.factor_ids)
     assert all(item["small_sector_warning"] for item in panel.availability)
-
-
-def test_sector_map_publication_failure_prevents_store_activation(tmp_path, monkeypatch) -> None:
-    profile = MarketProfile(
-        market_profile_id="sector-map-failure-fixture",
-        display_name="Sector map failure fixture",
-        market="US",
-        currency="USD",
-        calendar_id="XNYS",
-        provider="fixture",
-        daily_price_basis="unadjusted",
-        manifest_as_of=NOW.date(),
-        data_validity_class="CURRENT_UNIVERSE_RESEARCH_ONLY",
-    )
-    manifest = UniverseManifest(
-        manifest_id="sector-map-failure-fixture",
-        profile=profile,
-        listings=(
-            ManifestListing(
-                listing_id="listing-a",
-                symbol="AAA",
-                mic="XNYS",
-                provider_symbol="AAA",
-            ),
-        ),
-        revision_sha256=fixture_digest("failure-manifest"),
-        universe_membership_basis="CURRENT_ACTIVE_SURVIVORS",
-        is_point_in_time_historical=False,
-    )
-    market_data = MarketDataRepository(tmp_path / "workspace")
-    feature_state = FeatureStateRepository(market_data.database, market_data=market_data)
-    market_data.bootstrap(manifest)
-    ledger = FeatureClosureLedger(PanelClosureArtifactStore(ArtifactResolver(tmp_path / "closure")))
-    coordinator = SectorRevisionMapActivationCoordinator(
-        store=feature_state,
-        mutation_gate=WorkspaceMutationGate(),
-        ledger=ledger,
-    )
-
-    observations = (
-        {
-            "listing_id": "listing-a",
-            "provider": "fixture",
-            "provider_symbol": "AAA",
-            "sector_name": "Technology",
-            "sector_key": "technology",
-            "payload_hash": fixture_digest("sector-payload"),
-            "evidence_hash": fixture_digest("sector-evidence"),
-        },
-    )
-
-    # The ledger could not place the map on disk: a publication I/O refusal,
-    # named apart from bad evidence, with the typed cause chained.
-    def blocked_map(_sector_map) -> None:
-        raise WorkspaceConflictError("fixture: replacement blocked", code="catalog.replace_blocked")
-
-    monkeypatch.setattr(ledger, "publish_sector_map", blocked_map)
-    with pytest.raises(ValueError, match=r"feature_closure\.publication_blocked") as blocked:
-        coordinator.activate(manifest=manifest, observations=observations, observed_at=NOW)
-    assert isinstance(blocked.value.__cause__, WorkspaceConflictError)
-    assert feature_state.current_sector_state(manifest) is None
-
-    def failing_disk(_sector_map) -> None:
-        raise OSError("fixture artifact failure")
-
-    monkeypatch.setattr(ledger, "publish_sector_map", failing_disk)
-    with pytest.raises(ValueError, match=r"feature_closure\.publication_blocked"):
-        coordinator.activate(manifest=manifest, observations=observations, observed_at=NOW)
-    assert feature_state.current_sector_state(manifest) is None
-
-    # The ledger refusing the evidence itself keeps its own name.
-    def refused_map(_sector_map) -> None:
-        raise ValueError("fixture: map identity mismatch")
-
-    monkeypatch.setattr(ledger, "publish_sector_map", refused_map)
-    with pytest.raises(ValueError, match=r"feature_closure\.sector_map_capture_failed"):
-        coordinator.activate(manifest=manifest, observations=observations, observed_at=NOW)
-    assert feature_state.current_sector_state(manifest) is None
 
 
 def _universe(everyone, name, listings):
@@ -315,7 +228,7 @@ def _check_only_stale_sectors_are_asked(tmp_path, monkeypatch) -> None:
     market_data = MarketDataRepository(tmp_path / "workspace")
     feature_state = FeatureStateRepository(market_data.database, market_data=market_data)
     gate = WorkspaceMutationGate()
-    activation = _activation(feature_state, gate, tmp_path / "closure")
+    activation = _activation(feature_state, gate)
     asked: list[str] = []
     limited: list[str] = []
     missing: set[str] = set()
@@ -437,11 +350,11 @@ def test_sector_staging_is_resumable_and_commits_only_at_fan_in(
     """Requirement: the staging resumes by cursor and commits only at fan-in; regression
     it is JSON and binds no transport, so a staging deferred under two workers
     resumes under a one-worker policy, each chunk recording the workers that fetched it."""
+    request.getfixturevalue("panel_machine")
     if refresh_failure == "only-stale-asked":
         _check_only_stale_sectors_are_asked(tmp_path, monkeypatch)
         return
     if refresh_failure == "only-missing-asked-by-a-build":
-        request.getfixturevalue("panel_machine")
         _check_a_build_asks_only_for_missing_sectors(tmp_path, monkeypatch)
         return
     waits = _recorded_backoff(monkeypatch)
@@ -505,7 +418,7 @@ def test_sector_staging_is_resumable_and_commits_only_at_fan_in(
         provider=provider,
         artifact_root=tmp_path / "sector-staging",
         staging_id=canonical_hash([manifest.revision_sha256, "initial-sector-refresh"]),
-        activation_coordinator=_activation(feature_state, gate, tmp_path / "closure"),
+        activation_coordinator=_activation(feature_state, gate),
         transport_policy=SectorTransportPolicy(max_workers=2),
     )
     first = stager.acquire(observed_at=NOW)

@@ -9,9 +9,9 @@ is. They stand on no span. The calls a run made are the CLI calls whose parent i
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, NamedTuple
 
 from alphalattice.capabilities.domain_contracts import telemetry_names as telemetry
 from alphalattice.control.workspace_runtime.content_store import staging_directory
@@ -20,6 +20,7 @@ from alphalattice.foundation.data_layer import inputs
 from alphalattice.foundation.data_layer.admit import without_secrets
 from alphalattice.foundation.data_layer.governance import SCRIPT
 from alphalattice.foundation.data_layer.log import HostLog, define_in
+from alphalattice.kernel.files import unlink_with_retry
 
 BEGUN: Final = "script.begun"
 ENDED: Final = "script.ended"
@@ -34,12 +35,21 @@ _CALLED_FOR: Final = (
     f"coalesce(json_extract(c.attrs, '$.\"{telemetry.GOAL_ID}\"'), json_extract(b.attrs, '$.by'))"
 )
 """What a run's call was made for: a session's first calls may open the work the rest belong to."""
-_SAID: Final = (
-    "coalesce((SELECT max(seq) FROM (SELECT t.seq FROM event t WHERE t.type = 'trial.registered'"
-    " AND +t.workspace_id = ?1 AND json_extract(t.attrs, '$.context.scripts.{part}') = {name}"
-    f" UNION ALL SELECT s.seq FROM event s WHERE s.type = '{COMPARED}'"
-    " AND +s.workspace_id = ?1 AND json_extract(s.attrs, '$.{part}') = {name})), 0)"
+COUNTS: Final = "coalesce(json_extract({said}, '$.counted'), json_extract({said}, '$.tried'))"
+"""How many versions of a saying a bar counts: those no earlier saying had, where it says so."""
+_SAYINGS: Final = (
+    "SELECT seq, goal = ?2, session = ?3, run, by, chose, tried, old FROM (SELECT seq,"
+    " json_extract(said, '$.goal') AS goal, json_extract(said, '$.session') AS session,"
+    " json_extract(said, '$.run') AS run, json_extract(said, '$.by') AS by,"
+    " json_extract(said, '$.chose') AS chose, json_extract(said, '$.tried') AS tried,"
+    " json_type(said, '$.run') IS NULL AS old"
+    " FROM (SELECT seq, json_extract(attrs, '$.context.scripts') AS said"
+    " FROM event WHERE type = 'trial.registered' AND +workspace_id = ?1 UNION ALL"
+    f" SELECT seq, attrs FROM event WHERE type = '{COMPARED}'"
+    " AND +workspace_id = ?1) WHERE said IS NOT NULL) WHERE goal = ?2 OR session = ?3 ORDER BY seq"
 )
+"""Each time an agent said how many versions its scripts compared, with a new file or another, for
+a goal or in a session. An `old` one is of before a saying said which run it settles."""
 _CALLS: Final = (
     f"c.trace_id = b.trace_id AND +c.type = '{telemetry.SPAN_CLI_CALL}' AND c.phase = 'started'"
     " AND c.parent_span_id = b.subject_id AND +c.workspace_id = b.workspace_id"
@@ -53,13 +63,16 @@ _RUNS: Final = (
     f" WHERE b.type = '{BEGUN}' AND +b.workspace_id = ?"
     " AND b.subject_id IN (SELECT value FROM json_each(?)) ORDER BY b.seq"
 )
-_UNSAID: Final = (
-    f"SELECT 1 FROM event b JOIN event c ON {_CALLS} WHERE b.type = '{BEGUN}'"
+_READ_PRICES: Final = (
+    f" FROM event b JOIN event c ON {_CALLS} WHERE b.type = '{BEGUN}'"
     f" AND +b.workspace_id = ?1 AND ({_COMMAND} IN ('data ask', 'data take', 'experience sql')"
-    f" OR {_COMMAND} LIKE 'analyze %') AND ({_CALLED_FOR} = ?2 AND c.seq >"
-    f" {_SAID.format(part='goal', name='?2')} OR {_CALLED_FOR} = ?3 AND c.seq >"
-    f" {_SAID.format(part='session', name='?3')}) LIMIT 1"
+    f" OR {_COMMAND} LIKE 'analyze %')"
 )
+_READ_BY: Final = (
+    f"SELECT b.subject_id, {_CALLED_FOR} IS ?2 AS of_goal, max(c.seq){_READ_PRICES}"
+    f" AND {_CALLED_FOR} IN (?2, ?3) GROUP BY 1, 2 ORDER BY 3"
+)
+"""The runs that read prices for a goal or in a session, each with where it last did."""
 type Read = Callable[..., list[Any]]
 
 
@@ -128,7 +141,7 @@ def _kept(log: HostLog, root: Path, workspace: str, held: bool, text: str) -> st
         source.write_bytes(without_secrets(text).encode())
         digest = verified_file_digest(source)
         inputs.keep_file(root, log, SCRIPT, source, digest)
-        source.unlink()  # the kept body may be this very file under another name
+        unlink_with_retry(source)  # the kept body may be this very file under another name
     artifact = inputs.kept_file(log.read, SCRIPT, digest)
     if held:
         _hold(log, workspace, artifact)
@@ -168,10 +181,129 @@ def _text(root: Path, artifact: str | None) -> str | None:
         return None
 
 
+class Said(NamedTuple):
+    """What an agent said with a file: how many versions its scripts compared to choose it."""
+
+    goal: str | None
+    session: str
+    tried: int
+    chose: str
+    """The file it was said with, by its bytes, or the set, by its key."""
+    run: str | None = None
+    """The run that said it itself; None of one said outside any."""
+    another: bool = False
+    """Whether it is said to be of another comparison than the same number said before."""
+
+    @classmethod
+    def stored(cls, items: Sequence[Any], chose: str) -> Said:
+        """What a set's Task was sent with, which `chose` that set. Of a set sent by 0.3.3.1 it is
+        the first three items alone, and a run that told its own stood fourth for a while."""
+        goal, session, tried, *rest = items
+        match rest:
+            case [_, run, *more]:
+                return cls(goal, session, tried, chose, run, *more)
+            case _:
+                return cls(goal, session, tried, chose, *rest)
+
+
+class Spoken(NamedTuple):
+    """How many versions a saying adds, and the run that is owed no number after it."""
+
+    counts: int
+    run: str | None
+    settles: bool
+    """Whether that run was owed one until now."""
+    again: bool = False
+    """Whether it is taken for one that was said before."""
+    owed: bool = False
+    """Whether a run is still owed a number after it."""
+
+    def kept(self, said: Said) -> dict[str, Any]:
+        """What an event keeps of `said`."""
+        whose = {"goal": said.goal, "session": said.session, "tried": said.tried}
+        of = {"chose": said.chose, "by": said.run}
+        return whose | of | {"counted": self.counts, "run": self.run}
+
+
+class _Saying(NamedTuple):
+    """A row of `_SAYINGS`."""
+
+    seq: int
+    of_goal: int | None
+    of_session: int
+    run: str | None
+    by: str | None
+    chose: str | None
+    tried: int
+    old: int
+
+
+class _Heard(NamedTuple):
+    sayings: list[_Saying]
+    read_at: dict[str | None, int]
+    """Where each run that read prices last did."""
+    owed: list[str]
+    """Those since whose last read no number was said for them, the oldest first."""
+
+
+def _heard(read: Read, workspace: str, goal: str | None, session: str) -> _Heard:
+    """What was said for a goal or in a session, and what the runs that read prices there are
+    owed."""
+    sayings = [_Saying(*row) for row in read(_SAYINGS, (workspace, goal, session))]
+    settled: dict[str | None, int] = {}
+    of_all = {True: 0, False: 0}  # an old one settled all its goal had read, and its session
+    for one in sayings:
+        settled[one.run] = one.seq
+        for whose, its in ((True, one.of_goal), (False, one.of_session)):
+            if one.old and its:
+                of_all[whose] = one.seq
+    read_at: dict[str | None, int] = {}
+    owed: list[str] = []
+    for run, of_goal, at in read(_READ_BY, (workspace, goal, session)):
+        read_at[run] = max(at, read_at.get(run, 0))
+        if at > max(of_all[bool(of_goal)], settled.get(run, 0)) and run not in owed:
+            owed.append(run)
+    return _Heard(sayings, read_at, owed)
+
+
 def unsaid(read: Read, workspace: str, goal: str | None, session: str) -> bool:
-    """Whether a script read prices for a goal, or in a session before it had one, since its agent
-    last said how many versions its scripts compared: only the agent can count those."""
-    return bool(read(_UNSAID, (workspace, goal, session)))
+    """Whether a run read prices for a goal, or in a session, and nobody said since how many
+    versions it compared: a number said settles one run, as it is of one comparison."""
+    return bool(_heard(read, workspace, goal, session).owed)
 
 
-__all__ = ["COMPARED", "begin", "begun", "end", "runs", "unsaid"]
+def speaks(read: Read, workspace: str, said: Said) -> Spoken:
+    """What a number said with a file or a set adds to those said before.
+
+    It counts whole, the higher reading, since each is of a comparison of its own: nothing shows
+    that two are of one, not that they are of one goal, of one session or of one run, which can
+    compare twice. It is taken for one said `again` where the same run, or nobody's, said the same
+    number with the same file or set for the same goal, or in the same session where it names none,
+    and that run has read no prices since; it adds none then and settles nothing, whatever another
+    run is owed. An agent that means another comparison says so. Any other settles the run that
+    said it, else the oldest that is owed a number.
+    """
+    sayings, read_at, owed = _heard(read, workspace, said.goal, said.session)
+    if not said.another:
+        sent = (said.run, said.chose, said.tried)
+        for one in reversed(sayings):
+            of_it = one.of_session if said.goal is None else one.of_goal
+            same = of_it and (one.by, one.chose, one.tried) == sent
+            if same and read_at.get(one.run, 0) <= one.seq:
+                return Spoken(0, one.run, settles=False, again=True, owed=bool(owed))
+    run = said.run or next(iter(owed), None)
+    return Spoken(said.tried, run, run in owed, owed=any(one != run for one in owed))
+
+
+__all__ = [
+    "COMPARED",
+    "COUNTS",
+    "Said",
+    "Spoken",
+    "begin",
+    "begun",
+    "end",
+    "runs",
+    "speaks",
+    "unsaid",
+]

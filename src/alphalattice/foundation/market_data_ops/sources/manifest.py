@@ -13,18 +13,23 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
 from alphalattice.foundation.market_data_ops.sources.universe import (
+    NAMED_MARKET_STANDARD,
     NASDAQ_100_STANDARD,
     ORIGINAL_RESEARCH_WHITELIST_STANDARD,
     CurrentUniverseBootstrap,
     ResearchWhitelistStandard,
     membership_fingerprint,
 )
-from alphalattice.kernel.identity import canonical_hash
+from alphalattice.kernel.identity import canonical_hash, integrity_blake3_canonical
+from alphalattice.markets import asked_market, holding_market, market_of_names
 from alphalattice.protocols.research_authoring.selection import load_safe_yaml_document
 
 _LISTING_NAMESPACE = UUID("1d8862b4-a419-4d1a-999d-cf70583f9957")
 ASKED_FOR: Final = "ASKED_FOR"
 """The membership basis of a company that is kept because it was asked about: it is in no list."""
+FUND: Final = "US_FUND"
+COMPANY: Final = "US_COMPANY"
+"""What an asked name's listing is held as once its source has said what it is."""
 _ASKED_AS_OF: Final = date(1970, 1, 1)
 """An asked name's symbol stands from before any price of it: nothing dates when it took it."""
 CURRENT_ACTIVE_SURVIVORS = "CURRENT_ACTIVE_SURVIVORS"
@@ -289,6 +294,11 @@ def _listing_id(profile: MarketProfile, symbol: str) -> str:
     return str(uuid5(_LISTING_NAMESPACE, f"{profile.market_profile_id}:{symbol}"))
 
 
+def id_of_ticker(profile: MarketProfile, ticker: str) -> str:
+    """The id every list would give a name, by its `ticker` as a file writes it: BRK-B."""
+    return _listing_id(profile, ticker.replace("-", "."))
+
+
 def current_index_profile_id(profile_path: Path) -> str:
     """Read only the stable profile identity needed to locate a resumable task."""
     return read_market_profile(profile_path).market_profile_id
@@ -304,6 +314,8 @@ def build_current_index_acquisition_manifest(
     bounds the initial data-maintenance task while keeping every source label
     in the separate candidate-manifest provenance record.
     """
+    if bootstrap.standard.construction_rule == NAMED_MARKET_STANDARD.construction_rule:
+        return _named_acquisition(bootstrap)
     config = read_market_profile(profile_path)
     profile = _market_profile(
         config,
@@ -363,20 +375,91 @@ def build_current_index_acquisition_manifest(
     )
 
 
-def asked_name_manifest(profile_path: Path, symbol: str) -> UniverseManifest:
+def _named_acquisition(bootstrap: CurrentUniverseBootstrap) -> UniverseManifest:
+    """The named list and its declared reference under one held market profile."""
+    candidate = bootstrap.source_manifest
+    venue = holding_market(market_of_names(bootstrap.candidate_symbols))
+    provider = "yfinance"
+    source = venue.sources[provider]
+    profile = MarketProfile(
+        market_profile_id=venue.id,
+        display_name=venue.name["en"],
+        market=venue.id,
+        currency=venue.currency or "",
+        calendar_id=venue.calendar,
+        provider=provider,
+        daily_price_basis=source.prices,
+        manifest_as_of=candidate.as_of_timestamp.astimezone(venue.zone).date(),
+        data_validity_class=bootstrap.standard.data_validity_class,
+    )
+    listings = tuple(
+        ManifestListing(
+            _listing_id(profile, name.symbol), name.symbol, venue.id, name.provider_symbol
+        )
+        for name in candidate.candidates
+    )
+    obligations = (history_quality_obligation(bootstrap.standard),)
+    revision = integrity_blake3_canonical(
+        {
+            "candidate_manifest_hash": candidate.content_hash,
+            "profile": asdict(profile) | {"manifest_as_of": profile.manifest_as_of.isoformat()},
+            "listings": [asdict(one) for one in listings],
+            "qualification_obligations": list(obligations),
+        }
+    )
+    return UniverseManifest(
+        manifest_id=f"{profile.market_profile_id}:acquisition:{revision[:16]}",
+        profile=profile,
+        listings=listings,
+        revision_sha256=revision,
+        membership_fingerprint=membership_fingerprint(candidate),
+        universe_components=(venue.id,),
+        qualification_policy_hash=qualification_policy_identity(obligations),
+        qualification_obligations=obligations,
+    )
+
+
+def asked_name_manifest(
+    profile_path: Path,
+    symbol: str,
+    *,
+    quote_currency: str | None = None,
+    held_as: str | None = None,
+) -> UniverseManifest:
     """The manifest of one company that no list holds, under the id every list would give it.
 
     Args:
         profile_path: The market profile the lists of the workspace are of.
         symbol: Its symbol, a share class behind a full stop.
+        quote_currency: The provider's validated currency for a source-priced instrument.
+        held_as: `FUND` or `COMPANY`, where its source has said which it is.
     """
     profile = _market_profile(read_market_profile(profile_path), manifest_as_of=_ASKED_AS_OF)
+    mic, provider_symbol = held_as or "US_INDEX_CANDIDATE", symbol.replace(".", "-")
+    if (of := asked_market(symbol)) is not None:
+        source = of.sources[profile.provider]
+        profile = replace(
+            profile,
+            market_profile_id=f"{profile.market_profile_id}-asked-{of.id.lower()}",
+            display_name=of.name["en"],
+            market=of.id,
+            currency=of.currency or "",
+            calendar_id=of.id,
+            daily_price_basis=source.prices,
+        )
+        mic, provider_symbol = of.id, symbol
     listing = ManifestListing(
         listing_id=_listing_id(profile, symbol),
         symbol=symbol,
-        mic="US_INDEX_CANDIDATE",
-        provider_symbol=symbol.replace(".", "-"),
+        mic=mic,
+        provider_symbol=provider_symbol,
     )
+    if of is not None and of.currency is None and quote_currency is not None:
+        profile = replace(
+            profile,
+            market_profile_id=f"{profile.market_profile_id}-{quote_currency.lower()}",
+            currency=quote_currency,
+        )
     revision = _canonical_hash(
         {
             "kind": "asked-name",

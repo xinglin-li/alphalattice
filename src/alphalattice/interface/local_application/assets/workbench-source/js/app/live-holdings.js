@@ -5,15 +5,20 @@ const LiveHoldings = (() => {
   const say = (key, slots) => t('workbench.page.holdings_' + key, slots);
   const day = (iso) => String(iso).slice(5);
   /* Whether the day on screen is one the book ran: a replayed one takes its place only once it is read. */
-  const ran = () => Boolean(running()?.file) || Data.performanceMode() === 'forward' || Data.portfolioReading() && Data.acceptedMode() === 'forward';
-  const asked = () => hashParams().get('performance') === 'forward' || hashParams().has('strategy'); // a day the book ran, whether or not its read has come
+  const ran = () => Boolean(publication() || running()?.file) || Data.performanceMode() === 'forward' || Data.portfolioReading() && Data.acceptedMode() === 'forward';
+  const asked = () => hashParams().get('performance') === 'forward' || hashParams().has('strategy') || hashParams().has('forward_update'); // a day the book ran, whether or not its read has come
   /* Another day is on its way: the one on screen stays whole until it comes. */
   const reading = () => Boolean(Data.today().other || !asked() && Data.portfolioReading());
   /* A day of the backtest, as the book's own read tells it. */
   const replayed = () => Boolean(app.book) && !ran();
   const changesAsked = () => app.page === 'portfolio' && hashParams().get('list') === 'changes';
   /* The read of the book in view; a book or a day still on its way lends nothing to the one asked for. */
-  const book = () => Data.ready && app.book && Data.subject()?.task_id === app.book ? Data.raw() : null;
+  function book() {
+    const read = Data.ready && app.book && Data.subject()?.task_id === app.book ? Data.raw() : null;
+    if (!read || !publication()) return read;
+    const selected = current()?.selector, held = read.forward_holdings;
+    return selected && held?.reading_task_id === selected.update_task_id && held.reading_publication_hash === selected.update_publication_hash ? read : null;
+  }
   function dated() {
     if (!ran()) return book()?.holdings_basis || null;
     const read = book()?.forward_holdings, day = running()?.date || Data.todayAsked();
@@ -23,14 +28,18 @@ const LiveHoldings = (() => {
   /* The running strategy's day, where it is this book's; the group with no book named is that strategy's. */
   function running() {
     const v = Data.today().value;
-    return v?.status === 'TODAY' && (!app.book || v.book_task_id === app.book) ? v : null;
+    const named = hashParams().get('strategy') || app.book;
+    return v?.status === 'TODAY' && (!named || v.book_task_id === named) ? v : null;
   }
 
   /* The update a link names for the day: the book as that update left it, though a later one stands for the day now. */
   const named = () => asked() ? hashParams().get('forward_update') || '' : '';
+  const publication = () => hashParams().get('update_publication_hash') || '';
   /* The day's own value, where it is of the update in view; a day of the backtest has none, and borrows no other day's. */
   function current() {
-    const v = replayed() ? null : running();
+    const {value, other, loading} = Data.today();
+    if (!publication() && other && loading && value?.status === 'TODAY') return value;
+    const v = replayed() || publication() && other ? null : running();
     return v && (!named() || [v.earlier_update, v.selector.update_task_id].includes(named())) ? v : null;
   }
 
@@ -52,10 +61,10 @@ const LiveHoldings = (() => {
   function ensure() {
     if (!DATA_PAGES.has(app.page)) return;
     const v = running();
-    if (!v || v.file || Data.today().loading || app.book && !asked() || app.book && ran() && (named() ? [named()] : [v.earlier_update || '', v.selector.update_task_id]).includes(Data.portfolioUpdate())) return;
+    if (!v || v.file || Data.today().loading || app.book && !asked() || app.book && ran() && (named() ? [named()] : [v.earlier_update || '', v.selector.update_task_id]).includes(Data.portfolioUpdate()) && publication() === Data.portfolioPublication()) return;
     const {value, error} = app.page === 'portfolio' ? companiesOf(v) : {value: v};
     if (!value && !error) return;
-    void Data.openPortfolio(v.book_task_id, null, app.page, app.compareOther || null, null, 'forward', Data.navigationIntent().generation, named() || v.earlier_update || ''); // the same visit: the day is not asked for again
+    void Data.openPortfolio(v.book_task_id, null, app.page, app.compareOther || null, null, 'forward', Data.navigationIntent().generation, named() || v.earlier_update || '', publication()); // the same visit: the day is not asked for again
   }
   const RAN = 'ran:';
   /* Every day of the book in view, the newest first: those it ran, then its replay's; a comparison reads a replayed one, and what a
@@ -74,7 +83,7 @@ const LiveHoldings = (() => {
     if (!value || value === chosenDay()) return;
     if (!value.startsWith(RAN)) return Data.openPortfolio(app.book, value, app.page, app.compareOther || null, lanePlace(), 'historical', null, '');
     Data.beginNavigation();
-    replaceHash({performance: 'forward', date: value.slice(RAN.length), session: '', forward_update: ''}); // a day chosen is the page's own choice, never a place to go back to
+    replaceHash({performance: 'forward', date: value.slice(RAN.length), session: '', forward_update: '', update_publication_hash: ''}); // a day chosen is the page's own choice, never a place to go back to
     patchMain();
   }
   function switcher() {
@@ -95,14 +104,15 @@ const LiveHoldings = (() => {
   /* ---- every holding of the day in one list, and the day's exits at its end ---- */
   /* A day the Host composes no value for, in that value's shape: each figure, move and count as its own read gives it. */
   function recorded() {
-    const basis = dated(), names = new Map((Data.today().value?.holdings || []).map((row) => [row.ticker, row.name])), companies = book()?.presentation?.companies || {};
+    const basis = dated(), shown = current(), on = figuresOf(), companies = book()?.presentation?.companies || {};
+    const names = new Map((shown?.date === on ? shown.holdings : []).map((row) => [row.id, row.name]));
     const share = (part) => part == null ? null : fmt(100 * part) + '%';
     const holdings = rowsRead().map((row) => {
       const before = share(row.preceding_weight), now = share(row.current_weight);
-      return {id: row.listing_id, ticker: row.ticker || row.listing_id, name: companies[row.listing_id] || row.name || names.get(row.ticker) || '', before, now, was: 100 * (row.preceding_weight || 0), held: 100 * (row.current_weight || 0), points: 100 * (row.weight_change || 0), move: row.move, sector: row.sector || ''};
+      return {id: row.listing_id, ticker: row.ticker || row.listing_id, name: companies[row.listing_id] || row.name || names.get(row.listing_id) || '', before, now, was: 100 * (row.preceding_weight || 0), held: 100 * (row.current_weight || 0), points: 100 * (row.weight_change || 0), move: row.move, sector: row.sector || ''};
     }).sort((a, b) => b.held - a.held || b.was - a.was || a.ticker.localeCompare(b.ticker));
     const from = basis?.preceding_formation_session;
-    return {date: figuresOf(), compared: holdings.some((row) => row.before !== null) ? {session: from ? day(from) : say('before')} : null, counts: basis?.counts || {}, holdings, sectors: ((ran() ? basis?.sectors : book()?.sectors)?.weights || []).map((part) => ({sector: part.sector, held: 100 * part.weight, share: share(part.weight)}))};
+    return {date: on, compared: holdings.some((row) => row.before !== null) ? {session: from ? day(from) : say('before')} : null, counts: basis?.counts || {}, holdings, sectors: ((ran() ? basis?.sectors : book()?.sectors)?.weights || []).map((part) => ({sector: part.sector, held: 100 * part.weight, share: share(part.weight)}))};
   }
   const shown = () => ran() || !app.book ? current() || (dated() ? recorded() : null) : book() ? recorded() : null;
   /* A holding by its listing where its read names one -- two may share a ticker -- else by the ticker the day's value gives. */
@@ -121,7 +131,7 @@ const LiveHoldings = (() => {
     const {value, error} = companiesOf(v), known = value?.risk?.day ? value.risk : null, risk = (key, name, said) => (known || !value && !error) && {name, ...(known ? {value: known[key], ...said()} : {})};
     return Board.strip([...(came ? [{name: say('session_return'), value: came, tone: Board.toneOf(came)}, {name: say('session_turnover'), value: num(p.turnover, 'percent')}, {name: say('session_cost'), value: num(p.costFraction, 'percent')}] : []),
       top && {name: LiveToday.say('top'), value: top.now, note: top.before ? t('workbench.page.overview_before', {value: top.before}) : ''}, first?.held > 0 && {name: say('largest'), value: first.now, note: first.ticker},
-      risk('day', say('risk_day'), () => ({tip: say(v.list ? 'risk_note_own' : 'risk_note', {date: day(known.as_of), ...(v.list ? {list: v.list.line} : {})}), note: say('risk_year', {value: known.year})})), risk('market', say('risk_market'), () => ({note: say('risk_rest')}))], say('figures'), true);
+      risk('day', say('risk_day'), () => ({tip: say(v.list ? 'risk_note_own' : 'risk_note', {date: day(known.as_of), ...(v.list ? {list: v.list.line} : {})}), note: known.covered ? say('risk_part', {value: known.year, weight: known.covered}) : say('risk_year', {value: known.year})})), risk('market', say('risk_market'), () => ({note: say('risk_rest')}))], say('figures'), true);
   }
   /* How much of the day's risk each company brings beside how much it weighs, as the read of the day's companies gives it: one over
    * the line brings more than its weight, and the few that bring the most are named. A day whose risk was not read says why. */
@@ -140,7 +150,7 @@ const LiveHoldings = (() => {
     return cards.length ? html`<div class="page-cards">${cards}</div>` : '';
   }
   function holdings(v) {
-    const day = running(), {held, net} = v.counts, n = held ?? v.holdings.filter((row) => row.move !== 'exited').length;
+    const day = current(), {held, net} = v.counts, n = held ?? v.holdings.filter((row) => row.move !== 'exited').length;
     return html`${Board.title(say('stocks', {n: count(n)}), html`${day ? strategyOf(day) : html`<span>${LiveViews.bookTitle(Data.subject())}</span>`}${net ? html`<span>${say(net > 0 ? 'more' : 'fewer', {n: count(Math.abs(net))})}</span>` : ''}${standing()}${leftOut(v)}`)}${figures(v)}${pictures(v)}${LiveToday.positions(v)}`;
   }
 
@@ -162,7 +172,7 @@ const LiveHoldings = (() => {
     ? html`${Board.strip([say('session_turnover'), ...Object.keys(WAYS).map((move) => LiveToday.say(move))].map((name) => ({name})), LiveToday.say('changes'), true)}${Board.card('sectors', {name: say('sectors_moved'), lined: true}, Board.held())}${LiveToday.awaited('moved')}`
     : html`${Board.strip([LiveToday.say('top'), say('largest'), say('risk_day'), say('risk_market')].map((name) => ({name})), say('figures'), true)}<div class="page-cards">${[['sectors', say('apart')], ['risk', say('risk_most')]].map(([key, name]) => Board.card(key, {name, lined: true}, Board.held()))}</div>${LiveToday.awaited('held')}`}</div>`;
   /* What a day changed that no read tells: said, with the ways on; the latest day never stands in for it. */
-  const untold = (v) => emptyState(say('changes_none', {date: LiveToday.dayOnly(v.date)}), html`${link(t('workbench.page.strategies_holdings'), 'portfolio', 'button primary', {list: ''})}${link(LiveToday.say('latest'), 'portfolio', 'button', {book: '', session: '', performance: '', date: '', forward_update: ''})}`, 'page-empty');
+  const untold = (v) => emptyState(say('changes_none', {date: LiveToday.dayOnly(v.date)}), html`${link(t('workbench.page.strategies_holdings'), 'portfolio', 'button primary', {list: ''})}${link(LiveToday.say('latest'), 'portfolio', 'button', {book: '', session: '', performance: '', date: '', forward_update: '', update_publication_hash: ''})}`, 'page-empty');
   /* The holdings of the day in view, or what that day changed. A day the strategy did not run says so. */
   function page() {
     queueMicrotask(ensure);
@@ -181,7 +191,7 @@ const LiveHoldings = (() => {
   /* ---- the facts panel: every other date, window and state of the day in view; a strategy's measures stand on its own page,
    * beside whether it passed ---- */
   function facts() {
-    const v = ran() ? current() : null, d = dated(), risk = ran() ? d?.date_risk : null, run = Data.forwardPerformance(), p = run?.selected_window_metric_provenance || {}, whole = Data.rollingPerformance();
+    const v = ran() ? current() : null, d = dated(), risk = ran() ? d?.date_risk : null, read = book(), run = read?.forward_performance, p = run?.selected_window_metric_provenance || {}, whole = read?.rolling_performance;
     const some = (rows) => { const said = rows.filter(([, value]) => value !== '' && value != null); return said.length ? kv(said) : ''; };
     const span = (from, to) => from && to ? dateRange(from, to) : '';
     const sections = [
@@ -197,5 +207,5 @@ const LiveHoldings = (() => {
   const BASES = {HISTORICAL_REPLAY: 'weights_replay', CONDITIONAL_ESTIMATE: 'weights_estimate', OBSERVED_RESEARCH_ENTRY: 'weights_entry'};
   const basisWords = (d) => BASES[d?.basis] ? say(BASES[d.basis]) : '';
 
-  return {page, noneRuns, none, compare, choose, switcher, standing, facts};
+  return {page, noneRuns, none, compare, choose, switcher, standing, facts, book};
 })();

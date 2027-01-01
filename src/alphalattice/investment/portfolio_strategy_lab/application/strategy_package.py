@@ -683,6 +683,7 @@ class SharedPortfolioArtifactBinding:
     artifact_root: Path
     risk_return_surface_hash: str
     sector_map_hash: str
+    input_binding_hash: str
 
 
 @dataclass(frozen=True, slots=True)

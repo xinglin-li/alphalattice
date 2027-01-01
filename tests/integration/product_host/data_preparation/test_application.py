@@ -11,7 +11,7 @@ import json
 import re
 from collections import Counter
 from collections.abc import Callable
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -20,6 +20,10 @@ from uuid import UUID
 import pytest
 
 from alphalattice.capabilities.domain_contracts import waits
+from alphalattice.capabilities.domain_contracts.runtime_resources import (
+    REQUESTS_RESOURCE,
+    runtime_json,
+)
 from alphalattice.control.product_host.composition import (
     committee,
     entry,
@@ -38,7 +42,7 @@ from alphalattice.foundation.data_layer import history, history_runtime, log
 from alphalattice.foundation.data_layer import project as project_lock
 from alphalattice.foundation.feature_engine.runtime.strategy_days import workspace_manifest
 from alphalattice.foundation.market_data_ops.runtime.filing_prices import manifest_at
-from alphalattice.foundation.market_data_ops.storage import world_reads
+from alphalattice.foundation.market_data_ops.storage import company_sectors, world_reads
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.interface.local_application import native_bridge, thin_cli
 from alphalattice.interface.local_application.cli_contract import (
@@ -50,13 +54,11 @@ from alphalattice.interface.local_application.portfolio_research import validate
 from alphalattice.interface.local_application.tool_lines import Door, turned
 from tests._support import nasdaq_100
 from tests._support.development_universe import OBSERVED_AT
+from tests._support.nasdaq_100_reports import Reports
 from tests.alternative_evidence_desk.planted_corpus import review_store
 from tests.alternative_evidence_desk.review_dossiers import _submission, answer_body
 from tests.alternative_evidence_desk.review_http_support import _Service
-from tests.alternative_evidence_desk.sec_fixture_transport import (
-    SecFixtureTransport,
-    fixture_sec_read,
-)
+from tests.alternative_evidence_desk.sec_fixture_transport import fixture_sec_read
 from tests.integration.product_host.composition.test_evidence_road import (
     _answer_the_briefs,
     _member_submits,
@@ -86,36 +88,6 @@ class _Machine:
         return int(self().timestamp() * 1e6) * 1000
 
 
-class _Filings(SecFixtureTransport):
-    """The recorded filings, for every company of the list, on the three days before it began."""
-
-    def get(self, url: str, *, maximum_bytes: int) -> Any:
-        response = super().get(url, maximum_bytes=maximum_bytes)
-        if url.endswith("company_tickers.json"):
-            issuers = {
-                str(at): {"cik_str": 9_300_000 + at, "ticker": one.symbol, "title": one.symbol}
-                for at, one in enumerate(nasdaq_100.TRADED)
-            }
-            return response.model_copy(update={"content": json.dumps(issuers).encode()})
-        if "/submissions/" not in url:
-            return response
-        cik, days = Path(url).stem.removeprefix("CIK"), range(1, 4)
-        recent = {
-            "accessionNumber": [f"{cik}-26-{day:06d}" for day in days],
-            "filingDate": [(OBSERVED_AT - timedelta(days=d)).date().isoformat() for d in days],
-            "acceptanceDateTime": [(OBSERVED_AT - timedelta(days=d)).isoformat() for d in days],
-            "form": ["8-K"] * 3,
-            "items": ["2.02"] * 3,
-            "reportDate": [(OBSERVED_AT - timedelta(days=d)).date().isoformat() for d in days],
-            "primaryDocument": [f"filing{day}.htm" for day in days],
-        }
-        document = json.dumps({"filings": {"recent": recent}})
-        return response.model_copy(update={"content": document.encode()})
-
-    def close(self) -> None:
-        """The reports' reader ends its connection; nothing is open here."""
-
-
 class _Agent:
     """The person's agent and its helpers, over the Host the command starts."""
 
@@ -139,7 +111,7 @@ class _Agent:
         reports = tuple(nasdaq_100.filings())
         patch.setattr(years_behind_task, "shipped_fund_filings", lambda _: reports)
         files = "workspace_files_transport"  # the companies' own reports, read behind the work
-        patch.setattr(reported_figures_task, files, lambda *_, **__: _Filings())
+        patch.setattr(reported_figures_task, files, lambda *_, **__: Reports())
         self.holds, self.made_way = False, list[str]()
         patch.setattr(reported_figures_task, "keep_up", self._reads(reported_figures_task.keep_up))
         patch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
@@ -180,7 +152,7 @@ class _Agent:
         """The Host the first command starts, its sources recorded."""
         source = admit_official_source(
             network_consent=True,
-            transport=_Filings(),
+            transport=Reports(),
             workspace_root=chosen,
             now=OBSERVED_AT,
             read_observations=fixture_sec_read,
@@ -446,6 +418,9 @@ def journey(tmp_path_factory: pytest.TempPathFactory) -> SimpleNamespace:
             seen.report = agent.send(seen.closed["next_requests"]["report"])
             seen.goal = agent.submits(seen.report)
             seen.first = agent.positions(first)
+            [most, *_] = seen.first["date_risk"]["top_contributors"]
+            gone = ({most["listing_id"]}, None)
+            seen.bare = [_without_sectors(patch, agent, first, one) for one in gone]
             automation = agent.host.operations.automation
             seen.schedule = automation.settings()
             seen.judged = agent.strategies()
@@ -454,6 +429,7 @@ def journey(tmp_path_factory: pytest.TempPathFactory) -> SimpleNamespace:
                 task.task_kind for task in agent.host.session.task_control_registry.tasks()
             )
             seen.study = agent.send({"operation": "EXPERIMENT_CONTROLS"})
+            seen.prepared = agent.send({"operation": "WORKSPACE_PREPARE_READBACK"})
             agent.edits_the_file()
             deploys = {"operation": "STRATEGY_DEPLOY", "strategy_name": EXAMPLE}
             seen.changed = [agent.send(deploys)["failure_code"]]
@@ -463,6 +439,7 @@ def journey(tmp_path_factory: pytest.TempPathFactory) -> SimpleNamespace:
             agent.holds = True  # from here on the reports are being read whenever they can be
             seen.second = agent.next_day(3)
             seen.asked_after = Counter(agent.asked)
+            seen.log = agent.send({"operation": "RESEARCH_HISTORY"})["entries"]
             seen.stopped = agent.next_day(4, "BLOCKED")
             seen.stopped_day = agent.positions(agent.updates()[-1])
             seen.change = agent.takes_the_new_list()
@@ -482,6 +459,24 @@ def journey(tmp_path_factory: pytest.TempPathFactory) -> SimpleNamespace:
             if agent.host is not None:
                 agent.host.stop()
     return seen
+
+
+def _without_sectors(patch: Any, agent: Any, task: Any, gone: set[str] | None) -> dict[str, Any]:
+    """The day's risk where no sector is held of the `gone`, or of any company."""
+    at = company_sectors.at
+
+    def fewer(*of: Any) -> Any:
+        return {
+            us: one._replace(
+                current={k: v for k, v in one.current.items() if gone is not None and k not in gone}
+            )
+            for us, one in at(*of).items()
+        }
+
+    with patch.context() as without:
+        without.setattr(company_sectors, "at", fewer)
+        risk: dict[str, Any] = agent.positions(task)["date_risk"]
+    return risk
 
 
 @pytest.mark.proves("product_host.a_first_use_on_the_nasdaq_100_ends_in_reviewed_positions")
@@ -534,7 +529,7 @@ def test_one_sentence_ends_in_reviewed_positions(
 def test_a_first_use_taken_up_again_goes_on_where_it_stands(journey: SimpleNamespace) -> None:
     """The same command after the review offers the committee, and starts nothing anew."""
     assert journey.again["status"] == "ENDED"
-    assert journey.again["next_action"] == "CONVENE_THE_COMMITTEE"
+    assert "committee" in journey.again["next_requests"]
     assert journey.asked["STRATEGY_DEPLOY"] == journey.asked["WORKSPACE_PREPARE_CONFIRM"] == 1
 
 
@@ -567,10 +562,18 @@ def test_the_risk_seat_reads_the_lists_own_prices(journey: SimpleNamespace) -> N
     younger than its window are held and stand outside what is covered."""
     risk, rows = journey.first["date_risk"], journey.first["position_rows"]
     assert risk["risk_status"] == "EVALUATED" and risk["volatility_annualized"] > 0
+    assert "measured_on" not in risk, "the first-use example uses the workspace list"
     assert {row["weight"] for row in rows} == {"5.00%"}
     young = {nasdaq_100.YOUNG, nasdaq_100.GROWING}
     assert young <= {row["name"] for row in rows}
     assert risk["covered_weight"] == pytest.approx(1 - len(young) / len(rows))
+    assert "without_a_sector" not in risk
+    one, every = journey.bare
+    assert len(one["without_a_sector"]) == 1
+    assert len(every["without_a_sector"]) == len(rows) - len(young)
+    for bare in (one, every):
+        assert bare["risk_status"] == "EVALUATED" and bare["volatility_annualized"] > 0
+        assert bare["covered_weight"] == risk["covered_weight"]
 
 
 @pytest.mark.proves("product_host.a_first_use_on_the_nasdaq_100_runs_the_next_day_by_itself")
@@ -585,6 +588,9 @@ def test_the_next_day_is_made_with_nobody_there(journey: SimpleNamespace) -> Non
     }
     days = (journey.first, journey.second)
     assert [day["schedule"]["formation_session"] for day in days] == ["2026-07-31", "2026-08-03"]
+    kinds = ("CONTINUOUS_UPDATE", "CRO_REVIEW")
+    of_it = {(row["kind"], row["strategy_name"]) for row in journey.log if row["kind"] in kinds}
+    assert of_it == {(kind, "The strongest twenty") for kind in kinds}, "each row says whose it is"
 
 
 @pytest.mark.proves("product_host.a_first_use_on_the_nasdaq_100_runs_the_next_day_by_itself")
@@ -664,11 +670,21 @@ def test_a_changed_file_runs_only_once_it_is_judged(journey: SimpleNamespace) ->
 @pytest.mark.proves("product_host.a_first_use_on_the_nasdaq_100_ends_in_reviewed_positions")
 def test_a_study_on_the_small_list_is_refused_by_name(journey: SimpleNamespace) -> None:
     """A study measures a company against its sector, and this list's sectors are too small. The
-    way on is ready to run and answers the same question: a strategy's file."""
+    ways on are ready to run: first the same question of the whole list, as its command shows it,
+    then what a study needs, then a strategy's file."""
     assert journey.study["failure_code"] == "research_authoring.list_too_small"
+    prepared_offers = journey.prepared["next_requests"].values()
+    assert not {offer["operation"] for offer in prepared_offers} & {
+        "EXPERIMENT_CONTROLS",
+        "RESEARCH_STRATEGY_CONTROLS",
+    }
+    (table,) = journey.study["next_requests"].values()
+    shown = runtime_json(REQUESTS_RESOURCE)["commands"]["analyze table"]["example"]["fields"]
+    assert table == {"operation": "ANALYZE_TABLE", **shown}
     ways = journey.study["next_commands"]
     assert list(ways) == ["new", "check"]
     assert ways["new"].endswith("strategy new question-1 --like strongest-twenty")
     assert ways["check"].endswith("strategy check question-1")
     said = journey.study["detail"]
-    assert said.index("strategy judge") < said.index("--list large")
+    order = [said.index(way) for way in ("`table`", "--list large", "strategy judge")]
+    assert order == sorted(order)

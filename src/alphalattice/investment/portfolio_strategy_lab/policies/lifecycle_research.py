@@ -76,6 +76,7 @@ from alphalattice.investment.portfolio_strategy_lab.policies.tranche_book import
 from alphalattice.investment.portfolio_strategy_lab.publication.artifacts import (
     PortfolioResearchArtifactStore,
 )
+from alphalattice.kernel.files import path_spelling, resolved_path
 from alphalattice.kernel.identity import BLAKE3_PATTERN, blake3_from_filename
 
 if TYPE_CHECKING:
@@ -377,7 +378,7 @@ def study_lanes(output_root: Path) -> tuple[frozenset[str], bool]:
     whole = True
     folder = output_root.resolve() / "portfolio-strategy-lab" / CATEGORY
     for path in sorted(folder.iterdir()) if folder.is_dir() else ():
-        if path.suffix != ".json" or path.resolve() != path:
+        if path.suffix != ".json" or resolved_path(path) != path_spelling(path):
             continue
         try:
             _, authority = lifecycle_authority(path)
@@ -576,6 +577,7 @@ class LifecycleResearchScoreSource:
                 artifact_root=self.store.root.parent,
                 risk_return_surface_hash=self.manifest.risk_return_surface_hash,
                 sector_map_hash=self.manifest.sector_map_hash,
+                input_binding_hash=self.manifest.input_binding_hash,
             ),
         )
 
@@ -788,7 +790,7 @@ def open_selected_book_risk(
     if relative is None or workspace is None or book.risk_surface_hash is None:
         raise StrategyPackageError("portfolio_application.selected_book_risk_unavailable")
     root = (workspace / relative).resolve()
-    if not root.is_relative_to(workspace.resolve()):
+    if not path_spelling(root).is_relative_to(resolved_path(workspace)):
         raise StrategyPackageError("portfolio_application.selected_book_risk_unavailable")
     return load_stage_six_covariance(evidence_root=root, surface_hash=book.risk_surface_hash)
 

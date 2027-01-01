@@ -23,16 +23,36 @@
   "detail": "This is a word of our own for a strategy, its book or an industry, and none of them has a price to fetch. `analyze look` tells how one has done; to bring prices, name a company or a fund by its symbol.",
   "next_action": "NAME_A_COMPANY_BY_ITS_SYMBOL"
  },
+  "asked_names.neither_fund_nor_company": {
+   "detail": "A list written by hand holds US-listed companies and exchange-traded funds, which can be held from a session's open. By what its source says, this name is something else, such as a mutual fund, an index or a share of another market: name a US-listed fund that holds the same, then ask again.",
+   "next_action": "NAME_AN_EXCHANGE_TRADED_FUND"
+  },
+  "asked_names.answer_incomplete": {
+   "detail": "Yahoo's answer for this company is incomplete just now, which says nothing of the company. Nothing half read was kept; ask again in five minutes.",
+   "next_action": "ASK_AGAIN_IN_FIVE_MINUTES"
+  },
+  "asked_names.check_refused": {
+   "detail": "A check of ours refused what Yahoo gave for this name just now, so nothing of it was kept: {subject}. That says nothing of the name itself; it may be asked again in five minutes.",
+   "next_action": "ASK_AGAIN_IN_FIVE_MINUTES"
+  },
+  "asked_names.not_in_time": {
+   "detail": "Yahoo did not answer for this company in time. Nothing half read was kept; ask again in five minutes, and what has come by then is not asked for twice.",
+   "next_action": "ASK_AGAIN_IN_FIVE_MINUTES"
+  },
+  "asked_names.source_unreached": {
+   "detail": "This computer cannot reach Yahoo just now, so nothing is known of this company's prices yet. Check the network connection and ask again in a few minutes.",
+   "next_action": "CHECK_THE_NETWORK_AND_ASK_AGAIN"
+ },
  "asked_names.no_prices": {
-  "detail": "Yahoo has no daily prices under this symbol. Check it; the same symbol is asked for again only after the next session closes.",
+  "detail": "Yahoo has no daily prices under this symbol. Check it: a fund or company that was renamed has them under its new symbol, and a delisted one may have none. The same symbol is asked for again only after the next session closes.",
   "next_action": "CHECK_THE_SYMBOL"
  },
  "asked_names.no_such_company": {
-  "detail": "No company here goes by this name, now or before: names are known here once the workspace has the SEC's file of companies. Give its symbol, which always finds it.",
+  "detail": "No company here goes by this name, now or before: names are known here once the workspace has the SEC's file of companies. Give its symbol. A fund or company that was renamed or delisted may not be found by its old one.",
   "next_action": "GIVE_THE_SYMBOL"
  },
  "asked_names.prices_unusable": {
-  "detail": "What Yahoo gives of this company did not pass the checks every list's prices pass, so none of it was kept; it is asked for again after the next session closes.",
+  "detail": "A check of ours refused what Yahoo gives for this name twice, so none of it was kept: {subject}. It is asked for again after the next session closes.",
   "next_action": "ASK_AFTER_THE_NEXT_CLOSE"
  },
  "asked_names.session_reads_only": {
@@ -175,6 +195,9 @@
  "experience.sql_names_a_path": {"detail": "The answer held a path of this machine, which is never given.", "next_action": "SELECT_THE_HISTORY_NOT_THE_MACHINE"},
  "experience.sql_off_the_surface": {"detail": "The statement reads something `data show` does not list.", "next_action": "SELECT_FROM_A_LISTED_VIEW"},
  "experience.no_market": {"detail": "The market has nothing to read yet.", "next_action": "PREPARE_THE_DATA"},
+ "experience.no_member_history": {"detail": "The index membership history does not cover this question."},
+ "experience.no_factor_values": {"detail": "The workspace has no factor values to read yet.", "next_action": "PREPARE_THE_DATA"},
+ "experience.sql_names_no_workspace": {"detail": "The question reads a workspace's factors and names no workspace.", "next_action": "ASK_IN_A_WORKSPACE"},
  "experience.sql_refused": {"detail": "The statement was not answered.", "next_action": "CORRECT_THE_STATEMENT"},
  "experience.sql_too_long": {"detail": "The question ran out of time.", "next_action": "ASK_A_SMALLER_QUESTION"},
  "experience.sql_too_large": {"detail": "The question ran out of memory.", "next_action": "ASK_A_SMALLER_QUESTION"},
@@ -203,6 +226,10 @@
  "strategy.table_column_unknown": {"detail": "The strategy names a column its table does not have, or one that holds no numbers.", "next_action": "NAME_A_COLUMN_OF_NUMBERS"},
  "strategy.table_too_large": {"detail": "The strategy reads more of kept tables than a day hands over: at most five tables, twenty columns together and 1 MB.", "next_action": "NAME_FEWER_TABLES_OR_COLUMNS"},
  "strategy.table_looks_ahead": {"detail": "The column runs over sessions after its row, so it is an outcome and not a score.", "next_action": "NAME_A_COLUMN_KNOWN_ON_ITS_DAY"},
+ "strategy.table_too_many_names": {
+  "detail": "The table holds more names than a file can list.",
+  "next_action": "KEEP_THE_LARGEST_POSITIONS"
+ },
  "strategy.table_known_unsaid": {"detail": "Nothing says when the column was known, so no day may use it.", "next_action": "SAY_WHEN_IT_WAS_KNOWN"},
  "strategy.table_rows_twice": {"detail": "The table has two rows of one company on one day.", "next_action": "KEEP_ONE_ROW_A_COMPANY_A_DAY"},
  "strategy.table_moved": {"detail": "The table has other rows now than the strategy was checked on.", "next_action": "CHECK_THE_FILE"},
@@ -215,29 +242,39 @@
  "strategy.table_not_of_the_day": {"detail": "The table has no row for this day, so the strategy's day waits.", "next_action": "SEE_WHY_THE_TABLE_STOPS"},
  "strategy.table_changed_its_past": {"detail": "The table made again for the day has other rows for days the strategy was judged on, so its day waits and the table stays as it was. Make the table again, then check the file and judge it on the new rows.", "next_action": "CHECK_AND_JUDGE_ON_THE_NEW_ROWS"},
  "strategy_new.rule_invalid": {"detail": "The rule cannot hold anything as given: `--names` is 1 to 1,000, `--keep` at least `--names`, `--largest` above 0 and at most 1, and `--cash` from 0 to below 1.", "next_action": "CORRECT_THE_RULE"},
- "strategy_new.score_needed": {"detail": "`--from-table` and `--score` go together: the table and its column to rank by. The rule's other options need both, and `--like` stands alone.", "next_action": "NAME_THE_TABLE_AND_ITS_COLUMN"},
+ "strategy_new.score_needed": {"detail": "Name a kept table with `--from-table`, and one column of it: `--score` to rank by, which the rule's other options go with, or `--weight` for shares given by day, which stands alone. `--like` goes with neither.", "next_action": "NAME_THE_TABLE_AND_ITS_COLUMN"},
  "strategy_file.not_checked": {"detail": "The file has changed since its last passed check, or was never checked.", "next_action": "CHECK_THE_FILE"},
+ "strategy_check.one_file": {"detail": "The strategy was named twice, by its place and by `--file`, and the two differ. Give one of them.", "next_action": "NAME_ONE_FILE"},
+ "strategy_check.only_of_returns": {"detail": "`--beside`, `--pool`, `--cash`, `--as`, `--tries` and `--kept` go with a CSV of returns, or of what an account was worth. Leave them out for any other file.", "next_action": "LEAVE_THEM_OUT_OR_NAME_A_CSV_OF_RETURNS"},
  "strategy_check.file_absent": {"detail": "There is no such file in the workspace's strategies folder.", "next_action": "WRITE_IT_WITH_STRATEGY_NEW"},
  "model_check.file_absent": {"detail": "There is no such file in the workspace's models folder.", "next_action": "WRITE_IT_WITH_MODEL_NEW"},
  "task_control.strategy_memory_unheld": {"detail": "This Linux cannot hold a strategy's process to its memory, so none of the file was run and its try stays open.", "next_action": "JUDGE_AGAIN_UNDER_A_SYSTEMD_USER_SESSION"},
  "task_control.strategy_no_room": {"detail": "This computer has no memory free for a strategy's process now; nothing was started.", "next_action": "JUDGE_AGAIN_WHEN_OTHER_WORK_HAS_FINISHED"},
+ "task_control.strategy_ended": {"detail": "The strategy's process ended twice before it had answered; `failure_cause` names where. What ended it is not known, and the file may be it. The try stays open and goes on from the saved answers.", "next_action": "JUDGE_AGAIN"},
  "portfolio_update.file_run_ended_earlier": {"detail": "The file's run ended before the last completed session, so the sessions between were never asked. Nothing was started.", "next_action": "RUN_THE_FILE_ON_TO_THE_LAST_SESSION"},
  "portfolio_update.file_learned_unnamed": {"detail": "The file learns, and what its judged run had learned was not given with it. Nothing was started.", "next_action": "RUN_THE_FILE_ON_TO_THE_LAST_SESSION"},
  "script.command_unknown": {"detail": "No command has this name.", "next_action": "LIST_THE_FUNCTIONS_WITH_DIR"},
+ "script.argument_unknown": {"detail": "The function takes no such argument.", "next_action": "READ_THE_FUNCTIONS_ARGUMENTS_WITH_HELP"},
  "script.command_is_typed": {"detail": "This command starts, waits for or writes something, so it is no function of a script.", "next_action": "TYPE_THE_COMMAND_IN_YOUR_SHELL"},
  "script.person_decides": {"detail": "The person decides this, so no script does it.", "next_action": "ASK_THE_PERSON_IN_THE_TALK"},
- "script.no_run": {"detail": "These functions work only in a file run by `alphalattice script run <file>`.", "next_action": "RUN_THE_FILE_WITH_SCRIPT_RUN"},
+ "script.no_run": {"detail": "These functions work only in a file run by `alphalattice script run \"<file>\"`.", "next_action": "RUN_THE_FILE_WITH_SCRIPT_RUN"},
  "script.calls_spent": {"detail": "This script has made its 1,000 calls.", "next_action": "TAKE_THE_TABLE_ONCE_AND_WORK_ON_IT_HERE"},
- "script.table_cut": {"detail": "The answer has more than the 1,000 rows `data_ask` gives.", "next_action": "TAKE_IT_WITH_DATA_TAKE"},
+ "script.table_cut": {"detail": "The script was given none of these rows. Ask for fewer days, names or columns, or let the SELECT sum or count them.", "next_action": "ASK_FOR_FEWER_ROWS"},
  "script.file_unreadable": {"detail": "The script's file cannot be read.", "next_action": "NAME_A_PYTHON_FILE"},
  "script.failed": {"detail": "The script ended with an error; what it printed above says where.", "next_action": "MEND_THE_FILE_AND_RUN_IT_AGAIN"},
  "script.refused": {"detail": "The command refused.", "next_action": "READ_THE_ANSWER"},
- "strategy_judge.script_tries_needed": {"detail": "A script of this research read prices: say with `--tried-in-scripts` how many versions your scripts compared before you chose this file, 0 where they chose nothing.", "next_action": "SAY_HOW_MANY_VERSIONS_THE_SCRIPTS_COMPARED"},
+ "strategy_judge.comparison_number_needed": {"detail": "`--another-comparison` is said of a number of versions: give that number with `--tried-in-scripts`.", "message_id": "strategy_judge.comparison_number_needed", "next_action": "SAY_HOW_MANY_VERSIONS_THE_SCRIPTS_COMPARED"},
+ "strategy_judge.script_tries_needed": {"detail": "A script of this research read prices, and nobody has said how many versions it compared: say with `--tried-in-scripts` how many your scripts compared before you chose this file, 0 where they chose nothing. Files chosen from one comparison are judged together as one set, and its number counts once.", "message_id": "strategy_judge.script_tries_needed", "next_action": "SAY_HOW_MANY_VERSIONS_THE_SCRIPTS_COMPARED"},
  "strategy_judge.search_overrun_reason_required": {"detail": "This version exceeds the declared search limit. Give the reason with --search-overrun-reason.", "next_action": "GIVE_SEARCH_OVERRUN_REASON"},
  "strategy_judge.changed_from_unknown": {"detail": "Use the earlier try ID, or a strategy file name for the bytes it holds now.", "next_action": "NAME_AN_EARLIER_STRATEGY_TRY"},
  "strategy_judge.changed_from_self": {"detail": "A strategy file cannot name itself as the source of its change.", "next_action": "NAME_AN_EARLIER_STRATEGY_TRY"},
- "strategy_judge.entry_needed": {"detail": "A file is entered before its first day: give its idea, a label and the chance you give it.", "next_action": "GIVE_IDEA_LABEL_AND_CHANCE"},
- "strategy_watch.not_at_work": {"detail": "No strategy of this name is at work.", "next_action": "READ_THE_STRATEGIES_AT_WORK"},
+ "strategy_judge.claim_of_one_file": {"detail": "What a publisher said belongs to one strategy's file: judge that file by itself with `--claim`, and the others without it.", "next_action": "JUDGE_THAT_FILE_ALONE"},
+ "strategy_judge.claim_public_late": {"detail": "The day it was made public is after the day these very bytes were first tried here, or has not come yet. Check the day at the source, or leave `public` out where nobody knows it.", "next_action": "CHECK_THE_DAY_IT_WAS_PUBLIC"},
+ "strategy_judge.claim_days_turned": {"detail": "The days its figure is over end before they begin: `first` comes before `last`.", "next_action": "CHECK_THE_DAYS_OF_ITS_FIGURE"},
+ "strategy_judge.entry_needed": {"message_id": "strategy_judge.entry_needed", "detail": "strategy_judge.entry_needed"},
+ "strategy_judge.file_ambiguous": {"detail": "Both workspace folders have this name. Give one of the full names in files.", "next_action": "NAME_ONE_FILE"},
+ "strategy_watch.not_at_work": {"detail": "No strategy of this name is at work.", "next_action": "READ_THE_STRATEGIES_AT_WORK", "next_requests": {"at_work": {"operation": "STRATEGY_WATCH"}}},
+ "strategy_watch.file_not_at_work": {"message_id": "strategy_watch.file_not_at_work", "detail": "strategy_watch.file_not_at_work", "next_action": "PUT_THE_FILE_TO_WORK"},
  "strategy_watch.history_missing": {"detail": "The history this strategy was put to work on is no longer in the workspace.", "next_action": "RUN_THE_STRATEGY_BOOK_AGAIN_AND_PUT_IT_TO_WORK"},
  "strategy_watch.history_too_short": {"detail": "The history before this strategy went to work is shorter than a year, too short to say what is usual for it.", "next_action": "PUT_IT_TO_WORK_FROM_A_LONGER_HISTORY"},
  "strategy_watch.history_has_no_excess": {"detail": "Before it went to work this strategy earned exactly what it is measured against, so there is nothing to compare.", "next_action": "NONE"},
@@ -247,14 +284,17 @@
  "strategy_judge.list_not_held": {"detail": "The file names a list this workspace does not hold.", "next_action": "NAME_A_LIST_THE_WORKSPACE_HOLDS"},
  "strategy_judge.list_too_short": {"detail": "The list has too few names on a day to rank them.", "next_action": "NAME_A_LONGER_LIST"},
  "strategy_judge.list_without_industries": {"detail": "The list is ranked inside industries, and on some day none of its companies has a known one.", "next_action": "JUDGE_A_LATER_SPAN_OR_A_SHORTER_LIST"},
+ "strategy_judge.listing_terms_stale": {"detail": "The exchange's listing workbook is older than 30 days.", "next_action": "WAIT_FOR_THE_PREPARATION"},
+ "workspace_preparation.named_market_missing": {"detail": "These names make no list to prepare. Name 30 to 400 companies, all of one market other than the workspace's own, by their tickers with that exchange's suffix, such as `0700.HK`; the prices of the workspace's own list need no such plan.", "next_action": "NAME_THE_TICKERS_OF_ONE_MARKET", "form": "WORKSPACE_PREPARE_PLAN"},
+ "strategy_judge.listing_terms_missing": {"detail": "The book needs the exchange's board lot and stamp-duty status.", "next_action": "REPAIR_THE_LISTS_PRICES"},
  "strategy_judge.list_not_prepared": {"detail": "More than a tenth of the list has no price or no factor in this workspace.", "next_action": "TAKE_THOSE_NAMES_OFF_THE_LIST"},
  "strategy_judge.list_not_settled": {"detail": "A newer index list is waiting to be recorded here, so the file was not judged yet.", "next_action": "JUDGE_AGAIN"},
  "strategy_judge.list_changed": {"detail": "The list has other names by now than when the file was entered, so no day was judged.", "next_action": "JUDGE_AGAIN"},
  "strategy_judge.no_past_scores": {"detail": "The file asks for a model's scores, which no past day holds.", "next_action": "WORK_FROM_FACTORS_RANKS_AND_RETURNS"},
  "strategy_judge.history_too_short": {"detail": "The workspace holds too little history to judge a file.", "next_action": "FETCH_MORE_HISTORY"},
  "strategy_judge.list_cannot_be_held": {"detail": "The list itself cannot be held over this span, so nothing can be judged beside it.", "next_action": "REPAIR_THE_LISTS_PRICES"},
- "strategy_judge.reference_not_in_yet": {"detail": "The earlier SPY reference prices have not arrived yet. The judgement can continue once they are available.", "next_action": "WAIT_FOR_THE_PREPARATION"},
- "strategy_judge.years_not_in_yet": {"detail": "The prices of the earlier years are still being read, so nothing can be judged on them yet.", "next_action": "WAIT_FOR_THE_PREPARATION"},
+ "strategy_judge.reference_not_in_yet": {"message_id": "strategy_judge.reference_not_in_yet.detail", "detail": "strategy_judge.reference_not_in_yet.detail", "next_action": "READ_WHAT_BRINGS_THE_YEARS_IN", "next_requests": {"tasks": {"operation": "TASKS"}}},
+ "strategy_judge.years_not_in_yet": {"message_id": "strategy_judge.years_not_in_yet.detail", "detail": "strategy_judge.years_not_in_yet.detail", "next_action": "READ_WHAT_BRINGS_THE_YEARS_IN", "next_requests": {"tasks": {"operation": "TASKS"}}},
  "strategy_judge.too_few_prices": {"detail": "Too many of the list's companies have no price in one of its years, so it is not judged.", "next_action": "JUDGE_THE_FILE_ON_ANOTHER_LIST"},
  "strategy_judge.learns_without_sectors": {"detail": "A file that learns reads ranks inside sectors, and the sectors of this list's earlier days are not known.", "next_action": "WORK_FROM_FACTORS_RANKS_AND_RETURNS"},
  "reported_figures.gave_way": {"detail": "Other work is running; the companies' reports are read on after it.", "next_action": "NONE"},
@@ -282,13 +322,14 @@
  "strategy_judge.another_try": {"detail": "This run is of another strategy file, list or span than the try it was entered under, so no day was judged.", "next_action": "ENTER_THE_FILE_AGAIN"},
  "strategy_judge.another_list": {"detail": "The prices or the days read are of another list than the try was entered on, so no day was judged.", "next_action": "ENTER_THE_FILE_AGAIN"},
  "strategy_run.symbol_of_two_names": {"detail": "On one day a name the strategy still held and another on its list went by one symbol, so the file could not tell them apart.", "next_action": "JUDGE_THE_FILE_ON_ANOTHER_LIST"},
- "evidence_search.question_invalid": {"detail": "The question cannot be asked as it is written: a phrase is 3 to 120 characters with no quotation mark or wildcard, the forms are 10-K, 10-Q or 8-K, and the days run in order from 2001.", "next_action": "WORD_THE_QUESTION_AGAIN"},
+ "evidence_search.question_invalid": {"detail": "The question cannot be asked as it is written: a phrase is 3 to 120 characters with no quotation mark or wildcard, the forms are 10-K, 10-Q or 8-K, and the days or years run from 2001 to today, at most five years for one company.", "next_action": "WORD_THE_QUESTION_AGAIN"},
+ "evidence_search.one_company": {"detail": "Name one company, by its symbol, and the words its filing would use: `alphalattice evidence search ABNB --phrase \"gross booking value\"`. Ask each of a few companies by itself; a whole list is asked by a question in a file.", "next_action": "NAME_ONE_COMPANY_AND_ITS_WORDS"},
  "evidence_search.list_unknown": {"detail": "The workspace holds no such list of companies. Name SP500, NASDAQ100 or DJIA as it was prepared, or give the tickers.", "next_action": "NAME_A_LIST_OR_GIVE_TICKERS"},
  "evidence_search.list_too_long": {"detail": "The list names more companies than one search holds. Ask about a part of it.", "next_action": "ASK_ABOUT_A_PART_OF_THE_LIST"},
  "evidence_search.source_in_use": {"detail": "An Evidence Task is reading the SEC now, and one reads at a time. Ask the same question again when it ends.", "next_action": "ASK_AGAIN_WHEN_THE_EVIDENCE_TASK_ENDS"},
  "evidence_search.budget_spent": {"detail": "The SEC budget the person agreed to is spent. Everything read is kept; only they can agree to more.", "next_action": "ASK_THE_PERSON_FOR_MORE_SEC_BUDGET"},
  "evidence_search.source_not_open": {"detail": "The SEC may not be read from this workspace: its network is off, or the person has not agreed to SEC filings. Ask them once, in one line.", "next_action": "ASK_THE_PERSON_TO_ALLOW_SEC_FILINGS"},
- "evidence_search.sec_did_not_answer": {"detail": "The SEC's search did not answer. Every page read is kept: ask the same question again.", "next_action": "ASK_THE_SAME_QUESTION_AGAIN"},
+ "evidence_search.sec_did_not_answer": {"detail": "The SEC did not answer. Ask the same question again: of a list's search every page already read is kept.", "next_action": "ASK_THE_SAME_QUESTION_AGAIN"},
  "evidence_search.not_found": {"detail": "No finished search here has that id. Ask the question first, and read it to its end.", "next_action": "ASK_THE_QUESTION_FIRST"},
  "evidence_search.enough_filings_opened": {"detail": "This search has opened the 25 filings it may. Ask a narrower question for more.", "next_action": "ASK_A_NARROWER_QUESTION"},
  "evidence_search.filing_not_in_search": {"detail": "This search did not find that filing.", "next_action": "USE_AN_ACCESSION_THE_SEARCH_GAVE"},
@@ -298,18 +339,19 @@
  "alternative_evidence.sec_search_form_changed": {"detail": "The SEC's search answered in a form this version does not know, so nothing of it was used or kept. The SEC's own search page still answers a person.", "next_action": "SEARCH_ON_THE_SEC_PAGE"},
  "alternative_evidence.sec_search_incomplete": {"detail": "The SEC's search said its own answer was incomplete, so it was not used. Ask the same question again.", "next_action": "ASK_THE_SAME_QUESTION_AGAIN"},
  "alternative_evidence.sec_header_invalid": {"detail": "A filing's own header does not say when the SEC accepted it. Ask the same question again.", "next_action": "ASK_THE_SAME_QUESTION_AGAIN"},
- "strategy_days.workspace_not_prepared": {"detail": "The workspace is not prepared yet.", "next_action": "PREPARE_THE_WORKSPACE"},
+ "strategy_days.workspace_not_prepared": {"detail": "This works on a list of companies with its years of prices, and none is prepared here. A first use brings one: run `next_commands.bring_a_list` once the person agrees to the download. In 0.3.3's measured runs on the Nasdaq-100 a whole first use took 10 to 17 minutes. To go on without a list, save the daily returns of your own code as a CSV file, a day and its return in each row, and run `next_commands.or_test_your_own_returns` with the count of all versions tried.", "next_action": "BRING_A_LIST_OR_TEST_YOUR_OWN_RETURNS"},
+ "strategy_days.factors_not_built": {"detail": "There are no factor values here that this release can read: an earlier release worked them out, or none are worked out yet. Update the data, which works them out, then send the same line again.", "next_action": "PLAN_THE_DATA_UPDATE", "next_requests": {"plan": {"operation": "DATA_UPDATE_PLAN"}}},
  "strategy_days.not_a_closed_session": {"detail": "A strategy's day is a session that has closed.", "next_action": "NAME_A_CLOSED_SESSION"},
  "strategy_days.no_factor_values": {"detail": "The workspace holds no factor values on that day.", "next_action": "START_THE_SPAN_LATER"},
  "strategy_days.symbol_not_known": {"detail": "A name on that day's list had no symbol when the day was read.", "next_action": "READ_A_LATER_DAY"},
  "strategy_days.sector_not_kept": {"detail": "The sector a name had that day was not kept.", "next_action": "READ_A_LATER_DAY"},
  "strategy_days.history_not_open": {"detail": "This machine's market history is not open here.", "next_action": "START_THE_HOST"},
- "strategy_days.year_kept_shut": {"detail": "The last year judges a strategy once, so an export ends a year before the last session.", "next_action": "END_THE_SPAN_EARLIER"},
+ "strategy_days.year_kept_shut": {"detail": "An export ends a year before the last session: the last year is held back for a strategy's test, and the day a test first opens it is marked and stays marked.", "next_action": "END_THE_SPAN_EARLIER"},
  "strategy_days.span_empty": {"detail": "No session lies between the two days.", "next_action": "GIVE_THE_FIRST_AND_THE_LAST_DAY"},
  "strategy_days.day_invalid": {"detail": "A day of the span is not a date.", "next_action": "GIVE_DAYS_AS_YYYY_MM_DD"},
  "data_take.asked_two_ways": {"detail": "The table is asked in one way.", "next_action": "ASK_BY_ONE_SELECT_OR_BY_NAMES_OR_BY_A_LIST"},
  "data_take.history_view": {"detail": "Only the market's data is taken to a file.", "next_action": "ASK_IT_WITH_DATA_ASK"},
- "data_take.name_unknown": {"detail": "A company asked for is not here by this name. Give its symbol, which always finds it: names are known here once the workspace has the SEC's file of companies.", "next_action": "ASK_AGAIN_WITH_A_NEAREST_NAME"},
+ "data_take.name_unknown": {"detail": "A company asked for is not here by this name. Give its symbol: names are known here once the workspace has the SEC's file of companies. One that was renamed or delisted may not be found by its old symbol.", "next_action": "ASK_AGAIN_WITH_A_NEAREST_NAME"},
  "data_take.list_unknown": {"detail": "The index list asked for is not here.", "next_action": "ASK_AGAIN_WITH_A_LIST_THAT_STANDS"},
  "data_take.field_unknown": {"detail": "A field asked for is not here.", "next_action": "ASK_AGAIN_WITH_A_FIELD_THAT_STANDS"},
  "data_take.field_is_a_factor": {"detail": "A field asked for is a factor.", "next_action": "WRITE_THE_FACTORS_WITH_STRATEGY_DAYS"},
@@ -414,8 +456,14 @@
   "next_action": "BUILD_LOCAL_WEB_ASSETS_AND_SERVE_AGAIN"
  },
  "workspace_preparation.human_confirmation_required": {
-  "detail": "Preparation needs the person's confirmation or a valid delegation. Read preparation controls and data issues, then ask the person for that confirmation or grant.",
+  "message_id": "workspace_preparation.human_confirmation_required",
+  "detail": "workspace_preparation.human_confirmation_required",
   "next_action": "READ_PREPARATION_CONTROLS_AND_ASK_FOR_CONFIRMATION_OR_A_GRANT"
+ },
+ "research_input.human_confirmation_required": {
+  "message_id": "research_input.human_confirmation_required",
+  "detail": "research_input.human_confirmation_required",
+  "next_action": "ASK_THE_PERSON_THEN_RELAY_THEIR_YES"
  },
  "local_client.problem_report_ready": {
   "detail": "Review this redacted report. Ask the person before sending it to the developers; without their yes, keep it local.",
@@ -426,7 +474,7 @@
   "next_action": "USE_THE_SAFE_SENTENCE_OR_OMIT_IT"
  },
  "local_client.report_route_not_admitted": {
-  "detail": "The expected route accepts registered operation names only. Read operation list, or omit --expected-route to leave the report untriaged; no request values are exported.",
+  "detail": "The expected route accepts registered operation names only. Read schema show, or omit --expected-route to leave the report untriaged; no request values are exported.",
   "next_action": "USE_REGISTERED_OPERATIONS_OR_OMIT_THE_ROUTE"
  },
  "REFUSED_ALTERNATIVE_EVIDENCE_EXPIRED": {
@@ -438,7 +486,8 @@
   "next_action": "PREPARE_AND_ANALYSE_THE_EVIDENCE"
  },
  "REFUSED_NO_ADMITTED_EVIDENCE_AUTHORITY": {
-  "detail": "No issuer registry and listing authority are admitted for this workspace, so a book's holdings cannot be named as issuers and no evidence is prepared; send the offered `install` as it stands, once: the Host names its issuers by rule, the book's largest holdings by weight in this workspace's universe, at most eight issuers at three filings each (24 documents), within the default budget (3 per issuer, 600 documents and 3 GB overall), and the review then acquires the rest.",
+  "message_id": "evidence_review.no_admitted_evidence_authority.detail",
+  "detail": "No issuer registry and listing authority are admitted for this workspace, so a book's holdings cannot be named as issuers and no evidence is prepared; send the offered `install` once: it names the book's largest holdings by weight in this workspace's universe, at most eight issuers at three filings each (24 documents), within the default budget (3 per issuer, 600 documents and 3 GB overall), and the review acquires the rest. Others can be named instead; outside a first use, ask the person first.",
   "next_action": "ADMIT_ISSUER_REGISTRY_AND_LISTING_AUTHORITY"
  },
  "REFUSED_NO_ADMITTED_EVIDENCE_RUNTIME": {
@@ -591,7 +640,7 @@
  },
  "alpha_research.study_adapter_not_refittable": {
   "message_id": "alpha_research.study_adapter_not_refittable.detail",
-  "detail": "This study's model cannot be refit forward, so it cannot become a strategy: the lifecycle refits only the dynamic-panel LightGBM model at a fixed iteration. Plan the study again with that model, or add your own model from a source checkout as docs/public-source/extending.md describes.",
+  "detail": "This study's model cannot be refit forward, so it cannot become a strategy: the lifecycle refits only the dynamic-panel LightGBM model at a fixed iteration. Plan the study again with that model, or add your own model from a source checkout as docs/public-source/verification/extending-workspace.md describes.",
   "next_action": "EDIT_DECLARATION_AND_PLAN"
  },
  "alpha_research.factor_decision_selection_required": {
@@ -671,6 +720,16 @@
  "alternative_evidence.minimum_entity_coverage_not_met": {
   "detail": "Too few of this unit's issuers hold a source document at its cutoff for the installed package's floor; its code names the coverage reached and needed. Under the recorded package, preparing again fails the same way: official SEC acquisition, the person's decision, reads every holding at one cutoff (`source_ways`), and under it preparing again retries what could not be fetched.",
   "next_action": "ASK_FOR_OFFICIAL_ACQUISITION_OR_A_COVERING_PACKAGE"
+ },
+ "alternative_evidence.preparation_binding_changed": {
+  "message_id": "alternative_evidence.preparation_binding_changed",
+  "detail": "alternative_evidence.preparation_binding_changed",
+  "next_action": "PREVIEW_AND_PREPARE_AGAIN"
+ },
+ "alternative_evidence.preparation_of_a_replaced_day": {
+  "message_id": "alternative_evidence.preparation_of_a_replaced_day",
+  "detail": "alternative_evidence.preparation_of_a_replaced_day",
+  "next_action": "START_THE_REVIEW_WITHOUT_THE_PREPARATION"
  },
  "alternative_evidence.preparation_superseded": {
   "detail": "This packet was prepared under a contract the workspace has since superseded.",
@@ -796,12 +855,14 @@
  },
  "evidence_review.materialization_has_no_admitted_documents": {
   "stop_detail": "None of the package's issuers holds a document at its cutoff; a package needs at least one. An empty filing index in the window means none to hold. A stopped install offers the next eight holdings by weight as `install`. Otherwise follow `next_commands`: if an official fetch failed, retry and check the same acquisition at that cutoff; otherwise run the setup's check. Details:{subject}",
-  "detail": "None of the package's issuers holds a document at its cutoff, so there is nothing to install: {subject}. An issuer whose filing index at the cutoff shows nothing filed in the window has none to hold, and a package needs at least one document. A stopped install offers the next eight holdings by weight ready as `install`; `next_commands` holds the way on otherwise: after an official acquisition in which one failed, the same acquisition at that cutoff, which may obtain it, and its check; otherwise the setup's own check.",
+  "message_id": "evidence_review.materialization_has_no_admitted_documents.detail",
+  "detail": "None of the package's issuers holds a document at its cutoff, so there is nothing to install: {subject}. An issuer whose filing index at the cutoff answered and names no report that is read here has none to hold; one that failed is not known to have filed nothing. A package needs at least one document. `issuer_coverage` names what each issuer came to, a report on a form that is not read here with its day and address. Where every index answered, a stopped install offers the next eight holdings by weight ready as `install`, and others can be named in their place; `next_commands` holds the setup's own check.",
   "next_action": "ACQUIRE_AGAIN_AT_THE_CUTOFF_OR_NAME_ISSUERS_THAT_FILED"
  },
  "evidence_review.materialization_issuer_coverage_incomplete": {
   "stop_detail": "Too few issuers hold documents at the cutoff for the package's floor. Empty filing indexes are excluded from the share; failed or unread acquisitions count against it. Follow `next_commands`: for official sources, retry the same acquisition at that cutoff and check it; quiet issuers remain excluded. For recorded imports, run the import's check. The package's floor is unchanged. Details:{subject}",
-  "detail": "Too few of the package's issuers hold a document at its cutoff for its coverage floor: {subject}. An issuer whose filing index at the cutoff shows nothing filed in the window holds nothing to count and is left out of the share; one whose acquisition failed or left its filings unread counts against it. `next_commands` holds the way on: after an official acquisition, the same acquisition at that one cutoff, which fetches again what failed and leaves the quiet ones uncounted, and its check; after a recorded import, the import's own check. The floor stays the package's.",
+  "message_id": "evidence_review.materialization_issuer_coverage_incomplete.detail",
+  "detail": "Too few of the package's issuers hold a document at its cutoff for its coverage floor, or none does: {subject}. An issuer whose filing index at the cutoff answered and names no report that is read here holds nothing to count and is left out of the share; one whose acquisition failed or left its filings unread counts against it, and is not known to have filed nothing. `issuer_coverage` names what each issuer came to, a report on a form that is not read here with its day and address. `next_commands` holds the way on: after an official acquisition, the same acquisition at that one cutoff, which fetches again what failed and leaves the quiet ones uncounted, and its check; after a recorded import, the import's own check. The floor stays the package's.",
   "next_action": "RUN_THE_OFFERED_WAY_AT_ONE_CUTOFF"
  },
  "evidence_review.rebind_takes_no_source": {
@@ -890,6 +951,12 @@
   "detail": "This Goal ID already has a declaration. Read the existing Goal before revising it, or open a new Goal for different work.",
   "next_action": "READ_THE_GOAL_BEFORE_REVISING_OR_OPEN_A_NEW_GOAL"
  },
+ "goal.credential_refused": {"detail": "The goal's `{subject}` holds a key or a password, so nothing was saved. Name where the key is kept, such as the variable that holds it, not the key, and send the request again.", "next_action": "NAME_WHERE_THE_KEY_IS_KEPT"},
+ "goal.opened_not_read_back": {"detail": "This goal is in the record, and reading it back found nothing. No second goal was opened, and what the record holds is unchanged.", "next_action": "READ_THE_RECORD"},
+ "goal.revision_too_large": {"detail": "This revision of the goal is over 1 MiB, so nothing was saved. Keep long material in a file, name the file in the goal and send the request again.", "next_action": "KEEP_LONG_MATERIAL_IN_A_FILE"},
+ "goal.private_text_absent": {"detail": "A text of this goal held a key, so it was kept apart from the record and is in no backup. This workspace was restored from a backup, which does not have it. The work done under the goal stands; open a new goal to go on.", "next_action": "OPEN_A_NEW_GOAL"},
+ "committee.restored_without_keys": {"detail": "This workspace was restored from a backup, which never has the committee members' keys, so nobody can speak on this floor here. What was said stands, and the floor closes at its own time. Begin another review to hear the members again.", "next_action": "BEGIN_ANOTHER_REVIEW"},
+ "goal.text_damaged": {"detail": "The saved text of goal {subject} is damaged, so the goal cannot be read. The rest of the record stands. Run `alphalattice backup list`, restore a backup that holds this goal whole into a new folder and work there.", "next_action": "RESTORE_A_BACKUP_THAT_HOLDS_IT"},
  "goal.two_goals_named": {"detail": "The request names two goals: `goal_id`, which the global `--goal` sends too, and another by its ID. Nothing was taken. Name the one you mean once.", "next_action": "NAME_ONE_GOAL"},
  "goal.agent_session_required_name_the_goal_instead": {
   "detail": "This app names no conversation the Host could bind to the goal. Name the goal in each command instead, before what it asks, as in `alphalattice --goal <goal-id> goal show`: its requests are then recorded under it. `stands` says where the work is.",
@@ -926,7 +993,7 @@
  },
  "goal.reference_operation_not_admitted": {
   "message_id": "goal.reference_operation_not_admitted.detail",
-  "detail": "This read cannot be attached for the selected stage. The offered goal schema lists each stage's admitted reads under grammar.stage_reads.",
+  "detail": "This read cannot be attached for the selected stage. The offered schema read lists each stage's admitted reads under grammar.stage_reads.",
   "next_action": "READ_CAPABILITIES_SCHEMA"
  },
  "tryout.fetch_incomplete": {
@@ -1014,7 +1081,7 @@
  },
  "tryout.committee_report_required": {
   "message_id": "tryout.committee_report_required.detail",
-  "detail": "Read this five-minute trial's closed committee report and cite it for the review criteria.",
+  "detail": "Read this five-minute trial's closed committee report and cite it for the review criteria by its `operation` and `update_task_id` alone, with no committee role and no key.",
   "next_action": "READ_THE_TRIAL_COMMITTEE_REPORT"
  },
  "research_workspace.purpose_immutable": {
@@ -1023,11 +1090,13 @@
   "next_action": "OPEN_A_SEPARATE_WORKSPACE"
  },
  "goal.first_use_after_preparation": {
-  "detail": "This workspace is prepared already, so its first use is over: ask the person in one line for each step that is theirs, and relay their yes. Open a goal of another kind for this work (`alphalattice goal schema` prints one to edit).",
+  "detail": "This workspace is prepared already, so its first use is over: ask the person in one line for each step that is theirs, and relay their yes. Open a goal of another kind for this work (`alphalattice schema show goal` prints one to edit).",
+  "message_id": "goal.first_use_after_preparation",
   "next_action": "OPEN_A_GOAL_OF_ANOTHER_KIND"
  },
  "goal.first_use_already_opened": {
-  "detail": "This workspace has had its first use, from another sentence or date: a first-use goal opens once, from the person's sentence, and the person decides each step after it; its own sentence and date continue it from any session (`alphalattice goal list` names it). Open a goal of another kind for this work (`alphalattice goal schema` prints one to edit).",
+  "detail": "This workspace has had its first use, from another sentence or date: a first-use goal opens once, from the person's sentence, and the person decides each step after it; its own sentence and date continue it from any session (`alphalattice goal list` names it). Open a goal of another kind for this work (`alphalattice schema show goal` prints one to edit).",
+  "message_id": "goal.first_use_already_opened",
   "next_action": "OPEN_A_GOAL_OF_ANOTHER_KIND"
  },
  "goal.first_use_is_not_revised": {
@@ -1278,7 +1347,8 @@
   "next_action": "NAME_THE_UPDATES_OWN_TASK"
  },
  "product_host.evidence_task_adapter_absent": {
-  "detail": "This Host has no admitted evidence source package and retrieval runtime, so no evidence is prepared or read here; under the source consent already given, send the offered `install` as it stands, or read the offered `preview`, whose answer offers it, its issuers named by the Host's rule.",
+  "message_id": "product_host.evidence_task_adapter_absent.detail",
+  "detail": "This Host has no admitted evidence source package and retrieval runtime, so no evidence is prepared or read here; under the source consent already given, send the offered `install`, or read the offered `preview`, whose answer offers it. The Host's rule names its issuers, a book's eight largest holdings by weight, and not the question: others can be named in their place, which outside a first use the person is asked about.",
   "next_action": "ADMIT_SOURCE_PACKAGE_AND_PINNED_RETRIEVAL_RUNTIME"
  },
  "research_authoring.document_unparsable": {
@@ -1298,8 +1368,9 @@
   "next_action": "CORRECT_DECLARATION_AND_REPLAN"
  },
  "research_authoring.list_too_small": {
-  "detail": "This workspace's list is the Nasdaq-100: some of its sectors hold fewer than five companies, too few for a study or a trained strategy. A strategy file answers the same question, so go on now without asking: run `next_commands.new`; in that file rank `rise` by last month's rise, `-day.factors[\"rev_21\"]`, or by a factor from `day.returns`, with `parts = 21`; then `next_commands.check` and `strategy judge`. Only a study itself needs a new first use, with `--list large` and `--new-research`.",
-  "next_action": "JUDGE_A_STRATEGY_FILE_INSTEAD"
+  "stop_detail": "This workspace's list is the Nasdaq-100. A study or a trained strategy needs five companies in each sector, and some of its sectors hold fewer. On this list, `table` ranks each name beside the whole list, and a strategy file tests a rule. A study needs the large list: a new first use with `--list large` and `--new-research`.",
+  "detail": "This workspace's list is the Nasdaq-100. A study or a trained strategy compares companies inside their sectors and needs five in each; some of this list's sectors hold fewer. Two other ways answer on this list without the person's yes. `table` ranks each name beside the whole list: `by` takes any formula, and `outcome` the sessions ahead, `after_21` for about a month. A study itself needs the large list, a new first use with `--list large` and `--new-research`. The other way is a strategy file, which `new` writes, `check` checks and `strategy judge` tries: it ranks by `rise`, where last month's rise is `-day.factors[\"rev_21\"]` and `day.returns` gives others, and `parts = 21` holds for about a month.",
+  "next_action": "TEST_IT_ON_THE_WHOLE_LIST"
  },
  "research_authoring.panel_clock_authority_unverified": {
   "message_id": "research_authoring.panel_clock_authority_unverified",
@@ -1318,11 +1389,6 @@
   "detail": "The study's implementation or its research input changed since this plan was previewed, so the plan no longer says what would run; plan it again and run the new preview.",
   "next_action": "PLAN_AGAIN_AND_RUN_THE_NEW_PREVIEW"
  },
- "research_experiment.input_table_left_out": {
-  "detail": "A research input was asked for a table it is made without. Nothing that reads an input opens that table, so the input leaves it out instead of answering as if it were empty. The input's other tables read as before, and the workspace itself holds the table.",
-  "message_id": "research_experiment.input_table_left_out.detail",
-  "next_action": "READ_THE_TABLE_IN_THE_WORKSPACE"
- },
  "research_experiment.input_not_in_backup": {
   "detail": "This study's input is not here: this workspace was restored from a backup, and a backup holds no study input. The study's results stand and read as before. A new study binds a new input, once the workspace has been prepared.",
   "message_id": "research_experiment.input_not_in_backup.detail",
@@ -1335,6 +1401,11 @@
  "research_experiment.input_file_tampered": {
   "detail": "A file of the research input no longer holds the content its binding recorded; restore the file, or bind the input again (`alphalattice input plan`, which a person confirms) and plan from the new binding.",
   "next_action": "ASK_A_PERSON_TO_CONFIRM_A_NEW_INPUT_BINDING"
+ },
+ "shared_kernel.source_identity_unsettled": {
+  "message_id": "shared_kernel.source_identity_unsettled",
+  "detail": "shared_kernel.source_identity_unsettled",
+  "next_action": "SEND_THE_REQUEST_AGAIN"
  },
  "research_experiment.input_file_replaced_during_verification": {
   "message_id": "research_experiment.input_file_replaced_during_verification",
@@ -1439,7 +1510,7 @@
  },
  "research_strategy.drafted_strategy_active": {
   "message_id": "research_strategy.drafted_strategy_active.detail",
-  "detail": "A strategy drafted earlier from this study runs forward, so the later one was not installed: installing it would retire the running one. Ask the person whether to deactivate the running strategy first.",
+  "detail": "A strategy drafted earlier from this study runs, and installing this later draft of the same study would retire it, so nothing was installed. Two strategies can run at once: a judged strategy file can run beside the one at work: `alphalattice strategy deploy \"<file>\"` asks the person which they want. Only to put this draft in the running one's place, ask the person whether to deactivate that one first.",
   "next_action": "ASK_THE_PERSON_THEN_RELAY_THEIR_YES"
  },
  "research_strategy.drafted_strategy_retired": {
@@ -1647,9 +1718,72 @@
  },
  "local_client.terminal_only": {
   "message_id": "local_client.terminal_only.detail",
-  "detail": "Only a terminal can do this: {why}. Give the person the line in `next_command` to run there.",
-  "next_action": "GIVE_THE_PERSON_THE_LINE"
+  "detail": "Only a terminal can do this: {why}. Run the line in `next_command` in your own shell. Give it to the person where you have none, or where it holds its terminal.",
+  "next_action": "RUN_THE_LINE_IN_A_SHELL"
  },
+ "local_client.workspace_one_of_two": {"message_id": "local_client.workspace_one_of_two.detail", "detail": "This change names no workspace, and it could mean either of two, so nothing was sent: this server started {served}, and the project's own is {recorded}. Send the line that binds this session to the one you mean, then send the change again; or name the workspace on the call.", "next_action": "BIND_THE_WORKSPACE_YOU_MEAN"},
+ "local_client.workspace_replaced": {"message_id": "local_client.workspace_replaced.detail", "detail": "This change names no workspace, and the folder this server started, {served}, no longer holds the workspace it held then, so nothing was sent. The project's own is {recorded}. Send the line that binds this session to the one you mean, then send the change again; or name the workspace on the call.", "next_action": "BIND_THE_WORKSPACE_YOU_MEAN"},
+ "research_update.task_kind_invalid": {"message_id": "research_update.task_kind_invalid.detail", "detail": "research_update.task_kind_invalid.detail", "next_action": "NAME_AN_UPDATES_TASK", "next_requests": {"tasks": {"operation": "TASKS"}, "plan": {"operation": "RESEARCH_UPDATE_PLAN"}}},
+ "experience.fact_unresolved": {"message_id": "experience.fact_unresolved.detail", "detail": "experience.fact_unresolved.detail", "next_action": "CITE_A_RESULT_THIS_WORKSPACE_HOLDS", "next_requests": {"research": {"operation": "EXPERIENCE_RESEARCH"}}},
+ "local_web.goal_header_invalid": {"message_id": "local_web.goal_header_invalid.detail", "detail": "local_web.goal_header_invalid.detail", "next_action": "NAME_THE_GOAL_BY_ITS_WHOLE_ID", "next_requests": {"goals": {"operation": "GOAL_LIST"}}},
+ "research_input.qualified_data_update_required": {"message_id": "research_input.qualified_data_update_required.detail", "detail": "research_input.qualified_data_update_required.detail", "next_action": "UPDATE_THE_DATA_THEN_SEND_AGAIN", "next_requests": {"update": {"operation": "DATA_UPDATE_PLAN"}, "issues": {"operation": "DATA_ISSUES"}}},
+ "feature_input.option_requires_data_owner_action": {"message_id": "feature_input.option_requires_data_owner_action.detail", "detail": "feature_input.option_requires_data_owner_action.detail", "next_action": "TAKE_A_CHOICE_THE_ISSUE_OFFERS", "next_requests": {"issues": {"operation": "DATA_ISSUES"}, "update": {"operation": "DATA_UPDATE_PLAN"}}},
+ "research_experiment.input_not_admitted": {"message_id": "research_experiment.input_not_admitted.detail", "detail": "research_experiment.input_not_admitted.detail", "next_action": "RESEARCH_INPUTS", "next_requests": {"inputs": {"operation": "RESEARCH_INPUTS"}}},
+ "factor_research.review_input_not_derivable": {"message_id": "factor_research.review_input_not_derivable.detail", "detail": "factor_research.review_input_not_derivable.detail", "next_action": "CORRECT_THE_FACTORS_CHOSEN", "next_requests": {"studies": {"operation": "EXPERIMENTS"}}},
+ "research_authoring.factor_evidence_outcome_mismatch": {"message_id": "research_authoring.factor_evidence_outcome_mismatch.detail", "detail": "research_authoring.factor_evidence_outcome_mismatch.detail", "next_action": "KEEP_THE_RETURNS_OF_THE_FACTOR_STUDY", "next_requests": {"studies": {"operation": "EXPERIMENTS"}}},
+ "data.provider_schema_drift": {"message_id": "data.provider_schema_drift.detail", "detail": "data.provider_schema_drift.detail", "next_action": "TRY_LATER_THEN_KEEP_A_REPORT", "next_requests": {"update": {"operation": "DATA_UPDATE_PLAN"}, "tasks": {"operation": "TASKS"}}},
+ "data.unexplained_raw_move": {"message_id": "data.unexplained_raw_move.detail", "detail": "data.unexplained_raw_move.detail", "next_action": "DECIDE_THE_ISSUE", "next_requests": {"issues": {"operation": "DATA_ISSUES"}}},
+ "data.price_action_sentinel_quarantine": {"message_id": "data.price_action_sentinel_quarantine.detail", "detail": "data.price_action_sentinel_quarantine.detail", "next_action": "DECIDE_THE_ISSUE", "next_requests": {"issues": {"operation": "DATA_ISSUES"}}},
+ "goal.stage_not_evidenced": {"message_id": "goal.stage_not_evidenced.detail", "detail": "goal.stage_not_evidenced.detail", "next_action": "ATTACH_THE_STAGES_RESULT_OR_SAY_WHY_NOT", "next_requests": {"goals": {"operation": "GOAL_LIST"}}},
+ "activity.accepted_answer_binding_mismatch": {"message_id": "activity.accepted_answer_binding_mismatch.detail", "detail": "activity.accepted_answer_binding_mismatch.detail", "next_action": "KEEP_A_PROBLEM_REPORT", "next_requests": {"activity": {"operation": "ACTIVITY_RECENT"}}},
+ "alpha_research.lifecycle_unexpected_factor_parent": {"message_id": "alpha_research.lifecycle_unexpected_factor_parent.detail", "detail": "alpha_research.lifecycle_unexpected_factor_parent.detail", "next_action": "LEAVE_THE_FACTOR_STUDY_OUT", "next_requests": {"inputs": {"operation": "RESEARCH_INPUTS"}}},
+ "alpha_research.qualification_input_not_the_question": {"message_id": "alpha_research.qualification_input_not_the_question.detail", "detail": "alpha_research.qualification_input_not_the_question.detail", "next_action": "LEAVE_THE_INPUT_OUT", "next_requests": {"inputs": {"operation": "RESEARCH_INPUTS"}}},
+ "alpha_research.saved_comparison_alpha_tasks_required": {"message_id": "alpha_research.saved_comparison_alpha_tasks_required.detail", "detail": "alpha_research.saved_comparison_alpha_tasks_required.detail", "next_action": "NAME_TWO_FORECAST_STUDIES", "next_requests": {"studies": {"operation": "EXPERIMENTS"}}},
+ "alpha_research.saved_comparison_requires_two_tasks": {"message_id": "alpha_research.saved_comparison_requires_two_tasks.detail", "detail": "alpha_research.saved_comparison_requires_two_tasks.detail", "next_action": "NAME_TWO_FORECAST_STUDIES", "next_requests": {"studies": {"operation": "EXPERIMENTS"}}},
+ "alternative_evidence.artifact_identity_reused": {"message_id": "alternative_evidence.artifact_identity_reused.detail", "detail": "alternative_evidence.artifact_identity_reused.detail", "next_action": "KEEP_A_PROBLEM_REPORT", "next_requests": {"tasks": {"operation": "TASKS"}}},
+ "factor_research.completed_experiment_required": {"message_id": "factor_research.completed_experiment_required.detail", "detail": "factor_research.completed_experiment_required.detail", "next_action": "WAIT_FOR_THE_FACTOR_STUDY", "next_requests": {"studies": {"operation": "EXPERIMENTS"}, "tasks": {"operation": "TASKS"}}},
+ "goal.change_reason_required": {"message_id": "goal.change_reason_required.detail", "detail": "goal.change_reason_required.detail", "next_action": "SAY_WHY_AND_SEND_AGAIN", "next_requests": {"goals": {"operation": "GOAL_LIST"}}},
+ "goal.document_invalid": {"message_id": "goal.document_invalid.detail", "detail": "goal.document_invalid.detail", "next_action": "READ_GOAL_SCHEMA_AND_CORRECT_DOCUMENT", "next_requests": {"schema": {"operation": "GOAL_SCHEMA"}}},
+ "goal.exact_input_required": {"message_id": "goal.exact_input_required.detail", "detail": "goal.exact_input_required.detail", "next_action": "NAME_THE_INPUT_THE_CONTROLS_WERE_READ_ON", "next_requests": {"inputs": {"operation": "RESEARCH_INPUTS"}}},
+ "goal.exact_review_required": {"message_id": "goal.exact_review_required.detail", "detail": "goal.exact_review_required.detail", "next_action": "NAME_THE_REVIEW_AND_ITS_BOOK", "next_requests": {"reviews": {"operation": "RESEARCH_HISTORY", "history_kind": "CRO_REVIEW"}}},
+ "goal.experiment_stage_mismatch": {"message_id": "goal.experiment_stage_mismatch.detail", "detail": "goal.experiment_stage_mismatch.detail", "next_action": "ATTACH_THE_STUDY_TO_ITS_OWN_STAGE", "next_requests": {"goals": {"operation": "GOAL_LIST"}}},
+ "goal.operation_not_supported": {"message_id": "goal.operation_not_supported.detail", "detail": "goal.operation_not_supported.detail", "next_action": "NAME_AN_OPERATION_THIS_HOST_HAS", "next_requests": {"operations": {"operation": "OPERATION_LIST"}}},
+ "goal.reference_absent": {"message_id": "goal.reference_absent.detail", "detail": "goal.reference_absent.detail", "next_action": "ATTACH_THE_RESULT_OR_CITE_ONE_HELD", "next_requests": {"goals": {"operation": "GOAL_LIST"}}},
+ "goal.task_not_linked": {"message_id": "goal.task_not_linked.detail", "detail": "goal.task_not_linked.detail", "next_action": "ATTACH_THE_TASK_OR_NAME_ONE_HELD", "next_requests": {"goals": {"operation": "GOAL_LIST"}}},
+ "local_web.query_parameter_invalid": {"message_id": "local_web.query_parameter_invalid.detail", "detail": "local_web.query_parameter_invalid.detail", "next_action": "OPEN_THE_PAGE_AGAIN", "next_requests": {"tasks": {"operation": "TASKS"}}},
+ "workbench.query_field_unknown": {"message_id": "workbench.query_field_unknown.detail", "detail": "workbench.query_field_unknown.detail", "next_action": "OPEN_THE_PAGE_AGAIN", "next_requests": {"tasks": {"operation": "TASKS"}}},
+ "workbench.task_id_required": {"message_id": "workbench.task_id_required.detail", "detail": "workbench.task_id_required.detail", "next_action": "NAME_THE_PORTFOLIOS_TASK", "next_requests": {"tasks": {"operation": "TASKS"}}},
+ "portfolio_application.result_readback_mismatch": {"message_id": "portfolio_application.result_readback_mismatch.detail", "detail": "portfolio_application.result_readback_mismatch.detail", "next_action": "KEEP_A_PROBLEM_REPORT", "next_requests": {"tasks": {"operation": "TASKS"}}},
+ "portfolio_calibration.artifact_missing": {"message_id": "portfolio_calibration.artifact_missing.detail", "detail": "portfolio_calibration.artifact_missing.detail", "next_action": "PLAN_AGAIN_THEN_RESTORE", "next_requests": {"backups": {"operation": "WORKSPACE_BACKUPS"}}},
+ "portfolio_update.artifact_missing": {"message_id": "portfolio_update.artifact_missing.detail", "detail": "portfolio_update.artifact_missing.detail", "next_action": "PLAN_AGAIN_THEN_RESTORE", "next_requests": {"plan": {"operation": "RESEARCH_UPDATE_PLAN"}, "backups": {"operation": "WORKSPACE_BACKUPS"}}},
+ "strategy_score.artifact_missing": {"message_id": "strategy_score.artifact_missing.detail", "detail": "strategy_score.artifact_missing.detail", "next_action": "PLAN_AGAIN_THEN_RESTORE", "next_requests": {"backups": {"operation": "WORKSPACE_BACKUPS"}}},
+ "portfolio_research.comparison_input_or_support_mismatch": {"message_id": "portfolio_research.comparison_input_or_support_mismatch.detail", "detail": "portfolio_research.comparison_input_or_support_mismatch.detail", "next_action": "NAME_TWO_PORTFOLIOS", "next_requests": {"studies": {"operation": "EXPERIMENTS"}}},
+ "portfolio_research.comparison_requires_two_results": {"message_id": "portfolio_research.comparison_requires_two_results.detail", "detail": "portfolio_research.comparison_requires_two_results.detail", "next_action": "NAME_TWO_PORTFOLIOS", "next_requests": {"studies": {"operation": "EXPERIMENTS"}}},
+ "portfolio_research.input_not_alpha_source": {"message_id": "portfolio_research.input_not_alpha_source.detail", "detail": "portfolio_research.input_not_alpha_source.detail", "next_action": "NAME_THE_FORECAST_STUDY", "next_requests": {"studies": {"operation": "EXPERIMENTS"}}},
+ "portfolio_research.operation_unknown": {"message_id": "portfolio_research.operation_unknown.detail", "detail": "portfolio_research.operation_unknown.detail", "next_action": "NAME_AN_OPERATION_THIS_HOST_HAS", "next_requests": {"operations": {"operation": "OPERATION_LIST"}}},
+ "portfolio_research.source_fields_invalid": {"message_id": "portfolio_research.source_fields_invalid.detail", "detail": "portfolio_research.source_fields_invalid.detail", "next_action": "LEAVE_THE_FACTOR_STUDY_OUT", "next_requests": {"studies": {"operation": "EXPERIMENTS"}}},
+ "product_host.evidence_review_not_configured": {"message_id": "product_host.evidence_review_not_configured.detail", "detail": "product_host.evidence_review_not_configured.detail", "next_action": "START_THE_HOST_AGAIN", "next_requests": {"workspace": {"operation": "WORKSPACE_SHOW"}}},
+ "research_case.case_id_invalid": {"message_id": "research_case.case_id_invalid.detail", "detail": "research_case.case_id_invalid.detail", "next_action": "NAME_THE_GOAL_BY_ITS_WHOLE_ID", "next_requests": {"goals": {"operation": "GOAL_LIST"}}},
+ "research_case.operation_not_supported": {"message_id": "research_case.operation_not_supported.detail", "detail": "research_case.operation_not_supported.detail", "next_action": "NAME_AN_OPERATION_THIS_HOST_HAS", "next_requests": {"operations": {"operation": "OPERATION_LIST"}}},
+ "research_experiment.alpha_source_on_factor": {"message_id": "research_experiment.alpha_source_on_factor.detail", "detail": "research_experiment.alpha_source_on_factor.detail", "next_action": "LEAVE_THE_FACTOR_STUDY_OUT", "next_requests": {"inputs": {"operation": "RESEARCH_INPUTS"}}},
+ "research_experiment.completed_origin_required": {"message_id": "research_experiment.completed_origin_required.detail", "detail": "research_experiment.completed_origin_required.detail", "next_action": "WAIT_FOR_THE_STUDY_OR_NAME_ANOTHER", "next_requests": {"studies": {"operation": "EXPERIMENTS"}, "tasks": {"operation": "TASKS"}}},
+ "research_experiment.factor_parent_required": {"message_id": "research_experiment.factor_parent_required.detail", "detail": "research_experiment.factor_parent_required.detail", "next_action": "NAME_A_FACTOR_STUDY", "next_requests": {"studies": {"operation": "EXPERIMENTS"}}},
+ "research_foundation.handoff_source_mismatch": {"message_id": "research_foundation.handoff_source_mismatch.detail", "detail": "research_foundation.handoff_source_mismatch.detail", "next_action": "LEAVE_THE_SOURCES_TO_THE_HANDOFF", "next_requests": {"studies": {"operation": "EXPERIMENTS"}}},
+ "research_history.as_of_takes_no_filters": {"message_id": "research_history.as_of_takes_no_filters.detail", "detail": "research_history.as_of_takes_no_filters.detail", "next_action": "LEAVE_THE_FILTERS_OR_THE_DAY_OUT", "next_requests": {"history": {"operation": "RESEARCH_HISTORY"}}},
+ "research_update.automation_fields_invalid": {"message_id": "research_update.automation_fields_invalid.detail", "detail": "research_update.automation_fields_invalid.detail", "next_action": "GIVE_THE_SWITCH_AND_THE_STRATEGIES", "next_requests": {"show": {"operation": "RESEARCH_UPDATE_AUTOMATION_READBACK"}}},
+ "research_update.not_installed": {"message_id": "research_update.not_installed.detail", "detail": "research_update.not_installed.detail", "next_action": "BEGIN_WITH_A_STRATEGY", "next_requests": {"strategies": {"operation": "RESEARCH_STRATEGY_CONTROLS"}}},
+ "research_update.plan_fields_invalid": {"message_id": "research_update.plan_fields_invalid.detail", "detail": "research_update.plan_fields_invalid.detail", "next_action": "SEND_THE_PLAN_WITH_ITS_OWN_FIELDS", "next_requests": {"plan": {"operation": "RESEARCH_UPDATE_PLAN"}}},
+ "research_update.plan_hash_required": {"message_id": "research_update.plan_hash_required.detail", "detail": "research_update.plan_hash_required.detail", "next_action": "PLAN_THE_UPDATE_FIRST", "next_requests": {"plan": {"operation": "RESEARCH_UPDATE_PLAN"}}},
+ "risk_research.unexpected_parent_selection": {"message_id": "risk_research.unexpected_parent_selection.detail", "detail": "risk_research.unexpected_parent_selection.detail", "next_action": "LEAVE_THE_FACTOR_STUDY_OUT", "next_requests": {"inputs": {"operation": "RESEARCH_INPUTS"}}},
+ "strategy_score.plan_fields_invalid": {"message_id": "strategy_score.plan_fields_invalid.detail", "detail": "strategy_score.plan_fields_invalid.detail", "next_action": "SEND_THE_PLAN_WITH_ITS_OWN_FIELDS", "next_requests": {"strategies": {"operation": "RESEARCH_STRATEGY_CONTROLS"}}},
+ "strategy_score.plan_hash_required": {"message_id": "strategy_score.plan_hash_required.detail", "detail": "strategy_score.plan_hash_required.detail", "next_action": "PLAN_THE_SCORES_FIRST", "next_requests": {"strategies": {"operation": "RESEARCH_STRATEGY_CONTROLS"}}},
+ "workspace_data_update.proposal_required": {"message_id": "workspace_data_update.proposal_required.detail", "detail": "workspace_data_update.proposal_required.detail", "next_action": "PLAN_THE_DATA_UPDATE_FIRST", "next_requests": {"update": {"operation": "DATA_UPDATE_PLAN"}}},
+ "goal.closure.report_unavailable": {"message_id": "goal.closure.report_unavailable", "detail": "goal.closure.report_unavailable", "next_action": "SEND_THE_REPAIR_IT_OFFERS", "next_requests": {"goals": {"operation": "GOAL_LIST"}}},
+ "goal.search_rests_on_required": {"message_id": "goal.search_rests_on_required", "detail": "goal.search_rests_on_required", "next_action": "NAME_THE_TRY_OR_NONE", "next_requests": {"goals": {"operation": "GOAL_LIST"}}},
+ "goal.search_rests_on_unknown": {"message_id": "goal.search_rests_on_unknown", "detail": "goal.search_rests_on_unknown", "next_action": "NAME_THE_TRY_OR_NONE", "next_requests": {"goals": {"operation": "GOAL_LIST"}}},
+ "local_client.system_refused": {"message_id": "local_client.system_refused", "detail": "The operating system refused a step of this call. It says: {told}. If the app runs commands in a sandbox, let AlphaLattice write to its data folder in the sandbox's settings, or set ALPHALATTICE_DATA_ROOT to a folder it may write to. Then send the call again.", "next_action": "LET_THE_PROGRAM_WRITE_THERE_OR_NAME_ANOTHER_FOLDER"},
+ "local_client.unforeseen_failure": {"message_id": "local_client.unforeseen_failure", "detail": "The call ended on an error that AlphaLattice did not expect. It is {subject}. Send it once more. If it ends the same way, report this code to AlphaLattice with what was asked.", "next_action": "SEND_ONCE_MORE_THEN_REPORT_THE_CODE"},
+ "local_client.question_task_runs": {"message_id": "local_client.question_task_runs", "detail": "local_client.question_task_runs", "next_action": "WAIT_FOR_THE_TASK_THEN_SEND_AGAIN"},
  "local_client.workspace_outside_project": {
   "message_id": "local_client.workspace_outside_project.detail",
   "detail": "The workspace named is not a folder inside {project}, the folder the agent opened, so this server starts no Host for it. Name a workspace inside that folder, such as workspaces/my-research.",
@@ -1939,8 +2073,7 @@
  "workspace_data_update.human_confirmation_required": {
   "message_id": "workspace_data_update.human_confirmation_required",
   "detail": "workspace_data_update.human_confirmation_required",
-  "next_action": "ASK_A_PERSON_TO_CONFIRM_THE_UPDATE_PLAN",
-  "next_requests": {"plan": {"operation": "DATA_UPDATE_PLAN"}}
+  "next_action": "ASK_THE_PERSON_THEN_RELAY_THEIR_YES"
  },
  "workspace_data_update.plan_required": {
   "detail": "A data update's plan stays runnable for 60 minutes after its answer, across a Host restart, and a change plan until its person confirms it; this one is past that or was never planned in this workspace, so nothing ran. Plan the update again (`alphalattice data-update plan`), then run the plan hash the new answer names.",
@@ -1961,7 +2094,8 @@
  "workspace_data_update.stale_plan": {
   "message_id": "workspace_data.moved_after_the_plan",
   "detail": "workspace_data.moved_after_the_plan",
-  "next_action": "DATA_UPDATE_PLAN"
+  "next_action": "DATA_UPDATE_PLAN",
+  "next_requests": {"plan": {"operation": "DATA_UPDATE_PLAN"}}
  },
  "workspace_data_update.transition_not_verified": {
   "detail": "The approved stock-list change could not be verified: the active membership is neither the one it approved nor one its own run recorded or the gateway's admission derives from it, or its prior Panel or approved candidate document changed. Nothing ran. The research and history already recorded stay readable; to keep updating, prepare a new workspace from the current source. Never edit a stored approval.",
@@ -2170,6 +2304,11 @@
   "detail": "data.conflicting_session_rows",
   "next_action": "DATA_UPDATE_READBACK"
  },
+ "data.market_days_not_recorded": {
+  "message_id": "data.market_days_not_recorded",
+  "detail": "data.market_days_not_recorded",
+  "next_action": "ASK_ABOUT_AN_EARLIER_DAY"
+ },
  "data.empty_payload": {
   "detail": "The provider returned no daily price history for a listing in the requested period, so no bars were admitted. Read the data update's current record for the affected listing and period. Retry the same approved update later when the source history is available.",
   "next_action": "DATA_UPDATE_READBACK"
@@ -2245,10 +2384,6 @@
  "native_bridge.files_unavailable": {
   "detail": "The bridge cannot read or write the named local path category. A project binding that an agent sandbox denies is kept in the workspace's own folder instead and needs nothing more, so this is another path: for configure or doctor, the person checks the named declarations from a shell that can access that project. Do not widen the agent sandbox.",
   "next_action": "USE_THE_WORKSPACE_HOST_OR_CHECK_THE_NAMED_LOCAL_PATH"
- },
- "native_bridge.bound_in_workspace": {
-  "detail": "This Session is bound in the workspace's own folder, so name `--workspace` on each command; its Sessions row and deliveries are recorded as usual, and its usage is read unless its bind turned usage reading off.",
-  "next_action": "NAME_THE_WORKSPACE_ON_EACH_COMMAND"
  },
  "native_bridge.session_not_bound": {
   "detail": "The Host could not bind this Session for the reason `cause` names, so its research is recorded but not its Sessions row, usage reading or deliveries. Ask the person to start the Host from a shell that can write the `path` this notice names (the project's binding or the workspace's own folder), then send the request again with `--workspace`.",
@@ -2584,6 +2719,16 @@
   "detail": "The Host stopped while queuing the Codex wake, so it may or may not have been queued; it is not sent again. Read the same Task; its work is unchanged.",
   "next_action": "READ_THE_SAME_TASK"
  },
+ "market_data_ops.universe_manifest_missing": {
+  "message_id": "market_data_ops.universe_manifest_missing.detail",
+  "detail": "AlphaLattice could not find the company list ({subject}) in this workspace. Check the list reference in the request.",
+  "next_action": "CHECK_THE_LIST_REFERENCE"
+ },
+ "market_data_ops.universe_manifest_publish_pending": {
+  "message_id": "market_data_ops.universe_manifest_publish_pending.detail",
+  "detail": "AlphaLattice is storing the company list this request needs. You can send the same request again in a moment.",
+  "next_action": "PLAN_THE_UPDATE_AGAIN"
+ },
  "data.maintenance_stale_payload": {
   "detail": "A listing's source ends before the update's session, or its close there could not be proved, so its new rows were not admitted; the Task's failure cause names the listing and its last bar. A departing member's missing last sessions are disclosed and do not stop the update. For a listing that stays, wait for the source to reach the session, then resume the same update.",
   "next_action": "WAIT_FOR_THE_SOURCE_THEN_RESUME"
@@ -2713,6 +2858,13 @@
   "detail": "A committee is opened from an agent session, whose goal holds its floor; open it from the lead's own session.",
   "next_action": "OPEN_IT_FROM_THE_LEADS_SESSION"
  },
+ "HOST_STOP_REQUESTED": {"message_id": "host.stop.recovery_detail", "detail": "host.stop.recovery_detail", "next_action": "READ_THE_TASKS_RECOVERY", "next_requests": {"tasks": {"operation": "TASKS"}}},
+ "TASK_WRITER_INTERRUPTED": {"detail": "The writer stopped before the Task could record its next checkpoint. Stages already verified are kept; review the recovery view before resuming this Task.", "next_action": "READ_THE_TASKS_RECOVERY", "next_requests": {"tasks": {"operation": "TASKS"}}},
+ "TASK_EXECUTION_INTERRUPTED": {"detail": "The worker stopped before the current stage was verified. Verified stages and their artifacts are kept; resuming this same Task re-verifies them from their evidence and runs only the unverified stage again.", "next_action": "READ_THE_TASKS_RECOVERY", "next_requests": {"tasks": {"operation": "TASKS"}}},
+ "TASK_CANCELLED_BEFORE_START": {"detail": "Cancelled before any stage ran. Nothing was computed or published.", "next_action": "ASK_FOR_IT_AGAIN_IF_IT_IS_STILL_WANTED", "next_requests": {"tasks": {"operation": "TASKS"}}},
+ "TASK_CANCELLED_AT_SAFE_CHECKPOINT": {"detail": "The cancellation was acknowledged at a safe checkpoint. Stages verified before it are kept as recorded; the Task will not continue.", "next_action": "ASK_FOR_IT_AGAIN_IF_IT_IS_STILL_WANTED", "next_requests": {"tasks": {"operation": "TASKS"}}},
+ "TASK_CANCELLED_AFTER_WRITER_STOPPED": {"detail": "The cancellation was acknowledged at a safe checkpoint. Stages verified before it are kept as recorded; the Task will not continue.", "next_action": "ASK_FOR_IT_AGAIN_IF_IT_IS_STILL_WANTED", "next_requests": {"tasks": {"operation": "TASKS"}}},
+ "TASK_STAGE_DID_NOT_COMPLETE": {"detail": "A stage ended without completing and without a typed reason; its owner stopped the Task there. Nothing was retried.", "next_action": "READ_THE_TASK", "next_requests": {"tasks": {"operation": "TASKS"}}},
  "TASK_SUPERSEDED": {
   "message_id": "task_control.task_superseded",
   "detail": "task_control.task_superseded",
@@ -3039,7 +3191,7 @@
   "next_action": "WIDEN_THE_CONDITIONS"
  },
  "table.file_missing": {
-  "detail": "No file stands at `asked`. Give its full path, from the drive or the root.",
+  "detail": "No file stands at `asked`. A name alone is read from the folder the call was made in; give the full path of a file that stands elsewhere.",
   "next_action": "GIVE_THE_FILES_FULL_PATH"
  },
  "table.file_unreadable": {
@@ -3142,12 +3294,72 @@
   "detail": "On the days these shares have in common, the two in `asked` move alike, or one of them never moves, so neither can be said to move first. Leave one of them out.",
   "next_action": "LEAVE_ONE_OF_THEM_OUT"
  },
+ "table.positions_first": {
+  "detail": "`rows` rows stand on days the exchange was shut, and the step before left them out. Ask for `positions` first, which puts such a day's shares on the next session.",
+  "next_action": "ASK_FOR_POSITIONS_FIRST"
+ },
+ "table.positions_not_numbers": {
+  "detail": "`asked` holds something that is no share of the money. Give a column of numbers, 0.05 for five hundredths.",
+  "next_action": "GIVE_A_COLUMN_OF_SHARES"
+ },
+ "table.positions_short": {
+  "detail": "`asked` has a share below zero on `day`, and `rows` rows do: a short position, which no file here can hold. Give what the whole account returned each day instead: `strategy check \"<file>.csv\"` says how it stands to what luck gives, which is no verdict. Or test the long half alone: keep the shares above zero, and say that it is the half.",
+  "next_action": "GIVE_ITS_DAILY_RETURNS_OR_TEST_THE_LONG_HALF"
+ },
+ "table.curve_not_one": {
+  "detail": "`asked` has rows of `names` names, and a curve is of one account. For the shares held by day, ask for `positions`.",
+  "next_action": "ASK_FOR_POSITIONS_INSTEAD"
+ },
+ "table.curve_not_worth": {
+  "detail": "`asked` has a value that is no number, a worth of zero or less, or a day that lost everything. Give each day's return, as 0.01 for 1%, or what the account was worth on each day.",
+  "next_action": "GIVE_DAILY_RETURNS_OR_THE_ACCOUNTS_WORTH"
+ },
+ "table.curve_unclear": {
+  "detail": "`asked` is neither what an account was worth nor what each row returned: each row goes on from the last, as in a running total from zero, or it is an amount of money. Give each row's return, as 0.01 for 1%, or add 1 to a running total of shares. Where it holds returns all the same, say so with `--as share` or `--as percent`.",
+  "next_action": "GIVE_DAILY_RETURNS_OR_THE_ACCOUNTS_WORTH"
+ },
+ "table.before_calendar": {
+  "detail": "`asked` is older than `first`, the first day the exchange's sessions are known here, so its rows have no place among them. Give the rows from `first` on.",
+  "next_action": "GIVE_THE_ROWS_FROM_THAT_DAY"
+ },
+ "table.curve_two_readings": {
+  "detail": "The numbers of `asked` could be read in two ways: `as_shares`, 0.012 for 1.2%; `in_per_cent`, 1.2 for 1.2%; or `as_worth`, what the account was worth. Each of the two says what the account would have made and swung in a year. Which one it is, you say: `--as share`, `--as percent` or `--as worth` with `strategy check`, `as` in a table's step.",
+  "next_action": "SAY_HOW_TO_READ_IT"
+ },
+ "table.curve_units_differ": {
+  "detail": "The numbers of `asked` fit returns in per cent alone, 1.2 for 1.2%, and those of `other` shares alone, 0.012 for 1.2%. Where the whole file is in one unit, say which: `--as share` or `--as percent` with `strategy check`, `as` in a table's step. Else write % in the name of each column that is in per cent, or give all in one unit.",
+  "next_action": "SAY_HOW_TO_READ_IT"
+ },
+ "table.curve_own_pool": {
+  "detail": "`asked` is both the account and what it would stand beside. Name another column with `--pool`, or leave it out: the account is then set beside cash and an index.",
+  "next_action": "NAME_ANOTHER_POOL"
+ },
+ "table.curve_cash_rate": {
+  "detail": "What cash paid is told in per cent a year, as 4 for 4%; `asked` is no such number.",
+  "next_action": "GIVE_A_RATE_IN_PER_CENT"
+ },
+ "table.curve_payments": {
+  "detail": "`asked` tells of money paid in or taken out, which may count as gain or loss in this file. This check takes a CSV of the account's return by day with those payments left out, as 0.01 for 1%, and without that column. A statement of what the account was worth can be set beside the market as it is: `analyze compare statement.csv SPY` leaves the payments aside.",
+  "next_action": "GIVE_RETURNS_ADJUSTED_FOR_PAYMENTS"
+ },
+ "table.curve_said": {
+  "detail": "`as` is one of three words: `share` for returns such as 0.012 for 1.2%, `percent` for 1.2 for 1.2%, `worth` for what the account was worth.",
+  "next_action": "SAY_HOW_TO_READ_IT"
+ },
+ "table.curve_tries": {
+  "detail": "Say how many versions were tried as a whole number from 1, the one shown among them.",
+  "next_action": "GIVE_A_WHOLE_NUMBER_OF_TRIES"
+ },
+ "table.positions_empty": {
+  "detail": "No row of `asked` is a share above zero, so nothing was ever held.",
+  "next_action": "GIVE_A_COLUMN_OF_SHARES"
+ },
  "table.rows_twice": {
   "detail": "`asked` has two rows on `day`, and a table holds a share once a day. Group them first, or keep one.",
   "next_action": "KEEP_ONE_ROW_A_SHARE_A_DAY"
  },
  "table.source_unreadable": {
-  "detail": "`rows_from` is a kept table's name, one SELECT, or the full path of a file that ends in .csv or .parquet; `asked` is none of them.",
+  "detail": "`rows_from` is a kept table's name, one SELECT, or a file that ends in .csv or .parquet; `asked` is none of them.",
   "next_action": "GIVE_A_NAME_A_SELECT_OR_A_FILE"
  },
  "table.step_lacks": {
@@ -3171,15 +3383,83 @@
   "next_action": "SELECT_MORE_DAYS"
  },
  "table.unknown": {
-  "detail": "No table here is called `asked`; `tables` lists those kept, the newest first. To begin from the data, give a SELECT or the full path of a CSV or Parquet file.",
+  "detail": "No table here is called `asked`; `tables` lists those kept, the newest first. To begin from the data, give a SELECT or a CSV or Parquet file.",
   "next_action": "NAME_A_KEPT_TABLE_OR_GIVE_A_SELECT"
+ },
+ "analysis.market_comparison_unavailable": {
+  "detail": "Comparison is unavailable for the quote-only market in the answer. Use analyze look with a single symbol.",
+  "next_action": "LOOK_AT_ONE_QUOTE"
+ },
+ "analysis.file_form": {
+  "detail": "`asked` ends as a file of a kind that is not read; `takes` lists the endings that are. In place of a name a file stands by its path, as `prices.csv`.",
+  "next_action": "GIVE_A_CSV_OR_PARQUET"
+ },
+ "analysis.file_without_days": {
+  "detail": "`asked` has no column of days named `day` or `date`; `columns` lists those it has. Each row needs its day as YYYY-MM-DD.",
+  "next_action": "NAME_THE_DAYS_DAY"
+ },
+ "analysis.file_of_payments": {
+  "detail": "`asked` lists what was paid, by its column `columns`, and not what an account was worth or returned. A column that does hold an account's worth is told by its word: `statement.csv:balance:worth`.",
+  "next_action": "NAME_ONE_OF_ITS_COLUMNS"
+ },
+ "analysis.file_of_several": {
+  "detail": "`asked` holds several columns that each could be the one meant, in `columns`. One stands behind a colon: `prices.csv:close`.",
+  "next_action": "NAME_ONE_OF_ITS_COLUMNS"
+ },
+ "analysis.file_without_a_course": {
+  "detail": "No column of `asked` is a close, what an account was worth or what each row returned; `columns` lists those it has. One can be named behind a colon: `prices.csv:close`.",
+  "next_action": "NAME_ONE_OF_ITS_COLUMNS"
+ },
+ "analysis.file_of_symbols": {
+  "detail": "`asked` has rows of several symbols, in `symbols`. One stands behind a colon: `prices.csv:NVDA`.",
+  "next_action": "NAME_ONE_OF_ITS_SYMBOLS"
+ },
+ "analysis.file_part_unknown": {
+  "detail": "The file has nothing called `asked`. After its path stand a column of `columns`, a symbol where its rows are of several, and `share`, `percent` or `worth` for what the numbers are, each behind a colon: `mine.csv:strategy:percent`.",
+  "next_action": "NAME_A_COLUMN_IT_HAS"
+ },
+ "analysis.file_not_numbers": {
+  "detail": "The column `asked` holds something that is no number, so nothing can be reckoned from it.",
+  "next_action": "GIVE_NUMBERS_ALONE"
+ },
+ "analysis.file_two_readings": {
+  "detail": "The numbers of `asked` admit more than one reading; what the account would have made and swung in a year by each stands beside it. `share`, `percent` or `worth` behind a colon says which: `mine.csv:strategy:percent`.",
+  "next_action": "SAY_SHARE_PERCENT_OR_WORTH"
+ },
+ "analysis.file_too_short": {
+  "detail": "`asked` has `has` days with a value, and this needs `needs`.",
+  "next_action": "GIVE_MORE_DAYS"
+ },
+ "analysis.file_not_daily": {
+  "detail": "The rows of `asked` stand a `a_row_is` apart, and this is reckoned from day to day. `analyze look`, `analyze compare` and `strategy check` read such a file.",
+  "next_action": "GIVE_ROWS_BY_DAY"
+ },
+ "analysis.file_beside_opens": {
+  "detail": "`asked` is told at its closes and `beside` trades at the open, so their days are not the same.",
+  "next_action": "ASK_ABOUT_EACH_ALONE"
+ },
+ "table.flows_twice": {
+  "detail": "The columns in `columns` each tell of money paid in or out, and do not agree. One of them left in the file settles it.",
+  "next_action": "KEEP_ONE_COLUMN_OF_PAYMENTS"
+ },
+ "table.flow_without_worth": {
+  "detail": "On `day` money was paid in (`paid_in`) or taken out (`taken_out`), and the file does not say what the account was worth that day, so what it made around that day cannot be told. That day's worth on the row settles it.",
+  "next_action": "GIVE_THE_WORTH_OF_THAT_DAY"
+ },
+ "table.flows_unfit": {
+  "detail": "On `day` the file says `paid` was paid in (below zero: out), and what the account was worth went from `before` to `after`, which does not bear that out. Its sign or its day may be another, or that row's worth may be told before the payment.",
+  "next_action": "CHECK_THAT_PAYMENT"
+ },
+ "table.flows_unread": {
+  "detail": "A line of `asked` says that money was put in or taken out (`line`), and no amount stands on it, so a deposit would be read as a gain. A column `amount` holds the money each such line moved; what each month returned can stand in its place.",
+  "next_action": "SAY_HOW_MUCH_EACH_LINE_MOVED"
  },
  "analysis.kind_not_taken": {
   "detail": "This tool is not asked about the kind of thing in `asked`; `takes` lists the kinds it is asked about.",
   "next_action": "ASK_ABOUT_A_KIND_IT_TAKES"
  },
  "analysis.name_unknown": {
-  "detail": "Nothing here has the name in `asked`. Give a company's symbol, which always finds it: names are known here once the workspace has the SEC's file of companies. Or give `SPY`, `book`, `strategy:<name>` or `sector:<name>`; `nearest` holds the closest ones that stand.",
+  "detail": "Nothing here has the name in `asked`. Give a company's symbol: names are known here once the workspace has the SEC's file of companies. One that was renamed or delisted may not be found by its old symbol. Or give `SPY`, `book`, `strategy:<name>`, `sector:<name>` or a CSV or Parquet file of your own by its path; `nearest` holds the closest ones that stand.",
   "next_action": "ASK_AGAIN_WITH_A_NEAREST_NAME"
  },
  "analysis.share_not_held": {
@@ -3198,6 +3478,14 @@
   "detail": "No strategy is at work, so there is no book to look at. Name a saved one as `strategy:<name>`, or put one to work.",
   "next_action": "NAME_A_SAVED_STRATEGY"
  },
+ "analysis.strategy_not_judged": {
+  "detail": "The strategy file in `asked` has no verdict as it stands now, so there are no tested days to set beside anything. Judge it with `strategy judge`, then ask again.",
+  "next_action": "JUDGE_THE_FILE"
+ },
+ "analysis.strategy_on_another_exchange": {
+  "detail": "The strategy file in `asked` was judged on another exchange's days, and what is set beside it here keeps the days of the US market, so a lead over them would be wrong. Its own scorecard sets it beside its list and that market's fund: read it with `strategy judge`.",
+  "next_action": "READ_ITS_SCORECARD"
+ },
  "analysis.strategy_without_a_day": {
   "detail": "The strategy in `asked` has no finished day beside the S&P 500 yet, so there is nothing to tell of it.",
   "next_action": "ASK_AGAIN_AFTER_ITS_FIRST_DAY"
@@ -3210,8 +3498,16 @@
   "detail": "What `asked` holds is not a day. Write it as YYYY-MM-DD.",
   "next_action": "WRITE_THE_DAY_AS_YYYY_MM_DD"
  },
+ "analysis.until_before_since": {
+  "detail": "The `until` date must be on or after `since`.",
+  "next_action": "NONE"
+ },
+ "analysis.until_after_close": {
+  "detail": "The `until` date must be on or before the newest close shown in `newest`.",
+  "next_action": "NONE"
+ },
  "analysis.another_name_needed": {
-  "detail": "What `asked` holds has nothing to be set beside. Name one more thing after it.",
+  "detail": "What `asked` holds has nothing to be set beside; one more thing goes after it. An account's statement, a CSV or Parquet file, stands where a name does, as `statement.csv SPY`: money paid in and out is left aside.",
   "next_action": "NAME_ONE_MORE"
  },
  "analysis.too_many_beside": {
@@ -3285,5 +3581,95 @@
   "message_id": "workspace_data.moved_after_the_plan",
   "detail": "workspace_data.moved_after_the_plan",
   "next_action": "PLAN_THE_UPDATE_AGAIN"
- }
+ },
+ "alpha_research.execution_plan_changed": {"detail": "This study cannot be replayed as it ran: what its plan compiles to under the installed code is not what it sealed. It still reads back exactly as recorded. A continuation plans the same declaration under what is installed now; its plan says what it reuses and what it computes before anything runs.", "next_requests": {"overview": {"operation": "UPGRADE_OVERVIEW"}}},
+ "alpha_research.lifecycle_execution_plan_changed": {"detail": "This study cannot be replayed as it ran: what its plan compiles to under the installed code is not what it sealed. It still reads back exactly as recorded. A continuation plans the same declaration under what is installed now; its plan says what it reuses and what it computes before anything runs.", "next_requests": {"overview": {"operation": "UPGRADE_OVERVIEW"}}},
+ "alpha_research.parent_evidence_changed": {"detail": "This study cannot be replayed as it ran: the Factor study it builds on is not the one it sealed. It still reads back exactly as recorded. A continuation plans the same declaration under what is installed now; its plan says what it reuses and what it computes before anything runs.", "next_requests": {"overview": {"operation": "UPGRADE_OVERVIEW"}}},
+ "alpha_research.qualification_declaration_invalid": {"detail": "The declaration is not a qualification declaration. Edit it and plan again.", "next_action": "EDIT_DECLARATION_AND_PLAN"},
+ "alpha_research.qualification_nomination_invalid": {"detail": "`qualification.nominated_candidate_ids` is not a list of the family's candidates: it lists distinct candidates from the family, every one of which `expected` gives. Nominate from those and plan again.", "next_action": "EDIT_DECLARATION_AND_PLAN"},
+ "alpha_research.saved_comparison_score_support_mismatch": {"detail": "The two Alpha studies scored different sessions, names or available rows, so their results are not compared: a difference between them would mix what the feature adds with what each scored. Each study's saved metrics stand on their own."},
+ "alternative_evidence.coverage_unit_unknown": {"detail": "The preparation has no such unit: the book's coverage (`next_requests.coverage`) names its units and their states.", "next_action": "READ_THE_CURRENT_PREPARATION"},
+ "alternative_evidence.preparation_not_complete": {"detail": "This preparation, or this unit of it, has not finished: wait for its Task (`activity wait`), then read the book's coverage (`next_requests.coverage`), which offers each prepared unit's packet and bundle.", "next_action": "WAIT_FOR_THE_PREPARATION"},
+ "alternative_evidence.unit_not_prepared": {"detail": "This coverage unit was not prepared. The book's coverage lists each unit's state. Preparing the book again retries an unfinished unit and keeps the units that finished.", "message_id": "alternative_evidence.unit_not_prepared", "next_action": "PREPARE_THE_UNIT_AGAIN"},
+ "content_store.artifact_tampered": {"detail": "The stored result's bytes no longer match the hash they were sealed under, so it is not shown; the workspace copy was changed after it was written.", "next_requests": {"results": {"operation": "RESULTS"}}},
+ "data.provider_fetch_failed": {"detail": "The provider's answer could not be read for some listings: a changed provider interface, or a symbol it no longer serves. Every listing already fetched is kept, and `issue list` names each failed one with the decisions a person may take. When every listing fails so, the provider's interface changed, and an updated product is needed."},
+ "data.rate_limited": {"detail": "The market data provider limited the requests or did not answer, which is the provider's state, not the workspace's. Every listing already fetched is kept and the work resumes from them: send the same plan again once `retry_after_at` has passed."},
+ "data.sentinel.bar_session_not_trading": {"message_id": "data.sentinel.bar_session_not_trading", "detail": "data.sentinel.bar_session_not_trading"},
+ "factor_research.authoring_factor_id_not_in_inventory": {"detail": "A declared factor is missing from this input's inventory. Read the study controls and choose from the factors they list.", "next_requests": {"controls": {"operation": "EXPERIMENT_CONTROLS"}}},
+ "factor_research.authoring_prediction_horizon_not_installed": {"detail": "Set `factor.prediction_horizon_sessions` to the integer `1`, `5`, or `21`. Use `study controls` to write a declaration.", "next_requests": {"controls": {"operation": "EXPERIMENT_CONTROLS"}}},
+ "factor_research.authoring_redundancy_policy_not_installed": {"detail": "`factor.redundancy_policy` names no installed policy: it is missing or misspelled. Installed: `ABSOLUTE_CORRELATION_CLUSTER`. `study controls` writes a new study's declaration with them, and `study draft` a continuation's.", "next_requests": {"controls": {"operation": "EXPERIMENT_CONTROLS"}}},
+ "factor_research.authoring_screening_policy_not_installed": {"detail": "`factor.screening_policy` names no installed policy: it is missing or misspelled. Installed: `BENJAMINI_YEKUTIELI_FDR`. `study controls` writes a new study's declaration with them, and `study draft` a continuation's.", "next_requests": {"controls": {"operation": "EXPERIMENT_CONTROLS"}}},
+ "feature_research.input_binding_unresolved": {"detail": "The `input_binding_hash` names no research input this workspace holds, so nothing was planned or built. `expected` lists the bindings it holds; each `next_requests.controls:<binding>` opens that input's feature controls, whose template carries its binding exactly."},
+ "feature_trial.feature_input_not_the_studys": {"detail": "The feature was planned on another research input than the study it is tried against; plan it on the study's input."},
+ "feature_trial.not_found": {"detail": "No feature trial has this ID in this workspace.", "next_requests": {"trials": {"operation": "FEATURE_TRIALS"}}},
+ "feature_trial.record_damaged": {"detail": "This trial's record in the workspace no longer reads: it was changed or cut short. Start the trial again with its feature plan and study; the damaged record is kept aside and every step that did not change is reused.", "next_requests": {"trials": {"operation": "FEATURE_TRIALS"}}},
+ "feature_trial.study_not_from_factor_evidence": {"detail": "A feature is tried against an Alpha study handed off from a Factor study, or the Portfolio study built on one: its factors are what the feature joins.", "next_requests": {"studies": {"operation": "EXPERIMENTS"}}},
+ "goal.continuation_requires_parent_goal": {"detail": "`research.purpose: CONTINUATION` continues a Goal: name it in `parent_goal_id`, or open this Goal with `NEW_RESEARCH` or `EXISTING_RESULTS`.", "next_requests": {"goals": {"operation": "GOAL_LIST"}}},
+ "goal.reference_id_already_used": {"detail": "A reference id names one result in a goal. The goal already holds the ids in `expected.attached_reference_ids`: cite them by id in `criteria`, `deliverables` and `findings`, and declare only new ones in `references` or `files`, each once. `fields` names each entry that reused an id. `next_requests.submit`, when present, is this submission without the entries that only declared again a held reference, its citations kept; another result needs an id of its own."},
+ "goal.revision_conflict_read_latest": {"detail": "This goal changed after the revision this request started from, so nothing was changed. Read its latest revision by the goal's id (`next_requests.show`), then make the change on that revision."},
+ "local_application.network_access_human_only": {"detail": "This workspace's network is off. The person can turn it on to fetch the market data and filings this work needs. Work that needs the network waits for their decision.", "message_id": "local_application.network_access_human_only", "next_requests": {"network": {"operation": "NETWORK_ACCESS"}}},
+ "portfolio_application.session_outside_report": {"detail": "This session is outside the report's window; the report reads without it."},
+ "portfolio_calibration.intervening_score_absent": {"detail": "A calibration reads a published score for every session after its seed through the score's formation, and some have none. Score them first, the earliest first, then plan the calibration again."},
+ "portfolio_research.authority_field_mismatch": {"detail": "A book's `experiment` section is bound to its draft: its input, sessions and window are the Alpha study's support, and a changed field is refused. Keep the draft's `experiment` section as written and change the `portfolio` section; a different window needs an Alpha study over that window.", "next_requests": {"portfolio_draft": {"operation": "EXPERIMENT_PORTFOLIO_DRAFT", "task_id": null, "candidate_id": null}}},
+ "portfolio_research.benchmark_support_absent": {"detail": "The book's walk met a formation session with no eligible name, or an eligible name without its realized return there, which `require_complete` refuses. The draft's declared `unavailable_return_policy: quarantine_listings` excludes those names, keeps the original inputs and reports the effective population; it needs the person's authorization, which a first-use goal's delegation gives. Plan the draft again with it, or choose another research input.", "next_requests": {"portfolio_draft": {"operation": "EXPERIMENT_PORTFOLIO_DRAFT", "task_id": null, "candidate_id": null}}},
+ "portfolio_research.policy_book_conflict": {"detail": "A `portfolio.policy` runs in place of the tranche book: leave `top_k`, `tranches`, `exit_rank` and `weight_rule` unset, and set the policy's own `top_k`.", "next_requests": {"portfolio_draft": {"operation": "EXPERIMENT_PORTFOLIO_DRAFT", "task_id": null, "candidate_id": null}}},
+ "portfolio_research.policy_cap_infeasible": {"detail": "The policy cannot invest fully: `top_k` times `maximum_weight` must be at least 1.", "next_requests": {"portfolio_draft": {"operation": "EXPERIMENT_PORTFOLIO_DRAFT", "task_id": null, "candidate_id": null}}},
+ "portfolio_research.program_changed": {"detail": "This study cannot be replayed as it ran: what its plan compiles to under the installed code is not what it sealed. It still reads back exactly as recorded. A continuation plans the same declaration under what is installed now; its plan says what it reuses and what it computes before anything runs.", "next_requests": {"overview": {"operation": "UPGRADE_OVERVIEW"}}},
+ "portfolio_research.risk_input_mismatch": {"detail": "The Risk study read another research input, Panel or universe than the Alpha scores; run it on the same input.", "next_requests": {"portfolio_draft": {"operation": "EXPERIMENT_PORTFOLIO_DRAFT", "task_id": null, "candidate_id": null}}},
+ "portfolio_research.risk_listing_axis_incomplete": {"detail": "The Risk study does not cover every listing the Portfolio study weighs.", "next_requests": {"portfolio_draft": {"operation": "EXPERIMENT_PORTFOLIO_DRAFT", "task_id": null, "candidate_id": null}}},
+ "portfolio_research.risk_session_axis_incomplete": {"detail": "The Risk study does not cover every formation session the Portfolio study weighs: those are the Alpha study's scored formations, whose first and last `study show` of the Alpha study names. Run a Risk study over exactly them, not over the Alpha study's whole data window, whose first sessions lack the Risk estimator's lookback.", "next_requests": {"portfolio_draft": {"operation": "EXPERIMENT_PORTFOLIO_DRAFT", "task_id": null, "candidate_id": null}}},
+ "portfolio_research.risk_study_invalid": {"detail": "`portfolio.risk_task_id` names no Risk study in this workspace.", "next_requests": {"portfolio_draft": {"operation": "EXPERIMENT_PORTFOLIO_DRAFT", "task_id": null, "candidate_id": null}}},
+ "portfolio_research.risk_study_not_completed": {"detail": "The Risk study has not published its result; run it to completion first.", "next_requests": {"portfolio_draft": {"operation": "EXPERIMENT_PORTFOLIO_DRAFT", "task_id": null, "candidate_id": null}}},
+ "portfolio_research.risk_study_scoped": {"detail": "The Risk study's surface is split by scope; link one over the whole universe.", "next_requests": {"portfolio_draft": {"operation": "EXPERIMENT_PORTFOLIO_DRAFT", "task_id": null, "candidate_id": null}}},
+ "portfolio_research.risk_study_unread": {"detail": "Equal weight (`ew`) reads no Risk study: remove `portfolio.risk_task_id`, or choose `iv1`, `iv2` or a `portfolio.policy`.", "next_requests": {"portfolio_draft": {"operation": "EXPERIMENT_PORTFOLIO_DRAFT", "task_id": null, "candidate_id": null}}},
+ "portfolio_research.source_changed": {"detail": "This study cannot be replayed as it ran: the Alpha study it builds on is not the one it sealed. It still reads back exactly as recorded. A continuation plans the same declaration under what is installed now; its plan says what it reuses and what it computes before anything runs.", "next_requests": {"overview": {"operation": "UPGRADE_OVERVIEW"}}},
+ "portfolio_research.top_k_exceeds_universe": {"detail": "The policy's `top_k` is larger than the listings the Alpha study scored.", "next_requests": {"portfolio_draft": {"operation": "EXPERIMENT_PORTFOLIO_DRAFT", "task_id": null, "candidate_id": null}}},
+ "portfolio_update.checkpoint_activation_invalid": {"detail": "A book's opening state names a person's activation only with its time and its book: activate the book again.", "next_requests": {"books": {"operation": "CONTROLS"}}},
+ "product_host.evidence_review_evidence_not_current": {"detail": "An analysis this review would read is not current: it expired, or it was sealed under an earlier version of the Evidence method. It still reads back as recorded. The book's Evidence & CRO state names each unit's analysis and what prepares current evidence; ask again once it is prepared.", "next_requests": {"evidence": {"operation": "EVIDENCE_CRO"}}},
+ "product_host.evidence_review_experiment_selector_invalid": {"detail": "A study's book is named by three parts together -- its Task (`experiment_task_id`), its receipt (`experiment_receipt_hash`) and the session (`portfolio_session`), as the study's readback offers them -- and one is missing. A published result, a public development replay among them, is named by `result_hash` alone.", "next_action": "NAME_THE_STUDY_TASK_RECEIPT_AND_SESSION", "next_requests": {"history": {"operation": "RESEARCH_HISTORY"}}},
+ "product_host.evidence_review_selector_ambiguous": {"detail": "The request names more than one book, and a review reads one: name a result (`result_hash`), a handoff (`handoff_hash`), an update or a study's book.", "next_action": "NAME_ONE_BOOK", "next_requests": {"history": {"operation": "RESEARCH_HISTORY"}}},
+ "product_host.evidence_review_study_selector_not_a_study": {"detail": "The named Task is not a study. Use its published result to name its book. Read the Task with task show for the requests it offers.", "message_id": "product_host.evidence_review_study_selector_not_a_study", "next_action": "READ_THE_TASK_WITH_TASK_SHOW"},
+ "product_host.evidence_review_update_selector_invalid": {"detail": "An update's book is named by three parts together -- `update_task_id`, `update_publication_hash` and `position_basis` (`CONDITIONAL_ESTIMATE` or `OBSERVED_RESEARCH_ENTRY`), as the update's readback offers them -- and one is missing or the basis is neither.", "next_action": "NAME_THE_UPDATE_TASK_PUBLICATION_AND_BASIS", "next_requests": {"history": {"operation": "RESEARCH_HISTORY"}}},
+ "research_experiment.input_authority_changed": {"detail": "This study cannot be replayed as it ran: its research input now resolves to other data than it sealed. It still reads back exactly as recorded. A continuation plans the same declaration under what is installed now; its plan says what it reuses and what it computes before anything runs.", "next_requests": {"overview": {"operation": "UPGRADE_OVERVIEW"}}},
+ "research_experiment.standalone_kind_not_installed": {"detail": "`study controls` writes a new Factor, Alpha or Risk study's declaration (`factor.screening-development`, `alpha.model-development`, `risk.covariance-development`). A Portfolio study starts from an Alpha development study: its Portfolio draft (`EXPERIMENT_PORTFOLIO_DRAFT` with that study's Task) writes the declaration PLAN takes.", "next_requests": {"portfolio_draft": {"operation": "EXPERIMENT_PORTFOLIO_DRAFT", "task_id": null, "candidate_id": null}}},
+ "research_experiment.summary_kind_not_installed": {"detail": "SUMMARY reads Alpha studies; this is a different study, and its readback carries its results."},
+ "research_experiment.task_kind_mismatch": {"detail": "This Task is not a study, so the study reads do not take it; `task show` reads any Task, with the requests its owner offers.", "next_action": "READ_THE_TASK_WITH_TASK_SHOW"},
+ "research_update.automation_package_not_installed": {"message_id": "research_update.automation_package_not_installed", "detail": "research_update.automation_package_not_installed", "next_requests": {"automation": {"operation": "RESEARCH_UPDATE_AUTOMATION_READBACK"}}},
+ "research_update.human_confirmation_required": {"detail": "Turning the daily research update on or off is the person's decision: ask the person in one line and, on a clear yes, send this again with --person-said and --asked; `automation show` reads its state.", "next_requests": {"automation": {"operation": "RESEARCH_UPDATE_AUTOMATION_READBACK"}}},
+ "risk_research.execution_plan_changed": {"detail": "This study cannot be replayed as it ran: what its plan compiles to under the installed code is not what it sealed. It still reads back exactly as recorded. A continuation plans the same declaration under what is installed now; its plan says what it reuses and what it computes before anything runs.", "next_requests": {"overview": {"operation": "UPGRADE_OVERVIEW"}}},
+ "strategy_activation.already_active": {"detail": "This strategy already runs forward, and its daily update continues it. To start it from another book, stop it first.", "next_requests": {"update": {"operation": "RESEARCH_UPDATE_PLAN"}}},
+ "strategy_activation.another_runs": {"detail": "Another strategy runs here, and a saved book starts only in its place. Run `alphalattice strategy deploy` with the strategy's name: it asks the person, and starts it on their yes. A judged strategy file may also run beside it.", "next_requests": {"books": {"operation": "CONTROLS"}}},
+ "strategy_activation.book_not_whole": {"detail": "A strategy runs forward from its book's last formation, decided from its first: run the book over its whole support (its components) and activate that run.", "next_requests": {"books": {"operation": "CONTROLS"}}},
+ "strategy_activation.book_package_moved": {"detail": "This book ran under a strategy package that has changed since: run the book again and activate the new run.", "next_requests": {"books": {"operation": "CONTROLS"}}},
+ "strategy_activation.book_result_absent": {"detail": "This book's result is not in the workspace's ledger: run the book again.", "next_requests": {"books": {"operation": "CONTROLS"}}},
+ "strategy_activation.book_shorter_than_its_activation": {"detail": "This book has fewer formations than its calibration reads before it sizes positions, so it cannot run forward.", "next_requests": {"books": {"operation": "CONTROLS"}}},
+ "strategy_activation.book_state_unsealed": {"detail": "This book's run did not seal its last state, so nothing can continue it: run the book again.", "next_requests": {"books": {"operation": "CONTROLS"}}},
+ "strategy_activation.book_task_absent": {"detail": "No Task has this id; `study list` names the books.", "next_requests": {"books": {"operation": "CONTROLS"}}},
+ "strategy_activation.book_task_required": {"detail": "A strategy runs forward from one of its books: name a completed run of an installed strategy's book.", "next_requests": {"books": {"operation": "CONTROLS"}}},
+ "strategy_activation.completed_book_required": {"detail": "This book has not completed: wait for its Task, review the book, then activate it.", "next_requests": {"books": {"operation": "CONTROLS"}}},
+ "strategy_activation.configuration_changed": {"detail": "The workspace's configuration changed while the strategy was being activated: activate it again.", "next_requests": {"books": {"operation": "CONTROLS"}}},
+ "strategy_activation.human_confirmation_required": {"detail": "Running a strategy forward or stopping it is the person's decision: introduce the strategy from its book's controls, ask the person in one line and, on a clear yes, send this again with --person-said and --asked.", "next_requests": {"books": {"operation": "CONTROLS"}}},
+ "strategy_activation.models_unavailable": {"detail": "The its components component's models do not reach the book's next formation: prepare and install the strategy again from current studies.", "next_requests": {"books": {"operation": "CONTROLS"}}},
+ "strategy_activation.not_active": {"message_id": "strategy_activation.not_active", "detail": "strategy_activation.not_active", "next_requests": {"books": {"operation": "CONTROLS"}}},
+ "strategy_activation.research_book_required": {"detail": "This book is not an installed research strategy's; only those books run forward.", "next_requests": {"books": {"operation": "CONTROLS"}}},
+ "strategy_activation.research_strategy_required": {"detail": "Only an installed research strategy runs forward: prepare one from your Alpha and Risk studies and install it, then run and review its book.", "next_requests": {"books": {"operation": "CONTROLS"}}},
+ "strategy_activation.result_unreadable": {"detail": "The activation's recorded answer could not be read. Open the strategy's book controls to see whether it runs forward.", "next_requests": {"books": {"operation": "CONTROLS"}}},
+ "strategy_activation.schedule_unavailable": {"detail": "The installed market calendar plans no session after the book's last formation.", "next_requests": {"books": {"operation": "CONTROLS"}}},
+ "strategy_activation.still_settling": {"detail": "its components gave its place to another strategy and still has results to settle under its own name, and a start from its newer book would begin a new record in place of that one. Run its update until nothing is left to settle, then ask again.", "next_requests": {"books": {"operation": "CONTROLS"}}},
+ "strategy_activation.strategy_package_required": {"message_id": "strategy_activation.strategy_package_required", "detail": "strategy_activation.strategy_package_required", "next_requests": {"books": {"operation": "CONTROLS"}}},
+ "strategy_activation.study_unreadable": {"detail": "The Alpha study behind the strategy's its components component does not read back; `study show` verifies it.", "next_requests": {"books": {"operation": "CONTROLS"}}},
+ "strategy_activation.training_admission_absent": {"detail": "The training input the its components component's Alpha study read is no longer in this workspace: prepare and install the strategy again from current studies.", "next_requests": {"books": {"operation": "CONTROLS"}}},
+ "strategy_activation.training_admission_mismatch": {"detail": "The its components component's training input is not the one its study read, or ends before the book's next formation: prepare and install the strategy again.", "next_requests": {"books": {"operation": "CONTROLS"}}},
+ "strategy_activation.update_unfinished": {"detail": "A daily update has not ended yet, Task its components, and it needs the strategies as they stand. Nothing was started or stopped. Let that update end, or cancel it, then ask again.", "next_requests": {"books": {"operation": "CONTROLS"}}},
+ "strategy_deploy.file_did_not_run": {"detail": "its components did not run through its judgement: the file itself failed on a day. Its scorecard says which and what to change; check it and judge it again first.", "next_requests": {"books": {"operation": "CONTROLS"}}},
+ "strategy_deploy.list_falls_short": {"message_id": "strategy_deploy.list_falls_short", "detail": "strategy_deploy.list_falls_short", "next_requests": {"books": {"operation": "CONTROLS"}}},
+ "strategy_deploy.not_judged": {"detail": "Run `alphalattice strategy judge its components` first, with its idea, its label and the chance it beats its list: without a scorecard there is nothing to tell the person about it.", "next_requests": {"books": {"operation": "CONTROLS"}}},
+ "strategy_deploy.off_schedule_beside": {"message_id": "strategy_deploy.off_schedule_beside", "detail": "strategy_deploy.off_schedule_beside", "next_requests": {"books": {"operation": "CONTROLS"}}},
+ "strategy_deploy.prices_behind": {"message_id": "strategy_deploy.prices_behind", "detail": "strategy_deploy.prices_behind", "next_requests": {"update": {"operation": "DATA_UPDATE_PLAN"}}},
+ "strategy_deploy.refused": {"message_id": "strategy_deploy.refused", "detail": "strategy_deploy.refused", "next_requests": {"books": {"operation": "CONTROLS"}}},
+ "strategy_deploy.terms_changed": {"message_id": "strategy_deploy.terms_changed", "detail": "strategy_deploy.terms_changed", "next_requests": {"books": {"operation": "CONTROLS"}}},
+ "strategy_deploy.which_goes": {"message_id": "strategy_deploy.which_goes", "detail": "strategy_deploy.which_goes", "next_requests": {"books": {"operation": "CONTROLS"}}},
+ "strategy_score.formation_or_model_epoch_unavailable": {"detail": "No score can be planned on that session: the model lifecycle admits another range. Plan a formation inside it with --session, or renew the lifecycle past it."},
+ "task_control.ledger_rebuilt": {"detail": "The ledger rebuild could not recover this Task's execution or verified progress.", "next_action": "PLAN_THE_WORK_AGAIN"},
+ "workspace_preparation.retry_not_due": {"detail": "The market data provider limited the requests or did not answer, which is the provider's state, not the workspace's. Every listing already fetched is kept and the work resumes from them: send the same plan again once `retry_after_at` has passed."}
 }

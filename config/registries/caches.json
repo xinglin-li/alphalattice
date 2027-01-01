@@ -78,6 +78,45 @@
       },
       "description": "Holds the installed entry points and each selected host's verified record."
     },
+    "src/alphalattice/foundation/data_layer/inputs.py::<module>._SEALED::input-documents": {
+      "owner": "alphalattice.foundation.data_layer",
+      "defined_by": [
+        "src/alphalattice/foundation/data_layer/inputs.py::_SEALED"
+      ],
+      "definition_line": 708,
+      "key": "The data root and the digest of a binding's member list",
+      "dependency_coverage": "Yes: the list names each document by its digest, so another document is another list",
+      "invalidation_rule": "none needed: a kept document never changes",
+      "size_bound": "8 entries, one an input",
+      "bound_scope": "process",
+      "eviction": "LRU at capacity",
+      "safe_to_drop": "Yes: the documents are read again",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory _SEALED in its module"
+      },
+      "description": "Keeps the market selection and the Panel's document that a frozen input's own documents name, so its readers open them once."
+    },
+    "src/alphalattice/foundation/data_layer/named_files.py::_named_by": {
+      "owner": "alphalattice.foundation.data_layer",
+      "defined_by": [
+        "src/alphalattice/foundation/data_layer/named_files.py::_named_by"
+      ],
+      "definition_line": 259,
+      "key": "The binding document's path, its write time and its size",
+      "dependency_coverage": "Yes: a document written again has another write time or size",
+      "invalidation_rule": "none needed: a binding's document is written once and never changed",
+      "size_bound": "32 entries, one a binding document",
+      "bound_scope": "per process",
+      "eviction": "LRU at capacity",
+      "safe_to_drop": "Yes: the document is read again",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory _named_by in its module"
+      },
+      "source_commit": "9d927cddb4ced7219a342fdbc99dd3bd836a0b9f",
+      "description": "Keeps which files a frozen input names, by their digests, so that each of its documents is found without reading the binding again."
+    },
     "src/alphalattice/foundation/data_layer/risk_history.py::<module>._covariance_orders::risk-covariance-order": {
       "owner": "alphalattice.foundation.data_layer",
       "defined_by": [
@@ -1453,26 +1492,6 @@
       "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
       "description": "Caches native session usage readings for ten seconds, removing inactive bindings and clearing all readings when usage observation is switched off."
     },
-    "src/alphalattice/interface/local_application/native_setup.py::<module>._BINDING_MEMO::native-sandbox-binding-reminder-memo": {
-      "owner": "alphalattice.interface.local_application",
-      "defined_by": [
-        "src/alphalattice/interface/local_application/native_setup.py::_BINDING_MEMO"
-      ],
-      "definition_line": 1340,
-      "key": "host,session,resolved workspace",
-      "dependency_coverage": "No binding-file generation; first check retained",
-      "invalidation_rule": "none; process end",
-      "size_bound": "BoundedMemo owner capacity, default 1024 entries per logical CPU",
-      "bound_scope": "per process",
-      "eviction": "LRU at capacity; a miss rereads the binding",
-      "safe_to_drop": "Conditional: reset/recheck; notices can change",
-      "location": {
-        "scope": "process",
-        "path_expression": "In-memory _BINDING_MEMO in its module, instance, or call namespace"
-      },
-      "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
-      "description": "Remembers which host session's sandbox binding was already checked in a workspace, rereading the binding after an eviction at capacity."
-    },
     "src/alphalattice/control/product_host/composition/portfolio_result_context.py::<module>._SECTOR_CACHE::portfolio-book-sector-projection-sector-cache": {
       "owner": "alphalattice.control.product_host.composition",
       "defined_by": [
@@ -2011,26 +2030,6 @@
       "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
       "description": "Caches panel partition identity columns by chunk hash until composition finalization clears them."
     },
-    "src/alphalattice/foundation/feature_engine/panels/feature_closure_coordinator.py::FeatureBaseClosureCoordinator.__init__.self._digest_states::feature-closure-running-digest-states": {
-      "owner": "alphalattice.foundation.feature_engine",
-      "defined_by": [
-        "src/alphalattice/foundation/feature_engine/panels/feature_closure_coordinator.py::FeatureBaseClosureCoordinator.__init__.self._digest_states"
-      ],
-      "definition_line": 78,
-      "key": "catalog hash + current head hash",
-      "dependency_coverage": "Yes: head equality checked before reuse",
-      "invalidation_rule": "transition updates head; coordinator lifecycle",
-      "size_bound": "unbounded",
-      "bound_scope": "unbounded",
-      "eviction": "replace per catalog",
-      "safe_to_drop": "Conditional: reload head/digest state, not active first-load state",
-      "location": {
-        "scope": "process",
-        "path_expression": "In-memory FeatureBaseClosureCoordinator.__init__.self._digest_states in its module, instance, or call namespace"
-      },
-      "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
-      "description": "Caches a catalog's running feature-row digest at its last sealed head, extending it only from that head and replacing it after each transition."
-    },
     "src/alphalattice/foundation/feature_engine/producers/consumption_audit.py::_CoreEvaluator.__init__.self._cache::core-feature-evaluator-memo": {
       "owner": "alphalattice.foundation.feature_engine",
       "defined_by": [
@@ -2110,6 +2109,26 @@
       },
       "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
       "description": "Caches rebuilt feature-kernel registries by installed capability hash until the worker process exits."
+    },
+    "src/alphalattice/foundation/feature_engine/runtime/service.py::<module>._WORKER_REFERENCES::feature-worker-reference-folds": {
+      "owner": "alphalattice.foundation.feature_engine",
+      "defined_by": [
+        "src/alphalattice/foundation/feature_engine/runtime/service.py::_WORKER_REFERENCES"
+      ],
+      "definition_line": 226,
+      "key": "how a build reads its sources, the hash of the market reference's rows included -> that reference's folds by look-back",
+      "dependency_coverage": "The hash covers every stored column and action a row's name reads of the reference; basis, provider series and warm-up are in the key",
+      "invalidation_rule": "worker end; another reference has another key",
+      "size_bound": "BoundedMemo owner capacity, default 1024 entries per logical CPU",
+      "bound_scope": "per worker process",
+      "eviction": "LRU at capacity; worker end",
+      "safe_to_drop": "Yes, folded again from the reference's rows",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory _WORKER_REFERENCES in its module"
+      },
+      "source_commit": "568bbaf9b0c7fff418aed0d63c9fadadcd0464d1",
+      "description": "Holds the market reference's folds, which a build's listings share, so a worker hashes each look-back of it once."
     },
     "src/alphalattice/foundation/feature_engine/runtime/service.py::<module>._WORKER_CUTOFF_SETS::feature-worker-cutoff-set-memo": {
       "owner": "alphalattice.foundation.feature_engine",
@@ -3455,6 +3474,25 @@
       "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
       "description": "Coalesces repeated Yahoo GETs within one acquisition's Ticker by URL, frozen parameters and timeout, never keeping a body for a later acquisition."
     },
+    "src/alphalattice/capabilities/data/calendar.py::<module>.CALENDARS_HELD::exchange-calendars-held": {
+      "owner": "alphalattice.capabilities.data",
+      "defined_by": [
+        "src/alphalattice/capabilities/data/calendar.py::CALENDARS_HELD"
+      ],
+      "definition_line": 96,
+      "key": "the calendar's code, as asked and as the package names it",
+      "dependency_coverage": "Exact: the installed package's own record and the closures the installed markets' files declare",
+      "invalidation_rule": "none needed: both change with an installation, and the process with it",
+      "size_bound": "16 codes, BoundedMemo capacity 16",
+      "bound_scope": "per process",
+      "eviction": "the least lately read past 16 codes",
+      "safe_to_drop": "Yes: the same calendar is built again",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory CALENDARS_HELD, a BoundedMemo of calendars built under one lock"
+      },
+      "description": "Holds each exchange's one calendar, with the closures its markets declare laid over the package's record; the package's own table is never written."
+    },
     "src/alphalattice/capabilities/data/calendar.py::<module>._CALENDAR_READS::request-calendar-ranges": {
       "owner": "alphalattice.capabilities.data",
       "defined_by": [
@@ -4107,25 +4145,43 @@
       "source_commit": "848bf761c2e46b31fc3b82e97490879e936083c5",
       "description": "Caches a comparison only for the recorded checksum and the same stamped launcher file."
     },
-    "src/alphalattice/foundation/feature_engine/panels/sector_classification.py::_names::world-sector-names-at-cutoff": {
-      "owner": "alphalattice.foundation.feature_engine",
+    "src/alphalattice/foundation/market_data_ops/storage/company_sectors.py::<module>._AT_ONE::sectors-at-one-moment": {
+      "owner": "alphalattice.foundation.market_data_ops",
       "defined_by": [
-        "src/alphalattice/foundation/feature_engine/panels/sector_classification.py::_names"
+        "src/alphalattice/foundation/market_data_ops/storage/company_sectors.py::_AT_ONE"
       ],
-      "definition_line": 92,
-      "key": "data root, listings tuple and known-time cutoff",
-      "dependency_coverage": "A known-time cut of world's Sector catalog never changes, so the cutoff and root decide it",
-      "invalidation_rule": "none; a known-time cut is immutable; LRU eviction at the bound",
-      "size_bound": "64 entries",
-      "bound_scope": "process entries",
-      "eviction": "LRU",
-      "safe_to_drop": "Yes: read world's Sector catalog again",
+      "definition_line": 274,
+      "key": "when the workspace's store and the machine's catalog were last written, the moment and the companies asked",
+      "dependency_coverage": "Yes: every table and event an answer is read from moves one part of the key",
+      "invalidation_rule": "another writing has another key; process end",
+      "size_bound": "8 entries",
+      "bound_scope": "process",
+      "eviction": "LRU at the bound",
+      "safe_to_drop": "Yes: the sectors are read again",
       "location": {
         "scope": "process",
-        "path_expression": "In-memory _names in its module, instance, or call namespace"
+        "path_expression": "In-memory _AT_ONE in its module, instance, or call namespace"
       },
-      "source_commit": "31e9a25724876c3d7d0824970cb89203beb39bac",
-      "description": "Caches world's Sector names of a listings tuple as known at a cutoff, for the panels that classify by sector."
+      "description": "Keeps the sectors a page asked for as of one moment, so the next question on the same companies reads no store."
+    },
+    "src/alphalattice/foundation/market_data_ops/storage/sector_readings.py::<module>._IN_USE::sectors-in-use": {
+      "owner": "alphalattice.foundation.market_data_ops",
+      "defined_by": [
+        "src/alphalattice/foundation/market_data_ops/storage/sector_readings.py::_IN_USE"
+      ],
+      "definition_line": 182,
+      "key": "when the workspace's store and the machine's catalog were last written, the workspace's newest event of a list's sectors, and the companies asked",
+      "dependency_coverage": "Yes: every table and event an answer is read from moves one part of the key",
+      "invalidation_rule": "another writing has another key; process end",
+      "size_bound": "8 entries",
+      "bound_scope": "process",
+      "eviction": "LRU at the bound",
+      "safe_to_drop": "Yes: the sectors are read again",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory _IN_USE in its module, instance, or call namespace"
+      },
+      "description": "Keeps the answer in use of each company of a list, so a page that names their sectors reads no store."
     },
     "src/alphalattice/interface/local_application/message_catalog.py::catalog_words::installed-message-words": {
       "owner": "alphalattice.interface.local_application",
@@ -4550,6 +4606,25 @@
       },
       "description": "Keeps, of each scorecard, the few figures a list of tries shows, since a list reads every try of the workspace at each visit."
     },
+    "src/alphalattice/control/product_host/composition/company_name_display.py::<module>._NAMED::company-names": {
+      "owner": "alphalattice.control.product_host.composition",
+      "defined_by": [
+        "src/alphalattice/control/product_host/composition/company_name_display.py::_NAMED"
+      ],
+      "definition_line": 112,
+      "key": "workspace folder, when its stores and the machine's catalog were last written, and the hash of the register of issuers",
+      "dependency_coverage": "Yes: a list, a price or a name another workspace wrote moves the written times, and a new register its hash",
+      "invalidation_rule": "another writing or register has another key; process end",
+      "size_bound": "4 entries",
+      "bound_scope": "process",
+      "eviction": "LRU at the bound",
+      "safe_to_drop": "Yes: the names are read again",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory _NAMED in its module, instance, or call namespace"
+      },
+      "description": "Keeps what each company of a workspace is called, so a page names its companies from memory."
+    },
     "src/alphalattice/control/product_host/composition/company_days.py::<module>._HELD::opened-company-days": {
       "owner": "alphalattice.control.product_host.composition",
       "defined_by": [
@@ -4709,13 +4784,13 @@
       "defined_by": [
         "src/alphalattice/capabilities/knowledge/pages.py::page_sections"
       ],
-      "definition_line": 161,
-      "key": "the language, English or Chinese",
+      "definition_line": 187,
+      "key": "the language, English or Chinese, or the agents' own pages",
       "dependency_coverage": "Exact: the documentation's pages the installation carries, read whole",
       "invalidation_rule": "none needed: the pages change with their installation, and the process with it",
-      "size_bound": "2 values a process, lru_cache maxsize 2, one a language",
+      "size_bound": "3 values a process, lru_cache maxsize 3, one a language and the agents' own",
       "bound_scope": "per process",
-      "eviction": "LRU at two",
+      "eviction": "LRU at three",
       "safe_to_drop": "Yes: read again from the installed pages",
       "location": {
         "scope": "process",
@@ -4803,6 +4878,44 @@
       },
       "description": "Holds each method's record by its id, as the package ships them."
     },
+    "src/alphalattice/capabilities/knowledge/shapes.py::shapes::task-files": {
+      "owner": "alphalattice.capabilities.knowledge",
+      "defined_by": [
+        "src/alphalattice/capabilities/knowledge/shapes.py::shapes"
+      ],
+      "definition_line": 125,
+      "key": "No argument: the package's own tasks",
+      "dependency_coverage": "The JSON files of the tasks, read from the installed package",
+      "invalidation_rule": "A new process reads the files again",
+      "size_bound": "1 entry",
+      "bound_scope": "1 entry per process",
+      "eviction": "Process exit",
+      "safe_to_drop": "Yes. The next call reads the package's files again.",
+      "location": {
+        "scope": "Process",
+        "path_expression": "In-memory shapes in its module"
+      },
+      "description": "Holds each task a person can bring, with its steps and roads, as the package ships them."
+    },
+    "src/alphalattice/capabilities/knowledge/shapes.py::shelf::task-kinds": {
+      "owner": "alphalattice.capabilities.knowledge",
+      "defined_by": [
+        "src/alphalattice/capabilities/knowledge/shapes.py::shelf"
+      ],
+      "definition_line": 119,
+      "key": "No argument: what the package's tasks share",
+      "dependency_coverage": "The JSON file of the kinds of step, read from the installed package",
+      "invalidation_rule": "A new process reads the files again",
+      "size_bound": "1 entry",
+      "bound_scope": "1 entry per process",
+      "eviction": "Process exit",
+      "safe_to_drop": "Yes. The next call reads the package's files again.",
+      "location": {
+        "scope": "Process",
+        "path_expression": "In-memory shelf in its module"
+      },
+      "description": "Holds the tasks' order, the kinds of step with their options, and the rules the tasks meet."
+    },
     "src/alphalattice/control/product_host/storage/backup.py::WorkspaceBackups._capture.way_out::one-backups-ways-out": {
       "owner": "alphalattice.control.product_host.storage",
       "defined_by": [
@@ -4860,6 +4973,44 @@
       },
       "description": "Holds, for each method, the commands and the fields of their answers that rest on it."
     },
+    "src/alphalattice/control/product_host/publication/goals.py::<module>.REVISIONS_READ::goal-revisions-read": {
+      "owner": "alphalattice.control.product_host.publication",
+      "defined_by": [
+        "src/alphalattice/control/product_host/publication/goals.py::REVISIONS_READ"
+      ],
+      "definition_line": 271,
+      "key": "The revision's hash",
+      "dependency_coverage": "Yes: the hash names the whole revision, which is worked out again before it is kept",
+      "invalidation_rule": "None needed: a hash has one revision; a full proof reads past it",
+      "size_bound": "4096 entries and 32 MiB",
+      "bound_scope": "process",
+      "eviction": "LRU at capacity",
+      "safe_to_drop": "Yes: the revision is read from the log and its hash worked out again",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory REVISIONS_READ in its module"
+      },
+      "description": "Keeps each goal revision this process has read and proved against its hash."
+    },
+    "src/alphalattice/interface/local_application/glossary.py::glossary::the-glossarys-words": {
+      "owner": "alphalattice.interface.local_application",
+      "defined_by": [
+        "src/alphalattice/interface/local_application/glossary.py::glossary"
+      ],
+      "definition_line": 97,
+      "key": "none: one value a process",
+      "dependency_coverage": "Exact: the words the installed package ships, read whole",
+      "invalidation_rule": "none needed: a package's files change with its installation, and the process with it",
+      "size_bound": "1 value a process, the package's own words",
+      "bound_scope": "per process",
+      "eviction": "none; it lives as long as the process",
+      "safe_to_drop": "Yes: read again from the package",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory functools.cache of glossary"
+      },
+      "description": "Keeps the words of the glossary the package ships after their first reading, so a question reads no file again."
+    },
     "src/alphalattice/interface/local_application/tool_shelf.py::tools_by_command::each-commands-tool": {
       "owner": "alphalattice.interface.local_application",
       "defined_by": [
@@ -4878,6 +5029,84 @@
         "path_expression": "In-memory tools_by_command in tool_shelf"
       },
       "description": "Holds each shipped tool by the command it is asked with, for the names of a research log's steps."
+    },
+    "src/alphalattice/capabilities/knowledge/graphs.py::graphs::graph-files": {
+      "owner": "alphalattice.capabilities.knowledge",
+      "defined_by": [
+        "src/alphalattice/capabilities/knowledge/graphs.py::graphs"
+      ],
+      "definition_line": 90,
+      "key": "No argument: the package's own graphs",
+      "dependency_coverage": "The JSON files of the graphs, read from the installed package",
+      "invalidation_rule": "A new process reads the files again",
+      "size_bound": "1 entry",
+      "bound_scope": "1 entry per process",
+      "eviction": "Process exit",
+      "safe_to_drop": "Yes. The next call reads the package's files again.",
+      "location": {
+        "scope": "Process",
+        "path_expression": "In-memory graphs in its module"
+      },
+      "description": "Holds each graph of the library, with its nodes and the ways between them, as the package ships them."
+    },
+    "src/alphalattice/capabilities/knowledge/graphs.py::library::graph-order": {
+      "owner": "alphalattice.capabilities.knowledge",
+      "defined_by": [
+        "src/alphalattice/capabilities/knowledge/graphs.py::library"
+      ],
+      "definition_line": 84,
+      "key": "No argument: what the package's graphs share",
+      "dependency_coverage": "The library's own JSON file, read from the installed package",
+      "invalidation_rule": "A new process reads the files again",
+      "size_bound": "1 entry",
+      "bound_scope": "1 entry per process",
+      "eviction": "Process exit",
+      "safe_to_drop": "Yes. The next call reads the package's files again.",
+      "location": {
+        "scope": "Process",
+        "path_expression": "In-memory library in its module"
+      },
+      "description": "Holds the graphs' order, what they are to a reader, and the words that offer them."
+    },
+    "src/alphalattice/capabilities/knowledge/needs.py::needs::packaged-whole-questions": {
+      "owner": "alphalattice.capabilities.knowledge",
+      "defined_by": [
+        "src/alphalattice/capabilities/knowledge/needs.py::needs"
+      ],
+      "definition_line": 48,
+      "key": "none: one table a process",
+      "dependency_coverage": "Exact: the packaged files of whole questions, read whole",
+      "invalidation_rule": "none needed: the files change with their installation, and the process with it",
+      "size_bound": "1 value a process, functools.cache of a function without arguments",
+      "bound_scope": "per process",
+      "eviction": "none",
+      "safe_to_drop": "Yes: read again from the package",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory functools.cache of needs"
+      },
+      "source_commit": "29001b704",
+      "description": "Keeps the packaged whole questions and their facts after the first reading."
+    },
+    "src/alphalattice/capabilities/knowledge/pages.py::_pages_called::packaged-page-names": {
+      "owner": "alphalattice.capabilities.knowledge",
+      "defined_by": [
+        "src/alphalattice/capabilities/knowledge/pages.py::_pages_called"
+      ],
+      "definition_line": 273,
+      "key": "none: one table a process",
+      "dependency_coverage": "Exact: the installed pages' titles and the navigation file, read whole",
+      "invalidation_rule": "none needed: the pages change with their installation, and the process with it",
+      "size_bound": "1 value a process, functools.cache of a function without arguments",
+      "bound_scope": "per process",
+      "eviction": "none",
+      "safe_to_drop": "Yes: worked out again from the installed pages",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory functools.cache of _pages_called"
+      },
+      "source_commit": "29001b704",
+      "description": "Keeps which page each name opens, worked out once from the installed pages and their navigation."
     }
   }
 }

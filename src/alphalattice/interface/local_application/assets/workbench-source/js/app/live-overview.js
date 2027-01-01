@@ -52,6 +52,14 @@ const LiveOverview = (() => {
     const prices = priced(needs, x), why = prices ? t('workbench.page.overview_prices', {n: count(prices)}) : x.why;
     return work(LiveRecord.titleOf(x), Board.state('stopped', say('halted', {why})), (x.session || '').slice(5), prices ? {page: 'data'} : {page: 'requests', extra: {card: x.id}});
   }
+  function damaged(read) {
+    const visible = (read?.damage || []).filter((record) => !record.dates.length || !read.date || record.dates.includes(read.date));
+    return visible.length ? html`<ul class="page-rows">${visible.map((record) => work(
+      LiveToday.damageWord(record),
+      html`<code>${record.id}</code> <code>${record.command || ''}</code> ${LiveToday.say('damage_restore')}`,
+      record.ended_at ? new Date(record.ended_at).toLocaleString(I18N.zh ? 'zh-CN' : 'en-US') : ''
+    ))}</ul>` : '';
+  }
   const WORTH = 2; // the few worth a look, by worth and never by date, a strategy below its history first; one alone beside an update that stopped
   const found = (worth, few) => worth.length ? part(say('worth', {n: count(worth.length)}), html`<ul class="page-rows">${worth.slice(0, few).map((x) => work(x.name, x.said, aged(x.at), x.way))}</ul>`) : '';
   /* What it did a day over two weeks of the reader's own days, by kind: today's count beside the day they come to on average, over a bar a day whose press goes
@@ -82,6 +90,24 @@ const LiveOverview = (() => {
     return did || body.length ? Board.card('agent', {name: say('agent'), value: did?.value, note: did?.note, tools: html`${asked ? '' : waits(needs)}${way('agent', 'requests')}`}, body.length ? html`<div class="work-both">${body.map((one) => html`<div>${one}</div>`)}</div>` : '') : '';
   }
 
+  /* ---- every strategy at work, once there are two ---- */
+  /* Each by its own newest day: what it changed, what its review came to or still waits for and, under its name, why its schedule could
+   * not run the next. The page goes on to tell one of them; a press opens another on its own day. */
+  const TONES = {good: 'passed', warn: 'watch', bad: 'failed'};
+  function dayState(x) {
+    if (x.unread) return Board.state('lost', explainCode(x.unread) || t('workbench.page.read_failed_why'));
+    if (!x.date) return say('no_day', {day: (x.since || '').slice(5)});
+    if (!x.verdict) return LiveToday.unfinished(x);
+    const {words, tone} = LiveToday.verdictOf(x);
+    return Board.state(TONES[tone], words);
+  }
+  const NOWHERE = {book: '', strategy: '', performance: '', session: '', forward_update: ''};
+  const atWork = (rows) => !rows?.length ? '' : Board.card('at_work', {name: t('workbench.page.watch_at_work'), ic: 'layers'}, html`${DataTable.render('at_work_days', {label: t('workbench.page.watch_at_work'), rows, key: (x) => x.strategy_package_id, plain: true,
+    ...(rows.some((x) => x.refused_day) && {under: (x) => LiveWatch.refusedDay(x)}),
+    open: (x) => x.date ? {page: 'portfolio', extra: {...NOWHERE, ...LiveToday.whose({book: x.book_task_id, file: x.file}), date: x.date, list: 'changes'}} : {page: 'strategies', extra: {strategy: x.book_task_id}},
+    columns: [{key: 'name', word: t('workbench.page.watch_name'), width: 'rest', say: (x) => x.strategy}, {key: 'when', word: t('workbench.page.history_day'), width: 'date', say: (x) => x.date || ''},
+      {key: 'changes', word: t(dockWord('changes')), width: 'count', say: (x) => x.compared ? count(LiveToday.movedOf(x)) : ''}, {key: 'review', word: LiveToday.say('review'), say: dayState, width: 'wide'}]})}<p class="page-note">${say('apart')}</p>`);
+
   /* ---- the day, a card each ---- */
   const changes = (v) => v.compared ? Board.card('changes', {name: t(dockWord('changes')), value: count(LiveToday.movedOf(v)), note: LiveToday.kindWords(v), tools: way('changes', 'portfolio', {...LiveToday.dayNamed(), list: 'changes'})}, LiveToday.biggest(v)) : '';
   function review(v) {
@@ -98,12 +124,13 @@ const LiveOverview = (() => {
    * positions, or one not read, says so in the day's place; the strategy and the research stand all the same. */
   function page({needs: all, unprepared, loaded = '', begun}) {
     const {value: v, error, loading} = Data.today(), today = v?.status === 'TODAY', none = v?.status === 'NO_BOOK', word = t(dockWord('overview'));
-    const head = objectHead(word, '', today ? LiveToday.report(v) : '', html`${today ? daily() : ''}${!v && unprepared ? '' : LiveToday.days(v)}`, [], {plain: true});
+    const read = error?.body?.damage ? error.body : v;
+    const head = objectHead(word, '', today ? LiveToday.report(v) : '', html`${today ? daily() : ''}${!read && unprepared ? '' : LiveToday.days(read)}`, [], {plain: true});
     const stops = (v || error) && !unprepared ? LiveHistory.stops() : [], needs = {...all, ...all.beside(stops.some((x) => priced(all, x)))};
     if (!v && !error) return html`${head}${loading && !unprepared ? html`<div class="page-column" aria-busy="true">${waiting(needs)}</div>` : agent(needs, false)}`;
     LiveToday.follow(today ? v : null, null, {needs: () => needs.count || needs.unread ? {name: waitsFor(needs), body: needs.list()} : null});
     const off = error || none && v.date ? LiveToday.instead(v, error) : '', line = strategy(today ? v : null, v?.days?.length), tried = tries(), empty = none && !v.date && LiveStrategies.first() === null && !line && !unprepared && (begun || Data.history().length) ? html`<p class="page-none">${LiveToday.say('no_day')}</p>` : '';
-    return html`${head}<div class="page-column"${loading ? ' aria-busy="true"' : ''}>${off}${today ? LiveToday.near(v) : ''}${line}${row(today ? changes(v) : '', today ? review(v) : '', agent(needs, !unprepared, stops))}${loaded}${tried}${LiveStrategies.table()}${empty}</div>`;
+    return html`${head}<div class="page-column"${loading ? ' aria-busy="true"' : ''}>${off}${damaged(read)}${atWork(v?.at_work)}${today ? LiveToday.near(v) : ''}${line}${row(today ? changes(v) : '', today ? review(v) : '', agent(needs, !unprepared, stops))}${loaded}${tried}${LiveStrategies.table()}${empty}</div>`;
   }
   return {page};
 })();

@@ -7,6 +7,7 @@ its book stays as it was.
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
@@ -53,6 +54,7 @@ def list_of_day(
     *,
     now_us: int,
     across: bool = False,
+    standing: Collection[str] = (),
 ) -> ListOfDay:
     """The list `of` a file's line on `day`, as the file's judge reads it.
 
@@ -63,10 +65,13 @@ def list_of_day(
         day: A closed session.
         now_us: The request's own moment, in microseconds.
         across: Whether its names are ranked across the whole list.
+        standing: The listings a book that runs on it is kept by.
     """
     short: NoAnswer | None = None
     try:
-        named = named_list(workspace, of, (day,), now_us=now_us, lived={}, across=across)
+        named = named_list(
+            workspace, of, (day,), now_us=now_us, lived={}, across=across, standing=standing
+        )
     except DataError as error:
         if error.failure.code != NOT_HELD:
             raise

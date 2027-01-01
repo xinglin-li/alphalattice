@@ -98,7 +98,10 @@ LITERAL_SEEDS = {
     "observed_through": "2024-08-09",
     "first_day": "2024-08-05",
     "last_day": "2024-08-09",
+    "companies": ["NVDA"],
+    "filing_phrases": ["gross margin"],
     "filing_quotes": {"0000000001-24-000001": None},
+    "sql": "SELECT symbol FROM company LIMIT 1",
     "feature_output": "RAW_VALUES",
     "risk_report_scope": "POST_OBSERVED_PORTFOLIO_WINDOW",
     "experiment_curation": {
@@ -138,6 +141,7 @@ REQUIRED_SEED_FIELDS = frozenset(
         "candidate_id",
         "capability",
         "change_reason",
+        "companies",
         "component_id",
         "continuation_of",
         "continuation_spans",
@@ -171,7 +175,7 @@ REQUIRED_SEED_FIELDS = frozenset(
         "feature_factor_id",
         "feature_plan_hash",
         "feature_trial_id",
-        "filing_question",
+        "filing_phrases",
         "filing_quotes",
         "filing_search_id",
         "finding_handle",
@@ -216,6 +220,7 @@ REQUIRED_SEED_FIELDS = frozenset(
         "score_snapshot_hash",
         "session_limit",
         "spec",
+        "sql",
         "storage_plan_hash",
         "storage_cap_bytes",
         "strategy_file",
@@ -256,7 +261,10 @@ PUBLIC_SEAMS = frozenset(
         "read_workbench_plugins",
         "read_workbench_strategies",
         "read_workbench_team",
+        "read_workbench_lessons",
         "read_workbench_words",
+        "read_tool_counts",
+        "read_work_counts",
         "read_workbench_process",
         "named_days",
         "workbench_review",
@@ -414,8 +422,11 @@ def registered_route_probes(live: Any) -> tuple[RouteProbe, ...]:
             ("GET", "/api/workbench/history"): ({"day": TASK}, "named_days", None),
             ("GET", "/api/workbench/record"): ({}, "listing", None),
             ("GET", "/api/workbench/team"): ({}, "read_workbench_team", None),
+            ("GET", "/api/workbench/lessons"): ({}, "read_workbench_lessons", None),
             ("GET", "/api/workbench/words"): ({}, "read_workbench_words", None),
             ("GET", "/api/workbench/plugins"): ({}, "read_workbench_plugins", None),
+            ("GET", "/api/workbench/tool-counts"): ({}, "read_tool_counts", None),
+            ("GET", "/api/workbench/work-counts"): ({}, "read_work_counts", None),
             ("GET", "/api/workbench/process"): (
                 {"goal_id": TASK},
                 "read_workbench_process",
@@ -545,10 +556,18 @@ def public_seam(live: Any, seam: str) -> tuple[Any, str, Any | None]:
         from alphalattice.control.product_host.composition import workbench_team
 
         return workbench_team, seam, None
+    if seam == "read_workbench_lessons":
+        from alphalattice.control.product_host.evaluation import learned
+
+        return learned, seam, None
     if seam == "read_workbench_words":
         from alphalattice.control.product_host.evaluation import words
 
         return words, seam, None
+    if seam in {"read_tool_counts", "read_work_counts"}:
+        from alphalattice.control.product_host.counts import pages
+
+        return pages, seam, None
     if seam == "read_workbench_data":
         from alphalattice.control.product_host.composition import workbench_data
 
@@ -764,6 +783,8 @@ def exercise_matrix(
                     probe.seam == "load_authoring_document"
                     and case.name in RETURNED_TASK_AUTHORITY_ERRORS
                 )
+                # Home shows an unreadable day with its way back, so its refusal is its answer.
+                or (probe.seam == "today" and case.name.endswith(".TodayUnreadable"))
             )
             assert status == (200 if owner_returned else expected_status), (
                 label,

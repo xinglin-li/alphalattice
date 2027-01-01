@@ -273,17 +273,42 @@ def _floor(operations: _PortfolioOperationsCore, view: PortfolioReviewView) -> F
 
 def _newest(operations: _PortfolioOperationsCore, selector: BookSelector | None) -> str | None:
     """The newest review of a book, or with none named the review of the latest holding day, as
-    History lists them, the newest first. A record that could have been the one asked for and
-    cannot be read refuses by its own code."""
-    from .research_history import refuse_unread  # lazy: with the History it reads
+    History lists them, the newest first; with strategies at work, of the account of the one that
+    has run longest of those with a day. A record that could have been the one asked for and cannot
+    be read refuses by its own code."""
+    from .research_history import (  # lazy: with the History it reads
+        at_work,
+        lost_to,
+        refuse_unread,
+    )
 
-    listing = operations._research_history().listing(limit=None)
+    records = operations._research_history()
+    listing = records.listing(limit=None)
     listed = cast(list[dict[str, Any]], listing["entries"])
     reviews = [entry for entry in listed if entry["kind"] == "CRO_REVIEW"]
     if selector is not None:
         asked = selector.request_fields()
         reviews = [entry for entry in reviews if entry["book"] == asked]
     updates = [e for e in listed if e["kind"] == "CONTINUOUS_UPDATE" and e["final_delivery"]]
+    if selector is None and (running := at_work(operations, records)):
+        accounts = {
+            package: [
+                e
+                for e in updates
+                if e["strategy_package_id"] == package
+                and records.checkpoint(e["checkpoint_hash"]).history_hash == book.history_hash
+            ]
+            for package, book in running.items()
+        }
+        told = next((one for one, own in accounts.items() if own), None)
+        updates = [] if told is None else accounts[told]
+        asked_of = running if told is None else {told: running[told]}
+        at = {one: book.history_hash for one, book in asked_of.items()}
+        listing = lost_to(listing, at, records.checkpoint)
+        theirs = {e["book"]["update_publication_hash"] for e in updates}
+        reviews = [
+            one for one in reviews if (one["book"] or {}).get("update_publication_hash") in theirs
+        ]
     days = {e["book"]["update_publication_hash"]: str(e["positions_session"]) for e in updates}
 
     def day(entry: dict[str, Any]) -> str:

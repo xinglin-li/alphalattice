@@ -26,11 +26,14 @@ from alphalattice.foundation.feature_engine.runtime.file_lists import (
     by_industry,
     by_largest,
     by_names,
+    companies_of,
     industries_on,
+    known_listings,
     members_of,
     require_enough,
     traded_from,
 )
+from alphalattice.foundation.feature_engine.runtime.own_prices import without_builds
 from alphalattice.foundation.feature_engine.runtime.strategy_days import (
     LIST,
     StrategyDay,
@@ -42,6 +45,7 @@ from alphalattice.foundation.feature_engine.runtime.strategy_days import (
     workspace_manifest,
 )
 from alphalattice.foundation.market_data_ops.sources.filings import NASDAQ_100_LIST
+from alphalattice.foundation.market_data_ops.storage import coverage
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.investment.portfolio_strategy_lab.application.list_book import (
     ListMarket,
@@ -102,7 +106,8 @@ def dated_inputs(
     before = sessions[: len(sessions) - len(own)]
     at = None if of is None else read_at(workspace, sessions, now_us=known_us, lived=lived)
     members = dict(listed(workspace, own, now_us=known_us, lived=lived, at=at)) if own else {}
-    besides = {name for day in members.values() for name in day}.union(held)
+    written = written_apart(workspace, of, known_us)
+    besides = {name for day in members.values() for name in day}.union(held, written)
     dated = DatedMarket.read(
         workspace,
         catalog,
@@ -117,7 +122,7 @@ def dated_inputs(
     awaited = dated.listed.owed if settled else dated.listed.unasked
     if of is not None and at is not None:
         whole = {day: tuple(members[day]) for day in sessions}
-        on = _part(workspace, of, whole, at.known, dated, frozenset(before))
+        on = _part(workspace, of, whole, at.known, dated, frozenset(before), written)
         on, universe = replace(on, across=across, at=at), of.line
         members = dict(on.members)
         if of.form is not Form.LARGEST:  # who is largest hangs on the prices of them all
@@ -170,9 +175,10 @@ def _part(
     known: Mapping[date, int],
     dated: DatedMarket,
     before: Collection[date],
+    written: Mapping[str, str],
 ) -> NamedList:
-    """The part of the dated list a file names: by hand, by today's industries of the companies
-    the workspace still holds, or its largest.
+    """The part of the dated list a file names: by hand, with the names `written` that are not on
+    it, by today's industries of the companies the workspace still holds, or its largest.
 
     Raises:
         DataError: `strategy_judge.list_not_held`: another index, or no such industry.
@@ -180,14 +186,12 @@ def _part(
     if of.form is Form.INDEX:
         raise refuse_another_index()
     if of.form is Form.NAMES:
-        held = {name: listing for listing, name in dated.called.items()}
+        held = {name: listing for listing, name in {**dated.called, **written}.items()}
         later = {name for day, names in whole.items() if day not in before for name in names}
-        return by_names(
-            whole,
-            held,
-            of.names,
-            {day: dated.called.keys() if day in before else later for day in whole},
-        )
+        earlier = dated.called.keys() | written
+        there = {day: earlier if day in before else later | {*written} for day in whole}
+        named = by_names(whole, held, of.names, there)
+        return replace(named, companies=companies_of(named))
     market = MarketDataRepository(workspace)
     if of.form is Form.INDUSTRY:
         return by_industry(whole, industries_on(whole, known, market), of.value)
@@ -200,8 +204,22 @@ def _part(
         members |= by_largest(told, scheduled, dated.market.bars, of.count)
     if seen:
         manifest = workspace_manifest(market)
-        members |= members_of(of, seen, known, market, manifest, closed_sessions).members
+        members |= members_of(
+            of, seen, known, market, manifest, closed_sessions, now_us=dated.known_us
+        ).members
     return NamedList(members, {})
+
+
+def written_apart(workspace: Path, of: FileList | None, known_us: int) -> dict[str, str]:
+    """The names a hand wrote that are on no list here and have prices of their own, by listing."""
+    if of is None or not of.names:
+        return {}
+    market = MarketDataRepository(workspace)
+    manifest = workspace_manifest(market)
+    held = coverage.by_ticker(of.names, market, manifest)
+    apart = without_builds(manifest, held.values())
+    stands = known_listings(market, sorted(apart), known_us)
+    return {listing: name for name, listing in held.items() if listing in stands}
 
 
 def _unpriced(dated: DatedMarket, members: Mapping[date, Collection[str]], since: date) -> Lacks:
@@ -246,13 +264,7 @@ def priced_days(
         if not priced:
             without[name] = without.get(name, 0) + 1
     shares = {year: found / asked for year, (found, asked) in years.items()}
-    for judged, share in shares.items():
-        if share < LEAST_PRICED:
-            raise DataError(
-                f"only {share:.0%} of the list's member days in {judged} have a price; a year is"
-                f" judged from {LEAST_PRICED:.0%} on",
-                code="strategy_judge.too_few_prices",
-            )
+    require_priced(shares)
     asked = sum(count for _, count in years.values())
     return {
         "share": sum(count for count, _ in years.values()) / asked if asked else 1.0,
@@ -265,11 +277,40 @@ def priced_days(
     }
 
 
+def priced_years(market: ListMarket) -> dict[int, float]:
+    """By year, the share of a list's member days with a price that can be read."""
+    years = np.array([day.year for day in market.formation_sessions])
+    shares = {}
+    for year in np.unique(years).tolist():
+        asked = market.member[years == year]
+        found = market.tradable[years == year] & asked
+        shares[year] = float(found.sum() / asked.sum()) if asked.any() else 1.0
+    return shares
+
+
+def require_priced(shares: Mapping[int, float]) -> None:
+    """Refuse the first year of which fewer than `LEAST_PRICED` of the member days have a price,
+    whichever way the list is read.
+
+    Raises:
+        DataError: `strategy_judge.too_few_prices`, with the year and its share.
+    """
+    for judged, share in shares.items():
+        if share < LEAST_PRICED:
+            raise DataError(
+                f"only {share:.0%} of the list's member days in {judged} have a price; a year is"
+                f" judged from {LEAST_PRICED:.0%} on",
+                code="strategy_judge.too_few_prices",
+            )
+
+
 __all__ = [
     "YEARS_NOT_IN",
     "DatedInputs",
     "dated_inputs",
     "is_dated",
     "priced_days",
+    "priced_years",
     "refuse_another_index",
+    "require_priced",
 ]

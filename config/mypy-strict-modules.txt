@@ -23,6 +23,9 @@ src/alphalattice/control/product_host/composition/research_read_scopes.py
 src/alphalattice/control/product_host/composition/review_operations.py
 src/alphalattice/control/product_host/composition/task_kinds.py
 src/alphalattice/control/product_host/composition/task_operations.py
+src/alphalattice/control/product_host/upgrades/goals_move.py
+src/alphalattice/foundation/data_layer/goal_record.py
+src/alphalattice/foundation/data_layer/private_store.py
 src/alphalattice/investment/alpha_research/scores/model_renewal.py
 src/alphalattice/investment/alpha_research/experiments/lifecycle_authoring.py
 src/alphalattice/investment/alpha_research/experiments/family_qualification.py
@@ -46,6 +49,7 @@ src/alphalattice/capabilities/domain_contracts/domain/errors.py
 src/alphalattice/capabilities/domain_contracts/domain/models.py
 src/alphalattice/capabilities/domain_contracts/domain/serialization.py
 src/alphalattice/kernel/files/__init__.py
+src/alphalattice/kernel/files/paths.py
 src/alphalattice/kernel/resources
 src/devtools/architecture
 src/devtools/testing
@@ -68,10 +72,8 @@ src/alphalattice/foundation/feature_engine/panels/rematerialization.py
 src/alphalattice/foundation/feature_engine/panels/closure_source.py
 src/alphalattice/foundation/market_data_ops/returns/sector_revision_identity.py
 src/alphalattice/foundation/feature_engine/panels/materialization_identity.py
-src/alphalattice/foundation/feature_engine/inputs/closure_source.py
 src/alphalattice/foundation/feature_engine/panels/feature_closure_contracts.py
 src/alphalattice/foundation/feature_engine/panels/feature_closure_ledger.py
-src/alphalattice/foundation/feature_engine/panels/feature_closure_coordinator.py
 src/alphalattice/foundation/feature_engine/publication/persistence.py
 src/alphalattice/foundation/feature_engine/publication/sector_map_activation.py
 src/alphalattice/foundation/feature_engine/panels/recovery_binding.py
@@ -129,7 +131,6 @@ src/alphalattice/evidence/alternative_evidence
 src/alphalattice/investment/risk_research/estimators/contracts.py
 src/alphalattice/investment/risk_research/estimators/catalog.py
 src/alphalattice/investment/risk_research/estimators/domains.py
-src/alphalattice/foundation/feature_engine/runtime/closure_genesis.py
 src/alphalattice/protocols/research_authoring
 src/alphalattice/investment/risk_research/experiments/contracts.py
 src/alphalattice/investment/risk_research/experiments/compiler.py
@@ -163,7 +164,6 @@ src/alphalattice/investment/alpha_research/scores/temporal_aggregation.py
 src/alphalattice/investment/alpha_research/simple_signal
 src/alphalattice/foundation/feature_engine/catalog/observation_clock.py
 src/alphalattice/foundation/feature_engine/panels/observation_clock_authority.py
-scripts/run_feature_observation_clock_panel.py
 src/alphalattice/foundation/feature_engine/producers/consumption_audit.py
 src/alphalattice/interface/local_application
 src/alphalattice/investment/alpha_research/scores/product_lifecycle.py
@@ -213,6 +213,9 @@ src/alphalattice/control/product_host/composition/result_standing.py
 src/alphalattice/control/product_host/composition/research_prerequisites.py
 src/alphalattice/control/product_host/composition/pending_decisions.py
 src/alphalattice/control/workspace_runtime/content_store.py
+src/alphalattice/control/workspace_runtime/named_files.py
+src/alphalattice/foundation/data_layer/document_move.py
+src/alphalattice/foundation/data_layer/named_files.py
 src/alphalattice/control/workspace_runtime/verified_readbacks.py
 src/alphalattice/control/workspace_runtime/network_access.py
 src/alphalattice/control/task_control/timing.py
@@ -251,6 +254,7 @@ src/alphalattice/foundation/market_data_ops/runtime/asked_names.py
 src/alphalattice/foundation/market_data_ops/runtime/filing_prices.py
 src/alphalattice/foundation/market_data_ops/runtime/hydration.py
 src/alphalattice/foundation/market_data_ops/sources/filing_price_binding.py
+src/alphalattice/foundation/market_data_ops/sources/market_history.py
 src/alphalattice/foundation/market_data_ops/sources/membership.py
 src/alphalattice/foundation/market_data_ops/storage/filing_price_store.py
 src/alphalattice/foundation/market_data_ops/sources/sector_forward.py
@@ -317,3 +321,4 @@ src/alphalattice/investment/alpha_research/experiments/development_chunk_identit
 src/alphalattice/kernel/storage/__init__.py
 src/alphalattice/kernel/storage/port.py
 src/alphalattice/kernel/egress/pace.py
+src/alphalattice/foundation/data_layer/goal_files.py

@@ -31,16 +31,16 @@ const LiveToday = (() => {
   /* A review's pages the update reviewed and that review, a committee's the update it met on, the portfolio's group what
    * their address says. Every other page names none. */
   function dayNamed() {
-    const q = hashParams(), said = (key) => q.get(key) || '', none = {date: '', book: '', strategy: '', forward_update: ''};
+    const q = hashParams(), said = (key) => q.get(key) || '', none = {date: '', book: '', strategy: '', forward_update: '', update_publication_hash: ''};
     if (app.page === 'team-committee') return {...none, forward_update: said('committee')};
-    if (['overview', 'strategies', ...TOOL_PAGES.map((x) => x.id)].includes(app.page) || DATA_PAGES.has(app.page)) return {date: said('date'), book: said('performance') === 'forward' ? said('book') : '', strategy: app.page === 'strategies' ? '' : said('strategy'), forward_update: said('forward_update')};
+    if (['overview', 'strategies', ...TOOL_PAGES.map((x) => x.id)].includes(app.page) || DATA_PAGES.has(app.page)) return {date: said('date'), book: said('performance') === 'forward' ? said('book') : '', strategy: app.page === 'strategies' ? '' : said('strategy'), forward_update: said('forward_update'), update_publication_hash: said('update_publication_hash')};
     if (!LiveReview.pages.has(app.page)) return none;
     const report = DayReport.subject();
     let selector = null;
     try { selector = JSON.parse(q.get('review_selector') || 'null') || (LiveVerdict.shows() ? LiveVerdict.shown() : null); } catch { return none; }
     if (!selector) return none;
     const hash = selector.update_publication_hash;
-    return {...none, date: hash && Data.history().find((x) => x.raw?.book?.update_publication_hash === hash && x.raw.positions_session)?.raw.positions_session || '', forward_update: selector.update_task_id || '', selector, publication: report?.publication || said('review_publication')};
+    return {...none, date: hash && Data.history().find((x) => x.raw?.book?.update_publication_hash === hash && x.raw.positions_session)?.raw.positions_session || '', forward_update: selector.update_task_id || '', update_publication_hash: hash || '', selector, publication: report?.publication || said('review_publication')};
   }
   /* Where a day's verdict is read: its review, whoever met on it. */
   const reviewAt = (v) => ({page: 'evidence', extra: {review_selector: JSON.stringify(v.selector), review_publication: v.reviewed?.publication || ''}});
@@ -58,15 +58,23 @@ const LiveToday = (() => {
   }
   /* The day in view, chosen from all it has run and one press from the day before and after; the day on screen stays
    * whole until the one asked for has come. */
+  const damageWord = (record) => say(record.review ? 'review_unread' : 'update_unread');
   function days(v) {
-    const all = v?.days || [], shown = v?.date || Data.todayAsked(), noted = v?.book_task_id ? LiveHistory.noted(v.book_task_id) : new Map();
+    const all = v?.days || [], shown = v?.date || Data.todayAsked() || all[0], noted = v?.book_task_id ? LiveHistory.noted(v.book_task_id) : new Map();
+    const damaged = new Map((v?.damage || []).flatMap((record) => record.dates.map((date) => [date, damageWord(record)])));
     if (!shown && reading().loading) return Board.days('todayDate', 'today-day', [], '', Board.bar(), true);
-    return shown ? Board.days('todayDate', 'today-day', (all.includes(shown) ? all : [shown, ...all].sort().reverse()).map((d) => ({value: d, title: dayWords(d).join(''), meta: noted.get(d) || ''})), shown, shown, reading().loading, Data.todayAsked() || shown) : '';
+    return shown ? Board.days('todayDate', 'today-day', (all.includes(shown) ? all : [shown, ...all].sort().reverse()).map((d) => ({value: d, title: dayWords(d).join(''), meta: damaged.get(d) || noted.get(d) || ''})), shown, shown, reading().loading, Data.todayAsked() || shown) : '';
+  }
+  function dayOwner(value) {
+    const {book, strategy} = dayNamed(), named = strategy || book;
+    if (named) return whose({book: named, file: Boolean(strategy)});
+    return value?.book_task_id ? whose({book: value.book_task_id, file: value.file}) : {};
   }
   function go(date) {
-    if (!date || date === (Data.todayAsked() || reading().value?.date)) return;
+    const value = reading().value;
+    if (!date || date === (Data.todayAsked() || value?.date)) return;
     Data.beginNavigation();
-    replaceHash({date, card: '', forward_update: '', performance: '', book: ''}); // a day chosen is the page's own choice, never a place to go back to
+    replaceHash({...dayOwner(value), date, card: '', forward_update: '', update_publication_hash: ''}); // a day chosen is the page's own choice
     patchMain();
   }
 
@@ -151,10 +159,10 @@ const LiveToday = (() => {
    * the list the strategy picks from, the furthest over first and the two the card names in colour, and is pressed to show its
    * companies. */
   const besideList = (v) => Chart.pairs({label: say('by_sector'), act: 'today-sector',
-    rows: v.sectors.filter((x) => x.held || (x.sector && x.of_list)).sort((a, b) => !a.sector - !b.sector || b.gap - a.gap).map((x) => ({key: x.held ? x.sector : '', name: sectorName(x), now: x.held, was: x.of_list, tone: x.sector && [v.apart?.most, v.apart?.least].includes(x.sector) ? 'one' : '', said: x.over, tip: `${t('workbench.page.holdings_listed')} ${x.listed} \u00b7 ${say('holdings')} ${x.share}`, on: x.sector && x.sector === sectorOf(v)}))});
+    rows: v.sectors.filter((x) => x.held || (x.sector && x.of_list)).sort((a, b) => !a.sector - !b.sector || b.gap - a.gap).map((x) => ({key: x.held ? x.sector : '', name: sectorName(x), now: x.held, was: x.of_list, tone: x.sector && [v.apart?.most, v.apart?.least].includes(x.sector) ? 'one' : '', said: Board.percent(x.over), tip: `${t('workbench.page.holdings_listed')} ${x.listed} \u00b7 ${say('holdings')} ${x.share}`, on: x.sector && x.sector === sectorOf(v)}))});
   /* The industries the day moved, the furthest gone first: what each held before and holds now. */
   const sectorsMoved = (v) => Chart.pairs({label: say('by_sector'), act: 'today-sector', rows: v.sectors.filter((x) => x.share !== x.before).sort((a, b) => Math.abs(b.held - b.was) - Math.abs(a.held - a.was))
-    .map((x) => ({key: x.sector, name: sectorName(x), was: x.was, now: x.held, tone: Board.toneOf(x.change), said: x.change, tip: `${x.before} \u2192 ${x.share}`, on: x.sector && x.sector === sectorOf(v)}))});
+    .map((x) => ({key: x.sector, name: sectorName(x), was: x.was, now: x.held, tone: Board.toneOf(x.change), said: Board.percent(x.change), tip: `${x.before} \u2192 ${x.share}`, on: x.sector && x.sector === sectorOf(v)}))});
   /* When a day's holdings were picked, and when they are held from. */
   const dates = (picked, entered) => [[t('workbench.page.holdings_picked'), picked], [t('workbench.page.holdings_entered'), entered]];
   /* One of the day's companies, opened (`LiveCompany`): one it holds or let go, or one its review names; a day without its own dates
@@ -178,7 +186,7 @@ const LiveToday = (() => {
   /* ---- the states a page of the day may be in ---- */
   /* A day with no positions says why, as the Host tells it: of an update that stopped, the reason and the work that holds it; of
    * a day that only waits for one, what to say to the agent. The latest day is a press away. */
-  const ways = (v, first, then) => html`${v.work ? link(say('work'), 'requests', first, {card: v.work}) : ''}${link(say('latest'), app.page, v.work ? then : first, {date: '', forward_update: ''})}`;
+  const ways = (v, first, then) => html`${v.work ? link(say('work'), 'requests', first, {card: v.work}) : ''}${link(say('latest'), app.page, v.work ? then : first, {date: '', forward_update: '', update_publication_hash: ''})}`;
   const reason = (v) => v.why ? html`<p class="day-why">${Board.state('stopped', v.why.replace(/[.\u3002]\s*$/, ''))}</p>` : '';
   const missed = (v) => emptyState(v.said, ways(v, 'button primary', 'button'), 'page-empty', '', {why: reason(v), ask: v.ask});
   const refused = () => Board.unread(say('not_read'), 'today-again');
@@ -187,12 +195,14 @@ const LiveToday = (() => {
     : Board.card('day', {name: v.said, tools: ways(v, 'text-btn', 'text-btn')}, html`${reason(v)}${v.ask ? toAsk(v.ask) : ''}`);
   /* A table of the day whose rows are on their way. */
   const awaited = (id) => table(id, say(id === 'held' ? 'all_held' : 'changes'), null, [names(), industry(), {key: 'weight', word: say('weight'), say: () => '', width: 'number'}, change(null)], id === 'held' ? 'weight' : 'change');
-  /* A later day still under review, or an older one in view. */
+  /* A later day still under review, or an older one in view; a strategy's own last day is no older one, whatever
+   * another strategy delivered since. */
   function near(v) {
+    const last = v.running && !v.earlier_update && v.days?.[0] === v.date;
     const other = (words, date) => btn(words, 'today-day', date, 'text-btn');
-    const words = v.newer ? other(say(v.newer.review_begun === false ? 'newer_pending' : 'newer', {date: dayOnly(v.newer.date)}), v.newer.date) : v.latest === false ? link(say('older'), 'overview', 'text-btn', {date: '', forward_update: '', performance: '', book: ''}) : '';
+    const words = v.newer ? other(say((v.newer.review_begun === false ? 'newer_pending' : 'newer') + (v.newer.strategy ? '_of' : ''), {date: dayOnly(v.newer.date), strategy: v.newer.strategy}), v.newer.date) : v.latest === false && !last ? link(say('older'), 'overview', 'text-btn', {...dayOwner(v), date: '', forward_update: '', update_publication_hash: ''}) : '';
     return words ? html`<p class="page-way">${words}</p>` : '';
   }
   const set = (name) => (value) => { S[name] = value; patchMain(); };
-  return {whose, names, movedOf, kindWords, positions, changed, biggest, risks, besideList, sectorsMoved, SIDES, sectorWord, sectorKind, company, dates, follow, opened, near, missed, leftOut, instead, awaited, dayWords, dayOnly, wholeDay, days, go, reviewAt, reportAt, verdict, verdictOf, report, unfinished, dayNamed, land, facts, kind: set('kind'), level: set('level'), sector: (name) => { S.sector = S.sector === name ? '' : name; patchMain(); }, say, refused};
+  return {whose, names, movedOf, kindWords, positions, changed, biggest, risks, besideList, sectorsMoved, SIDES, sectorWord, sectorKind, company, dates, follow, opened, near, missed, leftOut, instead, awaited, dayWords, dayOnly, wholeDay, days, damageWord, go, reviewAt, reportAt, verdict, verdictOf, report, unfinished, dayNamed, land, facts, kind: set('kind'), level: set('level'), sector: (name) => { S.sector = S.sector === name ? '' : name; patchMain(); }, say, refused};
 })();

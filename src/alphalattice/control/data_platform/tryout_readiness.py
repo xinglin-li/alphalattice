@@ -29,11 +29,11 @@ from .readiness import (
 )
 
 
-def too_new_listings(
+def left_out_listings(
     market_data: MarketDataRepository, market_profile_id: str, prepared: UniverseManifest
 ) -> tuple[str, ...]:
-    """The trial's listed symbols its prepared data leaves out: publication admits no other gap
-    than a history that began inside the trial's window."""
+    """The trial's listed symbols its prepared data leaves out: the ones without whole prices over
+    the trial's window, whether too new, delisted or answered with a hole."""
     record = market_data.readiness.load(market_profile_id)
     if record is None or record.active_candidate_manifest_document is None:
         raise ValueError("workspace readiness has no completed trial")
@@ -73,7 +73,6 @@ class TrialReadiness(WorkspaceReadinessGate):
         )
         self.market_data.bootstrap(runner.acquisition_manifest)
         runner.admit(observed_at=now)
-        status = WorkspaceReadinessStatus.ONBOARDING_IN_PROGRESS
         transition = self.market_data.record_manifest_transition(
             transition_id=proposal.transition_id,
             market_profile_id=self.market_profile_id,
@@ -81,7 +80,6 @@ class TrialReadiness(WorkspaceReadinessGate):
             membership_fingerprint=proposal.membership_fingerprint,
             additions=proposal.additions,
             removals=(),
-            lifecycle=status.value,
             approved_at=now,
             created_at=now,
         )

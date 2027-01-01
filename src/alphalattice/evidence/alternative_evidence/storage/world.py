@@ -542,6 +542,21 @@ def original_locator_bodies(
 ) -> Iterator[tuple[str, bytes]]:
     """Read each referenced original held on a data root, verifying its sealed bytes. `ask` runs
     before each original is read, and may raise to end the walk."""
+    for name, size, stored in _located_originals(artifact_root, sources, ask):
+        yield name, locator_body(stored, root, digest=name, size=size)
+
+
+def originals_bytes(workspace: Path) -> int:
+    """What the originals this workspace holds by their locators take, wherever they lie."""
+    sources = workspace / _EVIDENCE_WORKSPACE
+    found = _located_originals(workspace / "runtime/artifacts", sources, lambda: None)
+    return sum(size for _, size, _ in found)
+
+
+def _located_originals(
+    artifact_root: Path, sources: Path, ask: Callable[[], None]
+) -> Iterator[tuple[str, int, bytes]]:
+    """Each original a workspace names by a locator, once: its digest, its size, the locator."""
     artifacts = AlternativeEvidenceArtifactStore(artifact_root)
     if not artifacts.root.is_dir() or not sources.is_dir():
         return
@@ -563,7 +578,7 @@ def original_locator_bodies(
             or verified_body(stored, name, form="raw") is not None
         ):
             continue
-        yield name, locator_body(stored, root, digest=name, size=reference.content_bytes)
+        yield name, reference.content_bytes, stored
 
 
 def carry_originals(

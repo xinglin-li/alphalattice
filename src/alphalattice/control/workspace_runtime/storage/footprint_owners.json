@@ -1,5 +1,6 @@
 [
   ["data-root", "machine/log.sqlite*", "foundation.data_layer.log: the machine's log", "log"],
+  ["data-root", "machine/private.sqlite*", "foundation.data_layer.private_store: what committee members' keys come from, and texts that hold a key; in no backup", "log"],
   ["data-root", "machine/catalog.sqlite*", "foundation.data_layer.store: DuckLake catalog", "world"],
   ["data-root", "machine/knowledge*", "retrieval: the knowledge index", "retrieval"],
   ["data-root", "machine/host.lock", "foundation.data_layer.log: the Host's hold", "scratch"],
@@ -14,6 +15,7 @@
   ["data-root", "runtime/file-trust.jsonl", "workspace_runtime.verified_facts: file trust", "caches"],
   ["data-root", "runtime/verified-files.jsonl", "workspace_runtime.verified_facts", "caches"],
   ["data-root", "staging/*", "foundation.data_layer.store: admission staging", "scratch"],
+  ["data-root", "questions/*", "product_host: the workspaces of projects that were only asked about, each until its first work moves it into the project", "workspace files"],
   ["backups", "*/generations/*", "product_host.storage.backup: generations", "backups"],
   ["backups", "*/objects/*", "product_host.storage.backup: objects", "backups"],
   ["workspace", "market-data.duckdb", "market_data_ops.storage: the stage's database", "stores"],
@@ -40,7 +42,6 @@
   ["workspace", "runtime/artifacts/alternative-evidence/*", "evidence.alternative_evidence.publication: evidence records (artifacts.py:95); content-addressed, kept with the workspace", "workspace files"],
   ["workspace", "runtime/artifacts/portfolio-strategy-lab/advancement/*", "investment.portfolio_strategy_lab.publication: research update records (advancement_ledger.py:51); kept with the workspace", "workspace files"],
   ["workspace", "runtime/artifacts/portfolio-strategy-lab/public/*", "investment.portfolio_strategy_lab.publication: the portfolio ledger (portfolio_ledger.py:120); kept with the workspace", "workspace files"],
-  ["workspace", "runtime/artifacts/product-host/goals/*", "product_host.publication: goal records (goals.py:188); kept with the workspace", "workspace files"],
   ["workspace", "runtime/artifacts/product-host/portfolio-research/*", "product_host.publication: portfolio research records (portfolio_research.py:84); kept with the workspace", "workspace files"],
   ["workspace", "runtime/artifacts/data-update-plans/*", "data_platform.maintenance.data_changes: data update plans (data_changes.py:105); content-addressed, kept with the workspace", "workspace files"],
   ["workspace", "runtime/artifacts/data-change-executions/*", "data_platform.maintenance.data_changes: data change executions (data_changes.py:61); kept with the workspace", "workspace files"],

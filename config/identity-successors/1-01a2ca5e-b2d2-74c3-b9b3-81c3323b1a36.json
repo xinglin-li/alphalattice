@@ -1,0 +1,20 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:9d5c1d43ee573c6bcf7e6e1c6393c8d8a5a8fc87408fecebdc5774146500ab0e",
+   "successor": "blake3:9817c9ad3fcca92d38f0dd63c754b0d38e46d882b38a4c38553951e4f5e6b394",
+   "change": "A company that its price source does not know is named so, however the list was fetched.",
+   "reason": "The source's own word that it has no such symbol is recorded alike by each way of fetching. No recorded result is worked out another way: the development replay gives equal answers on both sides."
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:1ca229f89dbdd81ba95c65373c33ccac88806dd72ba28ece575540ba652b2cb3",
+   "successor": "blake3:839bd5bf1c61fb1eb855dbac0df218a64d7c0f3beb471e5cd01a54dd50484c4a",
+   "change": "A company that its price source does not know is named so, however the list was fetched.",
+   "reason": "The source's own word that it has no such symbol is recorded alike by each way of fetching. No recorded result is worked out another way: the development replay gives equal answers on both sides."
+  }
+ ]
+}

@@ -300,7 +300,7 @@ class Behind[Command: BehindCommand[Any]]:
         if due > now:
             self._wake.set_next_due(due)
         else:
-            self._dispatcher.submit(self.command)
+            self._dispatcher.begin(self.command)
 
 
 def replans(kind: str) -> tuple[TaskReplan, ...]:

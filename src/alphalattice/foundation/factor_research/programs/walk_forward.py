@@ -251,6 +251,18 @@ def factor_walk_forward_development_sessions(
         FactorWalkForwardBoundaryError: The clock is naive or the calendar is invalid.
         ValueError: The policy or formal split cannot be admitted.
     """
+    return factor_walk_forward_window(
+        panel_sessions=panel_sessions, frozen_at=frozen_at, policy=policy
+    )[0]
+
+
+def factor_walk_forward_window(
+    *,
+    panel_sessions: tuple[date, ...],
+    frozen_at: datetime,
+    policy: FactorWalkForwardPolicy,
+) -> tuple[tuple[date, ...], tuple[date, date]]:
+    """The complete development folds' sessions and their sealed date bounds."""
     if frozen_at.tzinfo is None or frozen_at.utcoffset() is None:
         raise FactorWalkForwardBoundaryError("factor_research.split_clock_invalid")
     if not panel_sessions or panel_sessions != tuple(sorted(set(panel_sessions))):
@@ -261,7 +273,7 @@ def factor_walk_forward_development_sessions(
         frozen_at=frozen_at,
         policy=policy,
     )
-    return tuple(
+    development = tuple(
         sorted(
             {
                 session
@@ -270,6 +282,8 @@ def factor_walk_forward_development_sessions(
             }
         )
     )
+    sealed = plan.sealed_holdout
+    return development, (sealed.first_session, sealed.last_session)
 
 
 def compile_factor_walk_forward_plan(
@@ -362,4 +376,5 @@ __all__ = [
     "build_factor_walk_forward_policy",
     "compile_factor_walk_forward_plan",
     "factor_walk_forward_development_sessions",
+    "factor_walk_forward_window",
 ]

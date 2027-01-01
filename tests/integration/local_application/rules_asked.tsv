@@ -1,0 +1,199 @@
+agents/read-an-answer#which-view-to-ask-for-and-where-to-save-it	After a long session, do I reopen every file or only the ones I changed?
+agents/read-an-answer#which-view-to-ask-for-and-where-to-save-it	I'm starting a new role at a checkpoint; which instructions should I reread now?
+agents/on-codex#long-work-and-waits-on-codex	My Codex product command's output got cut short; what max_output_tokens setting shows it whole?
+agents/read-an-answer#which-view-to-ask-for-and-where-to-save-it,agents/read-an-answer#what-an-answer-owes-and-what-it-offers	A nested hint file sits in a subfolder; does it apply to the parent folder too?
+agents/open-the-workspace#the-session-its-goal-and-what-to-do-first	Resuming work in this folder; is there an agent-notes index I should read first?
+agents/review-the-positions-of-a-date#go-on-with-a-review,agents/review-the-positions-of-a-date#a-refusal-a-correction-and-the-end	An Evidence install lost its evidence_setup after an upgrade; how do I restore it exactly?
+agents/work-with-specialists#call-a-specialist-or-do-its-part	I have a professional risk or portfolio question; which shipped card and bundles should I load?
+agents/work-with-specialists#call-a-specialist-or-do-its-part	Before handing a job to an executor, what exactly must I give it?
+agents/work-with-specialists#call-a-specialist-or-do-its-part	A stage role finished its answer; which command submits it?
+agents/stop-and-finish#stop-and-read-a-task-again,task cancel	The person interrupted and Tasks are still running; how do I stop one and confirm it stopped?
+agents/stop-and-finish#stop-and-read-a-task-again,goal abandon	I deliberately stopped a goal; what command abandons it with a reason?
+agents/stop-and-finish#stop-and-read-a-task-again,task show	The tool window closed after a Task id was printed; how do I get its read command back?
+agents/stop-and-finish#finish-a-goal-and-its-report,goal attach	Ready to complete the goal; what must the completion contain and how many times do I submit?
+agents/stop-and-finish#finish-a-goal-and-its-report	Completion returned report_error; should I resubmit or use the offered export?
+agents/stop-and-finish#finish-a-goal-and-its-report	The goal is done and a workbench link exists; which link do I open and what do I name?
+agents/earlier-research#what-the-person-said-of-research-from-now-on	A research goal just opened; what do the person's directions and earlier works mean for me?
+agents/earlier-research#what-the-person-said-of-research-from-now-on,direction keep	The person described how later work should go; how do I record that direction?
+agents/earlier-research#ask-what-earlier-research-found,experience recall	I need past trials or notes for a question; which experience command should I run?
+data ask	I want to compare methods across past experiments; can a SQL query count them?
+agents/earlier-research#ask-what-earlier-research-found,experience recall	A dated research question; how do I write the cutoff date in the recall command?
+agents/change-the-checkout#where-a-change-goes	I'm writing a strategy file; where does it go, and when do I need a source checkout?
+agents/change-the-checkout#where-a-change-goes	I'm changing code in a checkout; which doc says where the change belongs and what check runs?
+agents/run-a-study#an-alpha-study-a-risk-study-a-book-and-a-formula-factor	I'm building a custom factor through the installed plugin; what contract comes first?
+agents/run-a-study#a-factor-study-and-its-horizon	The wheel doesn't support the target or horizon the person asked for; what do I do?
+agents/run-a-study#a-data-issue-and-a-refused-declaration	A strategy declaration field is invalid; which request gets the offered controls?
+agents/open-the-workspace#which-command-to-use-and-the-installation	Running a release install from its folder; how do I name the wheel and override files?
+agents/on-codex#start-the-workspaces-host-on-codex	Codex session just started with serve_workspace listed; what must my first reply say?
+agents/open-the-workspace#which-command-to-use-and-the-installation	Setting up on this machine; should I run uv tool install or doctor here?
+agents/on-codex#start-the-workspaces-host-on-codex,serve	On Windows Codex, how do I start the host; what arguments do I pass?
+agents/open-the-workspace#which-command-to-use-and-the-installation	Where do I get the prefix before --workspace in my command; the serve output shows it?
+agents/open-the-workspace#which-command-to-use-and-the-installation	I keep searching for a launcher or MCP tool; should I look for it again?
+agents/open-the-workspace#which-command-to-use-and-the-installation	First use on a new machine; when do I run doctor and which page explains it?
+agents/change-the-checkout#where-a-change-goes,agents/open-the-workspace#which-command-to-use-and-the-installation	I just synced the checkout with uv sync; which doctor command runs next?
+agents/open-the-workspace#which-command-to-use-and-the-installation	I installed a persistent wheel; where is its Python located?
+agents/on-claude-code#start-the-workspaces-host-on-claude-code	Claude Code launch outside a release folder; which doctor command takes the host flag?
+agents/open-the-workspace#which-command-to-use-and-the-installation,agents/open-the-workspace#the-command-off-path-and-an-answer-that-asks-for-a-terminal	Doctor lists host_readiness items; how do I fill each missing one and disclose repairs?
+agents/open-the-workspace#which-command-to-use-and-the-installation	An install would go outside the lock; must I ask first or can I use offline mode?
+agents/open-the-workspace#which-command-to-use-and-the-installation	Just finished installing; which guide and skill do I read, and what do I disclose?
+agents/on-claude-code#start-a-specialist-on-claude-code,agents/on-codex#start-a-specialist-on-codex,agents/work-with-specialists#call-a-specialist-or-do-its-part,agents/convene-the-committee#open-the-committee-and-start-its-members	Spawning a subagent on Claude Code; which parameter names the role?
+agents/on-codex#start-a-specialist-on-codex	Spawning a Codex subagent; which fork setting do I pass?
+agents/on-claude-code#start-a-specialist-on-claude-code,agents/on-codex#start-a-specialist-on-codex,agents/convene-the-committee#open-the-committee-and-start-its-members,agents/work-with-specialists#call-a-specialist-or-do-its-part	A role is missing from the subagent list; does that mean the role is absent?
+agents/on-codex#start-a-specialist-on-codex	ALL_TOOLS shows no exec tools on Codex; what do I do next?
+agents/on-claude-code#start-a-specialist-on-claude-code	Claude Code lost a role after a restart; how do I open a fresh session and resume it?
+agents/convene-the-committee#open-the-committee-and-start-its-members,agents/work-with-specialists#call-a-specialist-or-do-its-part	No helper subagents are available here; who does the offered parts?
+agents/on-claude-code#start-the-workspaces-host-on-claude-code	Claude Code startup works but network permission fails; are those two things one setting?
+agents/on-claude-code#start-the-workspaces-host-on-claude-code	Can I say a Terminal panel exists because the host name sounds like one?
+agents/on-claude-code#start-the-workspaces-host-on-claude-code	Running a shell command on Claude Code desktop; which tool, and what if detach was refused?
+agents/on-codex#start-the-workspaces-host-on-codex	A serve refusal in another Windows Codex folder; what arguments do I retry with?
+agents/on-codex#start-the-workspaces-host-on-codex	Windows Codex has no serve_workspace tool; what do I tell the person, and what about the network?
+agents/open-the-workspace#start-the-host-and-keep-it,serve	Starting the host from a shell outside the Windows Codex path; which command keeps detach?
+agents/open-the-workspace#start-the-host-and-keep-it,serve	My background Bash task killed the server and its Tasks; why did that happen?
+agents/open-the-workspace#start-the-host-and-keep-it	Host start reported; what must be proven before I trust that it is started?
+agents/open-the-workspace#start-the-host-and-keep-it	Readiness timed out but the process may still be starting; what do I do before retrying?
+agents/open-the-workspace#start-the-host-and-keep-it,host stop	How do I shut the host down, and what about residency?
+agents/open-the-workspace#start-the-host-and-keep-it	Asked to start a host, but one may already serve this workspace; what do I do?
+agents/open-the-workspace#open-the-workbench-for-the-person,workbench open,workbench link	Ready lines ended with the Workbench's launch link; where do I open it?
+agents/open-the-workspace#the-session-its-goal-and-what-to-do-first,agents/the-first-use#bind-the-session,session bind	When does a new session bind itself to the workspace?
+agents/open-the-workspace#the-session-its-goal-and-what-to-do-first	My session's first research request came in; does it open a goal on its own?
+agents/open-the-workspace#the-session-its-goal-and-what-to-do-first	A committee member sent a bundle and a review answer; does that open a goal?
+agents/open-the-workspace#the-session-its-goal-and-what-to-do-first,agents/the-first-use#bind-the-session	Before my session has a project binding, which workspace flag do I name?
+agents/on-codex#start-the-workspaces-host-on-codex,agents/the-first-use#bind-the-session	Codex's first request; session_binding says BOUND_IN_WORKSPACE, so do I still name the workspace?
+agents/read-an-answer#which-view-to-ask-for-and-where-to-save-it	A read output got truncated; which view option should I use?
+agents/read-an-answer#which-view-to-ask-for-and-where-to-save-it	I must save an answer I will cite later; what output path do I give, and when?
+agents/read-an-answer#which-view-to-ask-for-and-where-to-save-it	Where do saved requests and reports go in the workspace?
+agents/the-first-use#begin-it-or-go-on-with-one	I tried serve in another folder and first-use prepare refused; what does that mean?
+agents/run-a-strategy-forward#go-on-in-the-workspace-that-is-there	A later session in a project whose first use is complete; which workspace do I run in?
+agents/the-first-use#begin-it-or-go-on-with-one	A command answer lists next_commands; in what order do I run them?
+agents/on-claude-code#long-work-and-waits-on-claude-code	On Claude Code a long first-use command runs; what wait cap and Bash timeout do I use?
+agents/on-claude-code#long-work-and-waits-on-claude-code,agents/the-first-use#begin-it-or-go-on-with-one,agents/the-first-use#setup-that-is-missing,agents/the-first-use#its-goal-and-the-date-it-is-for,agents/the-first-use#its-road-step-by-step,agents/the-first-use#the-one-question-and-the-daily-update,agents/the-first-use#what-it-starts-with-and-what-it-leaves-for-later,agents/the-first-use#bind-the-session,agents/read-an-answer#which-view-to-ask-for-and-where-to-save-it,agents/read-an-answer#what-an-answer-owes-and-what-it-offers,agents/read-an-answer#a-tool-in-place-of-a-typed-line	A wait hit its cap; which command do I run next and with what output file?
+agents/on-codex#long-work-and-waits-on-codex	Codex has no active goal; should I add the codex-queue notify flag to my command?
+agents/the-first-use#begin-it-or-go-on-with-one,first-use prepare	The person gave their sentence and a date; what exact first-use command do I run?
+agents/the-first-use#begin-it-or-go-on-with-one,agents/the-first-use#what-it-starts-with-and-what-it-leaves-for-later,first-use prepare	First use starts on which list, and where is the strategy file the person can change?
+agents/the-first-use#begin-it-or-go-on-with-one,agents/the-first-use#what-it-starts-with-and-what-it-leaves-for-later	When does the large list apply to a first use?
+agents/the-first-use#setup-that-is-missing,agents/on-codex#start-a-specialist-on-codex	First use says a launcher or setup is missing; what do I report to the person?
+agents/on-codex#start-the-workspaces-host-on-codex	Codex project is untrusted; can the session still bind and start?
+agents/the-first-use#its-goal-and-the-date-it-is-for	What goal does first use open, and what happens when the same sentence comes from another session?
+agents/the-first-use#its-goal-and-the-date-it-is-for	Before the first use runs, what should I tell the person about how the date is read?
+agents/the-first-use#its-goal-and-the-date-it-is-for	Asked for the next positions during the US session; the info is not available yet; what do I say?
+agents/the-first-use#its-road-step-by-step	I want the whole first-use road step by step; which command shows it?
+agents/the-first-use#the-one-question-and-the-daily-update,agents/the-first-use#what-it-starts-with-and-what-it-leaves-for-later,agents/on-claude-code#long-work-and-waits-on-claude-code	The workbench is open during first use; should I ask the question myself or point the person there?
+agents/the-first-use#the-one-question-and-the-daily-update,research-update daily	First use is complete; what do I tell the person about the daily update?
+agents/the-first-use#its-road-step-by-step	First use stopped on a data issue; how do I proceed?
+agents/the-first-use#its-road-step-by-step	A network refusal appeared; when does the network setting actually matter?
+agents/the-first-use#its-road-step-by-step,strategy build	On the large list, does strategy build run the studies and install the strategy?
+agents/run-a-study#a-factor-study-and-its-horizon,study controls,study run	I'm building a Factor study; which commands run in what order?
+agents/run-a-study#a-factor-study-and-its-horizon	Choosing a horizon for a factor study; should it be 21 sessions or the default?
+analyze table	How do I judge a rule in a table step, and which route covers strategies?
+agents/run-a-study#a-factor-study-and-its-horizon	The study controls can't express my question; what do I tell the person?
+agents/run-a-strategy-forward#go-on-in-the-workspace-that-is-there,strategy-book controls	A prepared workspace is ready; which controls command comes first, and when do I open exploration?
+agents/review-the-positions-of-a-date#start-the-review-and-run-its-road,agents/review-the-positions-of-a-date#while-the-review-runs,strategy-book review	Starting a review for a package; which command and which output directory?
+agents/review-the-positions-of-a-date#start-the-review-and-run-its-road,agents/review-the-positions-of-a-date#while-the-review-runs	A review is already open for this update; which directory do I use?
+agents/review-the-positions-of-a-date#what-each-checkpoint-asks,agents/review-the-positions-of-a-date#while-the-review-runs	A checkpoint says JUDGEMENT; what do I follow next?
+agents/review-the-positions-of-a-date#what-each-checkpoint-asks,agents/review-the-positions-of-a-date#while-the-review-runs	A checkpoint says DISPATCH_ANALYSTS; how many analysts run at once and how do I start them?
+agents/review-the-positions-of-a-date#what-each-checkpoint-asks	A checkpoint says READ_EACH_BUNDLE_HERE; who reads the bundles?
+agents/review-the-positions-of-a-date#what-each-checkpoint-asks,agents/review-the-positions-of-a-date#while-the-review-runs,road run,agents/review-the-positions-of-a-date#start-the-review-and-run-its-road	Analyst answers are submitted; what do I send to move the road on?
+agents/review-the-positions-of-a-date#what-each-checkpoint-asks,agents/review-the-positions-of-a-date#while-the-review-runs	I got road.caller_step_owed; what does that refusal mean?
+agents/review-the-positions-of-a-date#what-each-checkpoint-asks,agents/review-the-positions-of-a-date#while-the-review-runs	A checkpoint says DISPATCH_CRO; how do I start the CRO?
+agents/review-the-positions-of-a-date#what-each-checkpoint-asks	A checkpoint says PERSON_DECISION; what do I ask the person and how do I relay it?
+agents/review-the-positions-of-a-date#a-refusal-a-correction-and-the-end	A road run says REFUSED with a failure code; what do I do now?
+agents/review-the-positions-of-a-date#a-refusal-a-correction-and-the-end,agents/review-the-positions-of-a-date#what-a-refusal-carries	The checkpoint lists owed corrections; what do I do with them?
+agents/review-the-positions-of-a-date#a-refusal-a-correction-and-the-end,agents/review-the-positions-of-a-date#what-each-checkpoint-asks	The road answered ENDED; where is the published review and what comes next?
+agents/review-the-positions-of-a-date#a-refusal-a-correction-and-the-end,agents/review-the-positions-of-a-date#what-a-refusal-carries	Outcome REFUSED_AT_START and nothing was published; which request do I send?
+agents/review-the-positions-of-a-date#start-the-review-and-run-its-road,agents/review-the-positions-of-a-date#while-the-review-runs	Between checkpoints, may I read the road's tasks or wait on activity?
+agents/review-the-positions-of-a-date#go-on-with-a-review,review continue	Analysts wrote answers into a folder but never submitted them; which command sends them?
+agents/review-the-positions-of-a-date#go-on-with-a-review	Reviewing without an update flag; is that the whole-support book?
+agents/review-the-positions-of-a-date#go-on-with-a-review,research-update show	The date's review is published; how do I find the committee offer?
+agents/review-the-positions-of-a-date#while-the-review-runs	Some analyst packs are still running; what do I say and how do I end my turn?
+agents/review-the-positions-of-a-date#what-a-refusal-carries	A refusal has a failure code; where do I see the Evidence owner's status?
+agents/convene-the-committee#open-the-committee-and-start-its-members,committee open	Convening the investment committee on a date's positions; which command and which specialists?
+agents/convene-the-committee#open-the-committee-and-start-its-members	Committee bundles are prepared; how do I start the members so they don't block my turn?
+agents/convene-the-committee#open-the-committee-and-start-its-members	Where does the stance I send to the committee come from?
+agents/convene-the-committee#open-the-committee-and-start-its-members	As PM, what must I judge about the book before the committee verdict?
+agents/convene-the-committee#open-the-committee-and-start-its-members	The open answer gave a PM key; where does it go and where must it stay?
+agents/convene-the-committee#open-the-committee-and-start-its-members	After a specialist submits its stance, how does it move through the committee?
+agents/convene-the-committee#the-discussion,agents/convene-the-committee#the-rulings-and-the-verdict,committee wait	A PM message gave a wait command; how do I rule challenges as they arrive?
+agents/convene-the-committee#the-discussion,agents/convene-the-committee#the-rulings-and-the-verdict	The floor refuses my verdict; why, and what do I do with the unruled challenge?
+agents/convene-the-committee#the-rulings-and-the-verdict	What does a committee verdict mean, and when may a member decline?
+agents/convene-the-committee#the-discussion	Stances are still hidden; when do they reveal and how many challenges may a member send?
+agents/convene-the-committee#the-discussion,agents/convene-the-committee#what-a-committee-message-names-and-one-that-is-refused	My committee message was refused for naming a holding; how should I refer to it?
+agents/convene-the-committee#what-a-committee-message-names-and-one-that-is-refused	A committee message was refused; where are the rules and a corrected example?
+agents/convene-the-committee#the-discussion	I'm holding an open discussion turn near the wait's closing time; what must I do?
+agents/convene-the-committee#the-discussion,agents/convene-the-committee#what-a-committee-message-names-and-one-that-is-refused	A stance gives a holding its own position; how does the report show it?
+agents/convene-the-committee#the-report-and-the-persons-decision	How does the committee report treat a member's earlier messages?
+agents/convene-the-committee#the-discussion	Before I speak on the floor, which agenda points must I read?
+agents/convene-the-committee#the-report-and-the-persons-decision	Members want to suggest avoiding or adding holdings; how are those shown in the report?
+agents/convene-the-committee#the-report-and-the-persons-decision	The committee report hands the person items; what do I do with them?
+agents/convene-the-committee#the-report-and-the-persons-decision,committee show	Exporting the committee report; which command and which output path?
+agents/convene-the-committee#the-report-and-the-persons-decision,agents/stop-and-finish#finish-a-goal-and-its-report	The first-use committee floor closed; what do I do next?
+agents/convene-the-committee#the-report-and-the-persons-decision,committee ask-daily	How often does the committee ask-daily offer run?
+agents/run-a-strategy-forward#before-you-activate-a-strategy	Fresh session before a forward plan; which strategy controls fields do I check before activating?
+agents/run-a-strategy-forward#activate-it-and-the-first-update	I activated the strategy; what happens to its first update, and what do I follow?
+agents/run-a-strategy-forward#activate-it-and-the-first-update,agents/run-a-strategy-forward#from-the-activation-to-the-dates-answer	A later date with daily off and no floor; which goal completion should I offer?
+agents/run-a-strategy-forward#report-the-positions,agents/run-a-strategy-forward#from-the-activation-to-the-dates-answer	The person wants a PM view; what do I base it on and what do I suggest?
+agents/run-a-strategy-forward#report-the-positions,committee open,agents/convene-the-committee#open-the-committee-and-start-its-members	The person wants a later date's committee convened; which command?
+agents/run-a-strategy-forward#plan-the-positions-of-a-date-the-person-names,agents/run-a-strategy-forward#a-dates-sentence-once-the-first-use-is-complete,research-update plan	Planning a research update for a named date; which date and command do I use?
+agents/run-a-strategy-forward#plan-the-positions-of-a-date-the-person-names	A daily plan says the workspace network is admitted; must I ask about network again?
+agents/run-a-strategy-forward#before-you-activate-a-strategy	Which sessions count as real positions, and which are only a causal replay?
+agents/run-a-strategy-forward#plan-the-positions-of-a-date-the-person-names	The holdings are about eleven months old; what should I do?
+agents/run-a-strategy-forward#report-the-positions	How do I time a phase, given that one wait only shows part of it?
+agents/on-claude-code#in-a-new-folder-on-claude-code,agents/on-codex#in-a-new-folder-on-codex,analyze look	The person asks about a company's price by name; which command, and is a first use needed?
+agents/on-claude-code#in-a-new-folder-on-claude-code,agents/on-codex#in-a-new-folder-on-codex,first-use prepare,agents/the-first-use#what-it-starts-with-and-what-it-leaves-for-later	The person asks for daily holdings or a strategy that runs each day; what do I run?
+agents/on-codex#in-a-new-folder-on-codex	Read-only Codex session needs to finish a review; how do I hand in the answers?
+agents/on-claude-code#in-a-new-folder-on-claude-code,agents/on-codex#in-a-new-folder-on-codex	A step cannot continue without more permission; what should I do?
+agents/earlier-research#ask-what-earlier-research-found	Recall says vector models are not installed; when may I install them?
+agents/earlier-research#ask-what-earlier-research-found	A recalled lesson comes back marked STALE; can I reuse it as current?
+agents/read-an-answer#a-tool-in-place-of-a-typed-line	My app lists the alphalattice server's tools; how do I call a study show without a command line?
+agents/read-an-answer#what-an-answer-owes-and-what-it-offers	I got an unknown term refusal; where do I search the docs without a Host running?
+agents/read-an-answer#what-an-answer-owes-and-what-it-offers	A command appears under next_templates; when may I run it?
+agents/judge-a-strategy-file#write-each-version-check-it-and-judge-it	The person named another supported list; what must I set in each file?
+agents/judge-a-strategy-file#make-a-strategy-of-a-table-that-scores-each-name,strategy new	A table I kept scores each name daily; how do I make a strategy from it without writing code?
+agents/judge-a-strategy-file#make-a-strategy-of-a-table-that-scores-each-name	Before daily use, does my saved table need a recipe the host can rerun?
+agents/judge-a-strategy-file#hold-to-the-workspaces-limits,strategy set-limit,strategy limits	I'm setting a purchase cap after a drawdown; what do I read first and what does set-limit offer?
+agents/open-the-workspace#the-command-off-path-and-an-answer-that-asks-for-a-terminal	My shell lacks the alphalattice command on PATH; how do I call the specialists?
+agents/open-the-workspace#the-command-off-path-and-an-answer-that-asks-for-a-terminal	Printed bundle commands for PowerShell and Bash; do both shells work?
+agents/open-the-workspace#the-command-off-path-and-an-answer-that-asks-for-a-terminal	A terminal_environment was supplied; what do I run, and when do I retry?
+agents/open-the-workspace#the-command-off-path-and-an-answer-that-asks-for-a-terminal	The installer asks for a data root; what do I do with offered_data_root?
+agents/on-codex#start-the-workspaces-host-on-codex	serve_workspace answered ALREADY_SERVING; which link do I give the person?
+agents/on-codex#start-the-workspaces-host-on-codex	A checkout start was refused because the install sits inside the project; what do I tell the person?
+agents/on-codex#start-the-workspaces-host-on-codex	The alphalattice tools are not listed yet; how long should I wait before checking again?
+agents/the-first-use#bind-the-session,session bind	The first-use workspace is served; how do I tell whether the session is already bound?
+agents/earlier-research#record-what-a-work-taught,experience record	The first-use goal sealed and the maintainer gave a lesson; where do I record it?
+agents/the-five-minute-trial#offer-the-trial-and-run-it,tryout run	The person wants to see a five-minute trial; what do I say and what do I run?
+agents/the-five-minute-trial#offer-the-trial-and-run-it	Does the sentence asking for the trial count as approval for its downloads?
+agents/the-five-minute-trial#offer-the-trial-and-run-it	A trial is running; which offered steps do I follow and what report do I show?
+agents/the-five-minute-trial#in-a-folder-where-alphalattice-is-not-set-up	A folder where AlphaLattice is not set up; what do I do first?
+agents/run-a-strategy-forward#a-dates-sentence-once-the-first-use-is-complete	A dated sentence after the first use is complete; is it a new first use?
+agents/the-first-use#what-it-starts-with-and-what-it-leaves-for-later,agents/the-first-use#the-one-question-and-the-daily-update	The host offers a question naming a limit my offer exceeds; what do I do before dispatching?
+preparation preview,agents/the-first-use#begin-it-or-go-on-with-one,agents/the-first-use#setup-that-is-missing,agents/the-first-use#its-goal-and-the-date-it-is-for,agents/the-first-use#its-road-step-by-step,agents/the-first-use#the-one-question-and-the-daily-update,agents/the-first-use#what-it-starts-with-and-what-it-leaves-for-later,agents/the-first-use#bind-the-session	A preparation is running; what can the person see, and how do I describe it?
+agents/run-a-strategy-forward#from-the-activation-to-the-dates-answer,agents/run-a-strategy-forward#activate-it-and-the-first-update,strategy-book controls	I need to run an installed research strategy forward; what is the sequence?
+agents/run-a-strategy-forward#from-the-activation-to-the-dates-answer	The committee report is ready; how do I give the person the report page?
+agents/run-a-strategy-forward#from-the-activation-to-the-dates-answer	The person declined the daily committee; what do I give them instead?
+agents/run-a-strategy-forward#a-second-strategy-on-a-studys-own-model	A second strategy on a promoted study's own model; which row do I follow?
+agents/run-a-strategy-forward#a-second-strategy-on-a-studys-own-model	I want to carry a specific sizing recipe into a package; which install request do I follow?
+agents/run-a-strategy-forward#a-second-strategy-on-a-studys-own-model	A study row shows a refusal and detail; what does that say about the model refit?
+agents/run-a-study#a-factor-study-and-its-horizon	How do I report evidence classes, and what does DIRECTIONALLY_POSITIVE_NOT_BY_CONFIRMED mean?
+agents/run-a-study#an-alpha-study-a-risk-study-a-book-and-a-formula-factor,handoff preview	Building an Alpha study from a Factor study; what is the sequence?
+agents/run-a-study#an-alpha-study-a-risk-study-a-book-and-a-formula-factor,study controls	Building a Risk study; which kind and which commands?
+agents/run-a-study#an-alpha-study-a-risk-study-a-book-and-a-formula-factor,book draft,agents/convene-the-committee#the-rulings-and-the-verdict,agents/run-a-strategy-forward#a-second-strategy-on-a-studys-own-model,agents/the-first-use#its-road-step-by-step	Drafting a book from an Alpha study; which commands run in order?
+agents/run-a-study#an-alpha-study-a-risk-study-a-book-and-a-formula-factor,feature controls	Creating a formula factor; which controls command starts it?
+agents/run-a-study#a-data-issue-and-a-refused-declaration,issue preview,issue list	Data cases are open; which list and preview commands do I use?
+problem report	The person wants to report a problem; what do I do before anything is sent?
+agents/reflect-on-a-closed-question#read-the-digest-of-a-closed-question,reflection read	The person asks me to reflect on a goal; which read command do I run?
+agents/reflect-on-a-closed-question#read-the-digest-of-a-closed-question	A trace is missing or a question is still open during reflection; what do I do?
+agents/reflect-on-a-closed-question#from-what-happened-to-at-most-three-suggestions,agents/reflect-on-a-closed-question#read-the-digest-of-a-closed-question	Reflecting on how the work ran; what must I establish before interpreting results?
+agents/reflect-on-a-closed-question#from-what-happened-to-at-most-three-suggestions	A refusal happened and I'm describing its episodes; how do I group causes?
+agents/reflect-on-a-closed-question#from-what-happened-to-at-most-three-suggestions	Presenting reflection suggestions in chat; how many and in what format?
+agents/reflect-on-a-closed-question#from-what-happened-to-at-most-three-suggestions	Before applying a reflection suggestion; do I need the person's approval?
+agents/open-the-workspace#the-session-its-goal-and-what-to-do-first,workspace show	Starting in a workspace; which command shows its inputs and intents?
+agents/run-a-strategy-forward#a-dates-sentence-once-the-first-use-is-complete,goal list	Listing goals newest first; what do the kind and state fields tell me?
+agents/the-first-use#what-it-starts-with-and-what-it-leaves-for-later	Opening a first use from the exact sentence; what about calendars and the review folder?
+research-update run,agents/run-a-strategy-forward#a-dates-sentence-once-the-first-use-is-complete	I have a saved research update plan; which command runs it?
+research-update show,agents/run-a-strategy-forward#a-dates-sentence-once-the-first-use-is-complete	I want an update's published positions and their dates; which command shows them?
+study controls	I need to edit a new study declaration; which kind does it take?
+study plan	I planned a declaration; did that run anything?
+study run	I have a plan ready; which verb runs it?
+study show	Before I trust a study result, what must be verified first?
+task show	How do I check a task's actual state and its next permitted step?
+activity wait	I need to wait for a task to finish without polling; which command?
+agents/read-an-answer#what-an-answer-owes-and-what-it-offers	A refusal includes error_info; what does it grant me, and what do I follow?

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 import numpy as np
@@ -10,7 +11,10 @@ import pytest
 from alphalattice.capabilities.validation.chance import bar, kept_together, mean_in_errors
 from alphalattice.foundation.data_layer.history_studies import Study, StudyMeasure
 from alphalattice.investment.portfolio_strategy_lab.reporting import study_tries
-from alphalattice.investment.portfolio_strategy_lab.reporting.study_tries import read_studies
+from alphalattice.investment.portfolio_strategy_lab.reporting.study_tries import (
+    in_words,
+    read_studies,
+)
 
 TEST_SOURCE = "src/alphalattice/investment/portfolio_strategy_lab/reporting/study_tries.py"
 UNTOLD, LUCK, SHORT = (
@@ -87,6 +91,43 @@ def test_a_study_has_the_word_its_measure_earned(one: Study, word: str | None) -
 
     assert line.get("word") == word
     assert ("t" in line.get("measure", {})) is (word in {UNTOLD, LUCK, "worse"})
+
+
+@pytest.mark.proves("portfolio_strategy_lab.a_study_is_a_try_with_its_own_mark")
+@pytest.mark.parametrize(
+    ("t", "ic", "first", "counted", "said"),
+    [
+        pytest.param(4.0, 0.02, 0.001, 1000, ["untold"], id="ahead"),
+        pytest.param(4.0, 0.02, -0.001, 1000, ["untold", "first_less"], id="its-first-names-less"),
+        pytest.param(1.0, 0.02, 0.001, 1000, ["luck"], id="by-luck"),
+        pytest.param(-1.0, -0.02, -0.001, 1000, ["no_better"], id="behind"),
+        pytest.param(-4.0, -0.02, -0.001, 1000, ["worse"], id="the-wrong-way"),
+        pytest.param(None, None, 0.001, 200, ["too_short"], id="nothing-to-rank"),
+    ],
+)
+def test_a_study_says_first_whether_its_score_tells_anything(
+    t: float | None, ic: float | None, first: float, counted: int, said: list[str]
+) -> None:
+    """In a model's scorecard's own words, each candidate by its name; one whose study kept no
+    count of its days has none."""
+    kept = [
+        one._replace(value=ic) if one.metric == "ic_mean" else one
+        for one in measured(t, counted=counted, together=21)
+    ]
+    kept.append(StudyMeasure("held_excess", kept[0].dims, first))
+    named = [one._replace(dims=one.dims | {"candidate": "ridge"}) for one in kept]
+    asked: dict[str, Mapping[str, object]] = {"first_less": {"names": 35}}
+
+    def say(key: str, slots: Mapping[str, object]) -> str:
+        assert key.startswith("report.strategy.model_")
+        name = key.removeprefix("report.strategy.model_")
+        assert slots == asked.get(name, {"sessions": f"{counted:,}"})
+        return name
+
+    words = " ".join(said)
+    assert in_words(read_studies([study(tuple(kept))]), say) == [words]
+    assert in_words(read_studies([study(tuple(named))]), say) == [f"ridge: {words}"]
+    assert in_words(read_studies([study(measured(4.0)), study(state="failed")]), say) == []
 
 
 @pytest.mark.proves("portfolio_strategy_lab.luck_passes_a_study_as_rarely_as_it_says")

@@ -40,6 +40,24 @@ def _declared(**changed: Any) -> dict[str, Any]:
             {"commands": dict.fromkeys(COMMANDS, SAID | {"en": ["One."] * 3})}, "in en", id="twice"
         ),
         pytest.param(
+            {
+                "commands": dict.fromkeys(
+                    COMMANDS, SAID | {"en": ["One.", "Two.", "Three.", "Four."]}
+                )
+            },
+            None,
+            id="four",
+        ),
+        pytest.param(
+            {
+                "commands": dict.fromkeys(
+                    COMMANDS, SAID | {"en": ["One.", "Two.", "Three.", "One."]}
+                )
+            },
+            "in en",
+            id="four-one-twice",
+        ),
+        pytest.param(
             {"commands": dict.fromkeys(COMMANDS, SAID | {"en": ["", " ", "  "]})},
             "in en",
             id="blank",
@@ -48,6 +66,31 @@ def _declared(**changed: Any) -> dict[str, Any]:
             {"commands": dict.fromkeys(COMMANDS, SAID | {"en": ["One.", " One.", "One. "]})},
             "in en",
             id="twice-but-for-spaces",
+        ),
+        pytest.param(
+            {"commands": dict.fromkeys(COMMANDS, SAID | {"tasks": ["ask the data"]})},
+            None,
+            id="with-its-tasks",
+        ),
+        pytest.param(
+            {"commands": dict.fromkeys(COMMANDS, SAID | {"tasks": ["ask it", "ask it "]})},
+            "the tasks of",
+            id="a-task-twice",
+        ),
+        pytest.param(
+            {"commands": dict.fromkeys(COMMANDS, SAID) | {"serve": SAID | {"step_of": "data ask"}}},
+            None,
+            id="a-step",
+        ),
+        pytest.param(
+            {"commands": dict.fromkeys(COMMANDS, SAID) | {"serve": SAID | {"same_as": "serve"}}},
+            "`serve` is a part of `serve`",
+            id="round",
+        ),
+        pytest.param(
+            {"commands": dict.fromkeys(COMMANDS, SAID) | {"serve": SAID | {"step_of": "gone"}}},
+            "`serve` is a part of `gone`",
+            id="a-step-of-nothing",
         ),
         pytest.param({"families": {"serve": "It starts."}}, "family `data`", id="no-clause"),
         pytest.param(

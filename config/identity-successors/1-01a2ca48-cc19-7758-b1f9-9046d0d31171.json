@@ -1,0 +1,41 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:a9ed81188aeb8e806235bf88601c95b69d1942897bef225a0b4b7be463a8ad6e",
+   "successor": "blake3:aefa8c350c40a5d0fd7ca66668687a73ec6e60aae5d624d19944c5f51715a3b6",
+   "change": "A Hong Kong book says whether whole board lots or single shares were used",
+   "reason": "A Hong Kong book says whether whole board lots or single shares were used"
+  },
+  {
+   "role": "product_host.strategy_file_daily",
+   "predecessor": "blake3:551886dc9f94fceac22d27fd0c67dee84d4d3d96995fcd0b2d51c5007527edfd",
+   "successor": "blake3:15910a33f5438649acaeff11e6bd8d52f75f8b38b3c81d080a26ec3ce6dc4e2a",
+   "change": "A Hong Kong book says whether whole board lots or single shares were used",
+   "reason": "A Hong Kong book says whether whole board lots or single shares were used"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:a92d8b1bd805fcafe5bd0faf2c4f81f650566efb3db3b59f54e92d6190d71611",
+   "successor": "blake3:2a8746545dfbda67680c1bde7e7065340766bb754ece5d01d2ed1c1396505710",
+   "change": "A Hong Kong book says whether whole board lots or single shares were used",
+   "reason": "A Hong Kong book says whether whole board lots or single shares were used"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:673878b02e24529af5231d23ef25caaa88f024bb13ecc73085bd0a807ffbebe0",
+   "successor": "blake3:1ca229f89dbdd81ba95c65373c33ccac88806dd72ba28ece575540ba652b2cb3",
+   "change": "A Hong Kong book says whether whole board lots or single shares were used",
+   "reason": "A Hong Kong book says whether whole board lots or single shares were used"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:c5a47797ebed7846ee8b8abe8f3170c2150ac134e167d6d68c7ed57c26e08bbc",
+   "successor": "blake3:6cf1c5c73545fb2bd2d07e1c0a70c3d040e5fda80a730d5b2bf8cc33a0ae924c",
+   "change": "A Hong Kong book says whether whole board lots or single shares were used",
+   "reason": "A Hong Kong book says whether whole board lots or single shares were used"
+  }
+ ]
+}

@@ -24,12 +24,14 @@ from collections.abc import Iterable, Mapping
 from typing import Any, Final
 from uuid import UUID
 
+from alphalattice.control.product_host.composition.plain_refusals import refused
 from alphalattice.control.product_host.composition.task_recovery import (
     TaskAttentionFact,
     task_attention,
 )
 from alphalattice.control.task_control.contracts import TaskRecord
 from alphalattice.interface.local_application.goals import is_first_use
+from alphalattice.interface.local_application.message_catalog import catalog_words
 from alphalattice.kernel.door import Decision
 
 PERSON: Final = "PERSON"
@@ -52,10 +54,7 @@ WAITS_ON: Final[dict[str, str]] = {
 delegates it, else on the person. A data issue the rule left waits on the agent of the goal whose
 run it stopped, and on the person once its choice changes what they hold or that goal's delegation
 has ended (`_data_issues`)."""
-_HOLDING_FAULT: Final = (
-    "The recorded prices of a company you hold could not be confirmed: {subject}. Choose what to "
-    "do; previewing an option shows what it changes."
-)
+_HOLDING_FAULT: Final = catalog_words()["data.left_out.asked"]["en"]
 """What a person is asked about a data issue, its company named."""
 _ANOTHER_AGENTS: Final = (
     "The agent of goal {goal}, whose run stopped on this data issue, settles it. This session may "
@@ -312,21 +311,52 @@ def _previews(previews: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
     ]
 
 
-def plugin_activation_question(decision: Decision) -> dict[str, Any]:
+def plugin_activation_question(decision: Decision, *, relay: bool = False) -> dict[str, Any]:
     """Present the exact activation question and the two bound ways to answer it."""
     identifier = str(decision.id)
+    choices = ("approve", "decline")
+    words = catalog_words()
+    requests: dict[str, dict[str, Any]] = {
+        choice: {
+            "operation": "DECISION_ANSWER",
+            "decision_id": identifier,
+            "decision_answer": choice,
+        }
+        for choice in choices
+    }
+    if relay:
+        requests = {
+            choice: request
+            | {
+                "person_confirmation": {
+                    "question": decision.words,
+                    "words": None,
+                }
+            }
+            for choice, request in requests.items()
+        }
     return {
         "kind": "PLUGIN_ACTIVATION",
         "decision_id": identifier,
         "detail": decision.words,
-        "next_requests": {
-            choice: {
-                "operation": "DECISION_ANSWER",
-                "decision_id": identifier,
-                "decision_answer": choice,
-            }
-            for choice in ("approve", "decline")
-        },
+        "choices": {choice: words[f"plugin_activation.{choice}"] for choice in choices},
+        "next_requests": requests,
+    }
+
+
+def plugin_activation_refusal(
+    code: str, decision: Decision | None, *, attended: bool
+) -> dict[str, Any]:
+    """Carry the pending plugin question, or say why there is no decision to answer."""
+    if decision is not None:
+        return refused(code) | plugin_activation_question(decision, relay=True)
+    key = "plugin_activation.declined" if attended else "plugin_activation.unattended"
+    words = catalog_words()[key]
+    return refused(code) | {
+        "message_id": key,
+        "detail": words["en"],
+        "detail_zh": words["zh-CN"],
+        "next_requests": {},
     }
 
 

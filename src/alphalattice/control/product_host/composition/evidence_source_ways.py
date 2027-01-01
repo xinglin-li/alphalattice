@@ -15,6 +15,7 @@ import sys
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, cast
+from uuid import UUID
 
 from alphalattice.capabilities.domain_contracts.project_layout import (
     command_prefix,
@@ -27,7 +28,7 @@ from alphalattice.control.workspace_runtime.network_access import (
     persons_stop,
 )
 from alphalattice.evidence.alternative_evidence.sources.admission import DEFAULT_SOURCE_CONSENT
-from alphalattice.interface.local_application.cli_contract import join, refusal_words, shell
+from alphalattice.interface.local_application.cli_contract import join, refusal_words, shell, worded
 from alphalattice.interface.local_application.retrieval_environment import fill_command
 
 if TYPE_CHECKING:
@@ -242,10 +243,10 @@ def _ranked(workspace: Path, book: SealedBook | None, *, authored: bool) -> list
     A holding counts when the workspace's universe carries it and, where an acquisition already
     holds the SEC issuer registry, the registry names it (BRK.B is not BRK-B).
     """
-    from alphalattice.control.product_host.composition.portfolio_result_context import (
-        universe_listing_ids,
-    )
     from alphalattice.oversight.chief_risk_officer.decision.book_evidence import holding_weights
+
+    # The symbols are read only where an install is offered.
+    from .portfolio_result_context import listing_symbols  # lazy: on use
 
     if authored:
         return "authored"
@@ -255,7 +256,7 @@ def _ranked(workspace: Path, book: SealedBook | None, *, authored: bool) -> list
         ranking = open_trial_ranking(workspace)
         return "no_book" if ranking is None else [row.symbol for row in ranking.reviewed]
     try:
-        symbols = {listing: symbol for symbol, listing in universe_listing_ids(workspace).items()}
+        symbols = listing_symbols(workspace)
     except (ValueError, OSError):
         return "no_universe"
     registered = _registered(workspace)
@@ -300,8 +301,7 @@ NO_OFFER: Final = {
     "`workspace show` reads its data state.",
     "no_holding": "No install is offered: no holding of this book is a ticker the source serves; "
     "name issuers in the setup's `install` from its `choose`.",
-    "tried": "No next install is offered: every holding the source serves was named in an install "
-    "whose issuers filed nothing in the window; acquire again at a later cutoff.",
+    "tried": cast(str, worded("evidence_review.no_install_left")),
 }
 """Why no install is offered, and the way on: said in place of the offer."""
 
@@ -351,7 +351,43 @@ def offered_installs(
 
 
 QUIET_INSTALL: Final = "evidence_review.materialization_has_no_admitted_documents"
-"""An install stopped because each issuer it named filed nothing in the window."""
+"""An install stopped because the index of each issuer it named answered, and none of them names a
+report to read in the window."""
+
+ISSUERS_SHORT: Final = (
+    QUIET_INSTALL,
+    "evidence_review.materialization_issuer_coverage_incomplete",
+)
+"""The stops of an install by what its issuers hold."""
+
+
+def found_quiet(code: str | None) -> bool:
+    """Whether a stopped install's code says in so many words that no index failed. Without its
+    counts it may stand for some that did, of which nothing is known."""
+    reason, _, counts = str(code or "").partition(":")
+    return reason == QUIET_INSTALL and counts.endswith(" 0 failed")
+
+
+INSTALL_OUTPUTS: Final = Path("runtime") / "evidence-install"
+"""Where an install keeps what each of its stages came to, by its Task."""
+
+
+def install_stop(workspace: Path, task_id: UUID) -> dict[str, Any]:
+    """The stop of an install by what its issuers hold, as it kept it: its code with the counts,
+    which a Task's own code may have no room for, and what each issuer came to; empty for one that
+    kept none."""
+    try:
+        kept = json.loads((workspace / INSTALL_OUTPUTS / f"{task_id}.json").read_bytes())
+    except FileNotFoundError:
+        return {}
+    return cast(dict[str, Any], kept.get("stopped", {}))
+
+
+def stopped_quiet(workspace: Path, task_id: UUID, code: str | None) -> bool:
+    """Whether an install stopped quiet, by the code it kept whole where its Task's is cut."""
+    if not str(code or "").startswith(QUIET_INSTALL):
+        return False
+    return found_quiet(install_stop(workspace, task_id).get("failure_code", code))
 
 
 SOURCE_MISSING: Final = "REFUSED_NO_ADMITTED_EVIDENCE_AUTHORITY"
@@ -366,7 +402,8 @@ def quiet_install(
     book: BookSelector | None,
     stopped: TaskInputEnvelope,
 ) -> dict[str, Any]:
-    """The way on of an install whose issuers each filed nothing in the window (`QUIET_INSTALL`).
+    """The way on of an install whose issuers each filed nothing to read in the window
+    (`QUIET_INSTALL`).
 
     The next eight by weight past them, ready (`install_offer`).
     """
@@ -554,7 +591,6 @@ def source_ways(
         "install": str(authority["install"]).replace("--entities <TICKER> ...", named),
         "choose": [value for value in authority["choose"] if value["arg"] != "--entities"],
         "before": authority["before"],
-        "covers": "Every issuer of this book, in place of the installed package; an issuer that "
-        "filed nothing in the window holds no document in a package.",
+        "covers": worded("evidence_review.package_covers"),
     }
     return ways

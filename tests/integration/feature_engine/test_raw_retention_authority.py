@@ -23,9 +23,6 @@ from alphalattice.control.data_platform.maintenance.contracts import (
 from alphalattice.control.data_platform.maintenance.coordinator import (
     WorkspaceMaintenanceCoordinator,
 )
-from alphalattice.control.data_platform.maintenance.registry import (
-    DuckDbWorkspaceMaintenanceRegistry,
-)
 from alphalattice.control.data_platform.remediation_case import (
     raw_retention_decision_proofs,
     seal_validated_data_remediation_execution,
@@ -65,6 +62,11 @@ from tests.feature_input_gateway.gateway_support import (
     rule_goals,
     rule_retention_confirmations,
 )
+from tests.workspace_maintenance.registries import (
+    carry_list_updates,
+    read_kept_workspaces,
+    registry_of,
+)
 
 MOVED = {0, 1}
 """Two listings of one sector: two separate cases, each with its own choice."""
@@ -98,6 +100,7 @@ def _without_last(manifest, dropped: int):
 @contextmanager
 def _opened(root: Path, actor: str) -> Iterator[SimpleNamespace]:
     """A workspace's session and its data-issue owners, with the rule's authority for the rule."""
+    rule_goals(root)  # one id for the folder, before anything is recorded under it
     with WorkspaceApplicationSession.acquire(root) as session:
         market = MarketDataRepository(session.workspace)
         panel = PanelStateRepository(market.database, market_data=market)
@@ -169,12 +172,15 @@ def _build(root: Path, actor: str) -> SimpleNamespace:
         for case in cases:
             _retain(held, case, confirm)
         tokens = {case.listing_ids: case.case_token for case in cases}
-        return SimpleNamespace(
+        built = SimpleNamespace(
             root=root,
             manifest=manifest,
             tokens=tokens,
             resolutions={k: held.panel.feature_input_resolution(t) for k, t in tokens.items()},
         )
+    carry_list_updates(root, root)  # each copy is opened on a log of its own
+    read_kept_workspaces()
+    return built
 
 
 @pytest.fixture(scope="module")
@@ -379,7 +385,7 @@ class _RuledDays:
             mutation_gate=session.mutation_gate,
             readiness_gate=SimpleNamespace(),
             feature_foundation=SimpleNamespace(catalog=FeatureCatalog.load()),
-            registry=DuckDbWorkspaceMaintenanceRegistry(market.path, gate=session.mutation_gate),
+            registry=registry_of(market.path),
             feature_input=self.service,
             diagnose=self.goals.data_rule(UUID(int=9)),
             recorded_data_confirmation=self.goals.recorded_data_confirmation,

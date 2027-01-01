@@ -13,12 +13,15 @@
   "en": [
    "clustering",
    "hierarchical clustering",
-   "which holdings are the same bet"
+   "which holdings are the same bet",
+   "how many separate bets",
+   "independent bets"
   ],
   "zh": [
    "聚类",
    "哪些持仓是同一风险",
-   "同涨同跌"
+   "同涨同跌",
+   "是不是押在同一个方向上"
   ]
  },
  "gives": {
@@ -26,9 +29,22 @@
   "zh": "按日收益率联动程度划分的持仓组。"
  },
  "how": {
-  "en": "Start with one group per stock. For each pair of groups, average the correlations between stocks in different groups over the last {year} sessions. Merge the two groups with the highest average. Repeat until that average falls below {alike}.",
-  "zh": "先将每只股票单独分组。用最近 {year} 个交易日的数据，计算任意两组之间所有跨组股票对的平均相关系数。每次合并平均相关系数最高的两组，直到最高值低于 {alike}。"
+  "en": "The two groups whose holdings move most alike over the last {year} trading days are joined, again and again, until no two are alike enough.",
+  "zh": "把最近 {year} 个交易日中走势最相近的两组持仓合并，如此反复，直到没有足够相近的两组。"
  },
+ "formulas": [
+  {
+   "gives": {
+    "en": "Mean correlation of two groups",
+    "zh": "两组之间的平均相关系数"
+   },
+   "tex": "\\bar\\rho_{gh} = \\frac{1}{|g|\\, |h|} \\sum_{i \\in g} \\sum_{j \\in h} \\hat\\rho_{ij}",
+   "where": {
+    "en": "$\\hat\\rho_{{ij}}$ is the correlation of the daily returns of holdings $i$ and $j$, and $|g|$ the number of holdings in group $g$. Starting from one group for each holding, the two groups $g$ and $h$ with the largest $\\bar\\rho_{{gh}}$ become one, for as long as it is {alike} or more.",
+    "zh": "$\\hat\\rho_{{ij}}$ 为持仓 $i$ 与 $j$ 日收益率的相关系数，$|g|$ 为分组 $g$ 中的持仓数。开始时每只持仓自成一组，每次把 $\\bar\\rho_{{gh}}$ 最大的两组 $g$ 和 $h$ 合并，直到该值低于 {alike}。"
+   }
+  }
+ ],
  "numbers": {
   "year": "alphalattice.tools.book_risk.work:YEAR",
   "alike": "alphalattice.tools.book_risk.work:ALIKE",
@@ -38,7 +54,7 @@
   "mantegna"
  ],
  "ours": {
-  "en": "The paper groups stocks by correlation. AlphaLattice uses average linkage and sets the cutoff.",
+  "en": "The paper groups stocks by correlation. AlphaLattice uses average linkage and sets the threshold.",
   "zh": "文献按相关性对股票分层。平均连接法和合并界限由 AlphaLattice 选定。"
  },
  "library": [
@@ -62,7 +78,7 @@
    "zh": "持仓之间的联动可能只持续一段时间。"
   },
   "seen": {
-   "en": "The average correlation within a group is close to the cutoff.",
+   "en": "The average correlation within a group is close to the threshold.",
    "zh": "组内平均相关系数接近合并界限。"
   },
   "then": {
@@ -80,7 +96,7 @@
  "checked": [
   {
    "against": {
-    "en": "The groups matched SciPy’s average linkage at the same cutoff in all 100 simulated portfolios.",
+    "en": "The groups matched SciPy’s average linkage at the same threshold in all 100 simulated portfolios.",
     "zh": "采用相同的合并界限，100 组模拟持仓的分组结果均与 SciPy 平均连接法一致。"
    },
    "test": "tests/unit/knowledge/test_methods.py::test_our_own_workings_are_the_libraries_own"

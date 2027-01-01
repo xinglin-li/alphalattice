@@ -13,6 +13,7 @@ from datetime import UTC, date, datetime, timedelta
 from functools import partial
 from pathlib import Path
 from threading import Event
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
 from uuid import UUID, uuid4
@@ -22,6 +23,7 @@ import pytest
 from alphalattice.capabilities.domain_contracts.host_stop import checkpoint, stop_requested
 from alphalattice.capabilities.domain_contracts.waits import wait_until
 from alphalattice.control.product_host.composition import (
+    data_question,
     strategy_activation,
     strategy_activation_task,
     strategy_documents,
@@ -32,6 +34,7 @@ from alphalattice.control.product_host.composition.local_web_session import Loca
 from alphalattice.control.product_host.composition.research_history import ResearchHistory
 from alphalattice.control.product_host.composition.research_workspace import (
     ResearchWorkspaceDecisionUpdate,
+    ResearchWorkspaceTakeover,
     read_research_workspace_manifest,
     update_research_workspace_manifest,
 )
@@ -41,6 +44,9 @@ from alphalattice.control.product_host.composition.strategy_activation_task impo
 )
 from alphalattice.control.product_host.composition.strategy_file_daily import StrategyFileDays
 from alphalattice.control.product_host.composition.strategy_judge_task import StrategyJudgeCommand
+from alphalattice.control.product_host.research_authoring.feature_activations import (
+    workspace_feature_catalog,
+)
 from alphalattice.control.task_control import file_list
 from alphalattice.control.task_control.strategy_day import DayTable
 from alphalattice.control.task_control.strategy_file import read_strategy
@@ -48,8 +54,16 @@ from alphalattice.control.workspace_runtime.network_access import NETWORK_SWITCH
 from alphalattice.foundation.data_layer.history_file_results import year_shown
 from alphalattice.foundation.data_layer.history_file_tries import ledger
 from alphalattice.foundation.feature_engine.runtime import file_lists
-from alphalattice.foundation.feature_engine.runtime.strategy_days import LIST
-from alphalattice.foundation.market_data_ops.storage import world_reads
+from alphalattice.foundation.feature_engine.runtime.strategy_days import (
+    LIST,
+    sessions_held,
+    workspace_manifest,
+)
+from alphalattice.foundation.market_data_ops.storage import coverage, world_reads
+from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.foundation.market_data_ops.storage.listing_ids import ASKED
+from alphalattice.interface.local_application.cli_contract import worded
+from alphalattice.interface.local_application.client import LocalResearchClient
 from alphalattice.investment.portfolio_strategy_lab.application import strategy_trial
 from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
     PortfolioDecisionCheckpoint,
@@ -68,7 +82,7 @@ from alphalattice.investment.portfolio_strategy_lab.reporting import (
 from alphalattice.kernel.clock import utc_now
 from tests._support.asked_persons import EARLIER_TERMS, Agent, click, starts
 from tests._support.identity_fixtures import fixture_digest
-from tests._support.judged_strategies import EQUAL, written
+from tests._support.judged_strategies import ENTRY, EQUAL, Fund, finished, judge, written
 from tests._support.judged_strategies import served as served
 from tests._support.started_files import (
     FRIDAY_EVENING,
@@ -304,8 +318,8 @@ class TestOnOneHost:
     def test_a_yes_refused_once_the_kept_prices_are_open_leaves_nothing_running(
         self, live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """The question says the prices kept shut open once, and the next one says since when they
-        have been open."""
+        """The question says the prices kept shut open once, the next one says since when they
+        have been open, and one about a version changed from it that the year was looked at."""
         owner = live.operations.activations
         assert owner is not None
         card = judged(live, "refused", EQUAL)
@@ -322,6 +336,14 @@ class TestOnOneHost:
         assert owner.running() == () and owner.manifest().decision_updates == before
         again = asked(live, "strategies/refused.py")
         assert "have been open since" in again["words"] and "opens, once" not in again["words"]
+        written(live, "after-it", EQUAL, "after = 1\n")
+        changed = {"changed_from": "refused", "strategy_change": "nothing it holds"}
+        later = finished(live, judge(live, "after-it", **ENTRY, **changed))["scorecard"]
+        assert later["kept_shut"]["seen"] and "opened" not in later["kept_shut"]
+        seen = asked(live, "after-it")
+        assert "opens, once" in seen["words"] and "was already looked at" in seen["words"]
+        assert "这一年已经看过" in seen["words_zh"]
+        assert "already looked at" not in again["words"]
 
     def test_a_judged_file_goes_to_work_and_its_first_daily_follows_the_yes(
         self, live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch
@@ -689,10 +711,16 @@ class TestOnOneHost:
         judged(live, "own", EQUAL)
         own = say_yes(live, asked(live, "own"))["activation_result"]["strategy_package_id"]
         judged(live, "largest", EQUAL, universe="largest: 4")
+        told = Agent(live).send(operation="STRATEGY_JUDGE", strategy_file="largest")
+        assert (
+            "beside" in told["in_words"][-1] and "strategy deploy largest" in told["in_words"][-1]
+        )
         question = asked(live, "largest")
         assert "largest: 4" in question["words"] and "comes to 4 companies, 4" in question["words"]
         assert "whole capital" in question["words"] and "4 家公司" in question["words_zh"]
         assert set(question["choices"]) == {f"replace_{own}", "beside", "NO"}
+        assert "Running now: own." in question["words"] and own not in question["words"]
+        assert question["choices"][f"replace_{own}"]["en"] == "Yes: in place of own."
         started = say_yes(live, question, "beside")["activation_result"]
         beside = started["strategy_package_id"]
         assert started["replaced"] == [] and set(owner.running()) == {own, beside}
@@ -705,17 +733,60 @@ class TestOnOneHost:
         shown = _json(live, "/api/workbench/strategies")["strategies"]
         named = {one["runs_as"]: one["against"] for one in shown if one["forward"]}
         assert "largest: 4" in named[beside] and "largest" not in named[own]
-        owner.deactivate(beside)
+        today = _json(live, "/api/workbench/today")
+        assert {row["strategy_package_id"] for row in today["at_work"]} == {own, beside}
+        reason = "\u6362\u624b\u8d85\u8fc7\u7ea6\u5b9a\u4e0a\u9650"
+        route = "/api/strategy/deactivate"
+        unnamed = _json(live, route, method="POST", payload={"change_reason": reason})
+        assert unnamed["failure_code"] == "strategy_activation.strategy_package_required", unnamed
+        assert set(owner.running()) == {own, beside} == set(unnamed["strategy_package_ids"])
+        assert unnamed["detail"].startswith("Several strategies are at work")
+        relays = {"question": "Shall I stop it?", "words": "Yes, stop it."}
+        stop = {"operation": "STRATEGY_DEACTIVATE", "strategy_package_id": beside}
+        stopped = Agent(live).send(relays, **stop, change_reason=reason)
+        assert (stopped["status"], stopped["stop_reason"]) == ("DEACTIVATED", reason)
+        assert stopped["stop_reason_by"] == "AGENT", "the person said yes, and no reason"
+        record = stopped["stop_record_id"]
         assert owner.running() == (own,)
+        client = LocalResearchClient(live.workspace)
+        show = {"operation": "RESEARCH_STRATEGY_READBACK", "strategy_package_id": beside}
+        stopped = client.request(show)
+        assert (stopped["status"], stopped["stop_reason"]) == ("INACTIVE", reason)
+        assert stopped["stop_reason_by"] == "AGENT"
+        assert stopped["stop_record_id"] == record
+        found = client.request({"operation": "RECORD_LIST", "record_words": reason})
+        assert record in {row["id"] for row in found["entries"]}
+        entry = client.request({"operation": "RECORD_SHOW", "record_id": record})
+        assert entry["conclusion"] == f"As your agent put it: {reason}"
+        page = _json(live, "/api/workbench/strategies?language=zh")
+        [card] = [row for row in page["strategies"] if row["runs_as"] == beside]
+        told = {field["value"]: field["name"] for field in card["read"]}
+        assert told[reason].endswith("\uff08\u7531\u667a\u80fd\u4f53\u8f6c\u8ff0\uff09")
+        repeated = _json(live, route, method="POST", payload={"strategy_package_id": beside})
+        assert repeated["failure_code"] == "strategy_activation.not_active"
+        automation = live.operations.automation
+        assert automation is not None
+        daily = SimpleNamespace(
+            content_hash=fixture_digest("daily"), enabled=True, package_ids=(), rows=None
+        )
+        monkeypatch.setattr(automation, "settings", lambda: daily)
         agent, relayed = Agent(live), {"operation": "STRATEGY_DEPLOY", "strategy_name": "largest"}
         [waits] = agent.send(**relayed)["person_questions"]
+        assert "stay off the schedule" in waits["words"]
         back = {"question": None, "words": "Beside it.", "question_id": waits["question_id"]}
         both = agent.send(back, **relayed, strategy_beside=True, strategy_replaced=own)
         assert both["failure_code"] == "strategy_deploy.which_goes" and owner.running() == (own,)
-        assert "task_id" in agent.send(back, **relayed, strategy_beside=True)
+        off = {"strategy_off_schedule": True}
+        alone = agent.send(back, **relayed, **off, strategy_replaced=own)
+        assert alone["failure_code"] == "strategy_deploy.off_schedule_beside"
+        assert "task_id" in agent.send(back, **relayed, **off, strategy_beside=True)
         live.dispatcher.drain_for_tests(timeout=300)
         assert set(owner.running()) == {own, beside}, "stopped, it starts again by the same yes"
+        running = client.request(show)
+        assert running["status"] == "ACTIVE" and "stop_reason" not in running
         rows = {v.strategy_package_id: v for v in owner.manifest().decision_updates or ()}
+        assert waits["terms"]["schedule"] == daily.content_hash
+        assert rows[beside].takeover.schedule is None, "the schedule stands as it stood"
         again = owner.ledger.load_running_book(rows[beside].checkpoint_hash)
         assert (again.universe, again.ranks_across) == (books[1].universe, True)
         judged(live, "short", HALF, universe="largest: 4")
@@ -723,7 +794,87 @@ class TestOnOneHost:
         refused = deploy(live, "short")
         assert refused["failure_code"] == "strategy_deploy.list_falls_short", refused
         assert "4 names" in refused["detail"] and set(owner.running()) == {own, beside}
-        owner.deactivate()
+        filtered = "sk-" + "a" * 24
+        last = {"strategy_package_id": beside, "change_reason": filtered}
+        ended = _json(live, route, method="POST", payload=last)
+        assert ended["status"] == "DEACTIVATED" and ended["stop_reason_withheld"]
+        notice = worded("strategy_activation.stop_reason_withheld")
+        assert notice and notice in ended["detail"] and filtered not in str(ended)
+        assert "stop_reason" not in ended and "stop_record_missing" not in ended
+        current = client.request(show)
+        assert current["status"] == "INACTIVE" and "stop_reason" not in current
+        assert current["stop_record_id"] == ended["stop_record_id"] != record
+        latest = client.request(
+            {"operation": "RECORD_SHOW", "record_id": current["stop_record_id"]}
+        )
+        assert latest.get("conclusion") is None and filtered not in str(latest)
+        historical = client.request({"operation": "RECORD_SHOW", "record_id": record})
+        assert historical["conclusion"] == f"As your agent put it: {reason}"
+        page = _json(live, "/api/workbench/strategies?language=zh")
+        [card] = [row for row in page["strategies"] if row["runs_as"] == beside]
+        assert all(field["value"] != reason for field in card["read"])
+
+    @pytest.mark.usefixtures("quick")
+    def test_a_file_on_a_fund_of_no_list_goes_to_work_on_its_own_prices(
+        self, live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Its start reads the fund where its prices stand, by one id, which its book keeps when a
+        list takes the fund in later; and the day's update is told to bring them."""
+        folder, owner = live.session.workspace, live.operations.activations
+        assert owner is not None
+        fund = Fund(folder, "AAA")
+        monkeypatch.setattr(data_question, "market_provider", lambda *_: fund)
+        judged(live, "fund", EQUAL.replace("1 /", "0.2 /"), universe="names: BBB, QQQ")
+        file = strategy_file_start.named_file(live.operations, "fund")
+        assert file is not None
+        terms = strategy_file_start.file_opening(live.operations, file)
+        taken = ResearchWorkspaceTakeover(
+            replaced=(), closes_after=terms.closes_after, approved_at=utc_now()
+        )
+        start = (live.operations, file, lambda _: taken, terms.list_revision)
+        started = strategy_file_start.start_file(*start)
+        assert started["status"] == "ACTIVATED", started
+
+        updates = live.operations.updates
+        assert updates is not None
+        book = updates.running(started["strategy_package_id"])
+        [apart] = [one for one in book.ordered_listing_ids if one.startswith(ASKED)]
+        assert updates.names_apart() == ("QQQ",)
+        market = MarketDataRepository(folder)
+        listed = coverage.tickers(market, workspace_manifest(market))
+        assert {apart, listed["BBB"]} <= set(book.ordered_listing_ids)
+        monkeypatch.setattr(coverage, "tickers", lambda *_: listed | {"QQQ": "of a list by now"})
+        names = partial(coverage.by_ticker, ["QQQ"], market, workspace_manifest(market))
+        assert names(book.ordered_listing_ids) == {"QQQ": apart} != names()
+        ask = Mock()
+        monkeypatch.setattr(strategy_file_daily, "ask_for_day", ask)
+        day = Mock(through=sessions_held(folder)[1])
+        StrategyFileDays(folder, utc_now).ask(
+            *(book, Mock(pending=None), day),
+            known_us=world_reads.cutoff(utc_now()),
+            source="the day's",
+            factors=workspace_feature_catalog(folder).binding.catalog_hash,
+            last=None,
+        )
+        assert ask.call_args.args[1].table.names == ("BBB", "QQQ")
+        observer = live.operations.observer
+        assert observer is not None
+        with monkeypatch.context() as unavailable:
+            unavailable.setattr(observer, "returned", lambda *_: None)
+            ended = _json(
+                live,
+                "/api/strategy/deactivate",
+                method="POST",
+                payload={
+                    "strategy_package_id": started["strategy_package_id"],
+                    "change_reason": "Funds moved",
+                },
+            )
+        assert ended["status"] == "DEACTIVATED" and ended["stop_record_missing"]
+        notice = worded("strategy_activation.stop_record_missing")
+        assert notice and ended["detail"].endswith(notice)
+        assert "stop_reason" not in ended and "stop_record_id" not in ended
+        assert started["strategy_package_id"] not in owner.running()
 
     @pytest.mark.usefixtures("quick")
     def test_a_file_edited_since_its_check_is_another_strategy(

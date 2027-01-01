@@ -32,7 +32,8 @@ class RequestFields(RequestFieldModel):
     decision_answer: str | None = Field(default=None, pattern=f"^({DECISION_CHOICE})$")
     """The person's choice, one the question or the pending activation offers."""
     network_enabled: bool | None = Field(default=None, strict=True)
-    """true lets this workspace reach the network; false keeps it offline."""
+    """true lets this workspace reach the network; false keeps it offline, by the
+    person's own words alone."""
     usage_reading_enabled: bool | None = Field(default=None, strict=True)
     """true lets the Host read the bound agent Sessions' own files for usage; false reads
     nothing."""

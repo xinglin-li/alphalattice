@@ -331,7 +331,7 @@ def test_a_review_with_no_risk_and_no_committee_claims_neither():
 
 @pytest.mark.proves("local_application.a_review_page_names_every_filing")
 def test_a_filing_keeps_its_passages_or_why_it_went_unread():
-    filings = _shown(filings=FILINGS)["filings"]
+    filings = _shown(_review(issues=[]), filings=FILINGS)["filings"]
     read, unread = filings["ADI"][0], filings["DE"][0]
     assert read["passages"] == [{"id": "SPAN-1", "text": "Tax."}] and read["unread"] is None
     assert (unread["form"], unread["filed"], unread["unread"]) == ("10-K", None, "size")

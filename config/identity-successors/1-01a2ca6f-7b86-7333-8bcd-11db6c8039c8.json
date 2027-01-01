@@ -1,0 +1,13 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:5ddd9178684d7b96339131a2e6ce1b48f95007fe37d725c578da2024f2bfec43",
+   "successor": "blake3:0d861e1b0889ff44411a6926f6ce8b8e4722005185061795c5da072b1df8d4d2",
+   "change": "A company that its price source does not know is named so in a made list's answer, however its prices were fetched.",
+   "reason": "A company that its price source does not know is named so in a made list's answer, however its prices were fetched."
+  }
+ ]
+}

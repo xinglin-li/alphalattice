@@ -96,6 +96,19 @@ def record_book(
         )
 
 
+def reviewed_publications(log: HostLog, workspace: str, reviews: list[str]) -> dict[str, str]:
+    """The intact forward book identities recorded beside the named reviews."""
+    rows = log.read(
+        "SELECT json_extract(e.attrs, '$.publication'), json_extract(p.target, '$.publication')"
+        " FROM event e JOIN prediction p ON p.prediction_id = e.subject_id"
+        " WHERE e.workspace_id = ? AND p.workspace_id = e.workspace_id"
+        " AND e.type = 'review.published' AND e.subject_kind = 'prediction'"
+        " AND json_extract(e.attrs, '$.publication') IN (SELECT value FROM json_each(?))",
+        (workspace, json.dumps(reviews)),
+    )
+    return {str(review): str(publication) for review, publication in rows}
+
+
 def record_range(
     log: HostLog,
     workspace: str,

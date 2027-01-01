@@ -312,7 +312,7 @@ const settle=(ms=20)=>new Promise(r=>setTimeout(r,ms));
   await w.preview('capture');
   assert.ok(modal.title==='workbench.page.ask_capture' && modal.content.includes('workbench.page.ask_capture_said'),'the question names the day, and what stays as it is');
   const codeOnly={...bodies['/api/research-inputs/plan'],after:{...bodies['/api/research-inputs/plan'].before,materializer_hash:'mat2'}};bodies['/api/research-inputs/plan']=codeOnly;
-  bodies['/api/research-inputs/plan']={status:'REUSED_EXACT',task_id:null,input_id:'factor-development',binding_hash:NEW,next_action:'SELECT_INPUT_VERSION'};
+  bodies['/api/research-inputs/plan']={status:'REUSED_EXACT',task_id:null,input_id:'factor-development',binding_hash:NEW,next_action:null};
   const reuse=posts.length;await w.preview('capture');assert.equal(posts.length,reuse+1);assert.ok(w.page().includes('workbench.page.inputs_saved_before'),'a version saved before is said so, and nothing is written');
   bodies['/api/research-inputs/plan']=codeOnly;await w.preview('capture');await w.commit();
   assert.ok(posts.at(-1)[0]==='/api/research-inputs/confirm' && w.page().includes('workbench.page.inputs_saving') && w.page().includes('BTN(Inspect task:workspace-task:'+CAPTURE+':'),'the version being saved is named on this page, with its task');

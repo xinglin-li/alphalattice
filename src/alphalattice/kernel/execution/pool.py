@@ -164,7 +164,9 @@ class _ThreadWork:
             except Exception as error:
                 _LOG.warning("background %s failed: %s", self._name, type(error).__name__)
 
-    def wait_next[T](self, futures: Iterable[Future[T]]) -> set[Future[T]]:
+    def wait_next[T](
+        self, futures: Iterable[Future[T]], *, timeout: float | None = None
+    ) -> set[Future[T]]:
         pending = tuple(futures)
         wake: Future[None] = Future()
 
@@ -177,7 +179,7 @@ class _ThreadWork:
             if reason := stop_reason():
                 raise ExecutionStopped(reason)
             observed: tuple[Future[Any], ...] = (*pending, wake)
-            wait(observed, return_when=FIRST_COMPLETED)
+            wait(observed, timeout=timeout, return_when=FIRST_COMPLETED)
             if reason := stop_reason():
                 raise ExecutionStopped(reason)
             return {future for future in pending if future.done()}

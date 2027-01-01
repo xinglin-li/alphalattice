@@ -1,0 +1,13 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.strategy_file_daily",
+   "predecessor": "blake3:5039028f80959be8541e881351c485c3e9acf0c85945c7d7b45449e87f82cf9a",
+   "successor": "blake3:62d90bc24b1028c8d3ad81859fb96c30b1af4312499f05b7b9e9bbfbe248749d",
+   "change": "A strategy's process that ends by itself is started again once",
+   "reason": "Which refusals are not held against a file is said in one place, and one more is among them; the development replay reads all equal"
+  }
+ ]
+}

@@ -139,9 +139,10 @@ def test_a_row_is_named_dated_and_judged_by_what_every_row_has(
         (("value: forever", "value: P7Y"), "is kept `P7Y`"),
         (("value: 3600", "value: -1"), "a lag that is no whole number"),
         (("value: 3600", "value: true"), "a lag that is no whole number"),
-        (("marketClose, value: false", "marketClose, value: true"), "a market's close"),
+        (("marketClose, value: false", "marketClose, value: XNYS"), "neither true nor false"),
+        (("marketClose, value: false", "marketClose, value: true"), "no row names its listing"),
     ],
-    ids=["kept for a while", "a lag before", "a lag of true", "a market's close"],
+    ids=["kept for a while", "a lag before", "a lag of true", "a market by name", "no listing"],
 )
 def test_a_promise_the_store_does_not_keep_is_refused(move: Move, why: str) -> None:
     assert why in _refused(move)
@@ -262,3 +263,23 @@ def test_a_held_table_gains_only_columns_a_row_may_lack(moves: tuple[Move, ...],
     assert added(read("tides.yaml", TIDES), _held(wider), 2) == {}
     with pytest.raises(DataError, match=why):
         added(read("tides.yaml", changed(TIDES, *moves)), _held(), 1)
+
+
+def test_a_table_no_close_dates_keeps_the_shape_it_was_registered_with() -> None:
+    """The word came after the first tables were made: said false it is no part of their shape,
+    or every one of them would be told its file had moved."""
+    assert "market_close" not in _shape()
+
+
+def test_only_a_sector_counts_from_the_close_of_a_market() -> None:
+    """Of the product's own tables; each other's rows are known from a moment they name, a Panel's
+    from the hour the build that measured its factors began."""
+    said = {name: table.declared for name, table in WORLD.items() if table.declared is not None}
+    closes = {name: one.known for name, one in said.items() if one.market_close}
+    assert closes == {"company_sector": "valid_from"}
+    assert {one.known for name, one in said.items() if name not in closes} == {
+        "public_at",
+        "bound_from",
+        "observed_at",
+        "measured_at",
+    }

@@ -23,20 +23,23 @@ class RequestFields(RequestFieldModel):
     rows_from: str | None = Field(
         default=None,
         description=(
-            "What the table begins from: the name of one kept here, a SELECT over "
-            "the views `data show` lists with `symbol` and `day` among its "
-            "columns, or the full path of a CSV or Parquet file."
+            "A table kept here by name, a SELECT over the views of `data show` "
+            "with `symbol` and `day`, or a CSV or Parquet file, by its name in "
+            "the folder you are in or its full path."
         ),
     )
     steps: tuple[dict[str, Any], ...] | None = Field(
         default=None,
         description=(
-            "Steps in order: transform adds columns or declares a model with "
-            "made_by, describe reads columns and optional expected keys, check "
-            "reads data coverage and limitations without counting a look, sort "
-            "groups by a signal, regress tests a numeric signal (on) against a "
-            "forward return (outcome) with one to six controls (beside), and test "
-            "compares outcomes or a sort spread by regime."
+            "Steps in order, each by its `do`: transform, describe, check, sort, "
+            "regress or test; positions or curve only first. Transform adds "
+            "columns or declares a model (made_by); describe reads columns; check "
+            "reads coverage and counts no look; sort groups by a signal; regress "
+            "tests a signal (on) against a forward return (outcome) with controls "
+            "(beside); test compares outcomes or a sort by regime. Positions lays "
+            "out shares held by day (of); curve sets an account (of), or the best "
+            "of many, beside cash (or its rate a year), a fund and a pool column, "
+            "as share, percent or worth."
         ),
         max_length=20,
     )
@@ -62,16 +65,23 @@ class RequestFields(RequestFieldModel):
     )
     pair: tuple[str, ...] | None = Field(
         default=None,
-        description=("Exactly two names of stocks, funds or indices, in the order to fit them."),
+        description=(
+            "Exactly two names of stocks, funds or indices, in the order to fit "
+            "them. A CSV or Parquet file of your own stands by its path: "
+            "`prices.csv`, or `prices.csv:close` for one column."
+        ),
     )
     names: tuple[str, ...] | None = Field(
         default=None,
         description=(
-            "One to five: a company's symbol or name, `SPY`, `book` (the strategy "
-            "at work), `strategy:<name>`, `sector:<name>`. A name is read once "
-            "the SEC's file of companies is here. A company no index list here "
-            "holds is fetched from Yahoo as it is asked about, where the "
-            "workspace's network allows it."
+            "1-5 symbols, company names, `SPY`, `book` (your latest research "
+            "positions), `strategy:<name>`, `sector:<name>` or your own CSV or "
+            "Parquet file: an account's `statement.csv`, money paid in and out "
+            "left aside, or `prices.csv:close`. A name is read once the SEC's "
+            "file of companies is here. A company no index list here holds is "
+            "fetched from Yahoo where the workspace's network allows it. If Yahoo "
+            "is unavailable, Market History can answer for a recent window of US "
+            "prices alone, and the answer says so."
         ),
         min_length=1,
         max_length=5,
@@ -89,4 +99,13 @@ class RequestFields(RequestFieldModel):
         default=None,
         description=("Dollars put in at that close, to say what they are worth now."),
         gt=0,
+    )
+    until: str | None = Field(
+        default=None,
+        description=(
+            "The ending close, inclusive (YYYY-MM-DD). Leave it out to use the "
+            "newest close. If the market was closed that day, the answer uses the "
+            "previous close and names it."
+        ),
+        pattern="^\\d{4}-\\d{2}-\\d{2}$",
     )

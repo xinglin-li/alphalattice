@@ -1,0 +1,48 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:7df26941068bf673775df8c3dea5b5a77d5428413b568136363bb1ccfa7bf499",
+   "successor": "blake3:0c23bde999d7488d380dddf9cbb28fc379590b32bd344f5fd32f568117614aad",
+   "change": "A sector map is worked out from what a list took",
+   "reason": "A company's sector and name come from the shared record, and no file of a map is written any more"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:7df26941068bf673775df8c3dea5b5a77d5428413b568136363bb1ccfa7bf499",
+   "successor": "blake3:0c23bde999d7488d380dddf9cbb28fc379590b32bd344f5fd32f568117614aad",
+   "change": "A sector map is worked out from what a list took",
+   "reason": "A company's sector and name come from the shared record, and no file of a map is written any more"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:8377c24b767258a2991f7363f8b8405b84b8e03da3a52028d75f693c1ce2e776",
+   "successor": "blake3:bd6db4358b04b8146a9f30d1d4685567acfe9d99dce480377a7c4dde4c7c70f0",
+   "change": "A sector map is worked out from what a list took",
+   "reason": "A company's sector and name come from the shared record, and no file of a map is written any more"
+  },
+  {
+   "role": "sector_research.development_execution",
+   "predecessor": "blake3:0e143949afe8deefabaa16b2730f104cffcd30bc323ecac64082f636340df920",
+   "successor": "blake3:931e1ff85ad88b72e8add9fcf75ed0ff51ab4d8e46b3ccce479c56f0b5d2d2a6",
+   "change": "A sector map is worked out from what a list took",
+   "reason": "A company's sector and name come from the shared record, and no file of a map is written any more"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:cc2e8b6bad04bb012c8c1494e957a1dad9f9cb25d92ce3427aec98ee6bbe01d7",
+   "successor": "blake3:a93dd801409f223dcaff6a78f460c3258b8a6c658502a469fb034fc2a0f03fe5",
+   "change": "A sector map is worked out from what a list took",
+   "reason": "A company's sector and name come from the shared record, and no file of a map is written any more"
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:0c77f8c09596d09548d15d3d01959e4effa4b0f9a62bc301b0f8faa5a830609c",
+   "successor": "blake3:725f29aa250bb757da94bb4a8b7d1eec8b1a8b4d0cab23facf43674f64124a25",
+   "change": "A sector map is worked out from what a list took",
+   "reason": "A company's sector and name come from the shared record, and no file of a map is written any more"
+  }
+ ]
+}

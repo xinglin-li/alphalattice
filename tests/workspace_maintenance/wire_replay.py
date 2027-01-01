@@ -62,6 +62,7 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
 from tests.workspace_maintenance.acquisition_manifest import acquisition_manifest
 from tests.workspace_maintenance.audit_workspace import audit_one
 from tests.workspace_maintenance.local_data_provider import reset_yfinance_cache
+from tests.workspace_maintenance.registries import market_on_log
 from tests.workspace_maintenance.wire_scenarios import SCENARIOS
 
 CRUMB = "replay-crumb"
@@ -240,6 +241,8 @@ class WireReplay:
                     "with 0 bytes received.",
                     _TIMEOUT,
                 )
+            if event.status == "unreached":
+                raise CurlError("Failed to perform, curl: (7) Failed to connect", 7)
             headers = [("Content-Type", "text/html")]
             if event.retry_after is not None:
                 headers.append(("Retry-After", str(event.retry_after)))
@@ -284,8 +287,8 @@ class WireReplay:
                 if event.on is not None and self.today >= event.on:
                     sessions = []
                 elif event.ex in sessions:
-                    for field in ("open", "high", "low", "close", "adjclose"):
-                        bars[event.ex][field] = event.amount
+                    for price in ("open", "high", "low", "close", "adjclose"):
+                        bars[event.ex][price] = event.amount
         fault = next(
             (
                 event
@@ -756,7 +759,7 @@ class ReplayedWorkspace:
             replace(acquisition, profile=replace(acquisition.profile, provider="yfinance")),
             eligible_listing_ids=(LISTING,),
         )
-        market = MarketDataRepository(root / "workspace")
+        market = market_on_log(root / "workspace")
         market.bootstrap(manifest)
         provider = YFinanceMarketDataProvider(root / "provider-cache")
         replay.today = first = replay.days[0]

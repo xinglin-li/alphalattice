@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 import os
+from collections.abc import Sequence
 from concurrent.futures import ALL_COMPLETED
 from concurrent.futures import wait as futures_wait
 from contextlib import closing, nullcontext
@@ -42,13 +43,11 @@ from alphalattice.control.data_platform.maintenance.coordinator import (
 from alphalattice.control.data_platform.maintenance.invalidation import (
     FeatureInvalidationTopology,
 )
-from alphalattice.control.data_platform.maintenance.registry import (
-    DuckDbWorkspaceMaintenanceRegistry,
-)
 from alphalattice.control.data_platform.readiness import (
     WorkspaceReadinessDecision,
     WorkspaceReadinessStatus,
 )
+from alphalattice.control.product_host.composition import portfolio_operations_plans
 from alphalattice.control.product_host.composition.portfolio_research_operations import (
     PortfolioResearchOperations,
 )
@@ -56,17 +55,19 @@ from alphalattice.control.product_host.composition.task_supervision import TaskS
 from alphalattice.control.product_host.data_preparation.application import (
     TASK_KIND as PREPARATION_TASK_KIND,
 )
+from alphalattice.control.product_host.data_preparation.left_out import left_out_by_update
 from alphalattice.control.product_host.maintenance import (
     MaintenanceBackgroundHost,
     MaintenanceWakeController,
 )
 from alphalattice.control.task_control.contracts import TaskLifecycle
 from alphalattice.control.workspace_runtime.database import (
-    WorkspaceConnection,
     open_workspace_database,
 )
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.control.workspace_runtime.writer_lease import WorkspaceWriterLease
+from alphalattice.foundation.data_layer.history_runtime import held
+from alphalattice.foundation.data_layer.list_updates import log_rows
 from alphalattice.foundation.feature_engine.catalog.contracts import (
     FeatureCatalog,
     desktop_core_feature_bundle,
@@ -78,9 +79,6 @@ from alphalattice.foundation.feature_engine.inputs.contracts import (
 from alphalattice.foundation.feature_engine.inputs.gateway import (
     FeatureInputGateway,
     FeatureInputGovernanceService,
-)
-from alphalattice.foundation.feature_engine.publication.current_storage import (
-    canonical_cutoff_set,
 )
 from alphalattice.foundation.feature_engine.storage import repositories
 from alphalattice.foundation.feature_engine.storage.repositories import (
@@ -119,7 +117,13 @@ from alphalattice.foundation.market_data_ops.sources.providers import (
 from alphalattice.foundation.market_data_ops.sources.sanitization import (
     sanitize_payload,
 )
-from alphalattice.foundation.market_data_ops.storage import market_snapshots
+from alphalattice.foundation.market_data_ops.storage import (
+    company_sectors,
+    coverage,
+    market_snapshots,
+    own_records,
+)
+from alphalattice.foundation.market_data_ops.storage.company_audits import CompanyAudits
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
     ActionAuditScopeInsufficient,
     FeatureSourceDelta,
@@ -137,6 +141,7 @@ from alphalattice.kernel.execution import (
 )
 from tests._support.identity_fixtures import fixture_digest
 from tests._support.stepped_clocks import stepped_walls, writer_wall
+from tests.feature_engine.panel_workspace import panel_machine as panel_machine
 from tests.workspace_maintenance.acquisition_manifest import (
     NOW,
     acquisition_manifest,
@@ -151,6 +156,7 @@ from tests.workspace_maintenance.bounded_provider_support import RecordingBounde
 from tests.workspace_maintenance.data_update_support import (
     maintenance_workspace as _maintenance_workspace,
 )
+from tests.workspace_maintenance.registries import market_on_log, registry_of
 
 PLAYPEN_ROOT = Path(__file__).resolve().parents[3]
 
@@ -326,9 +332,7 @@ def test_action_audit_receipts_chain_rolling_windows_to_full_anchor(tmp_path: Pa
     after_rolling = ActionAuditChainReceipt.create(
         **linked, previous_receipt_hash=rolling.receipt_hash, observed_at=NOW + timedelta(days=2)
     )
-    registry = DuckDbWorkspaceMaintenanceRegistry(
-        tmp_path / "market-data.duckdb", gate=WorkspaceMutationGate()
-    )
+    registry = registry_of(tmp_path / "market-data.duckdb")
     with pytest.raises(ValueError, match="missing predecessor"):
         registry.record_action_audits((full, after_rolling))
     assert registry.latest_action_audit(full.listing_id, full.provider) is None
@@ -357,11 +361,7 @@ def test_action_audit_receipts_chain_rolling_windows_to_full_anchor(tmp_path: Pa
 def test_an_action_audit_receipt_changed_in_place_is_refused_when_read(tmp_path: Path) -> None:
     """Control: Action audit receipt changed in place is refused when read."""
 
-    import duckdb
-
-    registry = DuckDbWorkspaceMaintenanceRegistry(
-        tmp_path / "market-data.duckdb", gate=WorkspaceMutationGate()
-    )
+    registry = registry_of(tmp_path / "market-data.duckdb")
     full = full_action_audit_anchor(observed_at=NOW)
     assert registry.record_action_audit(full)
     replay = full_action_audit_anchor(observed_at=NOW + timedelta(minutes=1))
@@ -370,17 +370,15 @@ def test_an_action_audit_receipt_changed_in_place_is_refused_when_read(tmp_path:
     assert registry.latest_action_audit("listing-aapl", "fixture") == full
     with pytest.raises(ValueError, match="receipt hash is invalid"):
         replace(full, covered_through_session=date(2026, 9, 30))
-    connection = duckdb.connect(str(tmp_path / "market-data.duckdb"))
-    try:
-        stored = json.loads(
-            connection.execute("SELECT receipt_json FROM action_audit_chain_receipt").fetchone()[0]
-        )
-        stored["covered_through_session"] = "2026-09-30"
+    with held().unit() as connection:  # past the log's own guard, as a damaged file would be
+        ((seq, text),) = connection.execute(
+            "SELECT seq, text FROM action_audit JOIN event_text ON seq = received_seq"
+        ).fetchall()
+        stored = json.loads(text) | {"covered_through_session": "2026-09-30"}
+        connection.execute("DROP TRIGGER event_text_no_update")
         connection.execute(
-            "UPDATE action_audit_chain_receipt SET receipt_json = ?", [json.dumps(stored)]
+            "UPDATE event_text SET text = ? WHERE seq = ?", (json.dumps(stored), seq)
         )
-    finally:
-        connection.close()
     with pytest.raises(ValueError, match="receipt hash is invalid"):
         registry.latest_action_audit("listing-aapl", "fixture")
     with pytest.raises(ValueError, match="receipt hash was reused with new content"):
@@ -427,9 +425,7 @@ def test_domain_topology_coalesces_changes_without_a_general_dag() -> None:
 
 
 def test_registry_is_idempotent_and_persists_transport_degradation(tmp_path: Path) -> None:
-    registry = DuckDbWorkspaceMaintenanceRegistry(
-        tmp_path / "market-data.duckdb", gate=WorkspaceMutationGate()
-    )
+    registry = registry_of(tmp_path / "market-data.duckdb")
     request = _request()
     first = registry.admit(request, observed_at=NOW)
     assert registry.admit(request, observed_at=NOW) == first
@@ -452,7 +448,12 @@ def test_registry_is_idempotent_and_persists_transport_degradation(tmp_path: Pat
         assert registry.latest_cycle(name) == latest
     ahead = utc_now() + timedelta(hours=2)  # a cycle committed before the clock stepped back
     registry.admit(_request(profile="earlier-release"), observed_at=ahead)
-    store = tmp_path / "market-data.duckdb"  # a checkpoint after the step left it older
+    store = tmp_path / "market-data.duckdb"  # that release's own, which keeps no bound
+    with closing(open_workspace_database(store, read_only=False)) as earlier:
+        earlier.execute("CREATE TABLE workspace_maintenance_cycle (updated_at TIMESTAMP)")
+        stamp = ahead.replace(tzinfo=None)
+        earlier.execute("INSERT INTO workspace_maintenance_cycle VALUES (?)", [stamp])
+    # a checkpoint after the step left it older
     os.utime(store, (store.stat().st_atime, ahead.timestamp() - 3 * 3600))
     with closing(WorkspaceWriterLease.acquire(tmp_path, keep_facts=False)):  # no kept bound yet
         later = _request(profile="earlier-release", cutoff=NOW - timedelta(days=1))
@@ -463,9 +464,7 @@ def test_registry_is_idempotent_and_persists_transport_degradation(tmp_path: Pat
 def test_registry_records_the_maintenance_scope_a_cycle_admitted_once(tmp_path: Path) -> None:
     """Registry records the maintenance scope a cycle admitted once."""
 
-    registry = DuckDbWorkspaceMaintenanceRegistry(
-        tmp_path / "market-data.duckdb", gate=WorkspaceMutationGate()
-    )
+    registry = registry_of(tmp_path / "market-data.duckdb")
     request = _request()
     cycle = registry.admit(request, observed_at=NOW)
     assert registry.market_data_scope(cycle.cycle_id) is None
@@ -491,30 +490,20 @@ def test_registry_records_the_maintenance_scope_a_cycle_admitted_once(tmp_path: 
         observed_at=NOW + timedelta(seconds=1),
     )
     assert registry.market_data_scope(cycle.cycle_id)["maintenance_id"] == "n" * 64
-    connection = open_workspace_database(registry.database_path, read_only=True)
-    try:
-        kinds = [
-            row[0]
-            for row in connection.execute(
-                "SELECT kind FROM workspace_maintenance_event WHERE cycle_id = ? ORDER BY sequence",
-                [cycle.cycle_id],
-            ).fetchall()
-        ]
-    finally:
-        connection.close()
-    assert kinds == [
-        "workspace_maintenance.admitted",
+    told = held().read(
+        "SELECT coalesce(json_extract(attrs, '$.kind'), type) FROM event"
+        " WHERE subject_id = ? ORDER BY seq",
+        (cycle.cycle_id,),
+    )
+    assert [row[0] for row in told] == [
+        "maintenance.admitted",
         "workspace_maintenance.market_data_scope",
         "workspace_maintenance.market_data_scope",
     ]
 
 
-def test_registry_reconciles_only_stale_orphaned_running_cycles(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    registry = DuckDbWorkspaceMaintenanceRegistry(
-        tmp_path / "market-data.duckdb", gate=WorkspaceMutationGate()
-    )
+def test_registry_reconciles_only_stale_orphaned_running_cycles(tmp_path: Path) -> None:
+    registry = registry_of(tmp_path / "market-data.duckdb")
     request = _request()
     cycle = registry.admit(request, observed_at=NOW)
     second = registry.admit(_request(cutoff=NOW - timedelta(days=1)), observed_at=NOW)
@@ -532,24 +521,10 @@ def test_registry_reconciles_only_stale_orphaned_running_cycles(
     )
     assert registry.cycle(cycle.cycle_id).status is MaintenanceStatus.RUNNING
 
-    statements: list[str] = []
-    execute = WorkspaceConnection.execute
-
-    def record(
-        connection: WorkspaceConnection, query: str, *args: object, **kwargs: object
-    ) -> WorkspaceConnection:
-        statements.append(" ".join(query.lower().split()))
-        return execute(connection, query, *args, **kwargs)
-
-    with monkeypatch.context() as patch:
-        patch.setattr(WorkspaceConnection, "execute", record)
-        assert registry.reconcile_stale_running_cycles(
-            request.market_profile_id,
-            observed_at=NOW + timedelta(seconds=31),
-        ) == tuple(sorted((cycle.cycle_id, second.cycle_id)))
-    assert sum(sql.startswith("update workspace_maintenance_cycle") for sql in statements) == 1
-    assert sum(sql.startswith("insert into workspace_maintenance_event") for sql in statements) == 1
-    assert sum(sql.startswith("select ") and "max(" in sql for sql in statements) == 1
+    assert registry.reconcile_stale_running_cycles(
+        request.market_profile_id,
+        observed_at=NOW + timedelta(seconds=31),
+    ) == tuple(sorted((cycle.cycle_id, second.cycle_id)))
     for prior in (cycle, second):
         reconciled = registry.cycle(prior.cycle_id)
         assert reconciled.status is MaintenanceStatus.BLOCKED
@@ -563,9 +538,7 @@ def test_early_resume_is_rejected_before_any_readiness_or_provider_work(
     tmp_path: Path,
 ) -> None:
     """Control: Early resume is rejected before any readiness or provider work."""
-    registry = DuckDbWorkspaceMaintenanceRegistry(
-        tmp_path / "market-data.duckdb", gate=WorkspaceMutationGate()
-    )
+    registry = registry_of(tmp_path / "market-data.duckdb")
     request = _request()
     cycle = registry.admit(request, observed_at=NOW)
     registry.update(
@@ -612,7 +585,7 @@ def test_candidate_binding_survives_a_reduced_research_manifest(
         candidate,
         eligible_listing_ids=("listing-aapl",),
     )
-    market_data = MarketDataRepository(tmp_path / "workspace")
+    market_data = market_on_log(tmp_path / "workspace")
     feature_state = FeatureStateRepository(market_data.database, market_data=market_data)
     PanelStateRepository(market_data.database, market_data=market_data)
     market_data.bootstrap(candidate)
@@ -639,7 +612,7 @@ def test_stale_candidate_membership_cannot_bypass_active_quarantine_child(
         candidate,
         eligible_listing_ids=("listing-aapl",),
     )
-    market_data = MarketDataRepository(tmp_path / "workspace")
+    market_data = market_on_log(tmp_path / "workspace")
     feature_state = FeatureStateRepository(market_data.database, market_data=market_data)
     panel_state = PanelStateRepository(market_data.database, market_data=market_data)
     market_data.bootstrap(candidate)
@@ -662,7 +635,7 @@ def test_stale_candidate_membership_cannot_bypass_active_quarantine_child(
         mutation_gate=mutation_gate,
         readiness_gate=SimpleNamespace(refresh_sources_if_due=readiness),
         feature_foundation=SimpleNamespace(catalog=FeatureCatalog.load(), manifest=active),
-        registry=DuckDbWorkspaceMaintenanceRegistry(market_data.path, gate=mutation_gate),
+        registry=registry_of(market_data.path),
     )
     stale_request = WorkspaceMaintenanceRequest.create(
         market_profile_id=active.profile.market_profile_id,
@@ -732,7 +705,7 @@ def test_a_download_that_did_not_finish_stops_its_cycle_with_the_time_to_go_on(
             ),
         ),
         feature_foundation=SimpleNamespace(catalog=FeatureCatalog.load(), manifest=manifest),
-        registry=DuckDbWorkspaceMaintenanceRegistry(market_data.path, gate=gate),
+        registry=registry_of(market_data.path),
     )
     recheck = CandidateDataRecheck(
         *(fixture_digest(name) for name in ("onboarding", "source", "parent")),
@@ -757,7 +730,7 @@ def test_cycle_blocked_inside_quality_governance_resumes_it_when_run_again(
         tmp_path, eligible_listing_ids=("listing-aapl", "listing-msft")
     )
     mutation_gate = WorkspaceMutationGate()
-    registry = DuckDbWorkspaceMaintenanceRegistry(market_data.path, gate=mutation_gate)
+    registry = registry_of(market_data.path)
     coordinator = WorkspaceMaintenanceCoordinator(
         market_data=market_data,
         feature_state=feature_state,
@@ -843,7 +816,7 @@ def test_snapshot_publication_retries_one_transient_failure(tmp_path: Path) -> N
         mutation_gate=mutation_gate,
         readiness_gate=SimpleNamespace(),
         feature_foundation=SimpleNamespace(catalog=FeatureCatalog.load()),
-        registry=DuckDbWorkspaceMaintenanceRegistry(market_data.path, gate=mutation_gate),
+        registry=registry_of(market_data.path),
         snapshot_publisher=publisher,
     )
     result = coordinator._publish_snapshot_with_bounded_retry(
@@ -887,7 +860,7 @@ def test_snapshot_publication_clock_cannot_precede_active_panel_cutoff(
         mutation_gate=mutation_gate,
         readiness_gate=SimpleNamespace(),
         feature_foundation=SimpleNamespace(catalog=FeatureCatalog.load()),
-        registry=DuckDbWorkspaceMaintenanceRegistry(market_data.path, gate=mutation_gate),
+        registry=registry_of(market_data.path),
         snapshot_publisher=publisher,
     )
 
@@ -899,60 +872,6 @@ def test_snapshot_publication_clock_cannot_precede_active_panel_cutoff(
 
     assert result == "published"
     assert publisher.observed_at == active_cutoff
-
-
-def test_blocked_partial_maintenance_does_not_publish_adjusted_revision(
-    tmp_path: Path,
-) -> None:
-    """Control: Blocked partial maintenance never publish adjusted revision."""
-    manifest, market_data, feature_state, panel_state = _maintenance_workspace(
-        tmp_path, eligible_listing_ids=("listing-aapl", "listing-msft")
-    )
-    mutation_gate = WorkspaceMutationGate()
-    registry = DuckDbWorkspaceMaintenanceRegistry(market_data.path, gate=mutation_gate)
-    request = _request()
-    cycle = registry.admit(request, observed_at=NOW)
-    publish_calls = 0
-
-    def publish_adjusted_return_revision() -> None:
-        nonlocal publish_calls
-        publish_calls += 1
-
-    coordinator = WorkspaceMaintenanceCoordinator(
-        market_data=market_data,
-        feature_state=feature_state,
-        panel_state=panel_state,
-        manifest=manifest,
-        provider=SimpleNamespace(name="fixture"),
-        mutation_gate=mutation_gate,
-        readiness_gate=SimpleNamespace(),
-        feature_foundation=SimpleNamespace(catalog=FeatureCatalog.load()),
-        registry=registry,
-        publish_adjusted_return_revision=publish_adjusted_return_revision,
-    )
-    change_set = MarketDataChangeSet(
-        listing_changes=(
-            ListingMarketDataChange(
-                listing_id="listing-aapl",
-                adjusted_return_change_sessions=(date(2026, 7, 31),),
-            ),
-        )
-    )
-
-    outcome = coordinator._finish(
-        cycle.cycle_id,
-        phase=MaintenancePhase.MARKET_DATA,
-        status=MaintenanceStatus.BLOCKED,
-        observed_at=NOW,
-        change_set=change_set,
-        failure_code="data.full_history_audit_approval_required",
-    )
-
-    assert outcome.status is MaintenanceStatus.BLOCKED
-    assert publish_calls == 0
-    persisted = registry.cycle(cycle.cycle_id)
-    assert persisted.market_data_change_set == change_set
-    assert persisted.failure_code == "data.full_history_audit_approval_required"
 
 
 def test_deferred_market_change_prefix_is_merged_without_losing_sessions() -> None:
@@ -1111,6 +1030,7 @@ def test_unconsumed_feature_source_change_set_survives_cycle_and_manifest_change
     coordinator.feature_foundation = SimpleNamespace(
         catalog=FeatureCatalog.earlier() if older else FeatureCatalog.load(),
         panel=SimpleNamespace(policy_hash="legacy"),
+        feature_state=SimpleNamespace(values=SimpleNamespace(sessions_held=lambda *_: None)),
     )
 
     change_set = coordinator._unconsumed_feature_source_change_set(
@@ -1144,13 +1064,6 @@ def test_feature_source_appends_require_raw_and_adjusted_authority(tmp_path: Pat
     feature_state = FeatureStateRepository(market_data.database, market_data=market_data)
     PanelStateRepository(market_data.database, market_data=market_data)
     market_data.bootstrap(manifest)
-    feature_state.ensure_current_storage()
-    catalog = FeatureCatalog.load()
-    catalog_hash = catalog.binding.catalog_hash
-    cutoff_payload, cutoff_hash = canonical_cutoff_set(
-        {factor_id: None for factor_id in catalog.factor_ids},
-        factor_ids=catalog.factor_ids,
-    )
     connection = market_data._connect()
     try:
         for session, value in (
@@ -1186,54 +1099,28 @@ def test_feature_source_appends_require_raw_and_adjusted_authority(tmp_path: Pat
                     NOW,
                 ],
             )
-        connection.execute(
-            """
-            INSERT INTO feature_input_cutoff_set VALUES (?, ?, ?)
-            """,
-            [cutoff_hash, cutoff_payload, len(catalog.factor_ids)],
-        )
-        connection.execute(
-            # A Feature row names the catalog that computed it. The column is
-            # NOT NULL on purpose: a row whose producing catalog is unknown is a
-            # row a catalog rotation could relabel for free.
-            """
-            INSERT INTO feature_daily_current (
-                listing_id, session_date, catalog_hash, raw_input_hash,
-                action_set_hash, market_reference_revision,
-                cutoff_set_hash, row_hash, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            [
-                "listing-aapl",
-                date(2026, 7, 31),
-                catalog_hash,
-                "a" * 64,
-                "b" * 64,
-                "c" * 64,
-                cutoff_hash,
-                "d" * 64,
-                NOW,
-            ],
-        )
     finally:
         connection.close()
 
+    consumed = pa.table(
+        {"listing_id": ["listing-aapl"], "session_date": pa.array([date(2026, 7, 31)], pa.date32())}
+    )
     appends = market_data.feature_source_appends(
         manifest,
-        catalog_hash=catalog_hash,
+        consumed=consumed,
         through=date(2026, 8, 3),
     )
     assert len(appends) == 1
     assert appends[0].sessions == (date(2026, 8, 3),)
     assert (
         market_data.feature_source_appends(
-            manifest, catalog_hash=catalog_hash, through=date(2026, 8, 3), include_incomplete=True
+            manifest, consumed=consumed, through=date(2026, 8, 3), include_incomplete=True
         )
         == appends
     )
     assert market_data.verified_feature_source_session_sets(
         manifest,
-        catalog_hash=catalog_hash,
+        consumed=consumed,
         through=date(2026, 8, 3),
     ) == frozenset({"listing-aapl"})
 
@@ -1252,17 +1139,17 @@ def test_feature_source_appends_require_raw_and_adjusted_authority(tmp_path: Pat
         connection.close()
     assert not market_data.verified_feature_source_session_sets(
         manifest,
-        catalog_hash=catalog_hash,
+        consumed=consumed,
         through=date(2026, 8, 3),
     )
     with pytest.raises(ValueError, match="missing provider adjusted close"):
         market_data.feature_source_appends(
             manifest,
-            catalog_hash=catalog_hash,
+            consumed=consumed,
             through=date(2026, 8, 3),
         )
     incomplete = market_data.feature_source_appends(
-        manifest, catalog_hash=catalog_hash, through=date(2026, 8, 3), include_incomplete=True
+        manifest, consumed=consumed, through=date(2026, 8, 3), include_incomplete=True
     )
     assert incomplete[0].sessions == appends[0].sessions
     assert incomplete[0].evidence_hash != appends[0].evidence_hash
@@ -1289,6 +1176,7 @@ def test_feature_source_appends_require_raw_and_adjusted_authority(tmp_path: Pat
     assert closes == [{date(2026, 7, 31): 100.0, NOW.date(): 101.0}, {date(2026, 7, 31): 100.0}]
 
 
+@pytest.mark.usefixtures("panel_machine")
 def test_child_sector_binding_preserves_evidence_time_and_is_idempotent(
     tmp_path: Path,
 ) -> None:
@@ -1319,16 +1207,11 @@ def test_child_sector_binding_preserves_evidence_time_and_is_idempotent(
         ),
         observed_at=source_observed_at,
     )
-    connection = feature_state._connect(read_only=True)
-    try:
-        revision_count_before = connection.execute(
-            "SELECT count(*) FROM sector_classification_revision"
-        ).fetchone()[0]
-    finally:
-        connection.close()
+    listings = [listing.listing_id for listing in parent.listings]
+    held_before = company_sectors.count(market_data.path, listings)
 
-    first = feature_state.bind_current_sector_evidence_to_manifest(child)
-    second = feature_state.bind_current_sector_evidence_to_manifest(child)
+    first = feature_state.bind_current_sector_evidence_to_manifest(child, source_observed_at)
+    second = feature_state.bind_current_sector_evidence_to_manifest(child, source_observed_at)
 
     assert first is not None
     assert second == first
@@ -1336,24 +1219,10 @@ def test_child_sector_binding_preserves_evidence_time_and_is_idempotent(
     assert state is not None
     assert state.sector_observed_at == source_observed_at
     assert not feature_state.sector_revision_refresh_due(child, observed_at=NOW, every_days=30)
-    connection = feature_state._connect(read_only=True)
-    try:
-        receipt = connection.execute(
-            """
-            SELECT observed_at FROM sector_reference_receipt
-            WHERE manifest_revision = ? AND receipt_hash = ?
-            """,
-            [child.revision_sha256, first[1]],
-        ).fetchone()
-        revision_count_after = connection.execute(
-            "SELECT count(*) FROM sector_classification_revision"
-        ).fetchone()[0]
-    finally:
-        connection.close()
-    assert receipt[0].replace(tzinfo=UTC) == source_observed_at
-    assert revision_count_after == revision_count_before
+    assert company_sectors.count(market_data.path, listings) == held_before
 
 
+@pytest.mark.usefixtures("panel_machine")
 def test_partial_sector_result_quarantines_missing_listing_and_activates_safe_subset(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1375,7 +1244,7 @@ def test_partial_sector_result_quarantines_missing_listing_and_activates_safe_su
         membership_fingerprint="8" * 64,
         qualification_policy_hash="9" * 64,
     )
-    market_data = MarketDataRepository(tmp_path / "workspace")
+    market_data = market_on_log(tmp_path / "workspace")
     feature_state = FeatureStateRepository(market_data.database, market_data=market_data)
     panel_state = PanelStateRepository(market_data.database, market_data=market_data)
     market_data.bootstrap(manifest)
@@ -1424,7 +1293,7 @@ def test_partial_sector_result_quarantines_missing_listing_and_activates_safe_su
         mutation_gate=mutation_gate,
         readiness_gate=SimpleNamespace(),
         feature_foundation=feature_foundation,
-        registry=DuckDbWorkspaceMaintenanceRegistry(market_data.path, gate=mutation_gate),
+        registry=registry_of(market_data.path),
         feature_input=governance,
     )
     request = WorkspaceMaintenanceRequest.create(
@@ -1518,6 +1387,12 @@ def test_partial_sector_result_quarantines_missing_listing_and_activates_safe_su
     )
     assert disclosure["gateway_qualified"] is False  # Sector evidence is not raw-quality clearance.
     assert disclosure["quality_exclusion_count"] == 1
+    # The update whose step made this list active says that it may have left companies out.
+    made = SimpleNamespace(
+        manifest_revision=coordinator.manifest.revision_sha256, owner_task="the-update"
+    )
+    (told,) = left_out_by_update(market_data, [made], "the-update", manifest.revision_sha256)
+    assert told["done"] == "PERHAPS_LEFT_OUT" and told["symbols"] == []
     admission_scope = dict(
         candidate_revision=manifest.revision_sha256,
         result_revision=coordinator.manifest.revision_sha256,
@@ -1758,7 +1633,7 @@ def _baseline_qualification_fixture(
         membership_fingerprint="8" * 64,
         qualification_policy_hash="9" * 64,
     )
-    market_data = MarketDataRepository(tmp_path / "workspace")
+    market_data = market_on_log(tmp_path / "workspace")
     feature_state = FeatureStateRepository(market_data.database, market_data=market_data)
     panel_state = PanelStateRepository(market_data.database, market_data=market_data)
     market_data.bootstrap(manifest)
@@ -1811,7 +1686,7 @@ def _baseline_qualification_fixture(
         feature_foundation=SimpleNamespace(
             catalog=FeatureCatalog.load(), manifest=manifest, qualify_features=qualify_features
         ),
-        registry=DuckDbWorkspaceMaintenanceRegistry(market_data.path, gate=mutation_gate),
+        registry=registry_of(market_data.path),
         feature_input=SimpleNamespace(admit_feature_baseline=admit_feature_baseline),
     )
     monkeypatch.setattr(
@@ -1834,6 +1709,7 @@ def _baseline_request(manifest: UniverseManifest, *, knowledge_cutoff_at: dateti
     )
 
 
+@pytest.mark.usefixtures("panel_machine")
 def test_baseline_qualification_is_sealed_at_the_assessment_instant(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1861,6 +1737,7 @@ def test_baseline_qualification_is_sealed_at_the_assessment_instant(
     assert "boundary" not in seen
 
 
+@pytest.mark.usefixtures("panel_machine")
 def test_baseline_qualification_keeps_an_explicit_cutoff_and_refuses_future_sources(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2575,10 +2452,10 @@ def test_interrupted_pending_listing_at_attempt_limit_is_not_fetched(
     # A set naming a listing the run does not hold is refused whole: nothing counted or updated.
     run = {"maintenance_id": maintenance.maintenance_id, "observed_at": NOW}
     named = ("listing-aapl", "listing-absent")
-    with pytest.raises(ValueError, match="maintenance listing is not pending"):
+    with pytest.raises(ValueError, match="listing is not pending"):
         market_data.begin_current_universe_maintenance_listing_attempt(listing_ids=named, **run)
-    with pytest.raises(ValueError, match="maintenance listing does not exist"):
-        market_data._complete_maintenance_listings(
+    with pytest.raises(ValueError, match="listing does not exist"):
+        market_data.tell_maintenance_changes(
             [(listing, date(2026, 7, 31), {}) for listing in named], **run
         )
 
@@ -2809,90 +2686,6 @@ def test_a_consumed_grant_is_not_spent_again_and_a_new_wait_grants_once_more(
     )
 
 
-def test_a_table_written_before_grants_reads_without_one_and_is_not_migrated_by_reading(
-    tmp_path: Path,
-) -> None:
-    """A table written before grants reads without one and is not migrated by reading."""
-
-    market_data, provider, runner, maintenance_id = _two_exhausted_listings(tmp_path)
-    connection = market_data.database.connect(read_only=False)
-    try:
-        for column in (
-            "retry_grant_consumed_at",
-            "retry_grant_wait_until",
-            "retry_grant_receipt_hash",
-        ):
-            connection.execute(
-                f"ALTER TABLE current_universe_maintenance_listing DROP COLUMN {column}"
-            )
-    finally:
-        connection.close()
-
-    def columns() -> set[str]:
-        handle = market_data.database.connect(read_only=True)
-        try:
-            return {
-                str(row[1])
-                for row in handle.execute(
-                    "PRAGMA table_info('current_universe_maintenance_listing')"
-                ).fetchall()
-            }
-        finally:
-            handle.close()
-
-    before = columns()
-    assert "retry_grant_receipt_hash" not in before and "attempt_count" in before
-    assert _listing_states(market_data, maintenance_id) == {
-        "listing-aapl": ("FAILED", 2, "data.maintenance_stale_payload", None),
-        "listing-msft": ("FAILED", 2, "data.maintenance_stale_payload", None),
-    }
-    assert columns() == before
-    # Over the old table, the budget still governs: nothing is granted,
-    # nothing is fetched, both units are exhausted.
-    exhausted = runner().run(observed_at=NOW + timedelta(minutes=8))
-    assert exhausted.status is CurrentUniverseMaintenanceStatus.COMPLETED
-    assert provider.calls == []
-    # The runner's admission upgraded the table; a granted wait is now held
-    # on the row and spent by the attempt, exactly as on a new workspace.
-    assert "retry_grant_receipt_hash" in columns()
-    wait = NOW + timedelta(minutes=9)
-    granted = runner(**{"listing-aapl": ("1" * 64, wait)}).run(
-        observed_at=NOW + timedelta(minutes=10)
-    )
-    assert granted.status is CurrentUniverseMaintenanceStatus.COMPLETED
-    assert provider.calls == ["listing-aapl"]
-    assert _listing_states(market_data, maintenance_id)["listing-aapl"] == (
-        "UPDATED",
-        3,
-        None,
-        "consumed",
-    )
-    # Half a grant is no grant: a receipt whose wait is missing exempts nothing.
-    connection = market_data.database.connect(read_only=False)
-    try:
-        connection.execute(
-            """
-            UPDATE current_universe_maintenance_listing
-            SET state = 'FAILED', failure_code = 'data.maintenance_stale_payload',
-                retry_grant_receipt_hash = ?, retry_grant_wait_until = NULL,
-                retry_grant_consumed_at = NULL
-            WHERE maintenance_id = ? AND listing_id = 'listing-msft'
-            """,
-            ["2" * 64, maintenance_id],
-        )
-    finally:
-        connection.close()
-    assert _listing_states(market_data, maintenance_id)["listing-msft"] == (
-        "FAILED",
-        2,
-        "data.maintenance_stale_payload",
-        None,
-    )
-    half = runner().run(observed_at=NOW + timedelta(minutes=11))
-    assert half.status is CurrentUniverseMaintenanceStatus.COMPLETED
-    assert provider.calls == ["listing-aapl"]
-
-
 def test_listing_authorization_reuses_verified_unaffected_prefix(tmp_path: Path) -> None:
     manifest, market_data, _, _ = _maintenance_workspace(
         tmp_path, eligible_listing_ids=("listing-aapl", "listing-msft")
@@ -2955,7 +2748,7 @@ def test_reused_change_document_does_not_advance_action_audit_chain(
 ) -> None:
     manifest, market_data, feature_state, panel_state = _maintenance_workspace(tmp_path)
     mutation_gate = WorkspaceMutationGate()
-    registry = DuckDbWorkspaceMaintenanceRegistry(market_data.path, gate=mutation_gate)
+    registry = registry_of(market_data.path)
     coordinator = WorkspaceMaintenanceCoordinator(
         market_data=market_data,
         feature_state=feature_state,
@@ -3036,7 +2829,7 @@ def test_reused_change_document_does_not_advance_action_audit_chain(
 
 
 def test_rolling_provider_receipt_cannot_be_laundered_into_full_audit_anchor(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Control: Rolling provider receipt cannot be laundered into full audit anchor."""
     manifest, market_data, feature_state, panel_state = _maintenance_workspace(tmp_path)
@@ -3082,28 +2875,20 @@ def test_rolling_provider_receipt_cannot_be_laundered_into_full_audit_anchor(
         is None
     )
     # The exact receipt identity matters as well as matching the current bytes.
-    with market_data._connect() as connection:
-        connection.execute(
-            "UPDATE action_audit_receipt SET max_adjusted_close_difference_bps = ? "
-            "WHERE receipt_hash = ?",
-            [rolling_receipt.max_adjusted_close_difference_bps + 1, rolling_receipt.receipt_hash],
-        )
-    try:
+    other = replace(
+        rolling_receipt,
+        max_adjusted_close_difference_bps=rolling_receipt.max_adjusted_close_difference_bps + 1,
+    )
+    with monkeypatch.context() as patched:
+        patched.setattr(CompanyAudits, "of_session", lambda *_args, **_kwargs: [other])
         assert (
             market_data.verified_action_audit_receipt(
                 manifest, receipt_hash=rolling_receipt.receipt_hash, **verification
             )
             is None
         )
-    finally:
-        with market_data._connect() as connection:
-            connection.execute(
-                "UPDATE action_audit_receipt SET max_adjusted_close_difference_bps = ? "
-                "WHERE receipt_hash = ?",
-                [rolling_receipt.max_adjusted_close_difference_bps, rolling_receipt.receipt_hash],
-            )
     mutation_gate = WorkspaceMutationGate()
-    registry = DuckDbWorkspaceMaintenanceRegistry(market_data.path, gate=mutation_gate)
+    registry = registry_of(market_data.path)
     polluted = ActionAuditChainReceipt.create(
         listing_id="listing-aapl",
         provider="fixture",
@@ -3141,6 +2926,53 @@ def test_rolling_provider_receipt_cannot_be_laundered_into_full_audit_anchor(
     )
 
     assert required == ("listing-aapl",)
+
+
+@pytest.mark.proves("market_data_ops.a_question_left_open_is_worked_out_again")
+def test_a_difference_the_last_whole_read_left_open_is_read_again_on_a_later_session(
+    tmp_path: Path,
+) -> None:
+    """A question that a join of two reads raised is worked out anew by the next update, once a
+    session; one that finds the source agreeing with itself asks for nothing."""
+    manifest, market_data, feature_state, panel_state = _maintenance_workspace(tmp_path)
+    sessions = tuple(date(2026, 7, 20) + timedelta(days=offset) for offset in range(5))
+    seed_action_audit_rows(market_data, manifest, sessions, observed_at=NOW)
+    coordinator = WorkspaceMaintenanceCoordinator(
+        market_data=market_data,
+        feature_state=feature_state,
+        panel_state=panel_state,
+        manifest=manifest,
+        provider=SimpleNamespace(name="fixture"),
+        mutation_gate=WorkspaceMutationGate(),
+        readiness_gate=SimpleNamespace(),
+        feature_foundation=SimpleNamespace(catalog=FeatureCatalog.load(), progress_sink=None),
+        registry=registry_of(market_data.path),
+    )
+
+    def due(closes: Sequence[float], session: date, *, seconds: int) -> tuple[str, ...]:
+        audit_one(
+            market_data,
+            manifest,
+            listing_id="listing-aapl",
+            provider="fixture",
+            actions=(),
+            adjusted_closes=tuple(
+                ProviderAdjustedClosePoint("listing-aapl", "fixture", on, close)
+                for on, close in zip(sessions, closes, strict=True)
+            ),
+            history_start=sessions[0],
+            history_end=sessions[-1],
+            requested_as_of=sessions[-1],
+            observed_at=NOW + timedelta(seconds=seconds),
+        )
+        return coordinator._required_full_audit_listing_ids(
+            NOW, as_of_session=session, progress_operation_id="full-audit-preflight-fixture"
+        )
+
+    joined, later = (101.0, 101.0, 100.0, 100.0, 100.0), sessions[-1] + timedelta(days=3)
+    assert due(joined, sessions[-1], seconds=0) == ()
+    assert due(joined, later, seconds=1) == ("listing-aapl",)
+    assert due((100.0,) * 5, later, seconds=2) == ()
 
 
 def test_a_batched_action_audit_keeps_every_per_event_outcome(tmp_path: Path) -> None:
@@ -3393,6 +3225,7 @@ def _follow(published: bool, chunk: bool = False, risk: bool = False) -> None:
         dispatcher=SimpleNamespace(status=status),
         preparation=SimpleNamespace(listings_loaded=lambda _task_id: loaded[-1]),
         experiments=SimpleNamespace(risk_returns=lambda _task_id: return_surface[0]),
+        workspace_session=SimpleNamespace(workspace=None),
     )
     host._strategy_returns_ready = MethodType(
         PortfolioResearchOperations._strategy_returns_ready, host
@@ -3435,6 +3268,7 @@ def _named_offer() -> None:
     host = SimpleNamespace(
         dispatcher=SimpleNamespace(status=lambda _task_id: running),
         experiments=SimpleNamespace(risk_returns=lambda _task_id: (Path("returns"), "sealed")),
+        workspace_session=SimpleNamespace(workspace=None),
     )
     host._strategy_returns_ready = MethodType(
         PortfolioResearchOperations._strategy_returns_ready, host
@@ -3585,10 +3419,14 @@ def _signal_after_timeout() -> None:
     ],
 )
 @pytest.mark.proves("execution.a_wait_ends_on_its_owners_event")
-def test_waits_end_on_their_owners_event_and_periodic_jobs_on_the_one_timer(case) -> None:
+def test_waits_end_on_their_owners_event_and_periodic_jobs_on_the_one_timer(
+    case, monkeypatch
+) -> None:
     """Each wait ends on its owner's event and each periodic job wakes at its due time once. An
     outside provider's retry keeps its named backoff: its owner's unit proof,
     tests/unit/market_data_ops/sources/test_providers.py::test_a_rate_limited_retry_waits_longer_each_time_up_to_its_cap."""
+    # How many companies a sector study needs is no part of when a wait ends.
+    monkeypatch.setattr(portfolio_operations_plans, "supports_sector_research", lambda _of: True)
     case()
 
 
@@ -3951,24 +3789,108 @@ _MAINTENANCE_TABLES = (
     "raw_daily_bar_current",
     "bar_revision",
     "corporate_action_current",
-    "provider_attempt",
-    "action_audit_receipt",
     "provider_adjusted_close_current",
-    "provider_adjusted_series_revision",
-    "data_quality",
-    "current_universe_maintenance_listing",
 )
 
 
-def _maintenance_rows(market_data: MarketDataRepository) -> dict[str, list[tuple[object, ...]]]:
+def _maintenance_rows(
+    market_data: MarketDataRepository, maintenance_id: str
+) -> dict[str, list[tuple[object, ...]]]:
+    """What a run left in the store, and each of its listings on the log."""
     connection = market_data.database.connect(read_only=True)
     try:
-        return {
-            table: sorted(connection.execute(f"SELECT * FROM {table}").fetchall(), key=repr)
-            for table in _MAINTENANCE_TABLES
-        }
+        series = own_records.SERIES
+        with own_records.placed(connection, market_data.path, series) as revisions:
+            rows = {
+                table: sorted(connection.execute(f"SELECT * FROM {source}").fetchall(), key=repr)
+                for table, source in ((series, revisions), *((t, t) for t in _MAINTENANCE_TABLES))
+            }
     finally:
         connection.close()
+    units = market_data.current_universe_maintenance_listings(maintenance_id)
+    audits = log_rows(
+        "SELECT receipt_hash FROM company_audit WHERE workspace_id = ? ORDER BY receipt_hash",
+        (market_data.audits.workspace_id,),
+    )
+    return rows | {
+        "listings": [(repr(unit),) for unit in units],
+        "audits": [tuple(row) for row in audits],
+    }
+
+
+class _Stopped(BaseException):
+    """The process ends here: nothing of the run handles it."""
+
+
+@pytest.mark.parametrize(
+    ("side", "step"),
+    [
+        pytest.param("before", "tell_maintenance_changes", id="before-the-prices-commit"),
+        pytest.param("after", "seal", id="after-it-and-before-its-audits"),
+        pytest.param("after", "complete_maintenance_listings", id="after-its-audits"),
+    ],
+)
+@pytest.mark.proves("market_data_ops.an_upkeep_stopped_beside_its_commit_keeps_its_change")
+def test_an_upkeep_stopped_on_either_side_of_its_commit_reports_the_same_change(
+    tmp_path: Path, monkeypatch, side: str, step: str
+) -> None:
+    """What a stopped run changed is reported by the run that goes on, though it may find its
+    prices written already and nothing left to change."""
+    moved = ("new_sessions", "raw_correction_sessions", "adjusted_return_change_sessions")
+
+    def run(root: Path, *, stopped: bool) -> tuple[object, ...]:
+        manifest, market_data, provider, as_of = _listings_one_session_due(root, dividend=True)
+
+        def runner() -> CurrentUniverseMaintenance:
+            return CurrentUniverseMaintenance(
+                store=market_data,
+                manifest=manifest,
+                provider=provider,
+                as_of_session=as_of,
+                max_workers=1,
+                mutation_gate=WorkspaceMutationGate(),
+            )
+
+        if stopped:
+            owner: Any = CompanyAudits if step == "seal" else market_data
+            going = getattr(owner, step)
+
+            def stop(*args, **kwargs):
+                if step == "tell_maintenance_changes":
+                    going(*args, **kwargs)
+                raise _Stopped
+
+            with monkeypatch.context() as patched:
+                patched.setattr(owner, step, stop)
+                with pytest.raises(_Stopped):
+                    runner().run(observed_at=NOW)
+            units = market_data.current_universe_maintenance_listings(runner().maintenance_id)
+            assert {unit.state for unit in units} == {"PENDING"}
+            assert all(unit.told_change and unit.change_document is None for unit in units)
+            held = {market_data.raw_bar_sessions(unit.listing_id)[-1] == as_of for unit in units}
+            assert held == {side == "after"}
+            listings = [unit.listing_id for unit in units]
+            checked = coverage.actions_read_through(market_data, listings)
+            assert (as_of in checked.values()) == (step == "complete_maintenance_listings")
+        outcome = runner().run(observed_at=NOW + timedelta(minutes=5))
+        units = market_data.current_universe_maintenance_listings(outcome.maintenance_id)
+        assert all(unit.told_change is None for unit in units)
+        listings = [unit.listing_id for unit in units]
+        assert {*coverage.actions_read_through(market_data, listings).values()} == {as_of}
+        return outcome.status, [
+            (
+                unit.listing_id,
+                unit.state,
+                unit.raw_through,
+                {name: (unit.change_document or {})[name] for name in moved},
+                (unit.change_document or {})["action_correction_start"],
+            )
+            for unit in units
+        ]
+
+    clean = run(tmp_path / "clean", stopped=False)
+    assert clean[1][0][3]["new_sessions"], clean
+    assert run(tmp_path / "stopped", stopped=True) == clean
 
 
 @pytest.mark.parametrize("refused", ["", "restated", "audit-scope"])
@@ -3991,7 +3913,7 @@ def test_a_listing_that_fails_inside_its_transaction_is_rolled_back_and_applied_
                 provider, step = _RecordingProvider(unsent=out), "_apply_validated_batches"
         else:
             manifest, market_data, provider, as_of = _listings_one_session_due(root, dividend=True)
-            step = "_complete_maintenance_listings"
+            step = "tell_maintenance_changes"
         faults: list[str] = []
         named: list[list[str]] = []
 
@@ -4008,7 +3930,7 @@ def test_a_listing_that_fails_inside_its_transaction_is_rolled_back_and_applied_
                     fault
                     and not faults
                     and operation.__name__ == step
-                    and kwargs["_connection"] is not None
+                    and kwargs.get("_connection", True) is not None
                 ):
                     faults.append(step)
                     raise RuntimeError("fault after the batch's bars and audit")
@@ -4044,6 +3966,6 @@ def test_a_listing_that_fails_inside_its_transaction_is_rolled_back_and_applied_
         assert {u.attempt_count for u in units} == {1}
         assert tuple(u.listing_id for u in units if u.state == "FAILED") == failed
         assert {market_data.raw_bar_sessions(each)[-1] for each in every} == {as_of}
-        return _maintenance_rows(market_data)
+        return _maintenance_rows(market_data, outcome.maintenance_id)
 
     assert run(tmp_path / "faulted", fault=True) == run(tmp_path / "clean", fault=False)

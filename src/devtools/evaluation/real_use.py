@@ -17,17 +17,21 @@ import sys
 import time
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from concurrent.futures import Executor
 from contextlib import AbstractContextManager
 from datetime import UTC, date, datetime
+from functools import partial
 from pathlib import Path
 from typing import Any
 from uuid import UUID
 
 import yaml
 
+from devtools.evaluation.address_fence import claude_hooks
 from devtools.evaluation.host_resource import host_tree_members
 from devtools.evaluation.real_use_report import task_lines as task_lines
 from devtools.evaluation.real_use_report import write_files
+from devtools.evaluation.receipts import write as write_receipt
 from devtools.evaluation.request_replay import RAW_BODIES, CaptureError, configure_capture
 
 ROOTS = (
@@ -308,9 +312,25 @@ def own_home(env: Mapping[str, str]) -> dict[str, str]:
     """The environment with the home its local data folder sits in, the leg's own. Codex hands
     the release's MCP boot only the home and PATH, so the Host it starts looks for its launcher
     in the home's .local/bin: the leg's holds none, and its routes name the release's on PATH,
-    never a stale one in the person's own home (1215-T1-1)."""
-    home = str(Path(env[LOCAL_DATA]).parents[1])
-    return {**env, "HOME": home} | ({"USERPROFILE": home} if os.name == "nt" else {})
+    never a stale one in the person's own home (1215-T1-1). Claude Code is still signed in from
+    the person's own configuration, which is named where it reads no home. The home stands from
+    the start: where `cd ~` fails, an agent looks for the person's."""
+    home = Path(env[LOCAL_DATA]).parents[1]
+    home.mkdir(parents=True, exist_ok=True)
+    signed_in = env.get("CLAUDE_CONFIG_DIR") or str(Path.home() / ".claude")
+    own = {"HOME": str(home), "CLAUDE_CONFIG_DIR": signed_in}
+    if os.name == "nt":
+        own |= {"USERPROFILE": str(home), "HOMEDRIVE": home.drive}
+        own |= {"HOMEPATH": str(home).removeprefix(home.drive)}
+    return {**env, **own}
+
+
+def own_scratch(env: Mapping[str, str]) -> dict[str, str]:
+    """The environment with its scratch where a person's is, in the local data folder. An exam's
+    run folder names the exam and holds its marks, and an examinee reads the path of its scratch."""
+    scratch = Path(env[LOCAL_DATA]) / "Temp"
+    scratch.mkdir(parents=True, exist_ok=True)
+    return {**env, **dict.fromkeys(("TEMP", "TMP", "TMPDIR"), str(scratch))}
 
 
 def unconfined(env: Mapping[str, str], journey: Path, persons: Iterable[Path]) -> list[str]:
@@ -385,6 +405,45 @@ def image_changes(before: Mapping[str, Any], after: Mapping[str, Any]) -> dict[s
     }
 
 
+def written_between(
+    changes: Mapping[str, list[str]],
+    spans: Sequence[tuple[float, float | None]],
+    *,
+    slack: float = 2.0,
+) -> dict[str, str]:
+    """The added and changed files whose last write falls outside every step of the run, each with
+    its hour: another process wrote them while no day ran. A removed file, one that is gone or a
+    run that kept no spans tells no hour, and stays the run's. A step whose driver was lost ran
+    until the next one began."""
+    found: dict[str, str] = {}
+    begins = [*(began for began, _ in spans), float("inf")]
+    ran = [(began, ended or after) for (began, ended), after in zip(spans, begins[1:], strict=True)]
+    written = (*changes["added"], *changes["changed"]) if spans else ()
+    for name in filter(os.path.lexists, written):
+        stat = os.lstat(name)
+        at = max(stat.st_mtime, stat.st_ctime)
+        if not any(began - slack <= at <= ended + slack for began, ended in ran):
+            found[name] = datetime.fromtimestamp(at).astimezone().isoformat(timespec="minutes")
+    return found
+
+
+def settle_image(
+    out: Path,
+    roots: Iterable[Path],
+    digest: Callable[[bytes], str],
+    spans: Sequence[tuple[float, float | None]],
+) -> dict[str, list[str]]:
+    """What the run changed in the person's folders since the image ``out`` holds from before it,
+    and beside it what was written between its steps (written_between), each in its own file."""
+    before = json.loads((out / "person-image-before.json").read_bytes())
+    changes = image_changes(before, image(roots, digest))
+    between = written_between(changes, spans)
+    own = {kind: [name for name in names if name not in between] for kind, names in changes.items()}
+    write_receipt(out / "person-image-between-days.json", between)
+    write_receipt(out / "person-image-changes.json", own)
+    return own
+
+
 def _within(root: Path, digest: Callable[[bytes], str] | None) -> dict[str, list[Any]]:
     return {path[len(str(root)) + 1 :]: row for path, row in image([root], digest).items()}
 
@@ -419,6 +478,19 @@ def make_same(source: Path, target: Path) -> None:
             _winapi.CreateJunction(os.readlink(given).removeprefix("\\\\?\\"), str(path))
         else:
             os.symlink(os.readlink(given), path, target_is_directory=given.is_dir())
+
+
+def own_copy(source: Path, target: Path, pool: Executor) -> None:
+    """Copy a folder of many files, whole or not at all, each a file of its own. A hard link would
+    be faster, but making or removing one changes the stamp of the file it shares: a Host that runs
+    from that file takes its own code for being written, and stops."""
+    part = target.with_name(f"{target.name}-part")
+    shutil.rmtree(part, ignore_errors=True)
+    files: list[tuple[str, str]] = []
+    shutil.copytree(source, part, copy_function=lambda given, made: files.append((given, made)))
+    for _made in pool.map(shutil.copy2, *zip(*files, strict=True)):
+        pass  # each copy's own error is raised here
+    part.rename(target)
 
 
 def unlike(one: Path, other: Path, digest: Callable[[bytes], str]) -> list[str]:
@@ -619,6 +691,29 @@ def journey_data_roots(journey: Path, errors: list[str]) -> set[Path]:
     return roots
 
 
+def guards(home: Path | str | None, environment: Mapping[str, str]) -> dict[str, Any]:
+    """The settings every examinee of Claude Code is given: no writes into the home the person's
+    app is signed in from, nor its plugin and config commands; no call with an e-mail address in
+    it (`address_fence`); and, in a home of its own, a place there for what it remembers, which it
+    may search as it may the folder it works in: the app lets it do so in its usual place."""
+    persons = Path.home() / ".claude"
+    place = Path(home or persons).as_posix()
+    deny = [f"Edit({place}/**)", f"Write({place}/**)", "Edit(~/.claude/**)", "Write(~/.claude/**)"]
+    deny += [
+        f"{tool}(claude {verb}:*)"
+        for tool in ("Bash", "PowerShell")
+        for verb in ("plugin", "plugins", "config")
+    ]
+    given: dict[str, Any] = {"permissions": {"deny": deny}, "hooks": claude_hooks()}
+    own = environment.get("HOME")
+    if own and Path(own).resolve() != Path.home().resolve():
+        kept = Path(own) / "memory"
+        kept.mkdir(parents=True, exist_ok=True)
+        given["autoMemoryDirectory"] = str(kept)
+        given["permissions"]["additionalDirectories"] = [str(kept)]
+    return given
+
+
 def claude_flags(
     journey: Path,
     home: Path | str | None,
@@ -629,7 +724,7 @@ def claude_flags(
     """The agent CLI's flags beside its launch: only the project's and local settings load, the
     candidate plugin loads from beside the folder, and only its pinned MCP server is loaded, named
     by a file: its start command alone nearly fills the longest command line Windows takes.
-    Writes into the CLI's own home and its plugin and config commands are denied."""
+    What it may not do is `guards`'."""
     folder = release_folder(journey)
     configure_capture(dict(environment or {}), journey, admitted=False, person=folder)
     for name in ("settings.json", "settings.local.json"):
@@ -649,14 +744,8 @@ def claude_flags(
     servers = journey / "mcp-servers.json"
     declared = {"mcpServers": {CLAUDE_MCP_SERVER: manifest["mcpServers"]["alphalattice"]}}
     servers.write_text(json.dumps(declared), encoding="utf-8")
-    place = Path(home or Path.home() / ".claude").as_posix()
-    deny = [f"Edit({place}/**)", f"Write({place}/**)", "Edit(~/.claude/**)", "Write(~/.claude/**)"]
-    deny += [
-        f"{tool}(claude {verb}:*)"
-        for tool in ("Bash", "PowerShell")
-        for verb in ("plugin", "plugins", "config")
-    ]
-    permissions: dict[str, Any] = {"permissions": {"deny": deny}}
+    permissions = guards(home, environment or {})
+    deny = permissions["permissions"]["deny"]
     restricted = []
     if research:
         deny.extend(("Bash", "PowerShell", "WebFetch", "WebSearch", "Agent"))
@@ -702,8 +791,24 @@ def _observation_attributes(attrs: str, text: str | None) -> dict[str, Any]:
     return record
 
 
+def _entries(db: Any, workspace_id: str, workspace: Path, goal: str) -> list[dict[str, Any]]:
+    """What was recorded under a goal: on the log, or in the folder of a use an earlier release
+    ended."""
+    ledger = workspace / "artifacts" / "product-host" / "goals" / "attribution" / goal
+    if ledger.is_dir() and (own := ledger.resolve()).is_relative_to(workspace):
+        files = (path for path in sorted(ledger.iterdir()) if path.suffix == ".json")
+        return [json.loads(p.read_bytes()) for p in files if p.resolve().is_relative_to(own)]
+    rows = db.execute(
+        "SELECT t.text FROM event e JOIN event_text t USING (seq)"
+        " WHERE e.type = 'goal.entry_recorded' AND e.subject_id = ? AND e.workspace_id = ?"
+        " AND json_extract(e.attrs, '$.thread') IS NOT NULL ORDER BY e.seq",
+        (goal, workspace_id),
+    )
+    return [json.loads(text) for (text,) in rows]
+
+
 def _closed_export_floor(
-    workspace: Path,
+    entries: Callable[[str], Iterable[dict[str, Any]]],
     subject: dict[str, Any],
     requested_at: str,
     verdict_before_request: bool,
@@ -711,19 +816,14 @@ def _closed_export_floor(
     """Prove that this export selected its own floor and that it was already closed at entry."""
     if not (goal := subject.get("goal_id")) or str(UUID(goal)) != goal:
         return False
-    ledger = workspace / "artifacts" / "product-host" / "goals" / "attribution" / goal
-    if not ledger.resolve().is_relative_to(workspace) or not ledger.is_dir():
-        return False
     keys = (
         "update_task_id",
         "update_publication_hash",
         "position_basis",
         "review_publication_hash",
     )
-    for path in ledger.iterdir():
-        if path.suffix != ".json" or not path.resolve().is_relative_to(ledger.resolve()):
-            continue
-        opened = json.loads(path.read_bytes()).get("committee_open") or {}
+    for entry in entries(goal):
+        opened = entry.get("committee_open") or {}
         selection = (opened.get("selector") or {}) | (opened.get("review") or {})
         if all(subject.get(key) and subject[key] == selection.get(key) for key in keys):
             break
@@ -893,7 +993,7 @@ def journey_records(
                         (workspace, subject.get("goal_id"), subject.get("update_task_id"))
                     )
                     proof["closed_committee"] = _closed_export_floor(
-                        owners[0],
+                        partial(_entries, db, workspace, owners[0]),
                         subject,
                         requested_at,
                         verdict_before_request=verdict is not None and verdict < req_seq,

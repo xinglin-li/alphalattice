@@ -9,12 +9,11 @@ from devtools.evaluation.fault_table import (
     FaultTable,
     Repeats,
     grade,
-    its_own_study_followed,
     load,
 )
 
 TEST_SOURCE = "src/devtools/evaluation/fault_table.py"
-REVIEW = "{task: evidence_install, operation: EVIDENCE_INSTALL, stops_at: review.offline}"
+REVIEW = "{task: evidence_install, operation: EVIDENCE_INSTALL, stops_at: [review.offline]}"
 TABLE = f"""
 version: 1
 stages:
@@ -147,27 +146,6 @@ def test_a_fault_left_to_timing_reads_unproved_when_unmet(changed, unproved, cas
     table = _table("stage: build}", "stage: build, by_timing: true}")
     graded = grade(table, "kill", {**PASSING, **changed})
     assert (graded["unproved"], graded["cases"], graded["held"]) == (unproved, cases, True)
-
-
-_HELD = {"step": "training", "operation": "MODEL_TRAINING_INPUT_PREPARE", "task_id": None}
-_READ = {"step": "study", "operation": "STATUS", "task_id": "a"}
-_ENDED = {"step": "study_task", "operation": "STATUS", "task_id": "a", "outcome": "OK"}
-
-
-@pytest.mark.proves("evaluation.a_study_met_again_counts_only_once_followed_to_its_end")
-@pytest.mark.parametrize(
-    ("progress", "followed"),
-    [
-        pytest.param([_HELD, _READ, {"follow": {}}, _ENDED, _HELD], True, id="followed-and-asked"),
-        pytest.param([_HELD, _READ], False, id="read-alone"),
-        pytest.param([_HELD, _READ, _ENDED], False, id="never-asked-again"),
-        pytest.param([_READ, {**_ENDED, "task_id": "b"}, _HELD], False, id="another-study"),
-        pytest.param([_READ, {**_ENDED, "outcome": "PENDING"}, _HELD], False, id="still-running"),
-    ],
-)
-def test_a_study_met_again_counts_only_once_followed_to_its_end(progress, followed):
-    """The read that decides whose study it is comes before any wait."""
-    assert its_own_study_followed(progress) is followed
 
 
 def _table(old: str, new: str) -> FaultTable:

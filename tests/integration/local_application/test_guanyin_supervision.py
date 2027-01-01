@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from uuid import uuid4
@@ -10,6 +11,45 @@ import pytest
 
 from alphalattice.control.task_control import contracts
 from alphalattice.control.task_control.contracts import TaskLifecycle
+
+
+def _a_task_read_before_its_command_is_held(live) -> None:
+    """regression: a pass between a submit's record and its command opened `task_runtime.parked`,
+    which ended the caller's wait while the Task ran. One no submission is under way for is, and
+    stays so through another's submission."""
+    from alphalattice.interface.local_application.dispatcher import CommandAdmission
+    from tests.workspace_task_runner.task_control_support import task_contract
+
+    registry, passes = live.session.task_control_registry, live.operations.supervisor.supervise_once
+    now, opened = live.dispatcher.clock(), []
+
+    def admit(salt: str) -> CommandAdmission:
+        envelope, goal, plan = task_contract(salt=salt)
+        record = registry.admit(
+            input_envelope=envelope, goal=goal, plan=plan, observed_at=now
+        ).record
+        passes()  # its own, or one its admission woke
+        opened.append(live.operations.status(record.task_id)["incident"])
+        return CommandAdmission(record.task_id, record.lifecycle.value)
+
+    def submitted(salt: str) -> None:
+        ended = threading.Event()
+        live.dispatcher.submit(
+            SimpleNamespace(
+                command_kind="fixture",
+                admit=lambda: admit(salt),
+                execute=lambda *_, **__: ended.set(),
+            )
+        )
+        assert ended.wait(30)
+        live.dispatcher.drain_for_tests()
+
+    submitted("its own")
+    parked = admit("nobody drives it").task_id
+    assert opened[0] is None and opened[1]["code"] == "task_runtime.parked"
+    submitted("another's")
+    assert live.operations.status(parked)["incident"]["key"] == opened[1]["key"]
+    assert opened[2] is None
 
 
 def test_the_supervisor_opens_an_incident_the_task_read_names_and_the_recovery_center_acts(
@@ -78,6 +118,7 @@ def test_the_supervisor_opens_an_incident_the_task_read_names_and_the_recovery_c
     assert live.operations.status(task.task_id)["incident"] is None
     listed = ops.execute(PortfolioResearchOperationRequest(operation="TASK_INCIDENTS"))
     assert listed["open"] == 0 and listed["incidents"][0]["key"] == opened.key
+    _a_task_read_before_its_command_is_held(live)
 
 
 @pytest.mark.proves("task_control.dead_worker_reads_failed")

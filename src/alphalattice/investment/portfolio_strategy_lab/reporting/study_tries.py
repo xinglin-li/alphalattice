@@ -12,11 +12,12 @@ better (`strategy_lead`).
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any, Final
 
 from alphalattice.capabilities.validation.chance import TOGETHER, bar, spoken_from
 from alphalattice.foundation.data_layer.history_studies import Study, StudyMeasure
+from alphalattice.investment.alpha_research.evaluation.metrics import HELD_NAMES
 from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import Lead, Word, word
 
 NOT_MEASURED: Final = "not measured"
@@ -64,6 +65,33 @@ def read_studies(studies: Sequence[Study]) -> list[dict[str, Any]]:
             else:
                 lines.append(line | _measured(measured, tried[question], today[question]))
     return lines
+
+
+def in_words(
+    lines: Iterable[Mapping[str, Any]], say: Callable[[str, Mapping[str, object]], str]
+) -> list[str]:
+    """What came of a study, as a person asks it: whether each score it tried says anything of
+    what the names did next, as its line of a research reads today. One that did not
+    record its count of sessions and how many its error kept together has no sentence.
+
+    Args:
+        lines: The study's lines, of `read_studies`.
+        say: The words of a message by its key and what fills it.
+    """
+    said = []
+    for line in lines:
+        measure = line.get("measure", {})
+        if "sessions" not in measure:
+            continue
+        now, ahead = Word(line["word_today"]), (measure["value"] or 0.0) > 0
+        key = now.name.lower() if now is not Word.LUCK or ahead else "no_better"
+        read = f"{measure['sessions']['read']:,}"
+        sentences = [say(f"report.strategy.model_{key}", {"sessions": read})]
+        if ahead and measure.get("first_names", 0.0) < 0:
+            sentences.append(say("report.strategy.model_first_less", {"names": HELD_NAMES}))
+        named = f"{line['candidate']}: " if "candidate" in line else ""
+        said.append(named + " ".join(sentences))
+    return said
 
 
 def measured(tries: Iterable[Mapping[str, Any]]) -> int:
@@ -122,7 +150,9 @@ def _measured(
         "names_at_least": counted.dims.get("names_at_least"),
         "together": together,
     }
+    if (held := measured.get(("held_excess", ""))) is not None and held.value is not None:
+        shown["first_names"] = held.value
     return line | ({"sessions_missing": missing} if missing > 0 else {})
 
 
-__all__ = ["NOT_MEASURED", "read_studies"]
+__all__ = ["NOT_MEASURED", "in_words", "read_studies"]

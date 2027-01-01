@@ -173,8 +173,12 @@ def _without(part):
 @pytest.mark.proves("local_application.a_dated_report_answers_on_its_first_screen")
 def test_the_first_screen_answers_in_the_persons_order():
     """The verdict, those to watch, the disputes, how many it holds and what was checked, then the
-    tables: written as shown, which a screen reader follows."""
-    page = person_page(_snapshot(), RECORD, READING)
+    tables: written as shown, which a screen reader follows. Its head and its title tell the
+    strategy it is of, since two at work have a report each of one date."""
+    page = person_page(_snapshot(), RECORD, replace(READING, strategy="Calm <8>"))
+    head = page.partition("<header>")[2].partition("</header>")[0]
+    assert "Calm &lt;8&gt;" in head and "2026-12-18" in head
+    assert "2026-12-18 · Calm &lt;8&gt;</title>" in page
     assert _columns(page) == ["watch", "disputes"]
     text = _text(page)
     parts = ["Passed, 2 disputed", "Watch", "Disputed\n", "All holdings\n3", "Checked"]

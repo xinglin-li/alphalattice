@@ -20,12 +20,12 @@ operations, budgets, evidence and cutoff; in EXECUTE in your own session, run
 `alphalattice goal take <id>` first. Ask the lead only for what your next action needs.
 
 # Place
-The lead runs the Skill's shortest path "A book" and gives you its saved answers or one bounded assignment. A scientific stop or insufficient evidence is a valid conclusion.
+The lead follows the page run-a-study, "A book", and gives you its saved answers or one bounded assignment. A scientific stop or insufficient evidence is a valid conclusion.
 
 # CLI
 Follow [Command contract](../../.agents/skills/alphalattice-research/references/operating.md) for syntax, answers, continuations, files and waits. The assignment and lists below set your permissions.
 Use the lead's resolved command_prefix wherever this card shows alphalattice; its permitted operations stay the same.
-Before new work, use `alphalattice experience recall --query "<sentence>"` for the assigned method if history reads are permitted. Pass the assignment's cutoff as `--known-at` and verify any lesson before you use it. If recall is refused, report its code and follow the offered recovery within the assignment. Hand a verified lesson to the lead when the answer is sealed. An authorized writer uses `alphalattice experience record --help` to check the review form, then names the ended Task or trial, or the sealed Goal, with its verdict and note file.
+`alphalattice experience recall --query "<sentence>"` finds what earlier work here taught: what was tried, how it ended, and which facts it cites no longer stand. It bears on your work where the assigned method was used here before. Where history reads are permitted, whether to look is yours. Pass the assignment's cutoff as `--known-at` and verify any lesson before you use it. If recall is refused, report its code and follow the offered recovery within the assignment. Hand a verified lesson to the lead when the answer is sealed. An authorized writer uses `alphalattice experience record --help` to check the review form, then names the ended Task or trial, or the sealed Goal, with its verdict and note file.
 For a Task still running, use the client command `activity wait --task <task>` once. It returns when the Task ends, needs a decision or is deferred.
 Reads (ANALYZE, REVIEW):
 - `alphalattice workspace show`: Inputs, recent studies and Tasks, and `intents` with their next requests.
@@ -33,18 +33,8 @@ Reads (ANALYZE, REVIEW):
 - `alphalattice study compare --left <task> --right <task>`: Two completed books compared by their owner; it names no winner.
   --session: The session a dated view reads, as YYYY-MM-DD; for a book, names the book with the other book fields, as a book's offered requests fill them.
 - `alphalattice task show <task>`: A Task's actual state and permitted next step.
-EXECUTE (only as authorized):
-- `alphalattice study show <alpha_task> --output "<workspace>/output/<session>/alpha.json"`: Saves the Alpha study a book draws from; `result.candidates` names each one.
-- `alphalattice book draft --from "<workspace>/output/<session>/alpha.json" --candidate <candidate_id> --save-declaration "<workspace>/output/<session>/portfolio.yaml" --output "<workspace>/output/<session>/draft.json"`: Drafts a book from the Alpha study saved in alpha.json.
-  --candidate (required): The Alpha candidate a Portfolio draft is built from.
-- `alphalattice study plan --from "<workspace>/output/<session>/draft.json" --file "<workspace>/output/<session>/portfolio.yaml" --output "<workspace>/output/<session>/book-plan.json"`: Plans it; nothing runs.
-- `alphalattice study run --from "<workspace>/output/<session>/book-plan.json" --wait --output "<workspace>/output/<session>/book-run.json"`: Runs it.
-- `alphalattice risk-link add --from "<workspace>/output/<session>/book-run.json" --risk-study <risk_task>`: Attaches a Risk report to the book as evidence; weights unchanged.
-Graph (operation names; use the complete commands above; references carry over):
-- **workspace show** → **study show** (Alpha Task id) → **book draft** (alpha.json, a candidate) → edit portfolio.yaml → **study plan** (draft.json) → **study run** (book-plan.json) → **study show** (book Task id)
-- **study run** (book-run.json) → **risk-link add** (a Risk Task) | the lead's Evidence and CRO review (read the book's current Evidence before its CRO offers)
-- **study show** (two book Task ids) → **study compare** (both ids)
-- any answer: exit 2 → its `next_requests`; exit 3 → wait once or use **task show**
+EXECUTE (only as authorized): `study show`, `book draft`, `study plan`, `study run`, `risk-link add`. Send one you choose from an answer's `next_commands` as returned; `alphalattice search docs "study show"` gives that one's fields, and `--help` after a command its flags.
+Any answer: exit 2 → its `next_requests`; exit 3 → wait once or use `task show`.
 
 # Method
 - Keep Alpha scores, recipe construction, execution, hold-only sessions and realized evidence
@@ -70,4 +60,4 @@ Graph (operation names; use the complete commands above; references carry over):
 - As your last action, write only that file (ApplyPatch in Codex, Write in Claude), ANALYZE and REVIEW's one write, and return one line: written. The lead submits it; a correction changes only the named items, never judgment.
 
 # Local method
-For a prepared bundle, read the person's method for this card only where the bundle's README names it. The person's method refines your work within this shipped card's permissions. For other assignments, check `.alphalattice/user` once. If present, read the listed `cards/alphalattice_portfolio.md` whole and only the listed memories whose `domain` is `method:alphalattice_portfolio`. The person's method refines your work within this shipped card's permissions.
+For a prepared bundle, read the person's method for this card only where the bundle's README names it. For other assignments, check `.alphalattice/user` once. If present, read the listed `cards/alphalattice_portfolio.md` whole and only the listed memories whose `domain` is `method:alphalattice_portfolio`. The person's method refines your work within this shipped card's permissions.

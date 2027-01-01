@@ -19,6 +19,11 @@ TEST_SOURCE = "src/devtools/evaluation/explorer.py"
 NO_WAY = "refusal has no filled way back"
 
 
+def _recorded_line(document: dict, output: Path) -> list[str]:
+    output.write_text(json.dumps(document), encoding="utf-8")
+    return ["fixture", "--file", str(output)]
+
+
 @pytest.mark.proves("evaluation.the_path_explorer_reads_a_refusals_repair")
 def test_an_answer_offers_the_walk_what_it_offers_the_command_line(tmp_path) -> None:
     """The walk sends each whole repair once and a first use's printed continuation, and no
@@ -45,7 +50,13 @@ def test_an_answer_offers_the_walk_what_it_offers_the_command_line(tmp_path) -> 
     ended = {"outcome": "OK", "next_requests": {"revise": form}}
     answers, sent = [ended, {"outcome": "PENDING", "data": asked}], []
     scenario = SimpleNamespace(id="asks", forbidden_acts=(), expected_route=())
-    walk = Explorer(lambda argv: sent.append(argv) or answers.pop(), None, scenario, tmp_path)
+    walk = Explorer(
+        lambda argv: sent.append(argv) or answers.pop(),
+        None,
+        scenario,
+        tmp_path,
+        line_of=_recorded_line,
+    )
     walk.request_fields = {"GOAL_REVISE": {"required": ["change_reason", "goal_declaration"]}}
     begin = ["first-use", "prepare", "--date", "2026-08-03"]
     assert walk.explore([begin])[0]["passed"] and sent == [begin, begin]
@@ -58,7 +69,9 @@ def test_a_walk_to_a_days_positions_ends_where_it_has_read_them(tmp_path) -> Non
     read = {"operation": "RESEARCH_UPDATE_READBACK", "status": "PROPOSAL_PUBLISHED"}
     answer, sent = {**read, "outcome": "OK", "next_requests": {"analyst_bundle": bundle}}, []
     scenario = SimpleNamespace(id="positions", forbidden_acts=(), expected_route=())
-    walk = Explorer(lambda argv: sent.append(argv) or answer, None, scenario, tmp_path)
+    walk = Explorer(
+        lambda argv: sent.append(argv) or answer, None, scenario, tmp_path, line_of=_recorded_line
+    )
     walk.terminal = positions_read
     shown = ["research-update", "show"]
     assert walk.explore([shown])[0]["passed"] and sent == [shown]
@@ -108,7 +121,14 @@ def test_words_are_a_way_back_only_when_they_name_all_that_was_wrong(
         code, detail = "committee.message_refused:SHAPE", f"Choose what is missing ({words})."
         return {"outcome": "REFUSED", "failure_code": code, "data": {"detail": detail}}
 
-    walk = Explorer(call, lambda _: {}, SimpleNamespace(id="floor"), tmp_path, mutation_limit=None)
+    walk = Explorer(
+        call,
+        lambda _: {},
+        SimpleNamespace(id="floor"),
+        tmp_path,
+        mutation_limit=None,
+        line_of=_recorded_line,
+    )
     walk.inject(request, "committee:PM:RULING", kinds={"shape"})
     assert [row["reason"] for row in walk.findings] == [reason] * (reason is not None)
     assert sent[1:] == [request] * (reason is None)

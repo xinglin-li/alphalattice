@@ -34,6 +34,7 @@ from collections.abc import Callable, Mapping
 from datetime import date
 from importlib.machinery import ModuleSpec
 from io import BufferedReader
+from pathlib import Path
 from types import FrameType, TracebackType
 from typing import Any
 
@@ -47,7 +48,7 @@ from alphalattice.control.task_control.plugin_guard import (
     install,
     leads_to,
 )
-from alphalattice.control.task_control.strategy_day import Day, FitDay
+from alphalattice.control.task_control.strategy_day import Day, FitDay, checked_tuning
 
 RUNTIME = ("numpy", "pandas", "scipy", "sklearn", "statsmodels")
 """The libraries a strategy may import beside Python's own."""
@@ -61,6 +62,8 @@ READ = "task_control.strategy_read_refused"
 IMPORT = "task_control.strategy_import_refused"
 FAILED = "task_control.strategy_failed"
 ANSWER = "task_control.strategy_answer_invalid"
+SHORT = "task_control.strategy_sells_short"
+BORROWED = "task_control.strategy_borrows"
 MEMORY = "task_control.strategy_memory"
 NETWORK = "task_control.strategy_network_refused"
 PROCESS = "task_control.strategy_process_refused"
@@ -163,7 +166,7 @@ class Strategy:
 
     def __init__(self, params: Mapping[str, Any]) -> None:
         """Confine this process, load the runtime and then the file's own bytes."""
-        scratch = os.path.realpath(params["scratch"])
+        scratch = os.fspath(Path(params["scratch"]).resolve())
         confine(scratch, params["lease"])
         zoneinfo.reset_tzpath(to=())  # the pinned tzdata, never the system's own files
         sources = Sources({f"{_MODULE}.py": base64.b64decode(params["source"])})
@@ -297,6 +300,11 @@ def serve(given: BufferedReader, say: Callable[[int, dict[str, Any]], None]) -> 
                 fit_day = FitDay(header, block)
                 started = time.perf_counter()
                 found["model"] = base64.b64encode(strategy.fit(fit_day)).decode()
+                if fit_day.tuning is not None:
+                    try:
+                        found["tuning"] = checked_tuning(fit_day.tuning)
+                    except (TypeError, ValueError, RecursionError) as error:
+                        raise StrategyRefused(FIT, str(error)) from error
             else:
                 day = Day(header, block, strategy.read_model if strategy.model else None)
                 started = time.perf_counter()

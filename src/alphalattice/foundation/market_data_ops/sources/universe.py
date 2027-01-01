@@ -11,6 +11,7 @@ standard) records it as eligible in a frozen workspace manifest.
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timedelta
 from typing import Final
@@ -25,7 +26,8 @@ from alphalattice.capabilities.data.universe import (
 )
 from alphalattice.capabilities.domain_contracts.bounded_memo import stage_canonical_digest
 from alphalattice.kernel.clock import observation_time
-from alphalattice.kernel.identity import is_blake3
+from alphalattice.kernel.identity import integrity_blake3_canonical, is_blake3
+from alphalattice.markets import holding_market, market_of_names
 
 
 @dataclass(frozen=True)
@@ -58,6 +60,14 @@ NASDAQ_100_STANDARD = replace(
     minimum_factor_listings=80,
 )
 """The list a first use starts on. With fewer than eighty of its names it is not the index."""
+NAMED_MARKET_STANDARD = replace(
+    ORIGINAL_RESEARCH_WHITELIST_STANDARD,
+    construction_rule="person named the market list; quality filtered",
+    minimum_history_calendar_years=5,
+    minimum_factor_listings=30,
+)
+"""The same raw quality gate on a list whose source is the person's declaration."""
+
 NASDAQ_100_PRICES: Final = timedelta(days=840)
 """How far back its prices go: the 567 sessions the risk desk reads, with a week to spare."""
 _INDEXES = {
@@ -254,7 +264,7 @@ def bootstrap_from_candidate_manifest_document(
     except (KeyError, TypeError, ValueError) as exc:
         raise ValueError("persisted candidate manifest is malformed") from exc
     if (
-        manifest.construction_rule not in _INDEXES
+        manifest.construction_rule not in {*_INDEXES, NAMED_MARKET_STANDARD.construction_rule}
         or manifest.data_validity_class != ORIGINAL_RESEARCH_WHITELIST_STANDARD.data_validity_class
         or manifest.candidates != tuple(sorted(manifest.candidates, key=lambda item: item.symbol))
         or not 1 <= manifest.minimum_history_calendar_years <= _ORIGINAL_YEARS
@@ -285,6 +295,59 @@ def bootstrap_from_candidate_manifest_document(
             minimum_history_calendar_years=manifest.minimum_history_calendar_years,
             minimum_factor_listings=manifest.minimum_factor_listings,
         ),
+    )
+
+
+def named_market_candidates(
+    symbols: Collection[str], *, observed_at: datetime
+) -> CurrentUniverseBootstrap:
+    """Bind the person's names and the market's reference before any source is contacted."""
+    venue = holding_market(market_of_names(symbols))
+    if len(set(symbols)) < NAMED_MARKET_STANDARD.minimum_factor_listings:
+        raise ValueError("strategy_judge.list_too_short")
+    named = sorted(set(symbols))
+    chosen = set(named)
+    if venue.reference is not None:
+        chosen.add(venue.reference)
+    request = integrity_blake3_canonical({"market": venue.id, "symbols": named}, ensure_ascii=False)
+    standard = NAMED_MARKET_STANDARD
+    candidate = CurrentUniverseCandidateManifest(
+        created_at=observed_at,
+        as_of_timestamp=observed_at,
+        construction_rule=standard.construction_rule,
+        data_validity_class=standard.data_validity_class,
+        sources=(
+            CandidateSource(
+                index=venue.id,
+                source_uri=f"workspace:names:{venue.id}",
+                selector="symbols",
+                retrieved_at=observed_at,
+                response_hash=request,
+                license_class="PERSON_DECLARATION",
+            ),
+        ),
+        candidates=tuple(
+            CurrentUniverseCandidate(
+                symbol=symbol,
+                provider_symbol=symbol,
+                source_memberships=(
+                    CandidateMembershipEvidence(
+                        index=venue.id if symbol in named else "REFERENCE",
+                        company_name=symbol,
+                    ),
+                ),
+            )
+            for symbol in sorted(chosen)
+        ),
+        content_hash="",
+        minimum_history_calendar_years=standard.minimum_history_calendar_years,
+        minimum_factor_listings=standard.minimum_factor_listings,
+    )
+    document = candidate_manifest_document(candidate)
+    document.pop("content_hash")
+    return CurrentUniverseBootstrap(
+        replace(candidate, content_hash=integrity_blake3_canonical(document, ensure_ascii=False)),
+        standard,
     )
 
 

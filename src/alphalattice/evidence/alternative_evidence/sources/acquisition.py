@@ -160,7 +160,7 @@ class AlternativeEvidenceAcquisitionService:
         """Load a prior cutoff-valid filing inventory read, when present.
 
         The index read at this request's cutoff under its window and budget,
-        if the packing read one.
+        if the packing read one; never one that did not count every form.
         """
         key = inventory_read_key(
             entity_id=entity_id,
@@ -256,7 +256,7 @@ class AlternativeEvidenceAcquisitionService:
                 read = None if scope is not None else self._inventory_read(request, entity_id)
                 if (
                     read is not None
-                    and read.plan.cik == ciks.get(entity_id)
+                    and read.plan.ciks == request.ciks(entity_id, ciks.get(entity_id, ""))
                     and frozenset(
                         value.accession
                         for value in read.plan.deferred
@@ -345,6 +345,7 @@ class AlternativeEvidenceAcquisitionService:
                         + (f"{earlier} read earlier, " if earlier else "")
                         + f"{len(plan.deferred) - earlier} deferred by the plan, "
                         f"{plan.outside_window_event_count} outside the window."
+                        + (f" Also {plan.unread_reports.told}." if plan.unread_reports else "")
                     )
                     obtained = {value.revision for value in entity_documents}
                     for value in entity_outcomes:

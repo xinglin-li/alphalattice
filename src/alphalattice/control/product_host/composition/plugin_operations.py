@@ -11,6 +11,9 @@ import json
 from threading import Lock
 from typing import TYPE_CHECKING
 
+from alphalattice.control.product_host.composition.pending_decisions import (
+    plugin_activation_refusal,
+)
 from alphalattice.control.product_host.composition.plain_refusals import refused
 from alphalattice.control.product_host.plugins.registry import PluginRefused
 
@@ -60,22 +63,23 @@ def route(call: WorkspaceOperationCall[PortfolioResearchOperations]) -> dict[str
             **({"brought": brought} if (brought := registry.brought()) else {}),
         }
     name = request.capability or ""
+    attended = call.caller != "SERVICE_AUTOMATION"
     try:
         receipt = registry.invoke(
             name,
             request.params or {},
             catalog=_catalog,
             as_of=operations.dispatcher.clock().date(),
-            attended=call.caller != "SERVICE_AUTOMATION",
+            attended=attended,
             staging=lambda: _staging(operations),
         )
     except PluginRefused as error:
-        decision = error.decision
-        return {
-            **refused(error.code),
-            "capability": name,
-            **({"decision_id": str(decision.id)} if decision is not None else {}),
-        }
+        refusal = (
+            plugin_activation_refusal(error.code, error.decision, attended=attended)
+            if error.code == "plugin_registry.confirmation_required"
+            else refused(error.code)
+        )
+        return refusal | {"capability": name}
     except StagingRefused as error:
         return {**refused(error.code), "capability": name, "next_step": error.next_step}
     return {"status": "COMPLETED", "capability": name, "receipt": receipt.model_dump(mode="json")}

@@ -32,7 +32,10 @@ from alphalattice.control.observation_runtime.telemetry.process_metrics import (
     available_work_memory_bytes,
 )
 from alphalattice.control.task_control.contracts import TaskLifecycle, TaskRecord
-from alphalattice.control.task_control.registry import DuckDbTaskControlRegistry
+from alphalattice.control.task_control.registry import (
+    AdmissionRefused,
+    DuckDbTaskControlRegistry,
+)
 from alphalattice.evidence.alternative_evidence.runtime.execution import (
     TASK_LEASES,
     CpuBudgetStore,
@@ -135,15 +138,6 @@ def _estimate(calibration: _Calibration, units: float, cores: int) -> dict[str, 
         "wall_seconds": round(wall * speedup),
         "peak_memory_bytes": int(peak),
     }
-
-
-class RunMemoryRefusal(Exception):
-    """A new Task would exceed the memory estimate at admission."""
-
-    def __init__(self, code: str, *, answer: dict[str, Any] | None = None) -> None:
-        """Carry the code and, when projected by the gate, its complete refusal answer."""
-        super().__init__(code)
-        self.answer = answer
 
 
 class ResourceGate:
@@ -263,7 +257,7 @@ class ResourceGate:
         def check() -> None:
             refusal = self.run_refusal(run_operation, plan_hash, registry, estimate)
             if refusal is not None:
-                raise RunMemoryRefusal(MEMORY_INSUFFICIENT, answer=refusal)
+                raise AdmissionRefused(MEMORY_INSUFFICIENT, answer=refusal)
 
         with registry.check_new_admission(check):
             yield
@@ -353,4 +347,4 @@ def gate_for(workspace: Path) -> ResourceGate:
         return _GATES.setdefault(key, ResourceGate(key))
 
 
-__all__ = ["MEMORY_INSUFFICIENT", "ResourceGate", "RunMemoryRefusal", "gate_for"]
+__all__ = ["MEMORY_INSUFFICIENT", "ResourceGate", "gate_for"]

@@ -84,12 +84,14 @@ class Passages:
             enumerate(_HAN.sub(r" \1 ", text) for text in texts),
         )
 
-    def search(self, query: str) -> list[tuple[int, float]]:
-        """Each passage a channel found, by its place, the best first."""
-        lexical = self._by_words(query, len(self._texts))
+    def search(self, query: str, before: int | None = None) -> list[tuple[int, float]]:
+        """Each passage a channel found, by its place, the best first; of those before the place
+        `before` alone where it is given."""
+        before = len(self._texts) if before is None else before
+        lexical = self._by_words(query, before)
         vector: dict[int, float] = {}
         if self._vectors is not None and self._encoder is not None:
-            likeness = self._vectors @ self._encoder.embed_query(query)
+            likeness = self._vectors[:before] @ self._encoder.embed_query(query)
             vector = {int(i): float(likeness[i]) for i in np.argsort(-likeness)[:CHANNEL]}
         scores = fused(lexical, vector)
         return sorted(scores.items(), key=lambda found: (-found[1], found[0]))
@@ -125,13 +127,13 @@ class Passages:
             whole._said = np.split(sayings, ends)
         return whole
 
-    def nearest(
+    def near(
         self, query: str, places: range, shares: Mapping[int, float]
-    ) -> tuple[int, float] | None:
-        """The nearest passage of `places`, what is said of each thing, and how near it is, or None
-        where no word finds one: how far its words stand above those of every passage before them,
-        with the share it holds of the query's own words and with how much nearer in meaning it and
-        the nearest thing said of it are. They add up, each from about -1 to 1."""
+    ) -> list[tuple[int, float]]:
+        """The passages of `places` that a word finds, what is said of each thing, the nearest
+        first, and how near each is: how far its words stand above those of every passage before
+        them, with the share it holds of the query's own words and with how much nearer in meaning
+        it and the nearest thing said of it are. They add up, each from about -1 to 1."""
         found = fused(self._by_words(query, places.stop), {})
         other = max((score for place, score in found.items() if place < places.start), default=0.0)
         nearer = self._nearer(query, places)
@@ -140,8 +142,7 @@ class Passages:
             for place, score in found.items()
             if place in places
         }
-        best = max(whole, key=whole.__getitem__, default=None)
-        return None if best is None else (best, whole[best])
+        return sorted(whole.items(), key=lambda found: (-found[1], found[0]))
 
     def shares(self, query: str) -> dict[int, float]:
         """The share each passage holds of the query's words that say something of its subject,
@@ -173,19 +174,21 @@ class Passages:
         return {place: part / whole for place, part in held.items()}
 
     def _nearer(self, query: str, places: range) -> dict[int, float]:
-        """How much nearer in meaning each of `places` is than any passage outside them, with how
-        much nearer the nearest thing said of it is than any passage or saying there; none where
-        nothing was encoded."""
-        if self._vectors is None or self._encoder is None:
+        """How much nearer in meaning each of `places`, things something is said of, is than any
+        passage before those things, with how much nearer the nearest thing said of it is than any
+        passage or other saying there; none where nothing was encoded, as what words alone find is
+        not."""
+        if self._vectors is None or self._encoder is None or places.start >= len(self._vectors):
             return {}
         asked = self._encoder.embed_query(query)
         likeness = self._vectors @ asked
-        outside = np.delete(likeness, slice(places.start, places.stop)).max()
         *own, others = (sayings @ asked for sayings in self._said)
+        first = len(likeness) - len(own)  # what is said of things stands after the passages
+        outside = likeness[:first].max()
         other = max(outside, others.max(initial=-1.0))
         return {
-            place: float(likeness[place] - outside + one.max() - other)
-            for place, one in zip(places, own, strict=True)
+            place: float(likeness[place] - outside + own[place - first].max() - other)
+            for place in places
         }
 
 

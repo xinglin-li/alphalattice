@@ -26,9 +26,56 @@
   "zh": "两组后续平均收益率之差及其显著性。"
  },
  "how": {
-  "en": "Compare stocks that meet the condition with those that do not on the same trading day. For one stock, compare its own days with and without the condition. Test the mean difference using a block standard error and a cutoff adjusted for all comparisons. Report the minimum detectable difference when available.",
-  "zh": "在同一交易日，用满足条件的股票与其余股票比较后续平均收益率。若只有一只股票，就比较条件成立和不成立的交易日。用区块标准误和按全部检验次数调整的临界值检验均值差。能估计最小可识别差异时，同时报告该值。"
+  "en": "On each day, the return that followed is compared between the stocks that met a condition and the others.",
+  "zh": "在每个交易日，比较满足条件的股票与其余股票之后的收益率。"
  },
+ "formulas": [
+  {
+   "gives": {
+    "en": "Difference on each day",
+    "zh": "每日差异"
+   },
+   "tex": "d_t = \\bar y_{1,t} - \\bar y_{0,t}, \\qquad \\bar d = \\frac{1}{n} \\sum_{t=1}^{n} d_t",
+   "where": {
+    "en": "$\\bar y_{{1,t}}$ is the mean return that followed for the stocks that met the condition on day $t$, and $\\bar y_{{0,t}}$ that of the others. $d_t$ is the difference and $\\bar d$ its mean over $n$ days. For a single stock, its days with the condition are set against its other days.",
+    "zh": "$\\bar y_{{1,t}}$ 为第 $t$ 日满足条件的股票之后收益率的均值，$\\bar y_{{0,t}}$ 为其余股票的均值。$d_t$ 为两者之差，$\\bar d$ 为其 $n$ 个交易日的均值。只看一只股票时，比较条件成立与不成立的交易日。"
+   }
+  },
+  {
+   "gives": {
+    "en": "Hypotheses",
+    "zh": "原假设与备择假设"
+   },
+   "tex": "H_0:\\ \\mathbb{E}[d_t] = 0, \\qquad H_1:\\ \\mathbb{E}[d_t] \\ne 0",
+   "where": {
+    "en": "The null hypothesis $H_0$ says that the condition makes no difference to the expected return. The alternative $H_1$ allows a difference either way.",
+    "zh": "原假设 $H_0$ 认为条件是否成立不影响期望收益，备择假设 $H_1$ 认为有影响，方向不限。"
+   },
+   "states": true
+  },
+  {
+   "gives": {
+    "en": "Rule of rejection",
+    "zh": "拒绝条件"
+   },
+   "tex": "T = \\frac{\\bar d}{\\widehat{\\mathrm{se}}(\\bar d)}, \\qquad |T| > c_{2m}",
+   "where": {
+    "en": "$T$ is the test statistic and $\\widehat{{\\mathrm{{se}}}}(\\bar d)$ the block standard error. Reject $H_0$ when $|T|$ exceeds the threshold $c_{{2m}}$ for $m$ tests, each read in both directions.",
+    "zh": "$T$ 为检验统计量，$\\widehat{{\\mathrm{{se}}}}(\\bar d)$ 为区块标准误。$|T|$ 大于临界值 $c_{{2m}}$ 时拒绝 $H_0$。$m$ 为检验次数，每次考虑正反两个方向。"
+   }
+  },
+  {
+   "gives": {
+    "en": "Smallest difference it could see",
+    "zh": "最小可识别差异"
+   },
+   "tex": "\\delta_{\\min} = \\left( c_{2m} + \\Phi^{-1}(4/5) \\right) \\widehat{\\mathrm{se}}(\\bar d)",
+   "where": {
+    "en": "$\\delta_{{\\min}}$ is the true difference that this test would find four times in five. $\\Phi^{{-1}}$ is the standard normal quantile function. When nothing is found, effects smaller than this remain possible.",
+    "zh": "真实差异为 $\\delta_{{\\min}}$ 时，这项检验有五分之四的机会识别出来。$\\Phi^{{-1}}$ 为标准正态分布的分位数函数。结果不显著时，仍不能排除小于它的差异。"
+   }
+  }
+ ],
  "numbers": {
   "judged": "alphalattice.tools.table.blocks:JUDGED_FROM"
  },

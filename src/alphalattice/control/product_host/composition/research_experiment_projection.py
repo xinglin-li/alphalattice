@@ -7,6 +7,7 @@ those owners remain in the execution source closure.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Protocol
 from uuid import UUID
@@ -26,12 +27,17 @@ from alphalattice.control.task_control.contracts import TaskLifecycle, TaskRecor
 from alphalattice.evidence.alternative_evidence.runtime.execution import CpuBudgetStore
 from alphalattice.foundation.data_layer.history_file_research import goals_of
 from alphalattice.foundation.data_layer.history_file_tries import ledger
+from alphalattice.foundation.data_layer.history_runtime import opened_log
+from alphalattice.foundation.data_layer.history_studies import beside
 from alphalattice.foundation.factor_research.experiments.authoring import factor_horizon
 from alphalattice.foundation.feature_engine.catalog.papers import page_sources
 from alphalattice.interface.local_application import factor_page
 from alphalattice.interface.local_application.factor_page import factor_test
 from alphalattice.interface.local_application.failure_codes import public_failure
+from alphalattice.interface.local_application.message_catalog import filled
+from alphalattice.interface.local_application.record_report import spoken
 from alphalattice.interface.local_application.web import LocalWebError
+from alphalattice.investment.portfolio_strategy_lab.reporting import study_tries
 from alphalattice.investment.risk_research.experiments.contracts import (
     RISK_EXPERIMENT_KIND,
     RISK_RETURN_PREPARATION_KIND,
@@ -198,6 +204,19 @@ def recorded_work(
 
 
 SAMPLE_SCHEME_SUPERSEDED = "research_lane.sample_scheme_superseded"
+
+
+def with_its_answer(task_id: UUID, body: dict[str, object]) -> dict[str, object]:
+    """A study's answer with what came of it `in_words`, by the bar its research has today; one
+    that ranked no names, or that no history holds, has none."""
+    if (opened := opened_log()) is None:
+        return body
+    found = beside(*opened, str(task_id), apart={RISK_RETURN_PREPARATION_KIND})
+    own = {one.trial_id for one in found if one.task_id == str(task_id)}
+    lines = [line for line in study_tries.read_studies(found) if line["trial"] in own]
+    say = partial(filled, locale="zh-CN" if spoken() == "zh" else "en")
+    said = study_tries.in_words(lines, say)
+    return body | ({"in_words": said} if said else {})
 
 
 def sample_standing(document: Any, authority: ResolvedResearchAuthority) -> dict[str, object]:

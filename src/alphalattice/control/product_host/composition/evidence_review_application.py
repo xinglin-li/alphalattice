@@ -16,7 +16,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, nullcontext, suppress
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field, replace
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from functools import cache, partial
 from pathlib import Path
 from typing import Any, Final, Literal, Self, cast
@@ -50,17 +50,20 @@ from alphalattice.control.product_host.composition.evidence_review_resume import
     units_short_of_sources,
 )
 from alphalattice.control.product_host.composition.evidence_source_ways import (
+    ISSUERS_SHORT,
     PACKAGE_RULE,
-    QUIET_INSTALL,
     SOURCE_MISSING,
     adapter_absent,
     documents_absent,
     evidence_setup,
+    found_quiet,
     install_offer,
+    install_stop,
     prerequisites_missing,
     quiet_install,
     short_source_action,
     source_ways,
+    stopped_quiet,
 )
 from alphalattice.control.product_host.composition.evidence_source_ways import (
     offered_installs as source_offered_installs,
@@ -532,6 +535,27 @@ def _of_two_days(key: str, asked: str, newest: str) -> str:
     return cast(str, worded(f"evidence_review.{key}")).format(asked=asked, newest=newest)
 
 
+def say_which_day_was_reviewed(
+    days: Mapping[str, Any], name: str | None, body: dict[str, object]
+) -> dict[str, object]:
+    """Name the reviewed entry beside the positions of a day it replaced."""
+    asked = next(
+        (
+            day["entry_session"]
+            for day in days.get("replaced", ())
+            if day["review_selector"]["update_publication_hash"] == name
+        ),
+        None,
+    )
+    if asked is None:
+        return body
+    words = _of_two_days("day_was_replaced", asked, days["entry_session"])
+    return {
+        **body,
+        "detail": " ".join(filter(None, (words, cast("str | None", body.get("detail"))))),
+    }
+
+
 @dataclass(frozen=True, slots=True)
 class ReviewOutcome:
     """What asking for a refresh or a review produced, without waiting for any of it."""
@@ -549,6 +573,8 @@ class ReviewOutcome:
     """The coverage unit a submitted answer was for, when it was for one."""
     answer: dict[str, object] | None = None
     """The admitted answer's verdict, number, accepted and dropped items."""
+    review_selector: dict[str, str] | None = None
+    """The book whose review was carried forward."""
     network_access: dict[str, object] | None = None
     """The effective network owner's reading when source acquisition was refused."""
     source_network_access: dict[str, object] | None = None
@@ -639,6 +665,8 @@ def agent_answer_result(
             ),
             "message": message,
             **({"dropped": dropped} if dropped else {}),
+            # The book it answered for, a fact its Task's work changes nothing of.
+            **({"review_selector": book} if book else {}),
             "receipt": {
                 "agent_role": role,
                 "verdict": verdict,
@@ -659,6 +687,13 @@ def agent_answer_result(
                 **left,
             },
             "next_action": "RETURN_THE_RECEIPT_TO_YOUR_LEAD",
+            "detail": worded(
+                "evidence_review.receipt.follow_task"
+                if task
+                else "evidence_review.receipt.read_book"
+                if book
+                else "evidence_review.receipt.continue_review"
+            ),
             # For the lead: the Task the answer started and the book it answered for, so the
             # work goes on from this answer and no earlier one is looked for.
             **(
@@ -1064,6 +1099,23 @@ class EvidenceReviewApplication:
             policy=book.policy,
         )
 
+    def asked_for(self, task: TaskRecord) -> list[BookSelector]:
+        """The books this Task was asked for, each once, in the order they asked: those its
+        admissions keep, or the one its dossier is of. No receipt of its work is read."""
+        if task.task_kind == AlternativeEvidenceDocumentTaskAdapter.task_kind:
+            kept = self.session.task_control_registry.admission_subjects(task.task_id)
+            records = [EvidenceTaskAdmission.model_validate(document) for document in kept]
+            asked = [
+                TypeAdapter(BookSelector).validate_python(record.selector)
+                for record in records
+                if record.tryout is None
+            ]
+            return [*dict.fromkeys(asked)]
+        if task.task_kind == CRO_REVIEW_COMMAND and (of := task.input.payload.get("dossier_hash")):
+            dossier = self.artifacts.load("cro-review-dossiers", str(of), PortfolioReviewDossier)
+            return [self._selector_for_dossier(dossier)]
+        return []
+
     def task_subject(self, task: TaskRecord) -> dict[str, object]:
         """Read admitted books and independent grouping from this Task's owner."""
 
@@ -1111,6 +1163,7 @@ class EvidenceReviewApplication:
                     "units_total": len(run.units),
                     "issuers_total": len(run.covered_entity_ids),
                     "issuers_nothing_filed": len(run.nothing_filed),
+                    "issuers_unread": len(run.unread_alone),
                     "issuers_carried": len(run.carried),
                     "evidence_as_of": run.evidence_as_of.isoformat(),
                     "packing_rules_id": run.packing_rules_id,
@@ -1214,7 +1267,7 @@ class EvidenceReviewApplication:
     clock: Callable[[], datetime] = utc_now
     runtime_path: Path | None = None
     read_update: Callable[[UUID, str | None], dict[str, object]] | None = None
-    installed_temporal_statements: Callable[[date, date], tuple[str, ...]] | None = None
+    installed_temporal_statements: Callable[..., tuple[str, ...]] | None = None
     read_experiment: Callable[[UUID, str], dict[str, object]] | None = None
     installed_packages: Callable[[], Mapping[str, FrozenStrategyPackage]] = dict
     campaign_summary: Callable[[], dict[str, object]] | None = None
@@ -1495,7 +1548,8 @@ class EvidenceReviewApplication:
         adapter = self.evidence_task_adapter
         if adapter is None:
             raise PortfolioEvidenceReviewError("product_host.evidence_task_adapter_absent")
-        resolved = self.resolve_book(selector)
+        with span("verify", "review_book"):
+            resolved = self.resolve_book(selector)
         if resume and (kept := resumed(self, resolved.scope)):
             return ResolvedCoverage(resolved, kept[0], prepare_only, kept[1])
         policy = (
@@ -1522,8 +1576,10 @@ class EvidenceReviewApplication:
                 )
                 == (policy.network_consent, policy.admit_live_official, policy.admit_model_review)
                 and all(self.evidence_policy.matches(unit.request) for unit in sealed.units)
+                and not (read_inventory and sealed.unread is None and sealed.admit_live_official)
             ):
                 return ResolvedCoverage(resolved, sealed, prepare_only)
+        ciks = self._issuer_ciks()
         if (
             read_inventory
             and policy.mode is not AlternativeEvidenceMode.RECORDED
@@ -1537,8 +1593,12 @@ class EvidenceReviewApplication:
                 entities=resolved.scope.ordered_entity_ids,
                 evidence_as_of=evidence_as_of,
                 request_for=lambda entities: self.evidence_policy.request(
-                    ordered_entity_ids=entities, evidence_as_of=evidence_as_of
+                    ordered_entity_ids=entities, evidence_as_of=evidence_as_of, ciks=ciks
                 ),
+                earlier={
+                    datetime.fromisoformat(str(task.input.payload["evidence_as_of"]))
+                    for task in self._run_tasks(None)
+                },
             )
             if unread:
                 _log_unread_inventory(unread, len(resolved.scope.ordered_entity_ids))
@@ -1550,16 +1610,13 @@ class EvidenceReviewApplication:
             evidence_as_of=evidence_as_of,
             approved_source_families=self.evidence_policy.approved_source_families,
             request_for=lambda entities, as_of, read: self.evidence_policy.request(
-                ordered_entity_ids=entities, evidence_as_of=as_of, read_filings=read
+                ordered_entity_ids=entities, evidence_as_of=as_of, read_filings=read, ciks=ciks
             ),
             resource_binding_hash=binding,
             network_consent=policy.network_consent,
             admit_live_official=policy.admit_live_official,
             admit_model_review=policy.admit_model_review,
-            source_counts=counted.counts,
-            nothing_filed=counted.nothing_filed,
-            carried=counted.carried,
-            read_filings=counted.read_filings,
+            counted=counted,
         )
         return ResolvedCoverage(resolved, run, prepare_only)
 
@@ -1573,7 +1630,21 @@ class EvidenceReviewApplication:
         workspace_id: str,
         caller: str,
     ) -> ReviewOutcome:
-        """Admit a trial's one unit from its exact retained ranking."""
+        """Admit a trial's one unit from its exact retained ranking, one request at a time."""
+        with self._answer_turn({"tryout_goal_id": str(goal_id)}):
+            return self._prepare_tryout(
+                selector, dispatcher, read_ranking, goal_id, workspace_id, caller
+            )
+
+    def _prepare_tryout(
+        self,
+        selector: TryoutSelector,
+        dispatcher: LocalBackgroundDispatcher,
+        read_ranking: Callable[[str], Any],
+        goal_id: UUID,
+        workspace_id: str,
+        caller: str,
+    ) -> ReviewOutcome:
         ranking = read_ranking(selector.tryout_ranking_hash)
         if (
             ranking.artifact_hash != selector.tryout_ranking_hash
@@ -1856,8 +1927,7 @@ class EvidenceReviewApplication:
             priority_rank=scope.priority_rank,
             source_counts=counted.counts,
             weight_rank={issuer.entity_id: issuer.weight_rank for issuer in scope.selected_issuers},
-            nothing_filed=counted.nothing_filed,
-            carried=counted.carried,
+            unpacked=counted.unpacked,
         )
 
     def _unit_obligations(
@@ -2144,13 +2214,9 @@ class EvidenceReviewApplication:
         run = adapter.run_of(task)
         if run is None:
             return False
-        # The holdings that filed nothing in the window, and those whose every filing an earlier
-        # analysis read, are the run's too, named beside its units rather than packed into them.
-        packed = tuple(
-            entity
-            for entity in scope.ordered_entity_ids
-            if entity not in run.nothing_filed and entity not in run.carried
-        )
+        # The holdings with nothing new to read are the run's too, named beside its units rather
+        # than packed into them.
+        packed = tuple(entity for entity in scope.ordered_entity_ids if entity not in run.unpacked)
         return (
             run.covered_entity_ids == set(scope.ordered_entity_ids)
             and bool(run.units)
@@ -2159,10 +2225,11 @@ class EvidenceReviewApplication:
         )
 
     def _run_tasks(
-        self, scope: PortfolioIssuerScope, *, evidence_as_of: datetime | None = None
+        self, scope: PortfolioIssuerScope | None, *, evidence_as_of: datetime | None = None
     ) -> Iterator[TaskRecord]:
-        """Every coverage Task of this scope's issuers -- at this cutoff, when
-        one is named -- newest first, whatever became of it. Each run is read
+        """Every coverage Task of this scope's issuers, or of any book without
+        one -- at this cutoff, when one is named -- newest first, whatever
+        became of it. Each run is read
         as the caller reaches it, and a Task at another cutoff is passed over
         by the cutoff its input names, so a caller reads the runs it wants,
         not one a day (X2)."""
@@ -2185,7 +2252,7 @@ class EvidenceReviewApplication:
             key=lambda task: (task.updated_at, str(task.task_id)),
             reverse=True,
         )
-        yield from (task for task in tasks if self._run_covers_scope(task, scope))
+        yield from (task for task in tasks if scope is None or self._run_covers_scope(task, scope))
 
     def active_evidence_refresh(self, *, scope: PortfolioIssuerScope) -> TaskSafeProjection | None:
         """The Alternative Evidence Task this scope is currently owed, if any.
@@ -2295,7 +2362,7 @@ class EvidenceReviewApplication:
             task.input.payload["arguments"]
             for task in self.session.task_control_registry.tasks()
             if task.task_kind == EVIDENCE_INSTALL_TASK_KIND
-            and str(task.failure_code or "").startswith(QUIET_INSTALL)
+            and stopped_quiet(self.workspace, task.task_id, task.failure_code)
         ]
         return source_offered_installs(self.workspace, self.opened(book), book, quiet)
 
@@ -2311,8 +2378,14 @@ class EvidenceReviewApplication:
         return answer if delegation is None else {**answer, "delegation": delegation}
 
     def next_install(self, way: dict[str, Any], task_id: UUID, code: str) -> dict[str, Any]:
-        """A stopped install's way on, the next issuers where it found none filed."""
-        if not code.startswith(QUIET_INSTALL):
+        """A stopped install's way on: its counts, what each issuer it named came to, and the next
+        issuers where every index answered and none names a report to read."""
+        if not code.startswith(ISSUERS_SHORT):
+            return way
+        if stop := install_stop(self.workspace, task_id):
+            code = stop["failure_code"]
+            way = {**way, **refusal_words(code), "issuer_coverage": stop["issuer_coverage"]}
+        if not found_quiet(code):
             return way
         book, task = self.default_selector(None), self.session.task_control_registry.task(task_id)
         return quiet_install(way, self.workspace, self.opened(book), book, task.input)
@@ -2652,6 +2725,7 @@ class EvidenceReviewApplication:
                 "source_counts": dict(run.source_counts),
                 "source_count_basis": basis,
                 "nothing_filed": list(run.nothing_filed),
+                **({"unread": {o.entity_id: o.told for o in run.unread}} if run.unread else {}),
                 "carried": list(run.carried),
                 # Evidence carries by issuer; a reader of the carry checks it by listing.
                 "issuer_listings": {
@@ -3214,22 +3288,14 @@ class EvidenceReviewApplication:
             return body
         newest = (read_newest or self._newest_book)(selector.update_task_id)
         said = cast(dict[str, Any], newest.get("update") or {})
-        replaced = {
-            day["review_selector"]["update_publication_hash"]: day["entry_session"]
-            for day in said.get("replaced", ())
-        }
-        named = selector.update_publication_hash
-        if replaced and named not in replaced:  # its sealed content's name opens it as well
-            opened = self.opened(selector)
-            subject = None if opened is None else opened.update_subject
-            named = None if subject is None else subject.update_publication_hash
-        if (asked := replaced.get(named)) is None:
-            return body
-        words = _of_two_days("day_was_replaced", asked, said["entry_session"])
-        return {
-            **body,
-            "detail": " ".join(filter(None, (words, cast("str | None", body.get("detail"))))),
-        }
+        shown = say_which_day_was_reviewed(said, selector.update_publication_hash, body)
+        if shown is not body or not said.get("replaced"):
+            return shown
+        # Its sealed content's name opens it as well.
+        opened = self.opened(selector)
+        subject = None if opened is None else opened.update_subject
+        named = None if subject is None else subject.update_publication_hash
+        return say_which_day_was_reviewed(said, named, body)
 
     def _newest_book(self, update_task_id: UUID) -> dict[str, object]:
         """The update as its owner reads back its newest book, the one a review reads."""
@@ -3545,10 +3611,13 @@ class EvidenceReviewApplication:
                     "nobody this review could be attributed to."
                 ),
             )
-        dossier = self._resolve_review_dossier(chosen, evidence_as_of=evidence_as_of)
+        resolved = self.resolve_book(chosen)
+        dossier = self._resolve_review_dossier(
+            chosen, evidence_as_of=evidence_as_of, resolved=resolved
+        )
         if isinstance(dossier, ReviewOutcome):
             return dossier
-        carried = self._carry_forward(dossier, dispatcher=dispatcher)
+        carried = self._carry_forward(dossier, scope=resolved.scope, dispatcher=dispatcher)
         if carried is not None:
             return carried
         if (outside := self.road_refusal(dossier)) is not None:
@@ -3577,12 +3646,17 @@ class EvidenceReviewApplication:
         )
 
     def _carry_forward(
-        self, dossier: PortfolioReviewDossier, *, dispatcher: LocalBackgroundDispatcher
+        self,
+        dossier: PortfolioReviewDossier,
+        *,
+        scope: PortfolioIssuerScope,
+        dispatcher: LocalBackgroundDispatcher,
     ) -> ReviewOutcome | None:
         """The last fresh review of this dossier's basis, carried forward as of
         its cutoff with no model call, or nothing: the holdings, their
         bands, the findings and the open issues are what the CRO last assessed,
-        so its assessment stands and is routed again on this dossier."""
+        so its assessment stands and is routed again on this dossier. A holding that
+        filed only what is not read here is told with the day its own review stands as of."""
 
         basis = review_basis(dossier, decision_policy_hash=self._decision_policy().binding_hash)
         prior = self.review_publications.find_for_basis(basis, open_issues=dossier.open_issues)
@@ -3595,15 +3669,25 @@ class EvidenceReviewApplication:
         outcome = self._submit_review(
             dossier, CarriedPortfolioReviewActor(prior.receipt, prior.dossier), dispatcher
         )
-        return replace(
-            outcome,
-            detail=(
-                "Nothing the CRO read has changed since its review as of "
-                f"{prior.dossier.evidence_as_of.date().isoformat()}: that review carries "
-                f"forward as of {dossier.evidence_as_of.date().isoformat()}, with no model "
-                "call. " + outcome.detail
-            ),
+        day = prior.dossier.evidence_as_of.date().isoformat()
+        run = self._sealed_run(scope, evidence_as_of=dossier.evidence_as_of)
+        reviewed = {issuer.entity_id for issuer in prior.dossier.issuers}
+        told = [
+            str(
+                worded(
+                    "evidence_review.unread_since_review"
+                    if one.entity_id in reviewed
+                    else "evidence_review.unread_never_reviewed",
+                    slots={"name": one.entity_id, "reports": one.told, "day": day},
+                )
+            )
+            for one in (() if run is None else run.unread or ())
+        ]
+        carried = (
+            f"Nothing the CRO read has changed since its review as of {day}: that review carries "
+            f"forward as of {dossier.evidence_as_of.date().isoformat()}, with no model call."
         )
+        return replace(outcome, detail=" ".join((carried, *told, outcome.detail)))
 
     def _nothing_new(
         self,
@@ -3616,14 +3700,18 @@ class EvidenceReviewApplication:
         review carried forward when nothing it read has changed."""
 
         window = self.evidence_policy.run_request(run).source_policy.sec_recent_8k_days
-        if run.carried:
+        alone = len(run.unread_alone)
+        if run.carried or run.unread:
             outcome = ReviewOutcome(
                 disposition="NOTHING_NEW",
                 detail=(
-                    f"No holding filed anything new with the SEC in the last {window} days: "
-                    f"{len(run.carried)} keep what was read in their filings earlier and "
-                    f"{len(run.nothing_filed)} filed nothing. Nothing is prepared, and the "
-                    f"review reads as of {run.evidence_as_of.date().isoformat()}."
+                    f"No holding filed a new annual, quarterly or current report that is read here "
+                    f"in the last {window} days: {len(run.carried)} keep what was read in their "
+                    f"filings earlier, {len(run.nothing_filed)} filed no report"
+                    + (f" and {alone} filed only reports that are not read here" if alone else "")
+                    + ". Nothing is prepared, and the review "
+                    + ("of the others " if alone else "")
+                    + f"reads as of {run.evidence_as_of.date().isoformat()}."
                 ),
                 evidence_as_of=run.evidence_as_of,
             )
@@ -3631,20 +3719,25 @@ class EvidenceReviewApplication:
             outcome = ReviewOutcome(
                 disposition="NOTHING_FILED",
                 detail=(
-                    f"No holding filed anything with the SEC in the last {window} days, so "
-                    "there is nothing to prepare. Having nothing to read is not a finding of "
-                    "no risk."
+                    "No holding filed an annual, quarterly or current report with the SEC in the "
+                    f"last {window} days, so there is nothing to prepare. Having nothing to read "
+                    "is not a finding of no risk."
                 ),
                 evidence_as_of=run.evidence_as_of,
             )
-        dossier = self._resolve_review_dossier(selector, evidence_as_of=run.evidence_as_of)
+        named = "".join(f" {one.entity_id}: {one.told}." for one in run.unread or ())
+        resolved = self.resolve_book(selector)
+        dossier = self._resolve_review_dossier(
+            selector, evidence_as_of=run.evidence_as_of, resolved=resolved
+        )
         if isinstance(dossier, ReviewOutcome):
-            return outcome
-        carried = self._carry_forward(dossier, dispatcher=dispatcher)
+            return replace(outcome, detail=outcome.detail + named)
+        carried = self._carry_forward(dossier, scope=resolved.scope, dispatcher=dispatcher)
         if carried is None:
             return replace(
                 outcome,
                 detail=outcome.detail
+                + named
                 + " What the CRO last read has changed, so the CRO reads the book again.",
             )
         return replace(
@@ -3796,7 +3889,20 @@ class EvidenceReviewApplication:
                 cutoff,
                 awaiting,
             )
-        nothing_filed = () if run is None else run.nothing_filed
+        nothing_filed: tuple[str, ...] = ()
+        beside: dict[str, str] = {}
+        if run is not None:
+            unknown = self._before_count(run, resolved.book)
+            nothing_filed = tuple(entity for entity in run.nothing_filed if entity not in unknown)
+            # Of no unit: what they filed is on forms with no reading here, or is not known.
+            lost += tuple(("", (one.entity_id,), one.told) for one in run.unread_alone)
+            lost += tuple(
+                ("", (entity,), unknown[entity])
+                for entity in run.nothing_filed
+                if entity in unknown
+            )
+            beside = {one.entity_id: one.told for one in run.unread_beside}
+            beside |= {e: told for e, told in unknown.items() if e not in run.nothing_filed}
         if len(selections) == 1 and not nothing_filed and not carried and not lost and not issues:
             _unit_id, selected = current[0]
             assert selected.question is not None and selected.evidence is not None
@@ -3809,6 +3915,7 @@ class EvidenceReviewApplication:
                         scope=resolved.scope,
                         obligation=selected.question.obligation,
                         evidence=selected.evidence,
+                        beside=beside,
                     ),
                     cutoff,
                     awaiting,
@@ -3847,6 +3954,7 @@ class EvidenceReviewApplication:
                     scope=resolved.scope,
                     children=tuple(children),
                     unreviewed=(*unreviewed, *lost),
+                    beside=beside,
                     nothing_filed=nothing_filed,
                     carried=carried,
                     open_issues=issues,
@@ -3856,6 +3964,24 @@ class EvidenceReviewApplication:
             )
         except ValidationError as error:
             return (_dossier_refused(chosen, error), cutoff, awaiting)
+
+    def _before_count(
+        self, run: AlternativeEvidenceCoverageRun, book: SealedBook
+    ) -> dict[str, str]:
+        """What a run of an earlier version leaves unknown of its holdings (`indexes_before_count`).
+        A review already published of that day stands as it was sealed."""
+        adapter = self.evidence_task_adapter
+        if adapter is None or run.unread is not None or not run.admit_live_official:
+            return {}
+        published = self.published_review_for_book(book)
+        if published is not None and published.dossier.evidence_as_of == run.evidence_as_of:
+            return {}
+        policy = self.evidence_policy.run_request(run).source_policy
+        return adapter.indexes_before_count(
+            run,
+            window_days=policy.sec_recent_8k_days,
+            policy_budget=policy.maximum_documents_per_issuer,
+        )
 
     def _prepared_without_answers(
         self,
@@ -3891,7 +4017,8 @@ class EvidenceReviewApplication:
     ) -> AlternativeEvidenceCoverageRun | None:
         """The run this scope sealed at this cutoff -- without one, `review_run`'s -- which
         `_units` and the review both read: a coverage Task's run, or a run with nothing left to
-        read, sealed and never a Task. The latter is the newest only by a later cutoff."""
+        read, sealed and never a Task. The latter is the newest only by a later cutoff, or where
+        it alone counted the reports on forms with no reading here."""
 
         adapter = self.evidence_task_adapter
         if adapter is None:
@@ -3912,7 +4039,10 @@ class EvidenceReviewApplication:
                 evidence_as_of is not None and run.evidence_as_of != evidence_as_of
             ) or not self._briefed_hold(run):
                 continue
-            if found is None or run.evidence_as_of > found.evidence_as_of:
+            if found is None or (run.evidence_as_of, run.unread is not None) > (
+                found.evidence_as_of,
+                found.unread is not None,
+            ):
                 found = run
             break
         if evidence_as_of is None and found is not None:

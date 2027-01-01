@@ -25,7 +25,7 @@ from alphalattice.control.workspace_runtime.artifacts import ArtifactDescriptor
 from alphalattice.control.workspace_runtime.content_store import verified_request_proofs
 from alphalattice.control.workspace_runtime.verified_facts import file_proof_version
 from alphalattice.foundation.data_layer import history, risk_history
-from alphalattice.foundation.market_data_ops.storage.world import world_listing
+from alphalattice.foundation.market_data_ops.storage.listing_ids import world_listing
 from alphalattice.investment.risk_research.contracts import (
     HistoricalCovarianceBuildCheckpoint,
     HistoricalCovarianceChunk,

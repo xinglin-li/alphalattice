@@ -13,7 +13,6 @@ import pytest
 
 from alphalattice.control.product_host.composition.goals import GoalApplication
 from alphalattice.control.product_host.composition.workspace_activity import WorkspaceActivity
-from alphalattice.control.product_host.publication.goals import GoalStore
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.foundation.data_layer import history
 from alphalattice.interface.local_application import cli, client
@@ -33,6 +32,8 @@ from alphalattice.interface.local_application.native_setup import declare_projec
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchRequestDocument,
 )
+from devtools.architecture.answer_continuations import request_line
+from tests._support.goal_stores import goal_store
 
 pytestmark = pytest.mark.usefixtures("native_host_services")
 
@@ -79,7 +80,7 @@ def lead_scene(request, tmp_path, monkeypatch, recording_history):
         clock=lambda: AT,
     )
     goals = GoalApplication(
-        GoalStore(workspace / "artifacts", "synthetic-lead-usage"),
+        goal_store(workspace / "artifacts", "synthetic-lead-usage"),
         lambda: AT,
         lambda request, _: (  # taking a goal reads its tries; it has none
             {}
@@ -228,9 +229,12 @@ def lead_scene(request, tmp_path, monkeypatch, recording_history):
 
 
 def run(scene, capsys, document, *, goal=None):
-    """Drive the public CLI's real before/after send callbacks through a request file."""
+    """Drive the named CLI's before and after send callbacks with the exact session and Goal."""
+    if document["operation"] == "GOAL_SUBMIT":
+        revision = scene.goals.store.head(UUID(document["goal_id"]))
+        assert revision is not None
+        document = {**document, "goal_hash": revision.goal_hash}
     path = scene.project / "request.json"
-    path.write_text(json.dumps(document), encoding="utf-8")
     code = cli.main(
         [
             "--workspace",
@@ -238,9 +242,7 @@ def run(scene, capsys, document, *, goal=None):
             "--view",
             "full",
             *([] if goal is None else ["--goal", goal]),
-            "request",
-            "--file",
-            str(path),
+            *request_line(document, path),
         ],
         serve=lambda _args: pytest.fail("No server is launched by this seam."),
     )

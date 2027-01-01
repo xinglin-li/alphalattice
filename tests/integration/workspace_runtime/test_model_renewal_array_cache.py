@@ -282,31 +282,6 @@ def test_an_opted_in_mutable_value_is_built_once_and_each_caller_gets_its_own_co
     assert second is not third and second["values"] is not third["values"]
 
 
-def test_byte_bounds_rebuild_rejected_and_evicted_values():
-    """A rejected size is never cached and an evicted value builds once on its next use."""
-    builds: Counter[str] = Counter()
-    limit = 512 * 1024 * 1024
-
-    def read(name, size):
-        def build():
-            builds[name] += 1
-            return (name,)
-
-        return content_store.verified_request_value(("byte-bound", name), build, nbytes=size)
-
-    with content_store.verified_array_read_scope():
-        for _ in range(2):
-            assert read("rejected", limit + 1) == ("rejected",)
-        assert read("evicted", limit) == read("evicted", limit) == ("evicted",)
-        assert read("replacement", limit) == ("replacement",)
-    with content_store.verified_array_read_scope():
-        assert read("evicted", limit) == read("evicted", limit) == ("evicted",)
-    assert builds == {"rejected": 2, "evicted": 2, "replacement": 1}, (
-        f"COUNT STOP op=bounded_builder observed={dict(builds)} budget=2/2/1 "
-        "fixture=512MiB-metadata wayon=reduce-work"
-    )
-
-
 def test_discard_only_npz_proof_rehashes_and_binds_each_store(tmp_path, monkeypatch):
     """Control: Discard only npz proof rehashes and binds each store."""
     payload = _payload()

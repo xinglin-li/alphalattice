@@ -8,6 +8,7 @@ import io
 import json
 import os
 import re
+import runpy
 import shlex
 import shutil
 import signal
@@ -35,7 +36,7 @@ from markdown_it import MarkdownIt
 from scripts.release import install_smoke, release_boot, wheel_build, wheel_smoke
 from scripts.release.wheel_build import resource_files, runtime_requirements
 
-from alphalattice.capabilities.domain_contracts import project_layout, spawn
+from alphalattice.capabilities.domain_contracts import project_layout, runtime_resources, spawn
 from alphalattice.capabilities.domain_contracts.waits import WaitTimeout
 from alphalattice.control.product_host import serving as web_launcher
 from alphalattice.control.product_host.composition import (
@@ -44,7 +45,6 @@ from alphalattice.control.product_host.composition import (
     retrieval_pack_setup,
 )
 from alphalattice.foundation.data_layer.chain import digest
-from alphalattice.foundation.data_layer.log import hold
 from alphalattice.interface.local_application import (
     cli,
     cli_contract,
@@ -59,6 +59,7 @@ from alphalattice.interface.local_application import (
 from alphalattice.interface.local_application.message_catalog import catalog_words
 from alphalattice.interface.local_application.project_instructions import shipped_digests, whose
 from alphalattice.kernel.config import DATA_ROOT_ENV, Change, override
+from alphalattice.kernel.storage import hold
 from tests.portfolio_strategy_lab.cli_support import _agent_project
 
 pytestmark = pytest.mark.usefixtures("native_host_services")
@@ -147,8 +148,11 @@ def _assert_guidance_links_resolve(
                 f"{name}: {href!r} does not resolve to a shipped file: {target}"
             )
             if url.fragment:
-                anchors, repetitions = set(), {}
-                headings = parser.parse(target.read_text(encoding="utf-8"))
+                page, repetitions = target.read_text(encoding="utf-8"), {}
+                # A name set by hand holds on GitHub and on the site; `{#name}` shows as text there.
+                anchors = set(re.findall(r'(?m)^<a id="([\w-]+)"></a>$', page))
+                assert not re.search(r"(?m)^#.*\{#", page) or "docs/site/" in target.as_posix()
+                headings = parser.parse(page)
                 for index, heading in enumerate(headings):
                     if heading.type != "heading_open":
                         continue
@@ -653,8 +657,12 @@ def _resident(
                 monkeypatch.setattr(sys, "argv", ["alphalattice", *argv])
                 assert entry.main() != 0
                 answer = json.loads(capsys.readouterr().out)
-                assert answer.get("failure_code") == "local_client.connection_unreadable"
-                assert answer.get("detail") and answer.get("next_action")
+                assert answer["failure_code"] == "data_layer.host_running"
+                assert answer["build_version"] == "0.2.8"
+                assert answer["serve_command"].endswith(" serve")
+                assert answer["stop_command"].endswith(" host stop")
+                assert "0.2.8" in answer["detail"]
+                assert "t" * 32 not in json.dumps(answer)
                 seen.append(None)
                 continue
             if case == "retirement-deadline-cli":
@@ -689,7 +697,10 @@ def _resident(
     assert (len(started), seen) == (starts, served)
     if case.startswith("retirement-"):
         operations = [body for body in loopback.sent if "operation" in body]
-        assert loopback.live == {40001} and operations == [{"operation": "HOST_STOP"}]
+        expected = [{"operation": "HOST_STOP"}]
+        if case == "retirement-refused-thin":
+            expected.append({"operation": thin_cli.CLI_OPERATION})
+        assert loopback.live == {40001} and operations == expected
     if explicit_stop or case == "passive-stop-absent":
         assert not loopback.sent
     if occupied_root:
@@ -1079,6 +1090,10 @@ def test_the_console_entry_and_runtime_exceptions_are_explicit(
             for option in ("--version", "-V"):
                 assert entry.main([option]) == 0
                 assert capsys.readouterr() == ("alphalattice 2.3.4\n", "")
+            patch.setattr(sys, "argv", ["alphalattice", "--version"])
+            with pytest.raises(SystemExit) as ended:  # `python -m alphalattice` is the command
+                runpy.run_module("alphalattice", run_name="__main__")
+            assert (ended.value.code, capsys.readouterr().out) == (0, "alphalattice 2.3.4\n")
 
             def missing(name: str) -> None:
                 raise metadata_module.PackageNotFoundError(name)
@@ -1181,7 +1196,7 @@ print(json.dumps({
         "alphalattice-mcp": "alphalattice.control.product_host.composition.mcp_entry:main",
     }
     assert project["build-system"] == {
-        "requires": ["setuptools==84.2.1", "psutil==7.2.2", "blake3==1.0.11"],
+        "requires": ["setuptools==84.2.1", "psutil==7.2.2", "blake3==1.0.12"],
         "build-backend": "setuptools.build_meta",
     }
     manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
@@ -1201,13 +1216,16 @@ def test_both_guides_start_with_the_editable_leg_and_name_the_installed_leg(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Control: Launch guides retain usable editable and installed command forms."""
-    shared = (ROOT / "AGENTS.md").read_bytes()  # its size: test_repository_root
-    first_use = shared.decode("utf-8").split("A project has one first use.", 1)[1]
-    daily_road = first_use.split("Trying `serve`", 1)[0]
-    assert "its `FIRST_USE` Goal is complete" in daily_road
-    assert "its strategy runs forward" in daily_road
+    forward = (ROOT / "docs/agents/run-a-strategy-forward.md").read_text(encoding="utf-8")
+    assert "Once a project's `FIRST_USE` Goal is complete" in " ".join(forward.split())
     owner = ".agents/skills/alphalattice-research/references/operating.md"
-    assert f"({owner})" in shared.decode("utf-8")
+    skill = (ROOT / owner).parents[1] / "SKILL.md"
+    assert " operating," in skill.read_text(encoding="utf-8")
+    study = (ROOT / "docs/agents/run-a-study.md").read_text(encoding="utf-8")
+    for row in project_layout.runtime_json(
+        "src/alphalattice/foundation/resources/script-libraries.json"
+    ).values():
+        assert f"`{row['module']}`" in study and row["use"] in study
     guide = (ROOT / owner).read_text(encoding="utf-8")
     assert guide.index("uv sync --locked") < guide.index("wheel")
     assert "function alphalattice" not in guide
@@ -1330,7 +1348,8 @@ def test_both_guides_start_with_the_editable_leg_and_name_the_installed_leg(
     for name in (owner, copy):
         words = " ".join((ROOT / name).read_text(encoding="utf-8").split())
         assert "under the first use's delegation" in words and "not an offline install" in words
-    words = " ".join((ROOT / "AGENTS.md").read_text(encoding="utf-8").split())
+    pages = [ROOT / "docs/agents" / f"{name}.md" for name in ("on-codex", "open-the-workspace")]
+    words = " ".join(" ".join(page.read_text(encoding="utf-8") for page in pages).split())
     assert all(fact in words for fact in ("`--offline` only if", "first reply", "session start"))
     # A session without the server gives the person the cause and the whole remedy in one line,
     # the same each time, and the rule to look for tools once covers only a tool already found.
@@ -1406,9 +1425,10 @@ def test_a_built_wheel_holds_the_exact_runtime_content_set(
             ],
             cwd=source,
             env=os.environ | {"UV_PYTHON": sys.executable},
-            check=missing is None,
             capture_output=True,
         )
+        if missing is None:
+            assert built.returncode == 0, built.stderr.decode("utf-8", errors="replace")
         if missing is not None:
             assert built.returncode != 0
             if missing.endswith("workbench.html"):
@@ -1430,6 +1450,9 @@ def test_a_built_wheel_holds_the_exact_runtime_content_set(
     inputs = resource_files()
     assert "config/registries/messages.json" in inputs
     expected.update("alphalattice/_runtime/" + name for name in inputs)
+    from alphalattice.capabilities.domain_contracts.runtime_resources import AGENT_APP_FILES
+
+    expected.add("alphalattice/_runtime/" + AGENT_APP_FILES)
     expected.add("alphalattice/_runtime/config/release/source-hashes.json")
     expected.add("alphalattice/_runtime/config/release/runtime-requirements.txt")
     expected.add("alphalattice/_runtime/config/release/runtime-overrides.txt")
@@ -1592,16 +1615,11 @@ def test_installed_configure_copies_guidance_unchanged_and_refuses_an_overwrite(
         assert launcher
         assert shutil.which("alphalattice") is None and project_layout.tool_command() == (launcher,)
 
-    skill = "/skills/alphalattice-research/SKILL.md"
     catalog = "src/alphalattice/foundation/resources/script-libraries.json"
     project_catalog = ".agents/script-libraries.json"
 
     def unchanged(name):
         shown, original = (project / name).read_bytes(), (ROOT / name).read_bytes()
-        if name.endswith(skill) and off_path != "source":
-            installed_link = f"../../../{project_catalog}".encode()
-            assert b"(" + installed_link + b")" in shown
-            shown = shown.replace(installed_link, f"../../../{catalog}".encode())
         role = host == "claude-code" and name.startswith(".claude/agents/")
         if (not off_path and not role) or Path(name).suffix not in {".md", ".toml"}:
             assert shown == original
@@ -1612,9 +1630,12 @@ def test_installed_configure_copies_guidance_unchanged_and_refuses_an_overwrite(
             "& '" + ordinary_launcher.replace("'", "''") + "'",
             shlex.quote(Path(ordinary_launcher).as_posix()),
         )
+        if off_path and os.name == "nt":  # one line for every shell, the drive's letter unquoted
+            place = Path(launcher).as_posix()
+            prefixes = (f'{place[0]}"{place[1:]}"',) * 2
         shared = name == "AGENTS.md" or name.startswith(".agents/")
         if shared and re.search(r"(?:`|Bash\(|\n)alphalattice ", original):
-            assert launcher in shown or Path(launcher).as_posix() in shown
+            assert any(prefix in shown for prefix in prefixes)
             words = project_layout.runtime_json("config/registries/messages.json")["entries"][
                 "setup.tool.prefixes"
             ]["words"]["en"].format(powershell=prefixes[0], posix=prefixes[1])
@@ -1659,7 +1680,7 @@ def test_installed_configure_copies_guidance_unchanged_and_refuses_an_overwrite(
         # The tools equality above already checks commands pinned to the bundle launcher.
         prose = original.split("\n---\n", 1)[1] if role else original
         if off_path and not shared and re.search(r"(?:`|Bash\(|\n)alphalattice ", prose):
-            assert launcher in shown or Path(launcher).as_posix() in shown
+            assert any(prefix in shown for prefix in prefixes)
 
     resources = list(resource_files())
     if off_path == "source":
@@ -1670,19 +1691,24 @@ def test_installed_configure_copies_guidance_unchanged_and_refuses_an_overwrite(
         if name.endswith((".md", ".toml")) and ("skills" in Path(name).parts or "/agents/" in name)
     ]
     _assert_guidance_links_resolve(ROOT, guidance)
-    installed = tmp_path / "site-packages/alphalattice/_runtime"
+    installed = (
+        tmp_path / "checkout"
+        if off_path == "source"
+        else tmp_path / "site-packages/alphalattice/_runtime"
+    )
     for name in resources:
         destination = installed / name
         destination.parent.mkdir(parents=True, exist_ok=True)
         source = Path(sys.executable) if name.startswith(".venv/") else ROOT / name
         destination.write_bytes(source.read_bytes())
-    installed_catalog = (
-        installed / catalog
-        if off_path == "source"
-        else installed.parent.parent / catalog.removeprefix("src/")
-    )
-    installed_catalog.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(ROOT / catalog, installed_catalog)
+    for name in (
+        catalog,
+        "src/alphalattice/interface/local_application/operations.json",
+        "src/alphalattice/interface/local_application/requests.json",
+    ):
+        destination = runtime_resources.resource_path(installed, name)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / name, destination)
     project = installed if off_path == "source" else tmp_path / "agent-project"
     if host == "codex" and off_path is False:
         existing = project / ".codex/config.toml"
@@ -1692,8 +1718,10 @@ def test_installed_configure_copies_guidance_unchanged_and_refuses_an_overwrite(
     monkeypatch.setattr(native_setup, "RESOURCE_ROOT", installed)
     monkeypatch.setattr(native_setup, "ROOT", project)
     monkeypatch.setattr(native_setup.sys, "argv", ["native", "configure", "--host", host])
-    assert native_setup.main() == 0
-    assert json.loads(capsys.readouterr().out)["status"] == "LOCAL_DECLARATIONS_VALIDATED"
+    exit_code = native_setup.main()
+    configured = capsys.readouterr().out
+    assert exit_code == 0, configured
+    assert json.loads(configured)["status"] == "LOCAL_DECLARATIONS_VALIDATED"
     unchanged("AGENTS.md")
     if off_path != "source":
         assert (project / project_catalog).read_bytes() == (ROOT / catalog).read_bytes()
@@ -1794,12 +1822,12 @@ def test_installed_configure_copies_guidance_unchanged_and_refuses_an_overwrite(
         assert table in foreign_bytes
         conflict = foreign_bytes.replace(table, table + b'custom_setting = "kept"\n', 1)
         declaration.write_bytes(conflict)
-        assert native_setup.main() == 2
+        assert native_setup.main() == 0
         profile = json.loads(capsys.readouterr().out)
-        assert profile["failure_code"] == "native_bridge.existing_configuration_differs"
-        assert profile["configuration_file"] == ".codex/config.toml"
-        assert profile["next_action"] == "REMOVE_THE_CONFLICTING_PROFILE_THEN_CONFIGURE"
-        assert "[agents.alphalattice_factor]" in profile["detail"]
+        assert profile["status"] == "LOCAL_DECLARATIONS_DIFFER"
+        changed = {"file": ".codex/config.toml", "entry": "agents.alphalattice_factor"}
+        assert profile["kept"] == [changed]
+        assert changed["entry"] in profile["detail"]
         assert declaration.read_bytes() == conflict
         declaration.write_bytes(foreign_bytes)
     if host == "claude-code" and off_path is True:
@@ -1807,7 +1835,7 @@ def test_installed_configure_copies_guidance_unchanged_and_refuses_an_overwrite(
         analyst, cro = [roles / f"alphalattice_{name}.md" for name in ("evidence_analyst", "cro")]
         before = {path: path.read_bytes() for path in (analyst, cro)}
         with monkeypatch.context() as ephemeral:
-            launch = ("uvx", "--isolated", "--from", "alphalattice", "alphalattice")
+            launch = (launcher,)  # a bundle's rule by the tool's place, as an earlier setup's
             ephemeral.setattr(project_layout, "own_launch", lambda: launch)
             host_profile = native_setup.native_profile(host)
             ordinary = native_setup._installed_command_renderer((launcher,), host_profile)
@@ -1822,31 +1850,31 @@ def test_installed_configure_copies_guidance_unchanged_and_refuses_an_overwrite(
             for role in (analyst, cro):
                 relative = role.relative_to(project).as_posix()
                 legacy = versions[launch][relative]
-                assert (
-                    b"Bash(uvx --isolated --from alphalattice alphalattice bundle submit:*)"
-                    in legacy
-                )
+                assert legacy != before[role] and launcher.replace("\\", "/")[3:].encode() in legacy
                 previous[role] = legacy
                 role.write_bytes(legacy)
             edited = previous[cro] + b"\nCustom role instructions.\n"
             cro.write_bytes(edited)
-            assert native_setup.main() == 2
-            assert json.loads(capsys.readouterr().out)["reason"] == (
-                "native_bridge.existing_configuration_differs"
-            )
-            assert analyst.read_bytes() == previous[analyst]
+            assert native_setup.main() == 0
+            changed = cro.relative_to(project).as_posix()
+            beside = f"{native_setup.SHIPPED_FOLDER}/{changed}"
+            assert json.loads(capsys.readouterr().out)["kept"] == [{"file": changed, "new": beside}]
+            assert analyst.read_bytes() == before[analyst]
             assert cro.read_bytes() == edited
+            assert (project / beside).read_bytes() == before[cro]
             cro.write_bytes(previous[cro])
             status = native_setup.main()
             configured = capsys.readouterr().out
             assert status == 0, configured
             assert {role: role.read_bytes() for role in (analyst, cro)} == before
+    guide = (project / "AGENTS.md").read_bytes()
     (project / "AGENTS.md").write_text("A person's own guide", encoding="utf-8")
-    assert native_setup.main() == (0 if off_path == "source" else 2)
-    refused = json.loads(capsys.readouterr().out)
+    assert native_setup.main() == 0
+    answered = json.loads(capsys.readouterr().out)
     if off_path != "source":
-        assert refused["reason"] == "native_bridge.existing_configuration_differs"
-        assert refused["detail"] and refused["next_action"]
+        assert answered["status"] == "LOCAL_DECLARATIONS_DIFFER"
+        assert [one["file"] for one in answered["kept"]] == ["AGENTS.md"]
+        assert (project / answered["kept"][0]["new"]).read_bytes() == guide
     assert (project / "AGENTS.md").read_text(encoding="utf-8") == "A person's own guide"
     if off_path == "source":
         return
@@ -1858,8 +1886,6 @@ def test_installed_configure_copies_guidance_unchanged_and_refuses_an_overwrite(
         str(project),
         "doctor",
     ]
-    assert refused["next_commands"]["doctor"] == doctor
-    assert refused["next_commands"]["configure"][-3:] == ["configure", "--host", host]
     assert declaration.read_bytes() == foreign_bytes
 
     binding_path = project / ".codex/native-research.local.json"

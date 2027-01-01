@@ -30,9 +30,34 @@
   "zh": "各项回归系数及模型可解释的收益率波动比例。"
  },
  "how": {
-  "en": "Fit daily returns by least squares. Add the market, the sector excluding the stock itself, then the other assets in order. Compute Newey–West standard errors with the authors’ lag rule. Estimate the slope separately for the latest {lately} sessions and the preceding {year} sessions.",
-  "zh": "用最小二乘法拟合日收益率，依次纳入大盘、剔除该股后的行业和其他标的的收益率。按 Newey–West 规则确定滞后阶数，估计稳健标准误。另将最近 {lately} 个交易日与此前 {year} 个交易日分开估计斜率。"
+  "en": "The daily returns are regressed on the market, then on the industry without the stock itself, then on the others named. A slope is also fitted for the last {lately} trading days and for the {year} before them, so that a change can be tested.",
+  "zh": "用日收益率依次对大盘、不含该股的行业和其他指定标的作回归。另对最近 {lately} 个交易日和此前 {year} 个交易日分别估计斜率，以检验其变化。"
  },
+ "formulas": [
+  {
+   "gives": {
+    "en": "Least-squares fit",
+    "zh": "最小二乘拟合"
+   },
+   "tex": "r_t = a + x_t^{\\top} \\beta + e_t, \\qquad \\hat\\beta = \\left( \\tilde X^{\\top} \\tilde X \\right)^{-1} \\tilde X^{\\top} \\tilde r, \\qquad R^2 = 1 - \\frac{\\sum_t \\hat e_t^2}{\\sum_t (r_t - \\bar r)^2}",
+   "where": {
+    "en": "$r_t$ is the return explained on day $t$ and $x_t$ holds the returns of the market, the industry and any others named. $\\tilde X$ and $\\tilde r$ are the same with their means taken away. $\\hat\\beta$ holds the slopes, $a$ is the intercept and $\\hat e_t$ the residual. $R^2$ is the share of the daily variation explained.",
+    "zh": "$r_t$ 为第 $t$ 日被解释的收益率，$x_t$ 包含大盘、行业及其他指定标的的收益率。$\\tilde X$ 和 $\\tilde r$ 为减去均值后的数据。$\\hat\\beta$ 为各斜率，$a$ 为截距，$\\hat e_t$ 为残差。$R^2$ 为日波动中得到解释的比例。"
+   }
+  },
+  {
+   "gives": {
+    "en": "Newey–West variance",
+    "zh": "Newey–West 方差"
+   },
+   "tex": "\\hat\\Omega = \\sum_{j=-q}^{q} \\Big( 1 - \\tfrac{|j|}{q+1} \\Big) \\sum_t \\hat e_t\\, \\hat e_{t-j}\\, g_t g_{t-j}^{\\top}, \\qquad \\hat C = \\frac{n}{n-k}\\, (G^{\\top} G)^{-1}\\, \\hat\\Omega\\, (G^{\\top} G)^{-1}",
+   "where": {
+    "en": "$G$ has the rows $g_t = (1, x_t^{{\\top}})$ of the $n$ days, with $k$ columns. $\\hat\\Omega$ adds up products of residuals $j$ days apart, up to $q$, the lag of Newey and West (1994). $\\hat C$ is the covariance matrix of the coefficients, and the roots of its diagonal are the standard errors.",
+    "zh": "$G$ 的各行为 $n$ 个交易日的 $g_t = (1, x_t^{{\\top}})$，共 $k$ 列。$\\hat\\Omega$ 累加相隔 $j$ 日的残差乘积，最多取到 $q$ 日，$q$ 按 Newey 和 West (1994) 的规则确定。$\\hat C$ 为系数的协方差矩阵，对角线元素的平方根为标准误。"
+   },
+   "source": "newey87"
+  }
+ ],
  "numbers": {
   "lately": "alphalattice.tools.relate.work:LATELY",
   "year": "alphalattice.tools.relate.work:YEAR",

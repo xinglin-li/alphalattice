@@ -26,6 +26,7 @@ from alphalattice.control.product_host.research_authoring.feature_activations im
     workspace_feature_catalog,
 )
 from alphalattice.control.task_control import file_list
+from alphalattice.control.task_control.file_list import LEAST_NAMES as RANKING_MINIMUM
 from alphalattice.control.task_control.strategy_child import NO_ROOM
 from alphalattice.control.task_control.strategy_day import DayTable, FloatArray
 from alphalattice.control.task_control.strategy_guard import StrategyRefused
@@ -35,6 +36,7 @@ from alphalattice.foundation.feature_engine.runtime import file_lists, past_rows
 from alphalattice.foundation.feature_engine.runtime.strategy_days import (
     LIST,
     industries,
+    list_then,
     sessions_held,
     workspace_manifest,
 )
@@ -42,6 +44,7 @@ from alphalattice.foundation.market_data_ops.sources.contracts import RawDailyBa
 from alphalattice.foundation.market_data_ops.sources.sanitization import SanitizedBatch
 from alphalattice.foundation.market_data_ops.storage import world_reads
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.interface.local_application import cli_contract
 from alphalattice.investment.portfolio_strategy_lab.application import (
     list_trial,
     model_trial,
@@ -49,6 +52,7 @@ from alphalattice.investment.portfolio_strategy_lab.application import (
 )
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_run import FileRun
 from alphalattice.kernel.clock import utc_now
+from tests._support.factor_writes import rows_set_aside
 from tests._support.judged_strategies import (
     ENTRY,
     EQUAL,
@@ -124,7 +128,9 @@ def an_industry(live: LocalPortfolioWebSession) -> tuple[str, int]:
     """The industry with the most of the workspace's names, and how many it has."""
     workspace = live.session.workspace
     known_us = world_reads.cutoff(utc_now())
-    held = list(industries(workspace, sessions_held(workspace)[1], known_us=known_us).values())
+    day = sessions_held(workspace)[1]
+    names = list_then(workspace, day, now_us=known_us).names
+    held = list(industries(workspace, day, names, known_us=known_us).values())
     name = max(sorted(set(held)), key=held.count)
     return name, held.count(name)
 
@@ -167,8 +173,8 @@ def test_an_industry_is_judged_on_its_own_names_and_says_first_what_flatters_it(
     assert part["judged_on"]["line"] == f"industry: {industry}"
     assert part["judged_on"]["names_a_day"] == {"fewest": many, "most": many} and many < 10
     assert {len(day.names) for day in seen} == {many} and abs(part["lead"]["yearly"]) < 0.1
-    assert part["in_words"][0].startswith("Its names were chosen today")
-    assert part["in_words"][1] == (
+    assert part["in_words"][1].startswith("Its names were chosen today")
+    assert part["in_words"][2] == (
         f"It was judged on the list industry: {industry}, {many} names a day."
     )
     assert counted(ledger()[0]).files == before + 1
@@ -196,17 +202,100 @@ def test_a_model_is_read_on_the_names_of_its_list_alone(
     card = status["scorecard"]
     assert card["names_read"] == {"fewest": many, "middle": many, "most": many}
     assert (card["judged_on"]["form"], card["judged_on"]["chosen_today"]) == ("industry", True)
-    assert card["in_words"][0].startswith("Its names were chosen today")
+    assert any(said.startswith("Its names were chosen today") for said in card["in_words"])
+
+
+def _assert_the_guide_and_refusal_list_examples_can_be_ranked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Use the reported large-list industry counts with the real ranking floor."""
+    import re
+    from datetime import timedelta
+    from pathlib import Path
+
+    import pyarrow as pa
+
+    from alphalattice.control.task_control.file_list import Form, read_list
+    from alphalattice.foundation.feature_engine.runtime.file_lists import (
+        NamedList,
+        by_index,
+        by_industry,
+        by_largest,
+        by_names,
+        require_enough,
+    )
+    from alphalattice.foundation.market_data_ops.storage.world_companies import IndexDays
+
+    monkeypatch.setattr(file_list, "LEAST_NAMES", RANKING_MINIMUM)
+    monkeypatch.setattr(file_lists, "LEAST_NAMES", RANKING_MINIMUM)
+    root = Path(__file__).resolve().parents[4]
+    day = date(2026, 3, 2)
+    offered = []
+    with pytest.raises(ValueError, match="has no form") as refused:
+        read_list("country: US")
+    offered.extend(re.findall(r'"([^"]+)"', str(refused.value)))
+    for path in (
+        "docs/public-source/verification/extending-workspace.md",
+        "docs/site/prose/zh/reference/extending-workspace.md",
+    ):
+        guide = (root / path).read_text(encoding="utf-8")
+        lines = re.findall(r'\| `"([^"\n]+)"` \|', guide)
+        offered.extend(
+            line for line in lines if line.startswith(("index:", "industry:", "largest:", "names:"))
+        )
+        for choices in re.findall(r'--vary "universe=([^"]+)"', guide):
+            offered.extend(choices.split(","))
+    assert offered
+
+    names = tuple(f"s{at}" for at in range(250))
+    own = {day: names}
+    sectors = {day: dict(zip(names[:104], ["Energy"] * 21 + ["Technology"] * 83, strict=True))}
+    dated = IndexDays(
+        {day: frozenset(names)},
+        dict(zip(names, names, strict=True)),
+        day,
+        0,
+        {day: (day, 1)},
+    )
+    before = day - timedelta(days=1)
+    bar = pa.table({"session_date": [before], "close": [10.0], "volume": [1000]})
+    traded = dict.fromkeys(names, bar)
+    for line in dict.fromkeys(offered):
+        named = read_list(line)
+        if named is None:
+            selected = NamedList(own, {})
+        elif named.form is Form.INDUSTRY:
+            selected = by_industry(own, sectors, named.value)
+        elif named.form is Form.INDEX:
+            assert named.value == "SP500"
+            selected = by_index(own, dict(zip(names, names, strict=True)), dated, None)
+        elif named.form is Form.LARGEST:
+            selected = NamedList(by_largest(own, (before, day), traded, named.count), {})
+        else:  # a name on no list has prices of its own, asked for before it is judged
+            here = (*names, *named.names)
+            selected = by_names(own, dict(zip(here, here, strict=True)), named.names, {day: here})
+        require_enough(selected)
 
 
 @pytest.mark.proves("portfolio_strategy_lab.a_file_is_judged_on_the_list_it_names")
 @pytest.mark.parametrize(
     ("line", "floor", "code", "said"),
     [
-        pytest.param("index: SP900", 3, "list_not_held", "holds no index 'SP900'", id="index"),
-        pytest.param("industry: Space", 3, "list_not_held", "no industry 'Space'", id="industry"),
-        pytest.param("names: AAA, BBB, CCC, ZZZ", 3, "list_not_prepared", "here: ZZZ.", id="names"),
-        pytest.param("largest: 5", 6, "list_too_short", "has 5 names on 20", id="short"),
+        pytest.param(
+            *("index: SP900", 3, "strategy_judge.list_not_held", "holds no index 'SP900'"),
+            id="index",
+        ),
+        pytest.param(
+            *("industry: Space", 3, "strategy_judge.list_not_held", "no industry 'Space'"),
+            id="industry",
+        ),
+        pytest.param(
+            *("names: AAA, BBB, CCC, ZZZ", 3, "asked_names.source_lacks_history", "ZZZ: This"),
+            id="names",
+        ),
+        pytest.param(
+            *("largest: 5", 6, "strategy_judge.list_too_short", "has 5 names on 20"), id="short"
+        ),
     ],
 )
 def test_a_list_that_cannot_be_judged_is_refused_before_a_try_is_entered(
@@ -224,11 +313,24 @@ def test_a_list_that_cannot_be_judged_is_refused_before_a_try_is_entered(
     monkeypatch.setattr(file_lists, "LEAST_NAMES", floor)
     entered = ledger()[0].read("SELECT count(*) FROM trial")
 
-    answer = judge(live, on(live, f"refused-{code}-{floor}-{len(line)}", line), **ENTRY)
+    answer = judge(live, on(live, f"refused-{floor}-{len(line)}", line), **ENTRY)
 
-    assert (answer["status"], answer["failure_code"]) == ("REFUSED", f"strategy_judge.{code}")
+    assert (answer["status"], answer["failure_code"]) == ("REFUSED", code)
     assert said in answer["detail"] and len(told) == line.startswith("index")
     assert ledger()[0].read("SELECT count(*) FROM trial") == entered
+    if code == "strategy_judge.list_too_short":
+        token = cli_contract.ANSWER_LANGUAGE.set("zh")
+        try:
+            detail = cli_contract.envelope(
+                operation="STRATEGY_JUDGE", outcome="REFUSED", body=answer, elapsed_seconds=0
+            )["detail"]
+        finally:
+            cli_contract.ANSWER_LANGUAGE.reset(token)
+        day = answer["detail"].split()[6].rstrip(",")
+        assert detail.startswith(f"{day} 的名单只有 5 个名称")
+        assert f"每天至少需要 {floor} 个" in detail
+        with monkeypatch.context() as limits:
+            _assert_the_guide_and_refusal_list_examples_can_be_ranked(limits)
 
 
 @pytest.mark.proves("portfolio_strategy_lab.a_file_is_judged_on_the_list_it_names")
@@ -277,7 +379,7 @@ def test_names_without_factors_are_counted_on_every_kind_of_list(
 
     assert {one["name"] for one in card["judged_on"]["lacking"]} == two
     assert (
-        f"On some days {', '.join(sorted(two))} had no price or no factor." in card["in_words"][0]
+        f"On some days {', '.join(sorted(two))} had no price or no factor." in card["in_words"][1]
     )
     assert answer["failure_code"] == "strategy_judge.list_not_prepared"
     assert all(name in answer["detail"] for name in three)
@@ -369,19 +471,9 @@ def without_factors(live: LocalPortfolioWebSession, count: int) -> Iterator[set[
     names = {one.listing_id: one.symbol for one in workspace_manifest(store).listings[:count]}
     now_us = world_reads.cutoff(utc_now())
     span = strategy_trial.judged_span(live.session.workspace, None, now_us=now_us, ahead=0)
-    some = "listing_id IN (SELECT unnest(?::VARCHAR[])) AND session_date > ?"
-    asked = [list(names), span.first + (span.last - span.first) * 0.6]
-    with store.database.transaction() as connection:
-        connection.execute(
-            f"CREATE TABLE set_aside AS SELECT * FROM feature_daily_current WHERE {some}", asked
-        )
-        connection.execute(f"DELETE FROM feature_daily_current WHERE {some}", asked)
-    try:
+    after = span.first + (span.last - span.first) * 0.6
+    with rows_set_aside(live.session.workspace, names, after):
         yield set(names.values())
-    finally:
-        with store.database.transaction() as connection:
-            connection.execute("INSERT INTO feature_daily_current SELECT * FROM set_aside")
-            connection.execute("DROP TABLE set_aside")
 
 
 @pytest.mark.proves("portfolio_strategy_lab.a_file_is_judged_on_the_list_it_names")

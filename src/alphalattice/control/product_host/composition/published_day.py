@@ -12,7 +12,7 @@ readback.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from functools import cached_property
 from typing import TYPE_CHECKING
 from uuid import UUID
@@ -40,10 +40,8 @@ from alphalattice.evidence.alternative_evidence.publication.contracts import (
 )
 
 if TYPE_CHECKING:
-    from alphalattice.control.product_host.composition.evidence_review_application import (
-        EvidenceReviewApplication,
-    )
     from alphalattice.evidence.alternative_evidence.publication.analysis import (
+        AlternativeEvidenceAnalysisPublicationService,
         AlternativeEvidenceAnalysisPublicationView,
     )
     from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (
@@ -56,6 +54,8 @@ if TYPE_CHECKING:
 
     type ReadAnalysis = PublishedAnalysis | AlternativeEvidenceAnalysisPublicationView
     """An analysis a delivery is written from: a page's records, or an export's proved lineage."""
+
+type ReadUpdate = Callable[[UUID, str], dict[str, object]]
 
 
 @dataclass(frozen=True)
@@ -134,15 +134,17 @@ class PublishedDay:
 
     Attributes:
         selector: The day's positions, as a review names them.
-        application: The Host's review application; None where it runs none.
         read_update: The Host's read of an update as it was published.
+        open_book: The review's book reader; None when the Host has no review.
+        evidence_publications: The review's publication reader; None when it has no review.
         every_record: Whether each analysis is read with every record it was published with, as
             the day's report and the review's lists are; else a page reads those it shows.
     """
 
     selector: BookSelector
-    application: EvidenceReviewApplication | None
-    read_update: Callable[[UUID, str], dict[str, object]]
+    read_update: ReadUpdate
+    open_book: Callable[[BookSelector, ReadUpdate], SealedBook] | None
+    evidence_publications: Callable[[], AlternativeEvidenceAnalysisPublicationService] | None
     every_record: bool = False
 
     @cached_property
@@ -155,14 +157,13 @@ class PublishedDay:
     @cached_property
     def book(self) -> SealedBook:
         """The positions a review was written on, from the same read of the update."""
-        assert self.application is not None
+        assert self.open_book is not None
         own = (self.selector.update_task_id, self.selector.update_publication_hash)
 
         def read(task: UUID, name: str) -> dict[str, object]:
             return self.update if (task, name) == own else self.read_update(task, name)
 
-        inputs = replace(self.application.inputs(), read_update=read)
-        return self.application._open_book(inputs, self.selector)
+        return self.open_book(self.selector, read)
 
     def analyses(self, view: PortfolioReviewView) -> tuple[PublishedAnalysis, ...]:
         """Each analysis a published review rests on, in the review's own order.
@@ -171,8 +172,8 @@ class PublishedDay:
             AlternativeEvidencePublicationError: Every record is read, and one is not itself or no
                 contract this Host knows admits its analysis, as its export refuses too.
         """
-        assert self.application is not None
-        publications = self.application._require_evidence_publications()
+        assert self.evidence_publications is not None
+        publications = self.evidence_publications()
         store = publications.store
         found = (
             store.load("analysis-publications", name, AlternativeEvidenceAnalysisPublication)

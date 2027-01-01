@@ -286,7 +286,7 @@ def test_an_issuer_that_filed_nothing_in_the_window_has_an_empty_plan() -> None:
     assert plan.nothing_filed
     held = {plan.entity_id: [plan]}
     cutoff, window = plan.evidence_as_of, plan.event_window_days
-    assert index_quiet(held, evidence_as_of=cutoff, window_days=window) == {plan.entity_id}
+    assert index_quiet(held, evidence_as_of=cutoff, window_days=window) == {plan.entity_id: plan}
     later = cutoff + timedelta(days=1)
     assert not index_quiet(held, evidence_as_of=later, window_days=window)
     assert not index_quiet(held, evidence_as_of=cutoff, window_days=window + 1)

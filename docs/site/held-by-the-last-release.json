@@ -1,0 +1,472 @@
+{
+ "version": "0.3.3",
+ "tasks": {},
+ "commands": {
+  "activity list": 3813190202,
+  "activity notify": 1722454797,
+  "activity recent": 4187891241,
+  "activity refusals": 2866147437,
+  "activity wait": 2154116367,
+  "analyst-reads set": 2107687755,
+  "analyst-reads show": 2464943469,
+  "analyze compare": 2470517687,
+  "analyze foretell": 683771941,
+  "analyze gap": 3158219018,
+  "analyze look": 75464776,
+  "analyze relate": 2470517687,
+  "analyze table": 973932276,
+  "answer show": 1078927615,
+  "automation set": 1611520423,
+  "automation show": 1924517541,
+  "backup list": 1924517541,
+  "backup restore": 2270830535,
+  "backup run": 2412446342,
+  "book draft": 2421576044,
+  "book export": 4287453764,
+  "bundle prepare": 3372999413,
+  "bundle submit": 992313950,
+  "calibration plan": 1131923109,
+  "calibration run": 4210556875,
+  "calibration show": 2044317068,
+  "candidate compare": 512403283,
+  "committee ask-daily": 1924517541,
+  "committee daily": 4207502493,
+  "committee open": 4187887794,
+  "committee show": 764235006,
+  "committee submit": 2059975894,
+  "committee wait": 2175691946,
+  "cpu-budget set": 2443276841,
+  "cpu-budget show": 1924517541,
+  "curation show": 1128692845,
+  "curation submit": 2194727487,
+  "data ask": 3631132823,
+  "data fetch": 3436438191,
+  "data show": 1924517541,
+  "data take": 2003725148,
+  "data-update confirm": 1705248228,
+  "data-update plan": 302087503,
+  "data-update run": 471670833,
+  "data-update show": 1128692845,
+  "decision answer": 257335446,
+  "decision list": 2098314223,
+  "decision wait": 279029855,
+  "declaration convert": 759646481,
+  "demo": 3667338749,
+  "demo show": 1479870585,
+  "direction keep": 3986567370,
+  "direction list": 1924517541,
+  "direction take-back": 1775903705,
+  "event declare": 1084357564,
+  "evidence continue": 876571281,
+  "evidence documents": 2056869721,
+  "evidence export": 1979200416,
+  "evidence install": 2453553806,
+  "evidence ledger": 670181341,
+  "evidence packet": 17660342,
+  "evidence preview": 3339012862,
+  "evidence quote": 1997471457,
+  "evidence refresh": 3441988898,
+  "evidence run": 783020285,
+  "evidence search": 790462884,
+  "evidence select": 1243570823,
+  "evidence show": 3304184015,
+  "evidence submit": 3517159428,
+  "evidence-consent set": 3589199391,
+  "evidence-consent show": 1924517541,
+  "experience about": 4088633882,
+  "experience brief": 3741488444,
+  "experience class": 560198827,
+  "experience list": 46057016,
+  "experience recall": 381692908,
+  "experience record": 1965676298,
+  "experience research": 770386376,
+  "experience sql": 3631132823,
+  "experience weigh": 1815550878,
+  "feature activate": 2094834252,
+  "feature controls": 3666310623,
+  "feature deactivate": 3501723090,
+  "feature list": 3854240145,
+  "feature plan": 591240171,
+  "feature review": 986856930,
+  "feature run": 444364672,
+  "feature show": 4081034532,
+  "first-use prepare": 3578295029,
+  "foundation draft": 197891012,
+  "foundation export": 197891012,
+  "foundation list": 1924517541,
+  "foundation preview": 2977593898,
+  "foundation seal": 197891012,
+  "foundation show": 197891012,
+  "foundation summary": 197891012,
+  "goal abandon": 2200956865,
+  "goal attach": 2128646297,
+  "goal continue": 3981413825,
+  "goal export": 2477074667,
+  "goal list": 1011036446,
+  "goal narrative": 492654349,
+  "goal note": 3173730795,
+  "goal open": 839463517,
+  "goal profile": 2477074667,
+  "goal reference": 3680151427,
+  "goal revise": 3477850555,
+  "goal schema": 1924517541,
+  "goal show": 2477074667,
+  "goal submit": 3359861484,
+  "goal take": 396390022,
+  "handoff preview": 1863979285,
+  "history list": 2433262870,
+  "host stop": 1924517541,
+  "incident list": 1924517541,
+  "incident remediate": 3119507139,
+  "input confirm": 2557020442,
+  "input list": 1924517541,
+  "input plan": 63400489,
+  "input show": 1128692845,
+  "issue confirm": 622347338,
+  "issue delegate": 1857006268,
+  "issue list": 871293750,
+  "issue preview": 3932833732,
+  "issue reopen": 1880594440,
+  "issue revoke": 3416209925,
+  "lookup": 827664028,
+  "model activate": 3566327297,
+  "model check": 1357925439,
+  "model deactivate": 3566327297,
+  "model list": 1924517541,
+  "model new": 1357925439,
+  "model sandbox": 4244050795,
+  "model scaffold": 2084413141,
+  "network set": 169565815,
+  "network show": 1924517541,
+  "operation list": 3996548449,
+  "plugin library": 496598358,
+  "plugin list": 1924517541,
+  "plugin new": 4245797572,
+  "plugin record": 962963424,
+  "plugin run": 46503659,
+  "plugin verify": 962963424,
+  "portfolio risk": 3859870284,
+  "portfolio show": 2943841602,
+  "portfolio-update plan": 3858538959,
+  "portfolio-update run": 471670833,
+  "portfolio-update show": 2044317068,
+  "preparation confirm": 3379500038,
+  "preparation plan": 302087503,
+  "preparation preview": 1128692845,
+  "preparation show": 1128692845,
+  "problem report": 3186822946,
+  "record judge": 2839023823,
+  "record list": 1197137494,
+  "record show": 3147171765,
+  "recovery list": 1924517541,
+  "recovery run": 1217771784,
+  "recovery show": 1128692845,
+  "reflection read": 4050266385,
+  "release freeze": 3246028874,
+  "release show": 1504327007,
+  "request": 3265012983,
+  "research-update plan": 104998700,
+  "research-update run": 471670833,
+  "research-update show": 2044317068,
+  "result compare": 3594730525,
+  "result export": 3246028874,
+  "result list": 1128692845,
+  "result show": 2913801028,
+  "review continue": 2584703756,
+  "review dossier": 521306177,
+  "review finding": 3982652159,
+  "review request": 3441988898,
+  "review submit": 3093873383,
+  "risk-link add": 3440245997,
+  "risk-link export": 498707487,
+  "risk-link list": 1128692845,
+  "road cancel": 396448704,
+  "road propose": 381579991,
+  "road run": 531045213,
+  "schema show": 469350206,
+  "score plan": 556672501,
+  "score run": 3041479940,
+  "score show": 2044317068,
+  "script run": 1369529720,
+  "serve": 1884588596,
+  "session bind": 3377499972,
+  "session exporters": 343850771,
+  "session unbind": 1479870585,
+  "session usage": 1924517541,
+  "source forget": 290785768,
+  "storage cap": 1924517541,
+  "storage confirm": 2807784272,
+  "storage pin": 2179780463,
+  "storage plan": 635070729,
+  "storage rebuild": 4282366470,
+  "storage reclaim": 994503782,
+  "storage set": 938931978,
+  "storage show": 1924517541,
+  "strategy activate": 4286151087,
+  "strategy build": 3065016588,
+  "strategy check": 962963424,
+  "strategy controls": 1924517541,
+  "strategy days": 4262774937,
+  "strategy deactivate": 3080221997,
+  "strategy deploy": 19295294,
+  "strategy install": 1128692845,
+  "strategy judge": 3329890325,
+  "strategy limits": 1924517541,
+  "strategy new": 245783094,
+  "strategy plan": 3762435500,
+  "strategy reproduce": 57052345,
+  "strategy run": 3445544054,
+  "strategy set-limit": 3777452263,
+  "strategy show": 1128692845,
+  "strategy watch": 228559016,
+  "strategy-book controls": 228559016,
+  "strategy-book preview": 1621863169,
+  "strategy-book review": 2056234451,
+  "strategy-book run": 1621863169,
+  "study compare": 3009079604,
+  "study continue": 1691940990,
+  "study controls": 1275610891,
+  "study draft": 45632644,
+  "study export": 1681476818,
+  "study list": 1924517541,
+  "study plan": 713038087,
+  "study promote": 1128692845,
+  "study run": 3623847123,
+  "study show": 2388909943,
+  "study summary": 1128692845,
+  "study verify": 1128692845,
+  "study verify-all": 302087503,
+  "task cancel": 1217771784,
+  "task list": 2276965033,
+  "task show": 3522501617,
+  "training plan": 430978246,
+  "training run": 3445544054,
+  "training show": 1128692845,
+  "trial list": 1924517541,
+  "trial run": 4081034532,
+  "trial show": 2084009732,
+  "tryout run": 2191666970,
+  "upgrade acknowledge": 4291667552,
+  "upgrade show": 1924517541,
+  "usage-reading set": 993179332,
+  "usage-reading show": 1924517541,
+  "workbench link": 1479870585,
+  "workbench open": 1556120978,
+  "workbench show": 1479870585,
+  "workspace show": 1924517541
+ },
+ "methods": {
+  "added-to-earlier-files": {
+   "version": 1,
+   "each": 10,
+   "same": 1e-09
+  },
+  "annualized-volatility": {
+   "version": 1,
+   "year": 252
+  },
+  "average-traded-value": {
+   "version": 1,
+   "traded": 20
+  },
+  "bar-for-tries": {
+   "version": 1,
+   "luck": 0.05,
+   "together": 21,
+   "spoken": 504,
+   "runs": 4
+  },
+  "beyond-known-factors": {
+   "version": 1,
+   "months": 30
+  },
+  "block-error": {
+   "version": 1,
+   "together": 21,
+   "run": 4,
+   "spoken": 504
+  },
+  "chance-score": {
+   "version": 1
+  },
+  "condition-against-its-like": {
+   "version": 1,
+   "judged": 630
+  },
+  "correlation-groups": {
+   "version": 1,
+   "year": 252,
+   "alike": 0.4,
+   "month": 21
+  },
+  "coverage-of-past-ranges": {
+   "version": 1,
+   "window": 2520,
+   "fewest": 10
+  },
+  "cross-section-residual": {
+   "version": 1
+  },
+  "daily-correlation": {
+   "version": 1,
+   "least": 60
+  },
+  "decile-spread": {
+   "version": 1,
+   "names": 100
+  },
+  "diversification-ratio": {
+   "version": 1
+  },
+  "engle-granger": {
+   "version": 1,
+   "level": 0.05,
+   "wide": 2,
+   "closure": 3,
+   "no_half_time": 63,
+   "least": 756
+  },
+  "ewma-volatility": {
+   "version": 1,
+   "decay": 0.94,
+   "begin": 63
+  },
+  "expected-shortfall": {
+   "version": 1,
+   "normal": 2.0627128075074257,
+   "window": 252
+  },
+  "factor-tilts": {
+   "version": 1
+  },
+  "false-discovery-rate": {
+   "version": 1,
+   "alpha": 0.05
+  },
+  "fama-macbeth-regression": {
+   "version": 1,
+   "names": 30
+  },
+  "lead-and-lag": {
+   "version": 1,
+   "judged": 630
+  },
+  "lead-between-two": {
+   "version": 1,
+   "least": 60,
+   "year": 252,
+   "spoken": 504
+  },
+  "market-beta": {
+   "version": 1,
+   "year": 252,
+   "month": 21
+  },
+  "maximum-drawdown": {
+   "version": 1
+  },
+  "mean-over-overlapping-days": {
+   "version": 1
+  },
+  "own-past-range": {
+   "version": 1,
+   "tail": 252,
+   "low": 0.09999999999999998,
+   "high": 0.9,
+   "begin": 63
+  },
+  "past-falls": {
+   "version": 1,
+   "fall": -0.1,
+   "month": 21
+  },
+  "place-among-its-days": {
+   "version": 1
+  },
+  "principal-directions": {
+   "version": 1,
+   "history": 2520,
+   "year": 252,
+   "same": 0.99
+  },
+  "range-over-a-longer-span": {
+   "version": 1
+  },
+  "rank-correlation": {
+   "version": 1,
+   "names": 100
+  },
+  "regime-difference": {
+   "version": 1,
+   "lags": 21,
+   "months": 30
+  },
+  "risk-model-check": {
+   "version": 1
+  },
+  "sector-factor-risk": {
+   "version": 1,
+   "fit": 504,
+   "begin": 63
+  },
+  "sharpe-ratio": {
+   "version": 1
+  },
+  "slopes-over-time": {
+   "version": 1,
+   "lately": 63,
+   "year": 252,
+   "least": 60
+  },
+  "sorted-groups": {
+   "version": 1,
+   "least": 5,
+   "judged": 630
+  },
+  "strategy-lead": {
+   "version": 1,
+   "year": 252.0,
+   "spoken": 504,
+   "together": 21,
+   "luck": 0.05
+  },
+  "total-return": {
+   "version": 1
+  },
+  "traded-value-range": {
+   "version": 1,
+   "decay": 0.94,
+   "tail": 252,
+   "low": 0.09999999999999998,
+   "high": 0.9
+  },
+  "usual-volatility": {
+   "version": 1,
+   "month": 21,
+   "blocks": 20
+  },
+  "value-at-risk": {
+   "version": 1,
+   "quantile": 1.6448536269514722
+  },
+  "walk-forward": {
+   "version": 1,
+   "train": 756,
+   "judged": 252,
+   "step": 252,
+   "folds": 3,
+   "shut": 252
+  },
+  "when-the-market-falls": {
+   "version": 1,
+   "worst": 20,
+   "fewest": 5,
+   "least": 60
+  },
+  "worst-days-and-months": {
+   "version": 1,
+   "fall": -0.05,
+   "months": 20
+  }
+ }
+}

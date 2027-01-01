@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from contextlib import nullcontext
 from typing import (
     Any,
     Literal,
@@ -64,6 +65,7 @@ from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
     RequestProvenance,
     operation_schema,
+    wake_vendor,
 )
 from alphalattice.interface.local_application.failure_codes import (
     located_failure,
@@ -360,7 +362,8 @@ class PortfolioOperationsSettings(_PortfolioOperationsCore):
         """Back up the held state outside the workspace, or read what is kept.
 
         `WORKSPACE_BACKUPS` reads the root and the kept generations and makes none, so the
-        Storage page can show them before a person chooses "back up now".
+        Storage page can show them before a person chooses "back up now". It waits for no backup
+        that is being written: it names it.
         """
 
         # Backup readers need the backup store, which is unnecessary for Host startup.
@@ -373,7 +376,7 @@ class PortfolioOperationsSettings(_PortfolioOperationsCore):
         )
 
         workspace = self.workspace_session.workspace
-        with self._backup_lock:
+        with self._backup_lock if make else nullcontext():
             try:
                 backups = WorkspaceBackups(
                     workspace,
@@ -521,12 +524,17 @@ class PortfolioOperationsSettings(_PortfolioOperationsCore):
             # The Task's journal holds the wake after the client's turn ends.
             assert request.task_id is not None
             assert request.wake_thread is not None and request.wake_read is not None
+            try:
+                vendor = wake_vendor(REQUEST_PROVENANCE.get(), request.wake_thread)
+            except ValueError:
+                return refused("local_client.codex_queue_unavailable")
             return register_wake(
                 self.workspace_session.task_control_registry,
                 (request.task_id, request.wake_thread, request.wake_read),
                 observed_at=self.dispatcher.clock(),
                 observer=self.observer,
                 codex_path=request.wake_codex_path,
+                vendor=vendor,
                 awaited_request=request.awaited_request,
             )
         if operation not in {"ACTIVITY_LIST", "ACTIVITY_RECENT", "EVENT_DECLARE"}:
@@ -603,7 +611,8 @@ class PortfolioOperationsSettings(_PortfolioOperationsCore):
             ),
         ]
         if request.operation == "WORKSPACE_SHOW":
-            body["intents"] = list(self._intents())
+            # By its flow's name: which one is worth more is the reader's to say.
+            body["intents"] = sorted(self._intents(), key=lambda way: str(way.get("flow", "")))
             body["committee_daily"] = committee.daily_answer(self.workspace_session.workspace)
             context = cast(dict[str, Any], body.get("research_context") or {})
             if (context.get("preparation") or {}).get("status") == "INITIALIZATION_REQUIRED":
@@ -645,7 +654,7 @@ class PortfolioOperationsSettings(_PortfolioOperationsCore):
         if document.subject.get("input_channel") in committee.CHANNELS:
             # Only the committee's own floor files on its channel (`_file_floor`).
             return refused("activity.event_channel_reserved")
-        with self.workspace_session.mutation_gate.hold(), self.goals.store.lock:
+        with self.workspace_session.mutation_gate.hold(), self.goals.store.deciding():
             return self._file_declared_event(observer, document, accepted_receipt=accepted_receipt)
 
     def file_usage(
@@ -661,8 +670,8 @@ class PortfolioOperationsSettings(_PortfolioOperationsCore):
         observer = self.observer
         if observer is None:
             return [refused("activity.storage_unavailable")] * len(documents)
-        # The same-store RLock keeps a goal taken meanwhile from changing what an event falls to.
-        with self.workspace_session.mutation_gate.hold(), self.goals.store.lock:
+        # In one unit, no goal taken meanwhile changes what an event falls to.
+        with self.workspace_session.mutation_gate.hold(), self.goals.store.deciding():
             if not stands():
                 return [refused("native_bridge.event_scope_invalid")] * len(documents)
             token = REQUEST_PROVENANCE.set(provenance)

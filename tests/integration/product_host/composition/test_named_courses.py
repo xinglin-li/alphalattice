@@ -2,16 +2,25 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.control.product_host.composition import company_days, named_courses
+from alphalattice.control.product_host.composition import (
+    agent_tables,
+    company_days,
+    named_courses,
+    tool_calls,
+)
+from alphalattice.control.product_host.composition.strategy_activation import StrategyActivation
 from alphalattice.interface.local_application.failure_codes import public_failure
-from alphalattice.protocols.plugin_contract.readers import NotHeld
+from alphalattice.investment.portfolio_strategy_lab.application.advancement_task import (
+    ADVANCEMENT_TASK_KIND,
+)
+from alphalattice.protocols.plugin_contract.readers import NotHeld, TableColumn, TableRows
 
 TEST_SOURCE = "src/alphalattice/control/product_host/composition/named_courses.py"
 DAYS = np.array([date(2026, 12, day) for day in (16, 17, 18, 21)], dtype="datetime64[D]")
@@ -65,22 +74,27 @@ def host(monkeypatch, tmp_path):
         "MarketDataRepository": lambda _workspace: market,
         "market_store": lambda found: found,
         "prepared_index": lambda _workspace: (market, "spy"),
-        "history": SimpleNamespace(read_sql=_two_at_a_time),
+        "history": SimpleNamespace(read_sql=_two_at_a_time, opened_log=lambda: None),
         "company_names": lambda *_: {},
         "listed_companies": lambda _m, _r, _e, language: {
             listed[one]: (one, title) for one, title in titles[language].items()
         },
         "index_listing": lambda _workspace: "spy",
         "listing_prices": lambda _w, wanted, *_, asked_for: {one: prices[one] for one in wanted},
-        "index_sessions": lambda _workspace: tuple(DAYS.astype(object)),
+        "last_priced": lambda _workspace: DAYS[-1].item(),
     }
     for name, value in replacements.items():
         monkeypatch.setattr(named_courses, name, value)
     return SimpleNamespace(
         review=None,
         workspace_session=SimpleNamespace(workspace=tmp_path),
-        activations=SimpleNamespace(running=lambda: ()),
+        activations=SimpleNamespace(running=lambda _: ()),
         workspace_manifest=SimpleNamespace(decision_updates=()),
+        goals=SimpleNamespace(first_use=lambda: None, preparation_completed=lambda: False),
+        _research_history=lambda: SimpleNamespace(
+            listing=lambda limit: {"entries": [], "blocked_entries": []},
+            checkpoint=lambda _: SimpleNamespace(activated_at=None),
+        ),
         todays={},
     )
 
@@ -119,13 +133,14 @@ def test_an_industry_goes_by_its_word_in_either_language(host, word):
 
 
 @pytest.mark.proves("product_host.a_name_means_one_thing_to_every_tool")
-def test_the_index_and_a_companys_own_sector_come_with_it_in_one_read(host):
+def test_the_index_and_a_companys_own_sector_come_with_it_in_one_read(host, monkeypatch):
     def names(*asked):
         return [one.name for one in named_courses.courses(host, asked, beside=True)]
 
     assert names("NVDA", "META") == ["NVDA", "META", "SPY", "sector:Technology"]
-    assert names("SPY") == ["SPY"]
     assert names("sector:Technology") == ["sector:Technology", "SPY"]
+    monkeypatch.setattr(named_courses, "register", None)  # the index alone looks no company up
+    assert names("SPY") == ["SPY"]
 
 
 @pytest.mark.proves("product_host.a_name_means_one_thing_to_every_tool")
@@ -190,6 +205,53 @@ def test_beside_a_strategy_a_share_is_counted_from_open_to_open(host, monkeypatc
 
 
 @pytest.mark.proves("product_host.a_name_means_one_thing_to_every_tool")
+def test_beside_a_judged_file_nothing_after_its_last_holding_is_read(host, monkeypatch):
+    """The latest year stays closed to every other thing asked with it, and each says so."""
+    from alphalattice.control.product_host.composition import strategy_board, strategy_judge_task
+
+    asked, read = [], named_courses.listing_prices
+
+    def prices(workspace, wanted, first, through, *, asked_for):
+        asked.append(through)
+        return read(workspace, wanted, first, through, asked_for=asked_for)
+
+    days = {"sessions": [str(DAYS[0])], "strategy": [0.1]}
+    judged = {"daily": days, "span": {"todays_members": False}}
+    monkeypatch.setattr(strategy_board, "saved_books", lambda _operations: {})
+    monkeypatch.setattr(strategy_judge_task, "strategy_files", lambda _workspace: ("mine",))
+    monkeypatch.setattr(strategy_judge_task, "judged_file", lambda *_: judged)
+    monkeypatch.setattr(named_courses, "listing_prices", prices)
+    share, own = named_courses.courses(host, ["NVDA", "strategy:mine"])
+    assert asked == [date(2026, 12, 18)]
+    assert {share.open_to, own.open_to} == {date(2026, 12, 18)}
+    assert (share.judged, own.judged) == (False, True)
+
+
+@pytest.mark.proves("product_host.a_name_means_one_thing_to_every_tool")
+@pytest.mark.parametrize("fund", [None, "spy"], ids=["no-index", "an-index-without-a-price"])
+def test_a_held_book_gives_its_own_figures_without_the_index(host, monkeypatch, fund):
+    """It stands on no price. What needs one is refused by its name, so the book is still told."""
+    from alphalattice.control.product_host.composition import strategy_board
+
+    rows = [
+        {"session": str(day), "net_simple_return": came}
+        for day, came in zip(DAYS, (0.5, -0.5, 0.0, 0.0), strict=True)
+    ]
+    monkeypatch.setattr(strategy_board, "saved_books", lambda _operations: {"trend": "book"})
+    monkeypatch.setattr(strategy_board, "book_series", lambda _operations, _task: rows)
+    monkeypatch.setattr(named_courses, "book_cost", lambda _operations, _task: None)
+    monkeypatch.setattr(named_courses, "index_listing", lambda _workspace: fund)
+    monkeypatch.setattr(named_courses, "listing_prices", lambda *_, asked_for: {})
+    (own,) = named_courses.courses(host, ["strategy:trend"])
+    assert _worth(own) == pytest.approx([1.0, 1.5, 0.75]) and np.isnan(own.index).all()
+    assert named_courses.courses(host, ["strategy:trend"], beside=True)[0].name == own.name
+    for asked, lacks in (("SPY", "SPY"), ("NVDA", "NVDA")):
+        with pytest.raises(NotHeld) as refused:
+            named_courses.courses(host, ["strategy:trend", asked])
+        assert refused.value.said["asked"] == lacks
+
+
+@pytest.mark.proves("product_host.a_name_means_one_thing_to_every_tool")
 def test_every_company_is_named_by_one_read_an_ask(host, monkeypatch):
     read, listed = [], named_courses.listed_companies
     monkeypatch.setattr(
@@ -231,34 +293,332 @@ def _day(package, session, publication, at):
 
 
 @pytest.mark.proves("product_host.a_name_means_one_thing_to_every_tool")
-def test_the_book_is_the_running_strategys_latest_day_and_is_read_once(host, monkeypatch):
-    """A stopped one's later day is not it, nor is an earlier day whose review has come."""
+@pytest.mark.parametrize(
+    ("running", "additions", "blocked", "expected"),
+    [
+        pytest.param((), (), (), ("first-use", False), id="first use alone"),
+        pytest.param(("first",), (), (), ("first-use", True), id="at work before a settled day"),
+        pytest.param(("first",), ("daily",), (), ("daily", True), id="after a day"),
+        pytest.param(
+            ("first", "second"),
+            ("daily", "other", "stopped"),
+            (),
+            ("daily", True),
+            id="a stopped strategy delivered later",
+        ),
+        pytest.param(
+            ("first", "second"),
+            ("daily", "same-day"),
+            (),
+            ("daily", True),
+            id="the longest running",
+        ),
+        pytest.param(
+            ("first", "second"),
+            ("same-day",),
+            ("same day of the earlier strategy",),
+            ("same-day", True),
+            id="unreadable same day of the earlier strategy",
+        ),
+        pytest.param(("first",), ("new-list",), (), ("new-list", True), id="list revised"),
+        pytest.param(
+            ("first",), ("previous-run",), (), "waiting-after-restart", id="same file starts again"
+        ),
+        pytest.param(
+            ("first", "second"),
+            ("previous-run", "same-day"),
+            ("unreadable previous run",),
+            ("same-day", True),
+            id="a second strategy delivers while the new run waits",
+        ),
+        pytest.param(("first",), (), (), "same-view", id="manifest replaced during selection"),
+        pytest.param(("first",), (), ("unread",), None, id="latest delivery unreadable"),
+        pytest.param(
+            ("first",),
+            ("daily",),
+            ("later day ended earlier",),
+            None,
+            id="unreadable later holdings day",
+        ),
+        pytest.param(
+            ("first",),
+            ("daily",),
+            ("old day ended later",),
+            ("daily", True),
+            id="unreadable earlier holdings day",
+        ),
+        pytest.param(
+            ("first",),
+            ("daily",),
+            ("unknown kind",),
+            None,
+            id="unreadable unknown holdings day",
+        ),
+        pytest.param(
+            ("second",), ("stopped",), (), "running-without-delivery", id="running without delivery"
+        ),
+        pytest.param(("second",), ("stopped",), (), "open-goal", id="running with an open goal"),
+        pytest.param(
+            ("first",), ("daily",), ("same unreadable day",), None, id="unreadable chosen day"
+        ),
+        pytest.param((), ("restored",), (), ("restored", False), id="restored without activation"),
+    ],
+)
+def test_book_reads_the_latest_eligible_publication(
+    host, monkeypatch, running, additions, blocked, expected
+):
+    """Activity and restoration affect selection, and the delivery is read once."""
     read = []
-    days = [
-        _day("old", "2026-12-24", "stopped", "3"),
-        _day("new", "2026-12-23", "latest", "2"),
-        _day("new", "2026-12-22", "reviewed", "1"),
-    ]
-    listing = {"entries": days, "blocked_entries": []}
+    first = _day("first", "2026-12-21", "first-use", "2026-12-18T22:00:00+00:00")
+    later = {
+        "daily": _day("first", "2026-12-22", "daily", "2026-12-21T22:00:00+00:00"),
+        "other": _day("second", "2026-12-23", "other", "2026-12-22T22:00:00+00:00"),
+        "same-day": _day("second", "2026-12-22", "same-day", "2026-12-20T22:00:00+00:00"),
+        "stopped": _day("old", "2026-12-24", "stopped", "2026-12-23T22:00:00+00:00"),
+        "new-list": _day("first", "2026-12-22", "new-list", "2026-12-21T22:00:00+00:00"),
+        "restored": _day("first", "2026-12-22", "restored", "2026-12-21T22:00:00+00:00"),
+    }
+    later["new-list"]["checkpoint_hash"] = "same-try-new-list"
+    later["previous-run"] = _day("first", "2026-12-23", "earlier", "2026-12-22T18:00:00+00:00")
+    later["previous-run"]["checkpoint_hash"] = "earlier-first"
+    if "previous-run" in additions:
+        first["checkpoint_hash"] = "earlier-first"
+    unread = {
+        "unread": {"kind": ADVANCEMENT_TASK_KIND},
+        "later day ended earlier": {
+            "kind": ADVANCEMENT_TASK_KIND,
+            "ended_at": "2026-12-20T22:00:00+00:00",
+            "positions_sessions": ["2026-12-23"],
+        },
+        "old day ended later": {
+            "kind": ADVANCEMENT_TASK_KIND,
+            "ended_at": "2026-12-23T22:00:00+00:00",
+            "positions_sessions": ["2026-12-21"],
+        },
+        "same unreadable day": {
+            "kind": ADVANCEMENT_TASK_KIND,
+            "positions_sessions": ["2026-12-22"],
+        },
+        "same day of the earlier strategy": {
+            "kind": ADVANCEMENT_TASK_KIND,
+            "strategy_package_id": "first",
+            "checkpoint_hash": "first",
+            "positions_sessions": ["2026-12-22"],
+        },
+        "unreadable previous run": {
+            "kind": ADVANCEMENT_TASK_KIND,
+            "strategy_package_id": "first",
+            "checkpoint_hash": "earlier-first",
+            "positions_sessions": ["2026-12-23"],
+        },
+        "unknown kind": {},
+    }
+    listing = {
+        "entries": [first, *(later[name] for name in additions)],
+        "blocked_entries": [
+            {"failure_code": "research_history.entry_unreadable", **unread[one]} for one in blocked
+        ],
+    }
     host._research_history = lambda: SimpleNamespace(
-        listing=lambda limit: listing, checkpoint=lambda named: SimpleNamespace(entry=named)
+        listing=lambda limit: listing,
+        checkpoint=lambda named: SimpleNamespace(
+            entry="first" if named in {"same-try-new-list", "earlier-first"} else named,
+            history_hash="first" if named == "same-try-new-list" else named,
+            activated_at=datetime.fromisoformat(
+                "2026-12-18T19:00:00+00:00" if named == "second" else "2026-12-18T18:00:00+00:00"
+            ),
+        ),
     )
     monkeypatch.setattr(
         company_days,
         "published_update",
         lambda _operations, chosen: read.append(chosen["update_task_id"]) or {"chosen": chosen},
     )
-    host.activations.running = lambda: ("new",)
+    host.activations.running = lambda _: running
     host.workspace_manifest.decision_updates = [
-        SimpleNamespace(strategy_package_id=one, checkpoint_hash=one) for one in ("old", "new")
+        SimpleNamespace(strategy_package_id=one, checkpoint_hash=one) for one in running
     ]
-    first, again = named_courses._at_work(host), named_courses._at_work(host)
-    assert first is again
-    assert read == ["latest"]
+    if expected == "same-view":
+        expected = ("first-use", True)
+        later_binding = SimpleNamespace(
+            strategy_package_id="second", checkpoint_hash="second", closes_after=None, runs="file"
+        )
+        host.workspace_manifest.decision_updates[0].closes_after = None
+        host.workspace_manifest.decision_updates[0].runs = "file"
+        host.activations.manifest = lambda: SimpleNamespace(decision_updates=(later_binding,))
+        host.activations.packages = dict
+        host.activations.running = StrategyActivation.running.__get__(host.activations)
+    if expected == "waiting-after-restart":
+        with pytest.raises(NotHeld, match=r"analysis\.strategy_without_a_day") as refused:
+            named_courses._at_work(host, include_stopped=True)
+        assert "2026-12-23" in refused.value.said["detail"]
+        assert read == []
+    elif expected is None:
+        with pytest.raises(NotHeld, match=r"research_history\.entry_unreadable") as refused:
+            named_courses._at_work(host)
+        if blocked == ("same unreadable day",):
+            assert refused.value.said["positions_for"] == "2026-12-22"
+        assert read == []
+    elif expected in ("running-without-delivery", "open-goal"):
+        goal = SimpleNamespace(goal_id="open") if expected == "open-goal" else None
+        host.goals = SimpleNamespace(first_use=lambda: goal)
+        with pytest.raises(NotHeld, match=r"analysis\.strategy_without_a_day") as refused:
+            named_courses._at_work(host)
+        assert refused.value.said["next_requests"] == {
+            "strategy_status": {
+                "operation": "RESEARCH_UPDATE_READBACK",
+                "strategy_package_id": "second",
+            }
+        }
+        assert "next_command" not in refused.value.said
+        assert read == []
+    else:
+        task, in_use = expected
+        selected = named_courses._at_work(
+            host, include_stopped=not in_use or "previous-run" in additions
+        )
+        if "previous-run" in additions:
+            assert len(selected.delivery_notes) == 1
+            assert "2026-12-23" in selected.delivery_notes[0]
+        assert selected.in_use == in_use
+        assert read == [task]
+        assert set(selected.stands) == (set(running) if len(running) > 1 else set())
 
-    del days[1:]
-    with pytest.raises(NotHeld, match=r"analysis\.strategy_without_a_day"):
-        named_courses._at_work(host)
-    host.activations.running = lambda: ()
+
+@pytest.mark.proves("product_host.a_name_means_one_thing_to_every_tool")
+def test_each_strategy_at_work_says_its_own_day_or_what_it_waits_for(host, monkeypatch):
+    """One without a day, one whose day cannot be read and one that was refused its next day each
+    say so in their own row, beside the one that is told."""
+    waits = NotHeld("analysis.strategy_without_a_day", detail="Its first day is still to come.")
+    chosen = named_courses.SelectedBook(
+        {}, True, "reader", stands={"told": {}, "waits": waits, "lost": {"book": {}}}
+    )
+    host.automation = SimpleNamespace(
+        refused_days=lambda: {"told": {"outcome": {"detail": "The prices are not in."}}}
+    )
+
+    def unreadable(*_):
+        raise DataError("lost", code="research_history.entry_unreadable")
+
+    monkeypatch.setattr(company_days, "published_update", unreadable)
+    day = SimpleNamespace(schedule=SimpleNamespace(entry_session=date(2026, 12, 22)))
+    rows = named_courses._each_at_work(host, chosen, "told", day, 20)
+    assert [(one.package, one.day, one.holdings) for one in rows] == [
+        ("told", date(2026, 12, 22), 20),
+        ("waits", None, None),
+        ("lost", None, None),
+    ]
+    assert rows[0].waits == "The prices are not in." and rows[2].waits
+    assert rows[1].waits == "Its first day is still to come."
+
+
+@pytest.mark.proves("product_host.a_name_means_one_thing_to_every_tool")
+def test_a_stopped_strategy_has_no_performance_for_book(host, monkeypatch):
+    """A stopped strategy can have returns in its delivery without answering this question."""
+    delivered = {
+        "strategy_package_id": "first",
+        "task_id": "day",
+        "publication": {"checkpoint_hash": "first"},
+        "realized_performance": {"source_book_task_id": None},
+    }
+    host._research_history = lambda: SimpleNamespace(checkpoint=lambda _: object())
+    monkeypatch.setattr(
+        named_courses,
+        "settled_days",
+        lambda *_: [
+            {
+                "formation_session": "2026-12-16",
+                "entry_session": "2026-12-17",
+                "holding_end_session": "2026-12-18",
+                "net_simple_return": 0.01,
+            }
+        ],
+    )
     with pytest.raises(NotHeld, match=r"analysis\.nothing_at_work"):
-        named_courses._at_work(host)
+        named_courses.courses(
+            host, ["book"], read_book=lambda: named_courses.SelectedBook(delivered, False, None)
+        )
+
+
+def _file(monkeypatch, days, closes):
+    """The reader of a person's files, over one file of closes; and how often it was opened."""
+    opened = []
+
+    def rows(_operations, path):
+        opened.append(path)
+        columns = {
+            "day": TableColumn(np.array(days, dtype="datetime64[D]"), None),
+            "close": TableColumn(np.array(closes, float), None),
+            "nav": TableColumn(np.array(closes[::-1], float), None),
+        }
+        return TableRows(columns, DAYS, {}, None)
+
+    monkeypatch.setattr(tool_calls, "rows_of", rows)
+    return tool_calls._file_reader(None), opened
+
+
+@pytest.mark.proves("product_host.a_name_means_one_thing_to_every_tool")
+def test_a_file_stands_beside_a_name_and_neither_is_taken_for_the_other(host, monkeypatch):
+    read, opened = _file(monkeypatch, DAYS, [50, 55, 55, 60])
+    own, nvda = named_courses.courses(host, ["mine.csv:close", "NVDA"], read_file=read)
+    assert [(one.name, one.kind) for one in (own, nvda)] == [
+        ("mine.csv:close", "FILE"),
+        ("NVDA", "SHARE"),
+    ]
+    assert _worth(own) == pytest.approx([1.0, 1.1, 1.1, 1.2])
+    assert own.index / own.index[0] == pytest.approx([1.0, 1.0, 1.1, 1.21])
+    assert own.own["read_as"] == "PRICE"
+    with pytest.raises(NotHeld, match=r"analysis\.file_form"):
+        named_courses.courses(host, ["mine.xlsx"], read_file=read)
+    named_courses.courses(host, ["mine.csv:close", "mine.csv:nav"], read_file=read)
+    counted = agent_tables._counted_as("a-folder/mine.csv:nav")
+    assert "mine" not in counted and "nav" not in counted and counted.startswith("file:")
+    assert agent_tables._counted_as("NVDA") == "NVDA"
+    assert len(opened) == 1, "every column a question asks is of one edition of the file"
+
+
+@pytest.mark.proves("product_host.a_name_means_one_thing_to_every_tool")
+def test_an_account_is_judged_only_where_both_readings_of_its_payments_agree(host, monkeypatch):
+    """As much as the account held is paid in on a day it moved. Both readings of its return are
+    told, with what the other came to over the same days and nothing of which did better, and
+    nothing of a day after the last one asked."""
+    columns = {
+        "day": TableColumn(np.array(DAYS, dtype="datetime64[D]"), None),
+        "account_value": TableColumn(np.array([100.0, 220.0, 220.0, 220.0]), None),
+        "deposit": TableColumn(np.array([0.0, 100.0, 0.0, 0.0]), None),
+    }
+    monkeypatch.setattr(tool_calls, "rows_of", lambda *_: TableRows(columns, DAYS, {}, None))
+    read = tool_calls._file_reader(None)
+    found = named_courses.courses(host, ["mine.csv", "NVDA"], read_file=read)
+    assert tool_calls._as_if_before(found[1:], read) is None
+    other = tool_calls._as_if_before(found, read)
+    assert [_worth(one[0])[-1] for one in (found, other)] == pytest.approx([1.2, 1.1])
+    assert other[1] is found[1]
+    found[0].own["flows"]["doubt"] = {"why": "HOUR"}
+    told = tool_calls._told_in_doubt(found)
+    assert "+10.00%" in told.sentence and "+20.00%" in told.sentence and "Nvidia" in told.sentence
+    assert "No lead" in told.sentence and not any(one.figures for one in told.subjects)
+    assert [(one.name, one.figure) for one in told.lacks] == [("mine.csv", "return")]
+    last = DAYS[2].item()
+    bounded = named_courses.courses(
+        host, ["mine.csv", "NVDA"], read_file=tool_calls._file_reader(None, None, last)
+    )
+    bounded[0].own["flows"]["doubt"] = {"why": "HOUR"}
+    said = tool_calls._told_in_doubt(bounded, None, last).sentence
+    assert str(DAYS[2]) in said and str(DAYS[3]) not in said
+    euros = dict(columns) | {"currency": TableColumn(np.array(["EUR"] * 4, dtype=object), None)}
+    monkeypatch.setattr(tool_calls, "rows_of", lambda *_: TableRows(euros, DAYS, {}, None))
+    abroad = named_courses.courses(
+        host, ["mine.csv", "NVDA"], read_file=tool_calls._file_reader(None)
+    )
+    assert tool_calls._in_other_money(abroad) and not tool_calls._in_other_money(found)
+
+
+@pytest.mark.proves("product_host.a_name_means_one_thing_to_every_tool")
+def test_a_file_alone_needs_no_price_and_no_register(host, monkeypatch):
+    read, _opened = _file(monkeypatch, DAYS, [50, 55, 55, 60])
+    monkeypatch.setattr(named_courses, "prepared_index", lambda _workspace: None)
+    monkeypatch.setattr(named_courses, "index_listing", lambda _workspace: None)
+    monkeypatch.setattr(named_courses, "history", None)
+    (own,) = named_courses.courses(host, ["mine.csv:close"], read_file=read)
+    assert _worth(own) == pytest.approx([1.0, 1.1, 1.1, 1.2])

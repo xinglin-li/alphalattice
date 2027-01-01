@@ -101,6 +101,13 @@ jobs:
         env:
           UV_OFFLINE: "1"
         run: uv run --locked --no-sync --only-group docs python docs/verify_reference.py "${{ runner.temp }}/docs"
+      - name: Install the locked browser library
+        working-directory: third_party/playwright
+        run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+      - name: Keep every word inside its box on a phone
+        env:
+          QA_CHROME: /usr/bin/google-chrome # the runner image's own
+        run: node docs/boxes.cjs "${{ runner.temp }}/docs/site"
 
   wheel:
     name: Installed wheel
@@ -273,7 +280,7 @@ jobs:
     name: Plan the public tests
     if: ${{ !github.event.repository.private && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     permissions:
       actions: read
       contents: read
@@ -315,6 +322,20 @@ jobs:
           echo 'shards=[1,2,3,4]' >> "$GITHUB_OUTPUT"
           echo "oses=$oses" >> "$GITHUB_OUTPUT"
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.plan.outputs.run == 'true'
+        with:
+          ref: ${{ steps.plan.outputs.sha }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        if: steps.plan.outputs.run == 'true'
+        with:
+          version: "0.11.28"
+      - name: Say each shard's expected minutes and refuse an uneven split
+        if: steps.plan.outputs.run == 'true'
+        run: |-
+          uv sync --locked --all-extras
+          uv run --no-sync python scripts/release/public_test_shard.py --shares 4 -- tests -m github
 
   public-tests-shard:
     name: Public tests (${{ matrix.os }}, shard ${{ matrix.group }})

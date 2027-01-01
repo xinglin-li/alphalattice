@@ -68,6 +68,35 @@ except DataError as error:
 """
 
 
+def _outlives_every_later_one(check, backups, workspace, back):
+    """The backup an upgrade rested on, the way back a person was told stays, is neither pruned
+    nor counted; the others go as they did."""
+    manifest = workspace / "research-workspace.json"
+    written = manifest.read_text()
+
+    def stand():
+        return [one.generation_hash for one in backups.generations()]
+
+    earlier = stand()[0]
+    manifest.write_text('{"workspace_id": "fixture", "day": 0}')
+    before = backups.create(reason="REQUEST").generation_hash
+    recorded = check(workspace.parent / "data", (workspace,))
+    manifest.write_text('{"workspace_id": "fixture", "day": 1}')
+    third = backups.create(reason="DATA_UPDATE", generations_kept=2).generation_hash
+    assert stand() == [third, before, earlier], "not counted"
+    for day in range(2, 5):
+        manifest.write_text(f'{{"workspace_id": "fixture", "day": {day}}}')
+        newest = backups.create(reason="DATA_UPDATE", generations_kept=1).generation_hash
+        assert stand()[0] == newest and before in stand() and third not in stand()
+    unread = backups.root / "generations" / "20200101T000000000000Z-0123456789abcdef.json"
+    unread.write_text("{")
+    assert check(workspace.parent / "data", (workspace,), recorded) == recorded, "found, and whole"
+    unread.unlink()
+    backups.restore(back, generation_hash=before)
+    assert json.loads((back / manifest.name).read_text())["day"] == 0
+    manifest.write_text(written)
+
+
 @pytest.mark.proves("data_layer.upgrade_verifies_before_switch_and_resumes")
 def test_upgrade_finishes_only_verified_families_and_resumes_the_first_undone(tmp_path):
     """A real log and killed child prove durable resume and ID reuse, beyond unit decisions."""
@@ -96,6 +125,8 @@ def test_upgrade_finishes_only_verified_families_and_resumes_the_first_undone(tm
     assert missing.value.failure.code == "data_layer.backup_manifest_invalid"
     with pytest.raises(WorkspaceBackupError, match="generation_not_found"):
         check(root, (workspace,))
+    backups.create(reason="REQUEST")
+    _outlives_every_later_one(check, backups, workspace, tmp_path / "back")
     kept = backups.create(reason="REQUEST")
     assert check(root, (workspace,))
     (workspace / "research-workspace.json").write_text('{"workspace_id": "fixture", "newer": true}')

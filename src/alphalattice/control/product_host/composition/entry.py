@@ -20,14 +20,23 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
     hand_on_launch,
     manifest_workspace_id,
     project_data_root,
+    questions_of,
     recorded_workspace,
     resolve_playpen_root,
     resolve_workspace_data_root,
     restored_and_unopened,
 )
 from alphalattice.kernel import storage
-from alphalattice.kernel.config import DATA_ROOT_ENV, Change, data_root, declare, override
+from alphalattice.kernel.config import (
+    DATA_ROOT_ENV,
+    Change,
+    agent_app,
+    data_root,
+    declare,
+    override,
+)
 from alphalattice.kernel.config import current as process_config
+from alphalattice.kernel.files import path_spelling, resolved_path
 
 if TYPE_CHECKING:
     from alphalattice.protocols.plugin_contract.agent_host import HostProfile
@@ -63,7 +72,7 @@ def restore(
     generation_hash: str | None,
     root: Path | None,
 ) -> dict[str, object]:
-    """Restore one backup generation from the backup root alone, with no Host."""
+    """Restore one workspace backup from the backup root alone, with no Host."""
     _install_storage_driver()
     from alphalattice.control.product_host.storage.backup import restore_from_root
 
@@ -122,7 +131,13 @@ def _own_file(
     workspace: Path, command: tuple[str, str], name: str, **chosen: Any
 ) -> dict[str, object]:
     """Write or check a strategy's file or a model's. A model's name stands for one model alone:
-    one the product has is refused."""
+    one the product has is refused. A check of what somebody handed over says what it needs."""
+    if command == ("strategy", "check"):
+        from alphalattice.control.task_control import handed_over  # lazy: as below
+
+        _bound_module(handed_over.__name__)
+        if (told := handed_over.what_to_bring(name, workspace)) is not None:
+            return told if "question" in told else _what_to_bring(told)
     from alphalattice.capabilities.alpha_modeling.catalog import (  # lazy: its call
         build_installed_alpha_model_catalog,
     )
@@ -134,6 +149,7 @@ def _own_file(
         FeatureCatalog,
     )
     from alphalattice.interface.local_application.message_catalog import (  # lazy: as above
+        factor_formula,
         factor_named,
     )
 
@@ -154,7 +170,11 @@ def _own_file(
             "next_action": "SERVE_A_RESEARCH_WORKSPACE",
         }
     factors = {
-        each.factor_id: f"{factor_named(each.factor_id)} Formula: {each.formula}"
+        each.factor_id: (
+            f"{factor_named(each.factor_id)} "
+            f"Formula: {factor_formula(each.factor_id, each.formula)} "
+            f"Return convention: {each.return_convention}"
+        )
         for each in FeatureCatalog.load().factors
     }
     if noun == "model" and name in build_installed_alpha_model_catalog().adapter_ids:
@@ -162,8 +182,10 @@ def _own_file(
     rule = chosen.pop("rule", None)
     if rule is not None:
         with _its_tables(workspace) as (own, root, ident):
-            rule = own.Rule(**rule)
-            return dict(own.new_by_rule(workspace, name, factors, rule, root=root, ident=ident))
+            held = {"root": root, "ident": ident}
+            if "weight" in rule:
+                return dict(own.new_by_positions(workspace, name, factors, **rule, **held))
+            return dict(own.new_by_rule(workspace, name, factors, own.Rule(**rule), **held))
     if verb == "new":
         written = model_authoring.new_model if noun == "model" else strategy_authoring.new_strategy
         return dict(written(workspace, name, factors, **chosen))
@@ -185,6 +207,23 @@ def _own_file(
             data_root(), named_workspace, str(answer["universe"])
         )
     return answer
+
+
+def _what_to_bring(told: dict[str, Any]) -> dict[str, object]:
+    """What a strategy seen elsewhere needs, in the language spoken."""
+    from alphalattice.interface.local_application.cli_contract import (  # lazy: its call
+        worded,
+    )
+
+    needs = [
+        {
+            "kind": one["kind"],
+            "bring": str(worded(f"strategy_check.bring_{one['bring']}")),
+        }
+        for one in told["needs"]
+    ]
+    claimed = {"claim": str(worded("strategy_check.bring_claim"))} if "claim" in told else {}
+    return told | claimed | {"needs": needs}
 
 
 @contextmanager
@@ -279,7 +318,7 @@ def main(argv: list[str] | None = None) -> int:
 
     from alphalattice.interface.local_application import thin_cli  # lazy: version needs no client
 
-    line = serve_defaults(line)
+    line = serve_defaults(meant_workspace(line))
     example = thin_cli.opens_example(line)
     if not example:
         thin_cli.name_the_folders_session()
@@ -298,7 +337,9 @@ def _workspace_near(here: Path) -> bool:
     whose own two names lead elsewhere by a link."""
     own, named = here / Path(SERVE_WORKSPACE).name, [here, *here.parents]
     try:
-        if any(path.resolve() != path for path in (own, here / SERVE_DATA_ROOT)):
+        if any(
+            resolved_path(path) != path_spelling(path) for path in (own, here / SERVE_DATA_ROOT)
+        ):
             return True
         for shelf in filter(Path.is_dir, (here, here / "workspaces")):
             with os.scandir(shelf) as entries:
@@ -310,12 +351,33 @@ def _workspace_near(here: Path) -> bool:
     )
 
 
+def meant_workspace(line: list[str]) -> list[str]:
+    """`--workspace <folder>`, where the folder is no workspace and one alone stands in it, names
+    that one; any other line is the line as typed."""
+    for at, item in enumerate(line):
+        option, equals, value = item.partition("=")
+        if option != "--workspace" or (not equals and at + 1 == len(line)):
+            continue
+        folder = Path(value if equals else line[at + 1])
+        if not folder.is_dir() or (folder / RESEARCH_WORKSPACE_MANIFEST_NAME).is_file():
+            return line
+        from alphalattice.interface.local_application.host_lookup import (  # lazy: a folder named
+            standing_workspaces,
+        )
+
+        standing = standing_workspaces(folder)
+        if len(standing) != 1:
+            return line
+        return [*line[:at], option, str(standing[0]), *line[at + (1 if equals else 2) :]]
+    return line
+
+
 def serve_defaults(line: list[str]) -> list[str]:
     """`serve` alone in a folder that holds or lies in no workspace names its own: the workspace
-    `./alphalattice-workspace` and, unless a data root is given or set, the data root
-    `./alphalattice-data`, both made there at the first start (the release's install line names
-    the same two). A folder with a workspace in it or above it, a line naming a workspace, or a
-    line that is not `serve` is the line as typed."""
+    `./alphalattice-workspace` and, unless a data root is given or set or holds what was
+    asked here before, the data root `./alphalattice-data`, both made there at the first start (the
+    release's install line names the same two). A folder with a workspace in it or above it, a line
+    naming a workspace, or a line that is not `serve` is the line as typed."""
     if not line or line[0] != "serve":
         return line
     if any(item == "--workspace" or item.startswith("--workspace=") for item in line):
@@ -323,11 +385,17 @@ def serve_defaults(line: list[str]) -> list[str]:
     here = Path.cwd().resolve()
     if _workspace_near(here):
         return line
-    if DATA_ROOT_ENV not in process_config().public and not any(
-        item == "--data-root" or item.startswith("--data-root=") for item in line
+    if (
+        DATA_ROOT_ENV not in process_config().public
+        and not any(item == "--data-root" or item.startswith("--data-root=") for item in line)
+        and questions_of(here) is None
     ):
         declare(
-            Change("serve-default-data-root", {DATA_ROOT_ENV: str(here / SERVE_DATA_ROOT)}),
+            Change(
+                "serve-default-data-root",
+                {DATA_ROOT_ENV: str(here / SERVE_DATA_ROOT)},
+                by_default=True,
+            ),
             native=True,
         )
     return ["--workspace", SERVE_WORKSPACE, *line]
@@ -426,11 +494,14 @@ def _bind_workspace_data_root(
         )
 
         session = agent_session(environ)
-        if session is not None and session[0] == "codex":
+        if session is not None and agent_app(session[0]).behavior.workspace_binding:
             local = project_data_root(workspace, Path.cwd())
             if local is not None:
                 original = copied_from(local)
-                declare(Change("workspace-data-root", {DATA_ROOT_ENV: str(local)}), native=True)
+                declare(
+                    Change("workspace-data-root", {DATA_ROOT_ENV: str(local)}, by_default=True),
+                    native=True,
+                )
                 return original
     chosen, relocate = resolve_workspace_data_root(
         recorded, require_matching_override=named or not restored_and_unopened(workspace)
@@ -555,7 +626,11 @@ def _run(line: list[str], *, example: bool, thin: bool) -> int:
         )
 
         if not cli_invocation.closed_output_pipe(error, sys.stdout):  # noqa: TID251
-            raise
+            from alphalattice.interface.local_application.cli import (  # lazy: refusal
+                refuse_unforeseen,
+            )
+
+            return refuse_unforeseen(arguments, error)
         # Avoid a second flush of buffered stdout during interpreter shutdown.
         with suppress(OSError, ValueError, AttributeError), open(os.devnull, "w") as sink:
             os.dup2(sink.fileno(), sys.stdout.fileno())  # noqa: TID251  # stop shutdown flush
@@ -595,7 +670,7 @@ def _run(line: list[str], *, example: bool, thin: bool) -> int:
                             "install",
                             "--python",
                             sys.executable,
-                            "alphalattice[data,data-live,live-evidence,quant,semantic]==0.3.3.1",
+                            "alphalattice[data,data-live,live-evidence,quant,semantic]==0.3.4",
                         ]
                     ),
                     "interpreter": sys.executable

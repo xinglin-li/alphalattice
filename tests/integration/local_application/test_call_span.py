@@ -224,7 +224,7 @@ def _run_typed_input_replay(
         ["data", "ask", sql],
         ["data", "ask", "SELECT '" + key + "'"],
         ["strategy", "deploy", note],
-        ["data", "take", sql],
+        ["data", "take", "--query", sql],
     ]
 
     def answer(invocation: Any, *, document_override: Any, **_doors: Any) -> int:
@@ -248,7 +248,7 @@ def _run_typed_input_replay(
                 Mock(
                     operations=operations,
                     request=Mock(
-                        experience_statement=payload.get("experience_statement"),
+                        sql=payload.get("sql"),
                         table_names=None,
                         table_list=payload.get("table_list"),
                         table_fields=payload.get("table_fields"),
@@ -262,7 +262,7 @@ def _run_typed_input_replay(
             return data_question.fetch_prices(payload["companies"], operations)
         elif operation == "DATA_ASK":
             return data_question.read_sql(
-                Mock(experience_statement=payload["experience_statement"]), operations
+                Mock(operation="DATA_ASK", sql=payload["sql"]), operations
             )
         elif operation == "STRATEGY_DEPLOY":
             return strategy_deploy.route(
@@ -327,10 +327,10 @@ def _assert_typed_input_replay(
             "values": {"awaited_request": "strategy_controls", "task_id": task, "wait_seconds": 3},
             "left_out": ["workspace"],
         },
-        {"values": {"experience_statement": sql}, "left_out": ["workspace"]},
-        {"values": {}, "left_out": ["experience_statement", "workspace"]},
+        {"values": {"sql": sql}, "left_out": ["workspace"]},
+        {"values": {}, "left_out": ["sql", "workspace"]},
         {"values": {}, "left_out": ["strategy_name", "workspace"]},
-        {"values": {"experience_statement": sql}, "left_out": ["workspace"]},
+        {"values": {"sql": sql}, "left_out": ["workspace"]},
     ]
     assert [json.loads(row["call_inputs"])["values"] for row in cli_rows[-2:]] == [{}, {}]
     server_calls = [r for r in server_rows if r.get("agent_app") == "Independent Desktop"]

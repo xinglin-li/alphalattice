@@ -1,5 +1,9 @@
 {
   "host_id": "vs-code",
+  "first_request": {
+    "guidance": "unmeasured",
+    "tools": "unmeasured"
+  },
   "title": "VS Code",
   "session_variable": "COPILOT_AGENT_SESSION_ID",
   "configuration": ".vscode/settings.json",
@@ -16,5 +20,6 @@
     "Bash": "execute"
   },
   "role_model": null,
-  "role_effort": null
+  "role_effort": null,
+  "display_message": "workbench.app.vs_code"
 }

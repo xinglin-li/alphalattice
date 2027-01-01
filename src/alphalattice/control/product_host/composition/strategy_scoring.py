@@ -104,6 +104,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.strategy_package
     recipe_equivalents,
     recipe_hashes_match,
 )
+from alphalattice.kernel.files import path_spelling, resolved_path
 
 PLAN_FIELDS = ("score_inputs",)
 """The manifest fields a plan reads: the score inputs it prepares scores for. A plan binds them,
@@ -381,7 +382,7 @@ class StrategyScoringApplication:
     def _binding(
         self, package_id: str, component_id: str | None = None
     ) -> ResearchWorkspaceScoreInput:
-        if not self.store.root.resolve().is_relative_to(self.session.workspace.resolve()):
+        if not resolved_path(self.store.root).is_relative_to(resolved_path(self.session.workspace)):
             raise ValueError("strategy_score.artifact_root_outside_workspace")
         choices = [
             item
@@ -409,7 +410,7 @@ class StrategyScoringApplication:
 
     def _authority_root(self, binding: ResearchWorkspaceScoreInput) -> Path:
         root = (self.session.workspace / binding.authority_relative_path).resolve()
-        if not root.is_relative_to(self.session.workspace.resolve()):
+        if not path_spelling(root).is_relative_to(resolved_path(self.session.workspace)):
             raise ValueError("strategy_score.authority_path_outside_workspace")
         return root
 
@@ -540,8 +541,11 @@ class StrategyScoringApplication:
             axes = self.store.read_verified_observation_axes(binding.observation_snapshot_hash)
             return axes.snapshot_hash, axes.formation_sessions[-1]
         inputs = workspace_input_status(self.session.workspace)
+        through = inputs.status.panel_through
+        if through is None:
+            raise ValueError("strategy_score.workspace_inputs_not_ready")
         return inputs.source_identity, min(
-            inputs.status.panel_through,
+            through,
             latest_settled_us_session(self.clock()),
         )
 

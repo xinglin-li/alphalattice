@@ -27,6 +27,7 @@ from alphalattice.control.product_host.composition.research_workspace import (
 )
 from alphalattice.control.workspace_runtime.paths import is_link_like, resolve_confined
 from alphalattice.control.workspace_runtime.verified_facts import verified_file_digest
+from alphalattice.kernel.files import resolved_path
 from alphalattice.kernel.identity import blake3_from_filename
 
 PLACE: Final = "relative_path"
@@ -114,7 +115,7 @@ def is_what_it_is_called(
 
 def leads_out(workspace: Path, path: Path) -> bool:
     """Whether a path is itself a link, or a Windows junction, to somewhere outside."""
-    return is_link_like(path) and not path.resolve().is_relative_to(workspace.resolve())
+    return is_link_like(path) and not resolved_path(path).is_relative_to(resolved_path(workspace))
 
 
 def place(workspace: Path, named: str) -> Path | None:

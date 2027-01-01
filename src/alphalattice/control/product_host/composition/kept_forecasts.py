@@ -6,13 +6,11 @@ from collections.abc import Mapping
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal
 
-from alphalattice.capabilities.data.calendar import (
-    exchange_calendar,
-    next_us_session,
-    nth_us_session_after,
-)
+from alphalattice.capabilities.data import market_days
+from alphalattice.control.task_control.file_list import OWN_LIST
 from alphalattice.foundation.data_layer import history, history_forward_record
 from alphalattice.foundation.data_layer.log import HostLog
+from alphalattice.foundation.market_data_ops.storage.listing_markets import own_market
 from alphalattice.kernel.clock import utc_now
 from alphalattice.protocols.plugin_contract.readers import Forecast, NotHeld
 
@@ -26,16 +24,12 @@ def _opened() -> tuple[HostLog, str]:
 
 def session_after(_operations: object, day: date, count: int) -> date:
     """The exchange's session `count` sessions after a day."""
-    if count <= 1:
-        return next_us_session(day) if count == 1 else day
-    return nth_us_session_after(day, count)
+    return market_days.session_after(own_market(OWN_LIST), day, count) if count > 0 else day
 
 
 def _at_us(day: date, bell: Literal["open", "close"]) -> int:
     """When a session opens or closes, an early close at its own hour, in microseconds."""
-    calendar = exchange_calendar("XNYS")
-    (session,) = calendar.sessions_in_range(day, day)
-    at = calendar.schedule.loc[session, bell].to_pydatetime()
+    at = market_days.bell(own_market(OWN_LIST), day, bell)
     return int((at - datetime(1970, 1, 1, tzinfo=UTC)) / timedelta(microseconds=1))
 
 

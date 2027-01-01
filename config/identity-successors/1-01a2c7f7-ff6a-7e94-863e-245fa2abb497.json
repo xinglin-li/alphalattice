@@ -1,0 +1,41 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:b4215f5617444ae30f57a35ef89edcd9a608495d3d8e8f017e7dd21190958092",
+   "successor": "blake3:03e5193bc047f8584c58f727e160ce6fe5c3143a66bb67f4f15718cdd69eee5b",
+   "change": "A verdict stands for the days it was judged on: a file is judged from its new first day as one more try once earlier years are in, a try that is open goes on over its own days, and what a strategy adds to earlier files is worked out on the days they share.",
+   "reason": "No factor, score, book or verdict worked out before moves. The development replay of this change against its base, run on a Mac, read ALL EQUAL over 12,668 records and 11 listings."
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:9b5def1e5a7ee60fcd9cfb0925bb93fd690430d40715e9f8846cbd64c85ffb22",
+   "successor": "blake3:f4a5a3a5a9c8ebac23689f6ca051cacf7ebf8cdbf312f9920ea2a581be8a4180",
+   "change": "A verdict stands for the days it was judged on: a file is judged from its new first day as one more try once earlier years are in, a try that is open goes on over its own days, and what a strategy adds to earlier files is worked out on the days they share.",
+   "reason": "No factor, score, book or verdict worked out before moves. The development replay of this change against its base, run on a Mac, read ALL EQUAL over 12,668 records and 11 listings."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:6fbd1ee793e0b51252313d5397afbd45b5f47bfb7404ed3667f93dbe5d19d1a0",
+   "successor": "blake3:b2076ecaebcc58902ce5dddeb68accd83ffc3df18123c1f41d9367e293e46fe0",
+   "change": "A verdict stands for the days it was judged on: a file is judged from its new first day as one more try once earlier years are in, a try that is open goes on over its own days, and what a strategy adds to earlier files is worked out on the days they share.",
+   "reason": "No factor, score, book or verdict worked out before moves. The development replay of this change against its base, run on a Mac, read ALL EQUAL over 12,668 records and 11 listings."
+  },
+  {
+   "role": "product_host.strategy_file_daily",
+   "predecessor": "blake3:62d90bc24b1028c8d3ad81859fb96c30b1af4312499f05b7b9e9bbfbe248749d",
+   "successor": "blake3:cc0e780292939418337d1825f2c79fdce5808a578aa3e16606803d8aea969da1",
+   "change": "A verdict stands for the days it was judged on: a file is judged from its new first day as one more try once earlier years are in, a try that is open goes on over its own days, and what a strategy adds to earlier files is worked out on the days they share.",
+   "reason": "No factor, score, book or verdict worked out before moves. The development replay of this change against its base, run on a Mac, read ALL EQUAL over 12,668 records and 11 listings."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:e095dc2302152f80a5875ca885b067e2959a38753cb42be831fadf0e3fd7ccee",
+   "successor": "blake3:06119d394083d19043851ba563c51471e33c9f23b960a85741a0fc9c7fa46b53",
+   "change": "A verdict stands for the days it was judged on: a file is judged from its new first day as one more try once earlier years are in, a try that is open goes on over its own days, and what a strategy adds to earlier files is worked out on the days they share.",
+   "reason": "No factor, score, book or verdict worked out before moves. The development replay of this change against its base, run on a Mac, read ALL EQUAL over 12,668 records and 11 listings."
+  }
+ ]
+}

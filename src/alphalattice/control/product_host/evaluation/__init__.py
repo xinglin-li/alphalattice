@@ -1,1 +1,1 @@
-"""The finished works that wait for the person, and the word they give on one."""
+"""What a person judges: the finished works that wait for their word, and what was learned."""

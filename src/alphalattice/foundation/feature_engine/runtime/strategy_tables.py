@@ -118,6 +118,8 @@ class TableDays:
         """What the rows of each table hash to."""
         self.known = {one.name: one.known for one in tables}
         """How many sessions after its own a row of each was known."""
+        self.of_files = frozenset(one.name for one in tables if one.by_day)
+        """Those of a person's file, whose rows were known when that person said."""
         self.knowledge_ends = max(
             (one.knowledge_ends for one in tables if one.knowledge_ends is not None), default=None
         )
@@ -355,8 +357,10 @@ def _turns(borne: Mapping[str, Sequence[tuple[date, date]]]) -> list[tuple[date,
 
 
 def spelled(symbol: str) -> str:
-    """A symbol as every source's spelling of it reads."""
-    return symbol.strip().upper().replace("-", ".")
+    """A symbol as every source's spelling of it reads: a share class after a dot, and a Hong Kong
+    code in its four digits."""
+    code, dot, exchange = symbol.strip().upper().replace("-", ".").partition(".")
+    return f"{int(code):04d}.HK" if exchange == "HK" and code.isdecimal() else code + dot + exchange
 
 
 __all__ = [

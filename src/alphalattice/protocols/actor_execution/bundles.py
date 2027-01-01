@@ -28,6 +28,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.project_layout import bundle_workspace_location
+from alphalattice.kernel.files import resolved_path
 from alphalattice.kernel.identity import BLAKE3_PATTERN, blake3_digest
 from alphalattice.protocols.actor_execution.answers import SPECIALIST_REFERENCE_COUNT
 
@@ -214,7 +215,7 @@ def relocated_agent_bundle(
 def bundle_origin(directory: Path, workspace: Path, original: str) -> Path | None:
     """The original root of a verified binding already placed at this directory."""
     try:
-        relative = directory.resolve().relative_to(workspace.resolve())
+        relative = resolved_path(directory).relative_to(resolved_path(workspace))
     except ValueError:
         return None
     path = Path(original)

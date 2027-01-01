@@ -78,7 +78,7 @@ def _subject(day):
     return SimpleNamespace(update_task_id=TASKS[day], update_publication_hash=day)
 
 
-def _host(listed, opened, *, now=NOW, opens=NOW + timedelta(hours=1), published=NOW):
+def _host(listed, opened, *, now=NOW, opens=NOW + timedelta(hours=1), published=NOW, at_work=()):
     """A Host whose review store answers any name with a review of Monday's book, over what
     History lists; each book it opens says its own day. The review's Evidence ran out a minute
     before `NOW`."""
@@ -127,11 +127,22 @@ def _host(listed, opened, *, now=NOW, opens=NOW + timedelta(hours=1), published=
         _published_day=opened_day,
         readbacks=SimpleNamespace(read=lambda _key, compose: compose()),
         todays={},
+        activations=SimpleNamespace(running=lambda: [one.partition("#")[0] for one in at_work]),
+        workspace_manifest=SimpleNamespace(
+            decision_updates=[
+                SimpleNamespace(strategy_package_id=one.partition("#")[0], checkpoint_hash=one)
+                for one in at_work
+            ]
+        ),
         _research_history=lambda: SimpleNamespace(
+            checkpoint=lambda named: SimpleNamespace(
+                history_hash=named,
+                activated_at=NOW + timedelta(days=[*at_work, named].index(named)),
+            ),
             listing=lambda limit: {
                 "entries": [row for row in listed if "failure_code" not in row],
                 "blocked_entries": [row for row in listed if "failure_code" in row],
-            }
+            },
         ),
     )
 
@@ -229,6 +240,26 @@ def test_the_review_asked_for_is_the_one_opened(composed, listed, asked, shown):
     assert opened == [shown] and answer["publication"] == shown
     assert answer["selector"] == _selector("mon").request_fields()
     assert (answer["entry_passed"], answer["expired"]) == (False, True)
+
+
+@pytest.mark.proves("product_host.the_review_pages_open_the_review_asked_for")
+@pytest.mark.parametrize(
+    ("at_work", "shown"),
+    [(("old", "new"), "mon again"), (("old#2", "new"), "tue"), (("old#2",), None)],
+    ids=["the one at work longest", "one put to work again", "the only one, with no day yet"],
+)
+def test_the_review_with_nothing_named_is_of_a_strategy_at_work(composed, at_work, shown):
+    """By its account: Monday's day is `old`'s, and none of its second account's."""
+    opened, of = [], {"mon": "old", "tue": "new"}
+    days = {str(_selector(day).request_fields()): one for day, one in of.items()}
+    listed = [
+        row
+        if row["kind"] == "CRO_REVIEW"
+        else row | dict.fromkeys(("strategy_package_id", "checkpoint_hash"), days[str(row["book"])])
+        for row in LISTED
+    ]
+    answer = read_workbench_review(_host(listed, opened, at_work=at_work), {})
+    assert answer.get("publication") == shown and opened == ([] if shown is None else [shown])
 
 
 @pytest.mark.proves("product_host.a_reviewed_day_is_never_asked_for_again_by_the_clock")

@@ -19,7 +19,6 @@ current or admitted pointer.
 
 from __future__ import annotations
 
-import os
 from collections.abc import Callable, Iterator
 from datetime import date
 from pathlib import Path
@@ -346,7 +345,7 @@ def covariance_chunks(
     """Read the sealed covariance references from published surfaces and durable checkpoints."""
     if not workspace.is_dir():
         return
-    for folder, children, _files in os.walk(workspace, onerror=_raise_walk_error):
+    for folder, children, _files in workspace.walk(on_error=_raise_walk_error):  # enters no link
         if "risk-research" not in children:
             continue
         children.remove("risk-research")

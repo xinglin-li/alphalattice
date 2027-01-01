@@ -959,3 +959,412 @@ CREATE TABLE knowledge_embedding (
   UNIQUE (chunk_digest, recipe_id, model_id),
   FOREIGN KEY (batch_id, model_id) REFERENCES knowledge_embedding_batch(batch_id, model_id)
 ) STRICT, WITHOUT ROWID;
+
+-- ===== How a stock list is kept: what its updates did, told by events =====
+-- One update's work on a list as its events left it. The request's hash names it, so the same list asked for the same
+-- day has one name in every workspace and a row is its workspace's own. Only a completed one is over: the same request
+-- run again goes on with a blocked or a cancelled one.
+CREATE TABLE maintenance_cycle (
+  workspace_id TEXT NOT NULL REFERENCES workspace(workspace_id),
+  cycle_id TEXT NOT NULL,
+  request_hash TEXT NOT NULL,
+  market_profile TEXT NOT NULL,
+  target_session TEXT NOT NULL,
+  request_json TEXT NOT NULL CHECK (json_valid(request_json)),
+  phase TEXT NOT NULL CHECK (phase IN ('preflight', 'market_data', 'quality', 'feature', 'completed')),
+  status TEXT NOT NULL CHECK (status IN ('running', 'deferred', 'review_pending', 'blocked', 'cancelled', 'completed', 'noop')),
+  change_set_json TEXT CHECK (json_valid(change_set_json)),
+  effects_json TEXT NOT NULL CHECK (json_valid(effects_json)),
+  retry_us INTEGER,
+  failure_code TEXT,
+  transport_workers INTEGER NOT NULL,
+  created_us INTEGER NOT NULL,
+  updated_us INTEGER NOT NULL,
+  status_seq INTEGER NOT NULL,
+  PRIMARY KEY (workspace_id, cycle_id),
+  UNIQUE (workspace_id, request_hash)
+) STRICT, WITHOUT ROWID;
+CREATE TRIGGER maintenance_cycle_status_moves BEFORE UPDATE OF status ON maintenance_cycle
+WHEN NEW.status <> OLD.status AND (OLD.status, NEW.status) NOT IN (VALUES
+  ('running', 'deferred'), ('running', 'review_pending'), ('running', 'blocked'), ('running', 'cancelled'), ('running', 'completed'), ('running', 'noop'),
+  ('deferred', 'running'), ('deferred', 'review_pending'), ('deferred', 'blocked'), ('deferred', 'cancelled'), ('deferred', 'completed'), ('deferred', 'noop'),
+  ('review_pending', 'running'), ('review_pending', 'deferred'), ('review_pending', 'blocked'), ('review_pending', 'cancelled'), ('review_pending', 'completed'), ('review_pending', 'noop'),
+  ('blocked', 'running'), ('blocked', 'deferred'), ('blocked', 'review_pending'), ('blocked', 'cancelled'), ('blocked', 'completed'), ('blocked', 'noop'),
+  ('cancelled', 'running'), ('cancelled', 'deferred'), ('cancelled', 'review_pending'), ('cancelled', 'blocked'), ('cancelled', 'completed'), ('cancelled', 'noop'))
+BEGIN SELECT RAISE(ABORT, 'status move refused: maintenance_cycle.status'); END;
+-- One company's checked prices and distributions, each receipt naming the one before it; its text is its event's.
+CREATE TABLE action_audit (
+  received_seq INTEGER PRIMARY KEY REFERENCES event(seq),
+  workspace_id TEXT NOT NULL REFERENCES workspace(workspace_id),
+  receipt_hash TEXT NOT NULL,
+  listing_id TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  audit_scope TEXT NOT NULL CHECK (audit_scope IN ('full', 'rolling')),
+  previous_receipt_hash TEXT,
+  full_anchor_receipt_hash TEXT NOT NULL,
+  covered_session TEXT NOT NULL,
+  observed_us INTEGER NOT NULL,
+  UNIQUE (workspace_id, receipt_hash)
+) STRICT;
+CREATE INDEX action_audit_newest ON action_audit(workspace_id, provider, listing_id, observed_us, receipt_hash);
+CREATE TRIGGER action_audit_no_update BEFORE UPDATE ON action_audit BEGIN SELECT RAISE(ABORT, 'a received audit is never edited'); END;
+CREATE TRIGGER action_audit_no_delete BEFORE DELETE ON action_audit BEGIN SELECT RAISE(ABORT, 'a received audit is kept forever'); END;
+-- ===== What was decided of a list's inputs =====
+-- One company set aside in one list, by a cause and from a day; it stands until cleared_us. A company two causes set
+-- aside has two rows and stays aside while one stands. The record a continued one goes on by is its event's text.
+CREATE TABLE listing_set_aside (
+  workspace_id TEXT NOT NULL REFERENCES workspace(workspace_id),
+  aside_id TEXT NOT NULL,
+  set_aside_seq INTEGER NOT NULL REFERENCES event(seq),
+  manifest_revision TEXT NOT NULL,
+  market_profile TEXT,                    -- NULL where the workspace never held the list it names
+  listing_id TEXT NOT NULL,
+  reasons_json TEXT NOT NULL CHECK (json_valid(reasons_json)),
+  evidence_hash TEXT NOT NULL,
+  agent_proposal_hash TEXT,
+  execution_receipt_hash TEXT NOT NULL,
+  recheck_us INTEGER NOT NULL,
+  first_session TEXT,                     -- NULL for one an early release set aside from no day
+  continued_from TEXT,
+  created_us INTEGER NOT NULL,
+  cleared_us INTEGER,
+  cleared_session TEXT,
+  qualification_receipt_hash TEXT,
+  cleared_by TEXT CHECK (cleared_by IN ('evidence', 'person')),
+  PRIMARY KEY (workspace_id, aside_id)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX listing_set_aside_company ON listing_set_aside(workspace_id, listing_id, first_session);
+-- A question on an input and its newest answer; both are their events' texts. One of an early release that kept no
+-- question has no case_hash and is asked anew.
+CREATE TABLE input_question (
+  workspace_id TEXT NOT NULL REFERENCES workspace(workspace_id),
+  case_token TEXT NOT NULL,
+  manifest_revision TEXT NOT NULL,
+  case_kind TEXT NOT NULL,
+  failure_code TEXT NOT NULL,
+  case_hash TEXT,
+  asked_seq INTEGER NOT NULL REFERENCES event(seq),
+  status TEXT NOT NULL CHECK (status IN ('open', 'waiting', 'resolved', 'superseded', 'cleared_by_evidence')),
+  status_seq INTEGER NOT NULL,
+  decided_seq INTEGER REFERENCES event(seq),
+  resolution_hash TEXT,
+  effect_status TEXT,
+  execution_receipt_hash TEXT,
+  created_us INTEGER NOT NULL,
+  PRIMARY KEY (workspace_id, case_token)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX input_question_list ON input_question(workspace_id, manifest_revision, status);
+CREATE TRIGGER input_question_status_moves BEFORE UPDATE OF status ON input_question
+WHEN NEW.status <> OLD.status AND (OLD.status, NEW.status) NOT IN (VALUES
+  ('open', 'waiting'), ('open', 'resolved'), ('open', 'superseded'), ('open', 'cleared_by_evidence'),
+  ('waiting', 'open'), ('waiting', 'resolved'), ('waiting', 'superseded'), ('waiting', 'cleared_by_evidence'),
+  ('resolved', 'open'), ('superseded', 'open'), ('superseded', 'resolved'), ('cleared_by_evidence', 'open'), ('cleared_by_evidence', 'resolved'))
+BEGIN SELECT RAISE(ABORT, 'status move refused: input_question.status'); END;
+-- A source put off for a list: a fact of the source and its companies, never a Task's wait. It ends when it is tried.
+CREATE TABLE input_source_deferral (
+  workspace_id TEXT NOT NULL REFERENCES workspace(workspace_id),
+  retry_id TEXT NOT NULL,
+  put_off_seq INTEGER NOT NULL REFERENCES event(seq),
+  manifest_revision TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  failure_code TEXT NOT NULL,
+  retry_us INTEGER NOT NULL,
+  created_us INTEGER NOT NULL,
+  ended_us INTEGER,
+  ended_by TEXT,
+  PRIMARY KEY (workspace_id, retry_id)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX input_source_deferral_list ON input_source_deferral(workspace_id, manifest_revision);
+-- An input found fit: the list it was checked from and the list it left; its text is its event's.
+CREATE TABLE input_admission (
+  admitted_seq INTEGER PRIMARY KEY REFERENCES event(seq),
+  workspace_id TEXT NOT NULL REFERENCES workspace(workspace_id),
+  admission_hash TEXT NOT NULL,
+  candidate_revision TEXT NOT NULL,
+  manifest_id TEXT NOT NULL,
+  manifest_revision TEXT NOT NULL,
+  market_session TEXT NOT NULL,
+  admitted INTEGER NOT NULL,
+  set_aside INTEGER NOT NULL,
+  created_us INTEGER NOT NULL,
+  UNIQUE (workspace_id, admission_hash)
+) STRICT;
+CREATE INDEX input_admission_list ON input_admission(workspace_id, manifest_revision, created_us);
+CREATE INDEX input_admission_from ON input_admission(workspace_id, candidate_revision);
+CREATE TRIGGER input_admission_no_update BEFORE UPDATE ON input_admission BEGIN SELECT RAISE(ABORT, 'an admission is never edited'); END;
+CREATE TRIGGER input_admission_no_delete BEFORE DELETE ON input_admission BEGIN SELECT RAISE(ABORT, 'an admission is kept forever'); END;
+-- The list a market's inputs are checked from, before any company is set aside.
+CREATE TABLE input_candidate (
+  workspace_id TEXT NOT NULL REFERENCES workspace(workspace_id),
+  market_profile TEXT NOT NULL,
+  manifest_id TEXT NOT NULL,
+  manifest_revision TEXT NOT NULL,
+  bound_us INTEGER NOT NULL,
+  PRIMARY KEY (workspace_id, market_profile)
+) STRICT, WITHOUT ROWID;
+-- A person's grant for one decision; its text is its event's, with the digest of its folder and never the folder.
+CREATE TABLE input_grant (
+  workspace_id TEXT NOT NULL REFERENCES workspace(workspace_id),
+  grant_id TEXT NOT NULL,
+  given_seq INTEGER NOT NULL REFERENCES event(seq),
+  case_token TEXT NOT NULL,
+  task_id TEXT NOT NULL,
+  document_hash TEXT NOT NULL,
+  workspace_digest TEXT NOT NULL,
+  given_us INTEGER NOT NULL,
+  revoked_us INTEGER,
+  PRIMARY KEY (workspace_id, grant_id)
+) STRICT, WITHOUT ROWID;
+-- A Panel whose rows stand in the lake: what it was made from and what proves it are its event's.
+CREATE TABLE feature_panel (
+  workspace_id TEXT NOT NULL REFERENCES workspace(workspace_id),
+  panel_id TEXT NOT NULL,
+  built_seq INTEGER NOT NULL REFERENCES event(seq),
+  began_us INTEGER NOT NULL,
+  PRIMARY KEY (workspace_id, panel_id)
+) STRICT, WITHOUT ROWID;
+-- The Panel in use for a market; what it is, its event says.
+CREATE TABLE feature_panel_in_use (
+  workspace_id TEXT NOT NULL REFERENCES workspace(workspace_id),
+  market_profile TEXT NOT NULL,
+  activated_seq INTEGER NOT NULL REFERENCES event(seq),
+  activated_us INTEGER NOT NULL,
+  PRIMARY KEY (workspace_id, market_profile)
+) STRICT, WITHOUT ROWID;
+-- A published Panel, by the document that lists its parts: whether it is to be read, and whether its files stand.
+CREATE TABLE feature_panel_snapshot (
+  workspace_id TEXT NOT NULL REFERENCES workspace(workspace_id),
+  snapshot_hash TEXT NOT NULL,
+  published_seq INTEGER NOT NULL REFERENCES event(seq),
+  published_us INTEGER NOT NULL,
+  panel_binding_hash TEXT,
+  panel_content_hash TEXT NOT NULL,
+  manifest_uri TEXT NOT NULL,
+  metadata_hash TEXT NOT NULL,
+  as_of_session TEXT,
+  knowledge_cutoff_us INTEGER,
+  temporal_identity_hash TEXT,
+  state TEXT NOT NULL CHECK (state IN ('ACTIVE', 'SUPERSEDED', 'QUARANTINED')),
+  reason TEXT,
+  moved_us INTEGER NOT NULL,
+  files TEXT NOT NULL CHECK (files IN ('AVAILABLE', 'EVICTED_BY_RETENTION', 'MISSING_OR_TAMPERED')),
+  eviction_plan_hash TEXT,
+  PRIMARY KEY (workspace_id, snapshot_hash)
+) STRICT, WITHOUT ROWID;
+CREATE TRIGGER feature_panel_snapshot_state_moves BEFORE UPDATE OF state ON feature_panel_snapshot
+  WHEN OLD.state = 'QUARANTINED' AND NEW.state <> 'QUARANTINED'
+  BEGIN SELECT RAISE(ABORT, 'a refused Panel is never used again'); END;
+-- ===== What an operation on a list has fetched =====
+-- One file of an operation's folder, named by its content, in its place among the operation's files. It stands until
+-- ended_us: the lake has its rows, or nobody needs them. The companies it is of are its event's text.
+CREATE TABLE operation_file (
+  workspace_id TEXT NOT NULL REFERENCES workspace(workspace_id),
+  operation_id TEXT NOT NULL,
+  place INTEGER NOT NULL CHECK (place > 0),
+  kept_seq INTEGER NOT NULL REFERENCES event(seq),
+  table_name TEXT NOT NULL,
+  state TEXT NOT NULL CHECK (state IN ('fetched', 'audited')),
+  row_count INTEGER NOT NULL,
+  first_session TEXT,                     -- NULL where its source gave no row
+  last_session TEXT,
+  file_digest TEXT NOT NULL,
+  ended_us INTEGER,
+  ended_by TEXT CHECK (ended_by IN ('taken_in', 'let_go', 'not_whole')),
+  PRIMARY KEY (workspace_id, operation_id, place)
+) STRICT, WITHOUT ROWID;
+CREATE TRIGGER operation_file_state_moves BEFORE UPDATE OF state ON operation_file
+WHEN NEW.state <> OLD.state
+BEGIN SELECT RAISE(ABORT, 'status move refused: operation_file.state'); END;
+-- ===== How far an operation on a list has come =====
+-- One taking in of a list, or one upkeep of a list's prices up to a session. The companies and the candidate list it
+-- began with are its event's text.
+CREATE TABLE list_work (
+  workspace_id TEXT NOT NULL REFERENCES workspace(workspace_id),
+  work_id TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('taking_in', 'upkeep')),
+  begun_seq INTEGER NOT NULL REFERENCES event(seq),
+  candidate_hash TEXT,                    -- NULL for an upkeep
+  manifest_id TEXT NOT NULL,
+  manifest_revision TEXT NOT NULL,
+  history_start TEXT,                     -- NULL for an upkeep
+  as_of_session TEXT NOT NULL,
+  listed INTEGER NOT NULL,
+  lifecycle TEXT NOT NULL CHECK (lifecycle IN ('RUNNING', 'DEFERRED', 'BLOCKED', 'COMPLETED')),
+  quality_hash TEXT,
+  taken_manifest_id TEXT,                 -- the list a taking in left; NULL until it did
+  taken_manifest_revision TEXT,
+  created_us INTEGER NOT NULL,
+  updated_us INTEGER NOT NULL,
+  PRIMARY KEY (workspace_id, work_id)
+) STRICT, WITHOUT ROWID;
+CREATE TRIGGER list_work_lifecycle_moves BEFORE UPDATE OF lifecycle ON list_work
+WHEN NEW.lifecycle <> OLD.lifecycle AND (OLD.lifecycle, NEW.lifecycle) NOT IN (VALUES
+  ('RUNNING', 'DEFERRED'), ('RUNNING', 'BLOCKED'), ('RUNNING', 'COMPLETED'),
+  ('DEFERRED', 'RUNNING'), ('DEFERRED', 'BLOCKED'), ('DEFERRED', 'COMPLETED'),
+  ('BLOCKED', 'RUNNING'), ('BLOCKED', 'DEFERRED'), ('BLOCKED', 'COMPLETED'),
+  ('COMPLETED', 'RUNNING'))
+BEGIN SELECT RAISE(ABORT, 'status move refused: list_work.lifecycle'); END;
+CREATE INDEX list_work_newest ON list_work(workspace_id, kind, lifecycle, updated_us);
+-- One company of an operation. What was changed in its prices stands in the text of change_seq; one that was told and
+-- never said to be written stands in told_seq's, and the company is worked on again.
+CREATE TABLE list_work_company (
+  workspace_id TEXT NOT NULL,
+  work_id TEXT NOT NULL,
+  listing_id TEXT NOT NULL,
+  symbol TEXT NOT NULL,
+  calendar_id TEXT,                       -- NULL for an upkeep
+  state TEXT NOT NULL CHECK (state IN ('PENDING', 'RAW_READY', 'QUALITY_ELIGIBLE', 'FEATURE_READY', 'RAW_FAILED',
+    'AUDIT_FAILED', 'QUALITY_INELIGIBLE', 'HISTORY_INELIGIBLE', 'UPDATED', 'FAILED')),
+  failure_code TEXT,
+  through TEXT,                           -- the session its prices reach; NULL until they do
+  attempts INTEGER NOT NULL,
+  grant_receipt_hash TEXT,                -- one more attempt, by a wait that passed; spent at grant_used_us
+  grant_wait_us INTEGER,
+  grant_used_us INTEGER,
+  change_seq INTEGER REFERENCES event(seq),
+  told_seq INTEGER REFERENCES event(seq),
+  updated_us INTEGER NOT NULL,
+  PRIMARY KEY (workspace_id, work_id, listing_id),
+  FOREIGN KEY (workspace_id, work_id) REFERENCES list_work(workspace_id, work_id)
+) STRICT, WITHOUT ROWID;
+-- A company of a taking in never becomes one of an upkeep. A move that is refused leaves the whole event's companies as they were.
+CREATE TRIGGER list_work_company_state_moves BEFORE UPDATE OF state ON list_work_company
+WHEN NEW.state <> OLD.state AND (OLD.state, NEW.state) NOT IN (VALUES
+  ('PENDING', 'RAW_READY'), ('PENDING', 'QUALITY_ELIGIBLE'), ('PENDING', 'FEATURE_READY'), ('PENDING', 'RAW_FAILED'), ('PENDING', 'AUDIT_FAILED'), ('PENDING', 'QUALITY_INELIGIBLE'), ('PENDING', 'HISTORY_INELIGIBLE'), ('PENDING', 'UPDATED'), ('PENDING', 'FAILED'),
+  ('RAW_READY', 'PENDING'), ('RAW_READY', 'QUALITY_ELIGIBLE'), ('RAW_READY', 'FEATURE_READY'), ('RAW_READY', 'RAW_FAILED'), ('RAW_READY', 'AUDIT_FAILED'), ('RAW_READY', 'QUALITY_INELIGIBLE'), ('RAW_READY', 'HISTORY_INELIGIBLE'),
+  ('QUALITY_ELIGIBLE', 'PENDING'), ('QUALITY_ELIGIBLE', 'RAW_READY'), ('QUALITY_ELIGIBLE', 'FEATURE_READY'), ('QUALITY_ELIGIBLE', 'RAW_FAILED'), ('QUALITY_ELIGIBLE', 'AUDIT_FAILED'), ('QUALITY_ELIGIBLE', 'QUALITY_INELIGIBLE'), ('QUALITY_ELIGIBLE', 'HISTORY_INELIGIBLE'),
+  ('FEATURE_READY', 'PENDING'), ('FEATURE_READY', 'RAW_READY'), ('FEATURE_READY', 'QUALITY_ELIGIBLE'), ('FEATURE_READY', 'RAW_FAILED'), ('FEATURE_READY', 'AUDIT_FAILED'), ('FEATURE_READY', 'QUALITY_INELIGIBLE'), ('FEATURE_READY', 'HISTORY_INELIGIBLE'),
+  ('RAW_FAILED', 'PENDING'), ('RAW_FAILED', 'RAW_READY'), ('RAW_FAILED', 'QUALITY_ELIGIBLE'), ('RAW_FAILED', 'FEATURE_READY'), ('RAW_FAILED', 'AUDIT_FAILED'), ('RAW_FAILED', 'QUALITY_INELIGIBLE'), ('RAW_FAILED', 'HISTORY_INELIGIBLE'),
+  ('AUDIT_FAILED', 'PENDING'), ('AUDIT_FAILED', 'RAW_READY'), ('AUDIT_FAILED', 'QUALITY_ELIGIBLE'), ('AUDIT_FAILED', 'FEATURE_READY'), ('AUDIT_FAILED', 'RAW_FAILED'), ('AUDIT_FAILED', 'QUALITY_INELIGIBLE'), ('AUDIT_FAILED', 'HISTORY_INELIGIBLE'),
+  ('QUALITY_INELIGIBLE', 'PENDING'), ('QUALITY_INELIGIBLE', 'RAW_READY'), ('QUALITY_INELIGIBLE', 'QUALITY_ELIGIBLE'), ('QUALITY_INELIGIBLE', 'FEATURE_READY'), ('QUALITY_INELIGIBLE', 'RAW_FAILED'), ('QUALITY_INELIGIBLE', 'AUDIT_FAILED'), ('QUALITY_INELIGIBLE', 'HISTORY_INELIGIBLE'),
+  ('HISTORY_INELIGIBLE', 'PENDING'), ('HISTORY_INELIGIBLE', 'RAW_READY'), ('HISTORY_INELIGIBLE', 'QUALITY_ELIGIBLE'), ('HISTORY_INELIGIBLE', 'FEATURE_READY'), ('HISTORY_INELIGIBLE', 'RAW_FAILED'), ('HISTORY_INELIGIBLE', 'AUDIT_FAILED'), ('HISTORY_INELIGIBLE', 'QUALITY_INELIGIBLE'),
+  ('UPDATED', 'PENDING'), ('UPDATED', 'FAILED'),
+  ('FAILED', 'PENDING'), ('FAILED', 'UPDATED'))
+BEGIN SELECT RAISE(ABORT, 'status move refused: list_work_company.state'); END;
+-- A wait a source asked an operation for, with the workers it goes on with; never a Task's wait.
+CREATE TABLE list_work_put_off (
+  workspace_id TEXT NOT NULL,
+  work_id TEXT NOT NULL,
+  retry_id TEXT NOT NULL,
+  failure_code TEXT NOT NULL,
+  retry_us INTEGER NOT NULL,
+  observed_workers INTEGER NOT NULL,
+  next_workers INTEGER NOT NULL,
+  companies_hash TEXT NOT NULL,
+  policy_hash TEXT NOT NULL,
+  created_us INTEGER NOT NULL,
+  ended_us INTEGER,
+  PRIMARY KEY (workspace_id, work_id, retry_id),
+  FOREIGN KEY (workspace_id, work_id) REFERENCES list_work(workspace_id, work_id)
+) STRICT, WITHOUT ROWID;
+-- What the source of a stock list gave at one reading.
+CREATE TABLE list_reading (
+  workspace_id TEXT NOT NULL REFERENCES workspace(workspace_id),
+  read_seq INTEGER NOT NULL REFERENCES event(seq),
+  observation_hash TEXT NOT NULL,
+  market_profile TEXT NOT NULL,
+  observed_us INTEGER NOT NULL,
+  previous_us INTEGER,                    -- the reading before it; NULL for the first
+  membership_hash TEXT NOT NULL,
+  source_hash TEXT NOT NULL,
+  first_eligible_session TEXT NOT NULL,
+  PRIMARY KEY (workspace_id, read_seq),
+  UNIQUE (workspace_id, observation_hash)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX list_reading_newest ON list_reading(workspace_id, market_profile, observed_us);
+-- The list that differs from the approved one and waits until it is settled; the text of kept_seq is the list.
+CREATE TABLE list_waiting (
+  workspace_id TEXT NOT NULL REFERENCES workspace(workspace_id),
+  market_profile TEXT NOT NULL,
+  kept_seq INTEGER NOT NULL REFERENCES event(seq),
+  read_on TEXT NOT NULL CHECK (json_valid(read_on)),
+  settled INTEGER NOT NULL CHECK (settled IN (0, 1)),
+  PRIMARY KEY (workspace_id, market_profile)
+) STRICT, WITHOUT ROWID;
+-- A change of a stock list, from its proposal until it is in force. The text of proposed_seq is who joins and who
+-- leaves, that of approved_seq who approved it. The workspace's own record of its list moves between the event that
+-- says a change is going into force and the one that says it is: until then going_us is the hour that record bears if
+-- it has moved.
+CREATE TABLE list_change (
+  workspace_id TEXT NOT NULL REFERENCES workspace(workspace_id),
+  change_id TEXT NOT NULL,
+  market_profile TEXT NOT NULL,
+  proposed_seq INTEGER NOT NULL REFERENCES event(seq),
+  approved_seq INTEGER REFERENCES event(seq),
+  prior_revision TEXT,                    -- NULL for a workspace's first list
+  next_revision TEXT,                     -- NULL until it is in force
+  fingerprint TEXT NOT NULL,
+  joins INTEGER NOT NULL,
+  leaves INTEGER NOT NULL,
+  lifecycle TEXT NOT NULL CHECK (lifecycle IN ('PROPOSED', 'ONBOARDING_IN_PROGRESS', 'ACTIVATED',
+    'SOURCE_CHANGED_ACTIVE_SET_UNCHANGED')),
+  created_us INTEGER NOT NULL,
+  approved_us INTEGER,
+  activated_us INTEGER,
+  going_us INTEGER,
+  going_lifecycle TEXT,
+  going_revision TEXT,
+  PRIMARY KEY (workspace_id, change_id)
+) STRICT, WITHOUT ROWID;
+-- An earlier release kept no hour of some approvals: such a change goes from its proposal into force.
+CREATE TRIGGER list_change_lifecycle_moves BEFORE UPDATE OF lifecycle ON list_change
+WHEN NEW.lifecycle <> OLD.lifecycle AND (OLD.lifecycle, NEW.lifecycle) NOT IN (VALUES
+  ('PROPOSED', 'ONBOARDING_IN_PROGRESS'), ('PROPOSED', 'ACTIVATED'), ('PROPOSED', 'SOURCE_CHANGED_ACTIVE_SET_UNCHANGED'),
+  ('ONBOARDING_IN_PROGRESS', 'ACTIVATED'), ('ONBOARDING_IN_PROGRESS', 'SOURCE_CHANGED_ACTIVE_SET_UNCHANGED'))
+BEGIN SELECT RAISE(ABORT, 'status move refused: list_change.lifecycle'); END;
+CREATE INDEX list_change_of_market ON list_change(workspace_id, market_profile, activated_us);
+-- What a change of a list's companies asks of the research that stands on it, until all of it is built again.
+CREATE TABLE foundation_rebuild (
+  workspace_id TEXT NOT NULL REFERENCES workspace(workspace_id),
+  change_id TEXT NOT NULL,
+  prior_revision TEXT,
+  next_revision TEXT NOT NULL,
+  lifecycle TEXT NOT NULL CHECK (lifecycle IN ('REQUIRED', 'RUNNING', 'FULFILLED', 'BLOCKED')),
+  created_us INTEGER NOT NULL,
+  updated_us INTEGER NOT NULL,
+  panel_hash TEXT,                        -- this and the five below: NULL until it is fulfilled
+  factor_result_hash TEXT,
+  factor_slate_hash TEXT,
+  outcome_hash TEXT,
+  foundation_hash TEXT,
+  marker_hash TEXT,
+  failure_code TEXT,
+  PRIMARY KEY (workspace_id, change_id)
+) STRICT, WITHOUT ROWID;
+CREATE TRIGGER foundation_rebuild_lifecycle_moves BEFORE UPDATE OF lifecycle ON foundation_rebuild
+WHEN NEW.lifecycle <> OLD.lifecycle AND (OLD.lifecycle, NEW.lifecycle) NOT IN (VALUES
+  ('REQUIRED', 'RUNNING'), ('REQUIRED', 'BLOCKED'), ('REQUIRED', 'FULFILLED'),
+  ('RUNNING', 'FULFILLED'), ('RUNNING', 'BLOCKED'),
+  ('BLOCKED', 'RUNNING'))
+BEGIN SELECT RAISE(ABORT, 'status move refused: foundation_rebuild.lifecycle'); END;
+CREATE INDEX foundation_rebuild_of_list ON foundation_rebuild(workspace_id, next_revision, created_us);
+-- One check of a company's dividends, splits and closes, for one list. What it found is element audit_place of the text
+-- of audit_seq: the event that says it for the list it was made for, and an earlier one for a list it holds for too.
+CREATE TABLE company_audit (
+  workspace_id TEXT NOT NULL REFERENCES workspace(workspace_id),
+  said_seq INTEGER NOT NULL REFERENCES event(seq),
+  place INTEGER NOT NULL,
+  receipt_hash TEXT NOT NULL,
+  manifest_revision TEXT NOT NULL,
+  listing_id TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  asked INTEGER NOT NULL CHECK (asked IN (0, 1)),   -- of a company a question asked about, in no list
+  requested_as_of TEXT NOT NULL,
+  history_start TEXT NOT NULL,
+  observed_us INTEGER NOT NULL,
+  audit_seq INTEGER NOT NULL REFERENCES event(seq),
+  audit_place INTEGER NOT NULL,
+  PRIMARY KEY (workspace_id, said_seq, place)
+) STRICT, WITHOUT ROWID;
+-- Each leads with what a question narrows by: a workspace has every row but a few (and a question says +workspace_id).
+CREATE UNIQUE INDEX company_audit_receipt ON company_audit(receipt_hash, workspace_id);
+CREATE INDEX company_audit_of_session ON company_audit(listing_id, requested_as_of);
+CREATE INDEX company_audit_newest ON company_audit(listing_id, observed_us);
+-- A session whose bar its source had not settled when it answered; it speaks of the bar of that very hour alone.
+CREATE TABLE provisional_bar (
+  workspace_id TEXT NOT NULL REFERENCES workspace(workspace_id),
+  listing_id TEXT NOT NULL,
+  session_date TEXT NOT NULL,
+  observed_us INTEGER NOT NULL,
+  PRIMARY KEY (workspace_id, listing_id, session_date, observed_us)
+) STRICT, WITHOUT ROWID;

@@ -1,0 +1,174 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:214f7386d6d01e1182fc8692a4bde3a1c4713021f63dfaaab1dfbff6a4105305",
+   "successor": "blake3:831597c061e330c639f80a4a295b6d0f0fad25645cf37d929fe816d9504b3d06",
+   "change": "Factor values are kept once on your computer, for all its workspaces",
+   "reason": "A factor's rows stand in the lake under what they were worked out from, and a workspace's choices beside them; in the replay every company's prices, actions, factor values and row hashes, the first use and the next day are equal, and the records as many (12-28)"
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:af27608d4f0529cf0057f8a26f02a3b286d196cd223d246971a6447acb36e672",
+   "successor": "blake3:3a4add2f4ab67744c7c631a7d4d3abdd8ff2aebb366d5123b6ef693446bc205a",
+   "change": "Factor values are kept once on your computer, for all its workspaces",
+   "reason": "A factor's rows stand in the lake under what they were worked out from, and a workspace's choices beside them; in the replay every company's prices, actions, factor values and row hashes, the first use and the next day are equal, and the records as many (12-28)"
+  },
+  {
+   "role": "factor_research.review_decision_policy",
+   "predecessor": "blake3:36dfb4a8376718cc7face4348d8512ed107078da1de73902a22291754a82c1b5",
+   "successor": "blake3:8ea17a9e870a38defe504be8f3799d00d143d4372661e95436e8a4254446cb1e",
+   "change": "Factor values are kept once on your computer, for all its workspaces",
+   "reason": "A factor's rows stand in the lake under what they were worked out from, and a workspace's choices beside them; in the replay every company's prices, actions, factor values and row hashes, the first use and the next day are equal, and the records as many (12-28)"
+  },
+  {
+   "role": "feature_engine.preprocessing_catalog",
+   "predecessor": "blake3:f51294b203acdac24dc67c2f0d8d5b561e1fd7c831f48227c12e38111f292078",
+   "successor": "blake3:072139de456e663814d7e7e50e12e23a16cc575e0787a1c558f59a0a13eaf587",
+   "change": "Factor values are kept once on your computer, for all its workspaces",
+   "reason": "A factor's rows stand in the lake under what they were worked out from, and a workspace's choices beside them; in the replay every company's prices, actions, factor values and row hashes, the first use and the next day are equal, and the records as many (12-28)"
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.JOINT_PRIMARY_RELATIVE_FACTOR_STD_Z",
+   "predecessor": "blake3:11794100e447b7830b923f9dddc09ea1958078373893089babf11430a6c95b91",
+   "successor": "blake3:2c426634c8aa1b4de7a95da653236d08e9399d0c482bfdb7cf44c9815362bf82",
+   "change": "Factor values are kept once on your computer, for all its workspaces",
+   "reason": "A factor's rows stand in the lake under what they were worked out from, and a workspace's choices beside them; in the replay every company's prices, actions, factor values and row hashes, the first use and the next day are equal, and the records as many (12-28)"
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.JOINT_PRIMARY_STATE_INTERACTION_BLOCK",
+   "predecessor": "blake3:204582291ffda04293a0c1cd3f91a402055f3940efe9ef54423463904ab1696d",
+   "successor": "blake3:fb24ae8c5b395bbef0d9e4fd1119ebc4692f63f012bfeb8c8b19a825e2374db3",
+   "change": "Factor values are kept once on your computer, for all its workspaces",
+   "reason": "A factor's rows stand in the lake under what they were worked out from, and a workspace's choices beside them; in the replay every company's prices, actions, factor values and row hashes, the first use and the next day are equal, and the records as many (12-28)"
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.ROBUST_SECTOR_NEUTRAL_Z",
+   "predecessor": "blake3:1c4e5e243f8696ddc3e432de683b6d5e140c442b3bd1ae693e6a44a860bb2548",
+   "successor": "blake3:c8ae4e883a43e98e6b73a26dd3ff92887df8468483eea5e023a488e5cdaf6e5e",
+   "change": "Factor values are kept once on your computer, for all its workspaces",
+   "reason": "A factor's rows stand in the lake under what they were worked out from, and a workspace's choices beside them; in the replay every company's prices, actions, factor values and row hashes, the first use and the next day are equal, and the records as many (12-28)"
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.ROBUST_UNIVERSE_Z",
+   "predecessor": "blake3:8ba7ab8b4ca07177caaec5597497fe0441d9ed304f563c4399b7087bcee0a3fc",
+   "successor": "blake3:58c3ac676be1f2d2246c1c2bf77b879a0f47ce5e33f5203397f72ffa389c7b1d",
+   "change": "Factor values are kept once on your computer, for all its workspaces",
+   "reason": "A factor's rows stand in the lake under what they were worked out from, and a workspace's choices beside them; in the replay every company's prices, actions, factor values and row hashes, the first use and the next day are equal, and the records as many (12-28)"
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.STATE_INTERACTION_BLOCK",
+   "predecessor": "blake3:6b1709954ae12dc194f770e73872c1393e6d4e032dc3504a221cbfe13945912b",
+   "successor": "blake3:6783255199470926613cd8bee2fbfa07528efac67e4dddb9b0201ad0dc93753c",
+   "change": "Factor values are kept once on your computer, for all its workspaces",
+   "reason": "A factor's rows stand in the lake under what they were worked out from, and a workspace's choices beside them; in the replay every company's prices, actions, factor values and row hashes, the first use and the next day are equal, and the records as many (12-28)"
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.TIME_SERIES_ABSOLUTE_STATE_ROBUST",
+   "predecessor": "blake3:30933ab478b7025c14a7bf73f001acdd78bbfd202cfb54e488eea3256cab7739",
+   "successor": "blake3:b474d52f03a1d297f584f3fa5cf78b77fda0f886c1c3aad72a212f922ecc29b8",
+   "change": "Factor values are kept once on your computer, for all its workspaces",
+   "reason": "A factor's rows stand in the lake under what they were worked out from, and a workspace's choices beside them; in the replay every company's prices, actions, factor values and row hashes, the first use and the next day are equal, and the records as many (12-28)"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:5d8cdcfb4a17ce1344ac1fda527033b6444f5b2bba6a8b4e150c2bb809a5a1fc",
+   "successor": "blake3:81542e38bc0d367563579625460033b2ae52e1cd362a9a398038a50c1b79ccbd",
+   "change": "Factor values are kept once on your computer, for all its workspaces",
+   "reason": "A factor's rows stand in the lake under what they were worked out from, and a workspace's choices beside them; in the replay every company's prices, actions, factor values and row hashes, the first use and the next day are equal, and the records as many (12-28)"
+  },
+  {
+   "role": "product_host.research_feature_materialization",
+   "predecessor": "blake3:c04f4e95aa36f28023eeb645df1a86bbaff68a2d3e006aa5a762ade133f81748",
+   "successor": "blake3:da65b88ec241222101ccb94412022ec82ddbe5089f81c8d970fd403312f14621",
+   "change": "Factor values are kept once on your computer, for all its workspaces",
+   "reason": "A factor's rows stand in the lake under what they were worked out from, and a workspace's choices beside them; in the replay every company's prices, actions, factor values and row hashes, the first use and the next day are equal, and the records as many (12-28)"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:fe21236c13ec0cb00adc493b5da2d3d6ca723a55960fd3b3466634c9bdd361ad",
+   "successor": "blake3:e3731bca537dc186eaba486c8be7f6e9e57761c5a887907e70df4413acf56bbd",
+   "change": "Factor values are kept once on your computer, for all its workspaces",
+   "reason": "A factor's rows stand in the lake under what they were worked out from, and a workspace's choices beside them; in the replay every company's prices, actions, factor values and row hashes, the first use and the next day are equal, and the records as many (12-28)"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:cd3388b898c2141842550844ad4a49f6d0e1ff53e9750705b220a7308904d74e",
+   "successor": "blake3:41ec2a505feb2386bed7a0971fcb73e66c2ad8dae6b4a330c5a2524e09338cd4",
+   "change": "Factor values are kept once on your computer, for all its workspaces",
+   "reason": "A factor's rows stand in the lake under what they were worked out from, and a workspace's choices beside them; in the replay every company's prices, actions, factor values and row hashes, the first use and the next day are equal, and the records as many (12-28)"
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:672f7743f15c8c5e31d12cfccd2395651b869ef1f846a2bb51cbf06dc6420ee6",
+   "successor": "blake3:0c77f8c09596d09548d15d3d01959e4effa4b0f9a62bc301b0f8faa5a830609c",
+   "change": "Factor values are kept once on your computer, for all its workspaces",
+   "reason": "A factor's rows stand in the lake under what they were worked out from, and a workspace's choices beside them; in the replay every company's prices, actions, factor values and row hashes, the first use and the next day are equal, and the records as many (12-28)"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:3c0b8a4f9615242041362c926053f3ae57ecc5ffcd3f634c3bae8ea3cdc7fe0b",
+   "successor": "blake3:de15eae31595edce926a600751654907c356e67d10c28ad8da760559fa1d99b2",
+   "change": "Factor values are kept once on your computer, for all its workspaces",
+   "reason": "A factor's rows stand in the lake under what they were worked out from, and a workspace's choices beside them; in the replay every company's prices, actions, factor values and row hashes, the first use and the next day are equal, and the records as many (12-28)"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:3deba21a6780a16596a28fa1a314f2502fe666b25d933fca10546200a848345d",
+   "successor": "blake3:9907fcaebb7a61c6e194ae16a10dc89946808b3eb4eb2e8be261aa2a4717aa62",
+   "change": "Factor values are kept once on your computer, for all its workspaces",
+   "reason": "A factor's rows stand in the lake under what they were worked out from, and a workspace's choices beside them; in the replay every company's prices, actions, factor values and row hashes, the first use and the next day are equal, and the records as many (12-28)"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:3f18a68c4fa9e48443cfc4eaa8589ca9d9231af86d50d0c9a5381757cf20fdbd",
+   "successor": "blake3:7df26941068bf673775df8c3dea5b5a77d5428413b568136363bb1ccfa7bf499",
+   "change": "Factor values are kept once on your computer, for all its workspaces",
+   "reason": "A factor's rows stand in the lake under what they were worked out from, and a workspace's choices beside them; in the replay every company's prices, actions, factor values and row hashes, the first use and the next day are equal, and the records as many (12-28)"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:3f18a68c4fa9e48443cfc4eaa8589ca9d9231af86d50d0c9a5381757cf20fdbd",
+   "successor": "blake3:7df26941068bf673775df8c3dea5b5a77d5428413b568136363bb1ccfa7bf499",
+   "change": "Factor values are kept once on your computer, for all its workspaces",
+   "reason": "A factor's rows stand in the lake under what they were worked out from, and a workspace's choices beside them; in the replay every company's prices, actions, factor values and row hashes, the first use and the next day are equal, and the records as many (12-28)"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:c6ca0389c1ca2807e3fd317c05c95d9b49ba9d799b0a1273714afb7ac5dffc09",
+   "successor": "blake3:0007a44aed4e391955eb108aa6f13d4fc748b5a1da774d4cf89c51cf94c1ed2d",
+   "change": "Factor values are kept once on your computer, for all its workspaces",
+   "reason": "A factor's rows stand in the lake under what they were worked out from, and a workspace's choices beside them; in the replay every company's prices, actions, factor values and row hashes, the first use and the next day are equal, and the records as many (12-28)"
+  },
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:12c4b8e6b0d6ddd63a35485817770ae8c7365ec53def161939562e29fee7da39",
+   "successor": "blake3:642478b7c0b1c46158ad52f8c666593f7dfe85939a6c7e29ec342d11eb0b48cf",
+   "change": "Factor values are kept once on your computer, for all its workspaces",
+   "reason": "A factor's rows stand in the lake under what they were worked out from, and a workspace's choices beside them; in the replay every company's prices, actions, factor values and row hashes, the first use and the next day are equal, and the records as many (12-28)"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:087a401c996da862af32197ac967b9cadc38f1eb552800fc6765e49c13fb1b8f",
+   "successor": "blake3:26cfabd660138e4b368da29045dcc7e57f64094af852897638e18c3bf8cb8ded",
+   "change": "Factor values are kept once on your computer, for all its workspaces",
+   "reason": "A factor's rows stand in the lake under what they were worked out from, and a workspace's choices beside them; in the replay every company's prices, actions, factor values and row hashes, the first use and the next day are equal, and the records as many (12-28)"
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:68f965d3270bd6c7b26012897c7c99e34fb13bffd2e641623a8d5f84f88fd7fa",
+   "successor": "blake3:ea1bc699adfeb7df13187aa9f5aaf623791ea13baad967b60fe93388e60268a8",
+   "change": "Factor values are kept once on your computer, for all its workspaces",
+   "reason": "A factor's rows stand in the lake under what they were worked out from, and a workspace's choices beside them; in the replay every company's prices, actions, factor values and row hashes, the first use and the next day are equal, and the records as many (12-28)"
+  },
+  {
+   "role": "sector_research.development_execution",
+   "predecessor": "blake3:3a596a840431d1cdfeb75d3ba14097578654c0a053361fba5865e41a321b26bf",
+   "successor": "blake3:0e143949afe8deefabaa16b2730f104cffcd30bc323ecac64082f636340df920",
+   "change": "Factor values are kept once on your computer, for all its workspaces",
+   "reason": "A factor's rows stand in the lake under what they were worked out from, and a workspace's choices beside them; in the replay every company's prices, actions, factor values and row hashes, the first use and the next day are equal, and the records as many (12-28)"
+  }
+ ]
+}

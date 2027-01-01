@@ -16,9 +16,21 @@ The launch budget is an agent session's, which every answer carries as
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, Final, Literal, Self, get_args
+from datetime import date
+from sqlite3 import Error as SQLiteError
+from typing import TYPE_CHECKING, Any, Final, Literal, Protocol, Self, get_args
 
 from pydantic import BaseModel, ConfigDict, Field
+
+from alphalattice.capabilities.data.errors import DataError
+from alphalattice.control.product_host.composition.task_kinds import (
+    RESEARCH_EXPERIMENT_TASK_KIND,
+    STRATEGY_JUDGE_TASK_KIND,
+)
+from alphalattice.interface.local_application.message_catalog import filled
+
+if TYPE_CHECKING:
+    from alphalattice.interface.local_application.portfolio_research import OperationCaller
 
 Comparison = Literal["COMPARED", "NOT_COMPARED", "NOT_APPLICABLE"]
 Execution = Literal["SUCCEEDED", "RUNNING", "STOPPED", "NOT_STARTED"]
@@ -65,10 +77,7 @@ _STATEMENTS: Final[Mapping[str, Mapping[str, str]]] = {
             "Exploration evidence on a sample of its input's names: it cannot become a strategy "
             "until the same declaration runs on the whole universe."
         ),
-        "QUALIFIED": (
-            "Qualified: its family's qualification found a stable candidate set; the sealed "
-            "holdout is unread."
-        ),
+        "QUALIFIED": "research_holdout.qualified",
         "NOT_QUALIFIED": "Not qualified: its family's qualification found no stable current model.",
         "SCREENED_OUT": (
             "Screening found no detectable out-of-sample effect, so nothing was carried further."
@@ -152,10 +161,94 @@ class ResultStanding(BaseModel):  # type: ignore[misc]
             **marks,
             reasons=given,
             statements=tuple(
-                _STATEMENTS[key][value].format(reason=given.get(key, ""))
+                filled(_STATEMENTS[key][value], {}, locale="en")
+                if value == "QUALIFIED"
+                else _STATEMENTS[key][value].format(reason=given.get(key, ""))
                 for key, value in marks.items()
             ),
         )
+
+
+class HoldoutReader(Protocol):
+    def holdout_query_cutoff(self, days: tuple[date, date]) -> date | None:
+        """The last day before the question reaches a retained holdout."""
+        ...
+
+
+class _TaskKinds(Protocol):
+    def has_tasks(self, task_kind: str) -> bool: ...
+
+
+class _HoldoutSession(Protocol):
+    @property
+    def task_control_registry(self) -> _TaskKinds: ...
+
+
+class HoldoutWorkspace(Protocol):
+    @property
+    def workspace_session(self) -> _HoldoutSession: ...
+
+    @property
+    def experiments(self) -> HoldoutReader: ...
+
+    @property
+    def judge_task(self) -> HoldoutReader: ...
+
+
+def holdout_query_cutoff(
+    days: tuple[date, date] | None, operations: HoldoutWorkspace, caller: OperationCaller
+) -> date | None:
+    """The earliest cutoff among the workspace's retained study and judge windows."""
+    if days is None or caller not in {"INSTALLED_AGENT", "EXTERNAL_AUTOMATION"}:
+        return None
+    try:
+        registry = operations.workspace_session.task_control_registry
+        cutoffs = []
+        if registry.has_tasks(RESEARCH_EXPERIMENT_TASK_KIND):
+            cutoffs.append(operations.experiments.holdout_query_cutoff(days))
+        if registry.has_tasks(STRATEGY_JUDGE_TASK_KIND):
+            cutoffs.append(operations.judge_task.holdout_query_cutoff(days))
+        return min((day for day in cutoffs if day is not None), default=None)
+    except (DataError, OSError, ValueError, SQLiteError):
+        return None
+
+
+def holdout_reading(
+    workspace: str,
+    days: tuple[date, date] | None,
+) -> dict[str, Any]:
+    """State a result's sealed dates from its workspace's read and coverage records.
+
+    An overlapping recorded request can have reached these dates. An incomplete record
+    cannot establish that they were held back from all questions in the workspace.
+    """
+    from alphalattice.foundation.data_layer.calls import data_reading  # lazy: sealed studies only
+    from alphalattice.foundation.data_layer.history import opened_log  # lazy: the Host log
+
+    state = "READING_UNAVAILABLE"
+    slots: dict[str, str] = {}
+    opened = None if days is None else opened_log()
+    if days is not None and opened is not None:
+        try:
+            reading = data_reading(opened[0], workspace, days)
+        except SQLiteError:
+            pass
+        else:
+            if reading.record is not None:
+                day, record_id = reading.record
+                state = "COULD_HAVE_READ"
+                slots = {"day": day.isoformat(), "record_id": record_id}
+            elif reading.complete:
+                state = "NOT_OPENED"
+    key = "research_holdout." + state.lower()
+    return {
+        "status": state,
+        **slots,
+        "words": {
+            "en": filled(key, slots, locale="en"),
+            "zh-CN": filled(key, slots, locale="zh-CN"),
+        },
+    }
 
 
 def study_standing(body: Mapping[str, Any]) -> ResultStanding:

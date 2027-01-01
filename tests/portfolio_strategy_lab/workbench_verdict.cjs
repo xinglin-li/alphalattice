@@ -81,7 +81,7 @@ run('workbench_verdict',async()=>{
     const all=await r.press('verdict-reach','all');assert.deepEqual(r.rows(all),[['Alpha Works AAA','Watch','Legal','The IRS may prevail','2','4.00%','10-K 12-01'],['Beta Mills BBB','Minor','Legal','A small suit','\u2013','3.00%','8-K 12-03'],['Gamma Foods CCC','No findings','\u2013','\u2013','\u2013','2.50%','10-Q 12-05'],['Zeta Oil FFF','Watch','Liquidity','Its debt rose','\u2013','2.00%','10-Q 12-08'],['Delta Rail DDD','No new filing','\u2013','\u2013','\u2013','1.50%','\u2013'],['Epsilon Bank EEE','Not covered','\u2013','10-K of 12-10: over the size limit, not downloaded','\u2013','1.00%','\u2013']],'the largest first');
     const opens=markupNodes(all).filter(n=>hasClass(n,'table-open')).map(n=>n.tag==='a'?Object.fromEntries(new URLSearchParams(n.attrs.href.slice(1))).card:'opens '+n.attrs['data-value']);assert.deepEqual(opens,['AAA','BBB','CCC','FFF','opens DDD','opens EEE']);
     const to=markupNodes(all).find(n=>hasClass(n,'table-open')&&n.tag==='a').attrs.href;r.c.setRoute(to);assert.deepEqual(list(await r.open()).map(([key,,on])=>[key,on]),[['AAA',true],['FFF',false]],'in the list it is in');
-    const quiet=await r.press('verdict-reach','quiet');assert.ok(text(quiet).endsWith('No new filing does not mean no risk.'),text(quiet));assert.deepEqual([r.rows(quiet).map(row=>row[0]),share(quiet)],[['Delta Rail DDD'],'1.50% of the portfolio']);
+    const quiet=await r.press('verdict-reach','quiet');assert.ok(text(quiet).endsWith('That does not mean no risk.'),text(quiet));assert.deepEqual([r.rows(quiet).map(row=>row[0]),share(quiet)],[['Delta Rail DDD'],'1.50% of the portfolio']);
     const partly=await r.press('verdict-reach','partly');assert.deepEqual(r.rows(partly).map(row=>row[0]),['Gamma Foods CCC']);assert.deepEqual(pressed(partly),[],'none of the choices');assert.deepEqual(r.rows(await r.press('verdict-reach','missed')).map(row=>row[0]),['Epsilon Bank EEE']);
   });
   await check('what the chair wrote waits behind one press',async()=>{
@@ -169,7 +169,7 @@ run('workbench_verdict',async()=>{
   const swap=(r,nodes)=>{const known=r.c.document.querySelector;r.c.document.querySelector=s=>nodes[s]||known(s);return r;};
   /* Every page by every entry: an entry carries what the address on the screen names of a day, and leaves the rest to the
    * Host's own default. What Today read before never changes one. */
-  const LATE='review-first',NAMED={date:'2026-12-14',forward_update:'book-early',performance:'forward'},OWN={performance:'forward',book:'strategy',date:'2026-12-14',forward_update:'book-early'};
+  const LATE='review-first',NAMED={date:'2026-12-14',forward_update:'book-early',update_publication_hash:EARLY.update_publication_hash,performance:'forward'},OWN={performance:'forward',book:'strategy',date:'2026-12-14',forward_update:'book-early'};
   const entries=(address,kept)=>{const r=reader({hash:'#'+new URLSearchParams(address),answer:()=>SEATED}),side={innerHTML:'',querySelector:()=>null};
     swap(r,{'#side':side});r.p.Data.today=()=>({value:kept});r.p.Window.renderSide();
     return Object.fromEntries(markupNodes(side.innerHTML).filter(n=>n.attrs['data-entry']).map(n=>[n.attrs['data-entry'],Object.fromEntries(new URLSearchParams(n.attrs.href.split('#')[1]))]));};
@@ -177,7 +177,7 @@ run('workbench_verdict',async()=>{
   const waits=day=>({page:'overview',...day,open:'review'});
   const TABLE=[
     ...['report','evidence','evidence-reading','handoff'].map(page=>[page+' of a day',{page,...review(EARLY,'review-early')},NAMED,{page:'evidence',...review(EARLY,'review-early')}]),
-    ['an earlier review of the newest day',{page:'report',...review(BOOK,LATE)},{date:'2026-12-21',forward_update:'book-late',performance:'forward'},{page:'evidence',...review(BOOK,LATE)}],
+    ['an earlier review of the newest day',{page:'report',...review(BOOK,LATE)},{date:'2026-12-21',forward_update:'book-late',update_publication_hash:BOOK.update_publication_hash,performance:'forward'},{page:'evidence',...review(BOOK,LATE)}],
     ['the review of an experiment, which has no day',{page:'evidence-reading',...review(TRIAL,'review-trial')},{},{page:'evidence',...review(TRIAL,'review-trial')}],
     ['a committee\'s talk',{page:'team-committee',team:'session',committee:'book-early'},{forward_update:'book-early',performance:'forward'}],
     ['Current',{page:'overview'},{}],

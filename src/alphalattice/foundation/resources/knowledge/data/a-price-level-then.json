@@ -29,8 +29,8 @@
   "zh": "筛选低价股时，会选中此后涨幅最大的公司，因为拆股的正是它们。规则看似出色，实则读取了未来。"
  },
  "instead": {
-  "en": "Ask a price level with `close_as_traded`, and returns with `total_return`. Keep `close` for a chart in one unit.",
-  "zh": "判断价格高低用 `close_as_traded`，计算收益用 `total_return`；`close` 适合绘制口径统一的走势图。"
+  "en": "Ask a price level with `close_as_traded`, and returns with `total_return`, each row that day's alone. Keep `close` for a chart in one unit.",
+  "zh": "判断价格高低用 `close_as_traded`，计算收益用 `total_return`（每行只是当日的收益）；`close` 适合绘制口径统一的走势图。"
  },
  "fails": {
   "en": "The price put back stands on the splits on record: one that is missing leaves it too low.",

@@ -38,6 +38,8 @@ from alphalattice.interface.local_application.cli_contract import (
     shell,
     task_state,
 )
+from devtools.architecture.answer_continuations import saved_offer_line, saved_request_line
+from tests._support.identity_fixtures import fixture_digest
 from tests.portfolio_strategy_lab.cli_support import (
     _cli,
 )
@@ -88,6 +90,27 @@ def test_a_request_a_listed_item_offers_is_followed(tmp_path: Path, fake_host, c
     assert templates["portfolio-draft"]["command"].endswith(
         " " + join(["--candidate", "<candidate_id>"], shell())
     )
+
+    plan = "blake3:" + "1" * 64
+    confirm = {"operation": "DATA_CHANGE_CONFIRM", "update_plan_hash": plan}
+    assert request_problem(confirm) is None
+    audit = {"status": "CONFIRMATION_REQUIRED", "next_requests": {"confirm": confirm}}
+    assert "confirm" in client._next_commands(audit, tmp_path)
+    membership = {**confirm, "person_confirmation": {"question": None, "words": None}}
+    for status in ("CONFIRMATION_REQUIRED", "REFUSED"):
+        offered = {"status": status, "next_requests": {"confirm": membership}}
+        assert client._next_commands(offered, tmp_path) is None
+        confirmations = client._next_commands(offered, tmp_path, left=True)
+        assert confirmations is not None
+        relay = confirmations["confirm"]
+        assert relay["choose"] == ["person_confirmation.question", "person_confirmation.words"]
+        for flag, value in (
+            ("--plan", plan),
+            ("--asked", "<question as asked>"),
+            ("--person-said", "<person_confirmation: their words>"),
+        ):
+            assert join([flag, value], shell()) in relay["command"]
+
     saved.write_text(json.dumps(answer), encoding="utf-8")
     ask = argparse.Namespace(from_response=saved, action="portfolio-draft", file=None)
     with pytest.raises(client.LocalResearchClientError, match="needs_choice:candidate_id"):
@@ -333,11 +356,7 @@ def test_a_request_a_listed_item_offers_is_followed(tmp_path: Path, fake_host, c
         [
             "--workspace",
             str(tmp_path),
-            "request",
-            "--from",
-            str(saved),
-            "--action",
-            f"recovery:{task[:12]}",
+            *saved_offer_line(saved, f"recovery:{task}"),
         ],
         serve=lambda _: 99,
     )
@@ -355,12 +374,54 @@ def test_a_request_a_listed_item_offers_is_followed(tmp_path: Path, fake_host, c
     for alias in aliases:
         assert (
             cli.main(
-                ["--workspace", str(tmp_path), "request", "--from", str(saved), "--action", alias],
+                ["--workspace", str(tmp_path), *saved_offer_line(saved, alias)],
                 serve=lambda _: 99,
             )
             == 0
         ), capsys.readouterr().out
     assert fake_host.sent == [plan] * len(aliases)
+
+    from alphalattice.interface.local_application.portfolio_research import decision_hash
+
+    plan_hash = confirm["update_plan_hash"]
+    fake_host.answer = {
+        "status": "CONFIRMATION_REQUIRED",
+        "change": {"action": "UNIVERSE"},
+        "next_templates": {
+            "confirm": {
+                **membership,
+                "person_confirmation": {**membership["person_confirmation"], "decision_hash": None},
+            }
+        },
+    }
+    saved_plan = tmp_path / "plan.json"
+    assert client._next_commands(fake_host.answer, tmp_path) is None
+    templates = client._next_commands(fake_host.answer, tmp_path, left=True)
+    assert templates is not None and templates["confirm"]["choose"] == [
+        "person_confirmation.question",
+        "person_confirmation.words",
+    ]
+    cli_prefix = ["--workspace", str(tmp_path), "data-update"]
+    capsys.readouterr()
+    for output in ([], ["--output", str(saved_plan)]):
+        assert cli.main([*cli_prefix, "plan", *output], serve=lambda _: 99) == 0
+        way = json.loads(capsys.readouterr().out)["next_templates"]["confirm"]
+        assert way == templates["confirm"], "the command that sends the yes, never its raw request"
+        assert "data-update confirm" in way["command"] and plan_hash in way["command"]
+    fake_host.answer = {"status": "OK"}
+    question, words = "Use the proposed list?", "Yes, use that list."
+    relay = ["--asked", question, "--person-said", words]
+    for selection in (["--from", str(saved_plan)], ["--plan", plan_hash]):
+        result = cli.main([*cli_prefix, "confirm", *selection, *relay], serve=lambda _: 99)
+        assert result == 0, capsys.readouterr().out
+        assert fake_host.sent[-1] == {
+            **confirm,
+            "person_confirmation": {
+                "question": question,
+                "words": words,
+                "decision_hash": decision_hash(confirm),
+            },
+        }
 
 
 @pytest.mark.parametrize("format", ["json", "yaml"])
@@ -401,8 +462,9 @@ def test_a_retry_replaces_only_a_saved_refusal(
     assert failure["failure_code"] == "local_client.output_exists_choose_another_path"
     assert failure["detail"].endswith("Choose an unused writable path.")
     # A retry that reads stdin lacks its input stream, so it reads the stdin words instead.
-    monkeypatch.setattr("sys.stdin", io.TextIOWrapper(io.BytesIO(b'{"operation": "TASKS"}')))
-    piped = [*arguments[:2], "request", "--file", "-", "--output", str(saved)]
+    encoded = json.dumps(expected).encode("utf-8")
+    monkeypatch.setattr("sys.stdin", io.TextIOWrapper(io.BytesIO(encoded)))
+    piped = [*arguments[:2], "answer", "show", "--file", "-", "--output", str(saved)]
     assert cli.main(piped, serve=lambda _: 99) == 1
     stdin = json.loads(capsys.readouterr().out)
     assert stdin["failure_code"] == "local_client.output_exists_choose_another_path"
@@ -417,7 +479,11 @@ def test_a_retry_replaces_only_a_saved_refusal(
         for name in ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"):
             inside.delenv(name, raising=False)
         bound = [*arguments[:2], *sent]
-        for line in (sent, [*bound, "--output", str(saved)], [*bound[:-2], "--fiel", document]):
+        for line in (
+            [*sent, "--output", str(saved)],
+            [*bound, "--output", str(saved)],
+            [*bound[:-2], "--fiel", document],
+        ):
             with suppress(SystemExit):  # as the parser ends a line it cannot read
                 assert cli.main(line, serve=lambda _: 99) == 1
             again = json.loads(capsys.readouterr().out)
@@ -425,16 +491,19 @@ def test_a_retry_replaces_only_a_saved_refusal(
             assert any(whole in w for w in getattr(shown, "values", shown.copy)()), again
     # A file named `request=-` is a disk file, not the input stream: the measured words.
     monkeypatch.chdir(tmp_path)
-    (tmp_path / "request=-").write_text('{"operation": "TASKS"}', "utf-8")
-    named = [*arguments[:2], "request", "--file", "request=-", "--output", str(saved)]
+    declaration = {"title": "Retry", "objective": "Keep the refusal intact."}
+    (tmp_path / "request=-").write_text(json.dumps(declaration), encoding="utf-8")
+    named = [*arguments[:2], "goal", "open", "--file", "request=-", "--output", str(saved)]
     assert cli.main(named, serve=lambda _: 99) == 1
-    assert json.loads(capsys.readouterr().out)["detail"].endswith("an unused output path.")
-    retry = shlex.split(refused["next_commands"][0])[1:]
+    named_refusal = json.loads(capsys.readouterr().out)
+    assert named_refusal["detail"].endswith("an unused output path.")
+    retry = shlex.split(named_refusal["next_commands"][0])[1:]
     assert "--data-root" not in retry
     assert cli.main(retry, serve=lambda _: 99) == 0
     retried = json.loads(capsys.readouterr().out)
     assert Path(retried["output_file"]).read_text("utf-8") and retried["output_file"] != str(saved)
-    assert saved.read_text("utf-8") == held and fake_host.sent[-1] == {"operation": "TASKS"}
+    assert saved.read_text("utf-8") == held
+    assert fake_host.sent[-1] == {"operation": "GOAL_OPEN", "goal_declaration": declaration}
     assert (
         cli.main(
             [*arguments[:2], "backup", "restore", "--dir", str(tmp_path), *options[:2]],
@@ -449,17 +518,18 @@ def test_a_retry_replaces_only_a_saved_refusal(
     request = tmp_path / "submission.json"
     request.write_text('{"outcome":"PARTLY_ACHIEVED","summary":"The criterion was met."}', "utf-8")
     output = tmp_path / f"close.{format}"
+    revision = fixture_digest("retry revision")
+    output_options = ["--output", str(output), "--format", format]
     close = [
         *arguments[:2],
         "goal",
         "submit",
         goal,
+        "--revision",
+        revision,
         "--file",
         str(request),
-        "--output",
-        str(output),
-        "--format",
-        format,
+        *output_options,
     ]
     fake_host.answer = {
         "status": "INCOMPLETE",
@@ -471,15 +541,20 @@ def test_a_retry_replaces_only_a_saved_refusal(
     capsys.readouterr()
     # Only this goal's own resend takes its place: a read, or another goal's close, does not.
     kept, sent = output.read_bytes(), len(fake_host.sent)
-    for other in (["goal", "show", goal], [*close[2:4], str(uuid4()), *close[5:7]]):
-        assert cli.main([*close[:2], *other, *close[7:]], serve=lambda _: 99) == 1
+    for other in (["goal", "show", goal], ["goal", "submit", str(uuid4()), *close[5:9]]):
+        assert cli.main([*close[:2], *other, *output_options], serve=lambda _: 99) == 1
         assert json.loads(capsys.readouterr().out)["failure_code"] == refused["failure_code"]
         assert (output.read_bytes(), len(fake_host.sent)) == (kept, sent)
-    whole = {"operation": "GOAL_SUBMIT", "goal_id": goal, "goal_submission": {"outcome": None}}
+    whole = {
+        "operation": "GOAL_SUBMIT",
+        "goal_id": goal,
+        "goal_hash": revision,
+        "goal_submission": {"outcome": None},
+    }
     resend = tmp_path / "resend.json"
     resend.write_text(json.dumps(whole), "utf-8")
     assert (
-        cli.main([*close[:2], "request", "--file", str(resend), *close[7:]], serve=lambda _: 99)
+        cli.main([*close[:2], *saved_request_line(resend), *output_options], serve=lambda _: 99)
         == 0
     ), capsys.readouterr().out
     assert fake_host.sent[-1] == whole
@@ -1105,7 +1180,7 @@ def test_a_saved_default_read_reads_its_own_page_again(
     assert cli.main(again, serve=lambda _: 99) == 0
     assert "first-page" in capsys.readouterr().out
     assert sent == [{"operation": "FEATURE_EXTENSIONS"}] * 2, sent
-    next_page = ["--workspace", str(tmp_path), "request", "--from", str(saved), "--action", "next"]
+    next_page = ["--workspace", str(tmp_path), *saved_offer_line(saved, "next")]
     assert cli.main(next_page, serve=lambda _: 99) == 0
     assert sent[-1] == {"operation": "FEATURE_EXTENSIONS", "extensions_page": 2}, sent
 
@@ -1249,7 +1324,7 @@ def test_a_completed_goal_names_its_page_and_keeps_the_answer_it_gives_once(
     assert apart["rows"] == delivery["rows"] and "report" in first["omitted_sections"]
     read = [*here, "answer", "show", "--file", str(saved), "--section", "report"]
     assert cli.main(read, serve=lambda _: 99) == 0
-    sent = [*here, "request", "--from", str(saved), "--action", "export"]
+    sent = [*here, *saved_offer_line(saved, "export", tmp_path / "export-request.json")]
     assert cli.main(sent, serve=lambda _: 99) == 0
     assert fake_host.sent[-1] == export
     capsys.readouterr()

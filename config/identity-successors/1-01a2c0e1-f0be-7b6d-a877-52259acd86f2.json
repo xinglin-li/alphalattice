@@ -1,0 +1,20 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:ef45553b755b1f4bed41f991208d9035e116c094346397ce31144271823489ba",
+   "successor": "blake3:7f5256f9c7dcdf075fb090d01da1055496027eb262a6406544b2fa80d2276a93",
+   "change": "Hong Kong strategies use their own trading and settlement dates.",
+   "reason": "The fit uses the file market, and the paper book keeps sale proceeds pending until the recorded clearing day. The American development replay was equal."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:bd2446bd33ab54fadf05efc67c6975d7bc484411b3aeb1fdcf31994f00f0e700",
+   "successor": "blake3:31c6ba00ab6f45a7a0282b6355aaab7401cb891ce54c3cf64be281cdca82c2fa",
+   "change": "Hong Kong strategies use their own trading and settlement dates.",
+   "reason": "The fit uses the file market, and the paper book keeps sale proceeds pending until the recorded clearing day. The American development replay was equal."
+  }
+ ]
+}

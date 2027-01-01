@@ -1,4 +1,26 @@
 {
+  "known_today": {"en": "The figures use the prices and corrections available today.", "zh": "这些数据采用截至今日可用的行情及更正。"},
+  "through_close": {
+    "en": "The last date counted was {last}.",
+    "zh": "计算截至 {last}。"
+  },
+  "through_previous_close": {
+    "en": "The last date counted was {last}. The requested date {asked} had no usable close.",
+    "zh": "计算截至 {last}。请求的日期 {asked} 无可用的收盘数据。"
+  },
+  "cross_market_span": {
+    "en": "{count} pairs through {cutoff} UTC. {one} {other} These closes follow different local clocks, so same-date moves are not simultaneous.",
+    "zh": "截至 UTC {cutoff}，共配对 {count} 组收盘价。{one} {other} 两地收盘时间不同，同一日期的涨跌不能视为同时发生。",
+    "never_one": "A paired comparison requires at least two close pairs."
+  },
+  "cross_market_return": {
+    "en": "{name} returned {local} in {currency} and {usd} in USD.",
+    "zh": "{name} 的{currency}收益为 {local}，美元收益为 {usd}。"
+  },
+  "cross_market_fx_missing": {
+    "en": "an unavailable return because a dated rate is missing",
+    "zh": "缺少当日汇率，无法计算"
+  },
   "over": {
     "en": "{title}, {days} sessions to {last}: {said}; together {whole} of its daily moves.",
     "zh": "{title}，截至 {last} 的 {days} 个交易日：{said}；合计解释其日波动的 {whole}。",
@@ -91,6 +113,14 @@
       "by": "bps",
       "en": "All of {title}'s days are a backtest, after costs of {bps} basis point a side; none was held for real."
     }
+  },
+  "closed": {
+    "en": "Read to {day}, since the latest year stays closed until the strategy is put to work.",
+    "zh": "数据截至 {day}：最近一年的行情在策略投入使用前不公开。"
+  },
+  "todays_members": {
+    "en": "{title} was tested on today's companies in years before some of them joined its list, and those that left are missing, so its past looks better than it was.",
+    "zh": "{title}按当前成分股回测，计入了部分公司入选之前的年份，也缺少已退出的公司，因此历史表现偏高。"
   },
   "lived": {
     "en": "{title}'s days before {day} are a backtest; all of its days bear costs of {bps} basis points a side.",

@@ -66,6 +66,11 @@ def said(page: str = FIRST, at: str = "page=overview", **more: str) -> str:
             id="a running book's page only carries the saved book's day",
         ),
         pytest.param(
+            f"page=portfolio&forward_update={WORK}&update_publication_hash=blake3:{'a' * 64}",
+            Address("portfolio", (("update", WORK), ("update_publication", "blake3:" + "a" * 64))),
+            id="an update publication remains distinct from its task",
+        ),
+        pytest.param(
             "page=portfolio&session=2026-12-18",
             Address("portfolio", (("day", "2026-12-18"),)),
             id="a saved book's page shows its day",

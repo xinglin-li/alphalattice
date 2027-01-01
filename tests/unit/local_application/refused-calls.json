@@ -1,0 +1,412 @@
+[
+ {
+  "command": "decision answer",
+  "fields": {
+   "decision": "01a2bfb2-020",
+   "answer": "YES",
+   "person_said": "<their words>",
+   "asked": "<their words>"
+  }
+ },
+ {
+  "command": "decision answer",
+  "fields": {
+   "answer": "yes",
+   "decision": "01a2bfb2-020",
+   "person-said": "<their words>",
+   "asked": "<their words>"
+  }
+ },
+ {
+  "command": "decision answer",
+  "fields": {
+   "decision": "01a2bfb2-020",
+   "answer": "YES"
+  }
+ },
+ {
+  "command": "decision answer",
+  "fields": {
+   "decision": "01a2bfb1-3bb",
+   "answer": "yes",
+   "person_said": "<their words>",
+   "asked": "<their words>"
+  }
+ },
+ {
+  "command": "decision answer",
+  "fields": {
+   "decision_id": "01a2bfb1-3bb",
+   "decision_answer": "yes",
+   "person_confirmation": {
+    "words": "<their words>",
+    "question": "<their words>",
+    "question_id": "01a2bfb1-3bb"
+   }
+  }
+ },
+ {
+  "command": "decision answer",
+  "fields": {
+   "decision_id": "01a2bfb1-3bb",
+   "decision_answer": "YES",
+   "person_confirmation": {
+    "words": "<their words>",
+    "question": "<their words>"
+   }
+  }
+ },
+ {
+  "command": "decision answer",
+  "fields": {
+   "decision": "01a2bfb1-3bb",
+   "answer": "yes",
+   "person_said": "<their words>",
+   "asked": "<their words>",
+   "question_id": "01a2bfb1-3bb"
+  }
+ },
+ {
+  "command": "decision answer",
+  "fields": {
+   "decision_id": "01a2bfb1-3bb",
+   "decision_answer": "yes",
+   "person_confirmation": {
+    "words": "<their words>",
+    "question": "<their words>",
+    "question_id": "01a2bfb1-3bb"
+   }
+  }
+ },
+ {
+  "command": "network set",
+  "fields": {
+   "network_enabled": true,
+   "person_confirmation": "<their words>"
+  }
+ },
+ {
+  "command": "goal open",
+  "fields": {
+   "file": "output/goal-large-list-declaration.json",
+   "sentence": "<their words>"
+  }
+ },
+ {
+  "command": "goal abandon",
+  "fields": {
+   "goal_id": "01a2bfdd-5cb"
+  }
+ },
+ {
+  "command": "evidence search"
+ },
+ {
+  "command": "evidence search",
+  "fields": {
+   "file": "output/search.yaml"
+  }
+ },
+ {
+  "command": "evidence search",
+  "fields": {
+   "phrases": [
+    "single customer",
+    "major customer",
+    "largest customer",
+    "one customer"
+   ],
+   "companies": "NASDAQ100",
+   "filed_from": "2025-12-28",
+   "filed_to": "2026-12-28",
+   "forms": [
+    "10-K",
+    "10-Q"
+   ]
+  }
+ },
+ {
+  "command": "strategy new",
+  "fields": {
+   "name": "top20-trailing-year",
+   "like": "hold-the-list"
+  }
+ },
+ {
+  "command": "strategy check",
+  "fields": {
+   "strategy_file": "top20-year-rotate"
+  }
+ },
+ {
+  "command": "strategy check",
+  "fields": {
+   "strategy_file": "hold-whole-list"
+  }
+ },
+ {
+  "command": "strategy judge",
+  "fields": {
+   "plugin_name": "mom-12-1",
+   "idea": "Past 12-month returns, last month excluded, predict the next month: buy the 35 best names, hold 21 sessions, equal weight.",
+   "label": "mom-12-1",
+   "chance": 0.4
+  }
+ },
+ {
+  "command": "strategy judge",
+  "fields": {
+   "plugin_name": "mom-1m",
+   "idea": "Last month's return predicts the next month: buy the 35 best names of the past month, hold 21 sessions, equal weight.",
+   "label": "mom-1m",
+   "chance": 0.3
+  }
+ },
+ {
+  "command": "strategy judge",
+  "fields": {
+   "plugin_name": "rev-1m",
+   "idea": "Short-term reversal: the 35 worst names of the past month rebound over the next month; buy them, hold 21 sessions, equal weight.",
+   "label": "rev-1m",
+   "chance": 0.4
+  }
+ },
+ {
+  "command": "strategy judge",
+  "fields": {
+   "strategy_file": [
+    "mom-12-1"
+   ],
+   "person_sentence": "<their words>",
+   "strategy_idea": "过去一年的涨幅（剔除最近一个月）能预测下个月的收益：每21个交易日买入涨幅最大的35只，等权持有。",
+   "strategy_label": "一年动量（剔除近一个月）",
+   "strategy_chance": 0.4,
+   "strategy_considered": [
+    "多空组合（做空最弱的股票）：当前策略只能做多，无法运行",
+    "因子研究（study plan）：当前纳斯达克100的行业样本太少，被系统拒绝"
+   ],
+   "tried_in_scripts": 0
+  }
+ },
+ {
+  "command": "strategy judge",
+  "fields": {
+   "strategy_file": [
+    "mom-1m"
+   ],
+   "person_sentence": "<their words>",
+   "strategy_idea": "上个月的涨幅能预测下个月的收益：每21个交易日买入上月涨幅最大的35只，等权持有。",
+   "strategy_label": "一月动量",
+   "strategy_chance": 0.3,
+   "strategy_considered": [
+    "多空组合：当前策略只能做多，无法运行"
+   ],
+   "tried_in_scripts": 0
+  }
+ },
+ {
+  "command": "strategy judge",
+  "fields": {
+   "strategy_file": [
+    "rev-1m"
+   ],
+   "person_sentence": "<their words>",
+   "strategy_idea": "短期反转：上个月跌幅最大的35只会在下个月反弹；每21个交易日买入，等权持有。",
+   "strategy_label": "一月反转",
+   "strategy_chance": 0.4,
+   "strategy_considered": [
+    "多空组合：当前策略只能做多，无法运行"
+   ],
+   "tried_in_scripts": 0
+  }
+ },
+ {
+  "command": "goal open",
+  "fields": {
+   "file": "output/large-list-goal.json",
+   "sentence": "<their words>"
+  }
+ },
+ {
+  "command": "preparation plan",
+  "fields": {
+   "first_use_list": "large"
+  }
+ },
+ {
+  "command": "data fetch",
+  "fields": {
+   "symbols": "SPY,QQQ,IWM,XLK,XLF,XLV,XLE,XLP,XLU,XLY,XLI,XLB,XLC,TLT,IEF,GLD,SHV"
+  }
+ },
+ {
+  "command": "strategy new --help"
+ },
+ {
+  "command": "data ask",
+  "fields": {
+   "question": "How many S&P 500 members are in the workspace list, and which symbols are they?"
+  }
+ },
+ {
+  "command": "preparation controls"
+ },
+ {
+  "command": "preparation confirm",
+  "fields": {
+   "preparation_plan_hash": "blake3:369b35dfb417",
+   "person_confirmation": "<their words>"
+  }
+ },
+ {
+  "command": "decision answer",
+  "fields": {
+   "decision": "WORKSPACE_PREPARATION",
+   "answer": "yes",
+   "person_said": "<their words>"
+  }
+ },
+ {
+  "command": "schema show",
+  "fields": {
+   "command": "decision answer"
+  }
+ },
+ {
+  "command": "schema show",
+  "fields": {
+   "command": "decision answer"
+  }
+ },
+ {
+  "command": "schema show decision answer"
+ },
+ {
+  "command": "decision answer",
+  "fields": {
+   "decision": "WORKSPACE_PREPARATION",
+   "answer": "yes"
+  }
+ },
+ {
+  "command": "strategy judge",
+  "fields": {
+   "strategy_file": "strategies/stable30.py"
+  }
+ },
+ {
+  "command": "data ask",
+  "fields": {
+   "statement": "SELECT * FROM price WHERE symbol = 'AAPL' ORDER BY day DESC LIMIT 3"
+  }
+ },
+ {
+  "command": "curation submit",
+  "fields": {
+   "task_id": "01a2c000-55d",
+   "experiment_curation": {
+    "expected_receipt_hash": "blake3:4109b7592132",
+    "choices": [
+     {
+      "factor_id": "dollar_volume_21",
+      "decision": "KEEP",
+      "reason": "Component of the turnover-ratio candidate: past-month average dollar volume."
+     },
+     {
+      "factor_id": "dollar_volume_252",
+      "decision": "KEEP",
+      "reason": "Component of the turnover-ratio candidate: past-year average dollar volume."
+     }
+    ],
+    "limitations_acknowledged": [
+     "DEVELOPMENT_EVIDENCE_ONLY",
+     "CURRENT_UNIVERSE_RESEARCH_ONLY",
+     "RECORDED_CURATION_POLICY_NOT_CURRENT_ADMISSION"
+    ]
+   }
+  }
+ },
+ {
+  "command": "feature plan",
+  "fields": {
+   "feature_change": {
+    "input_binding_hash": "blake3:dd2d7261e6be",
+    "base_revision_hash": "blake3:47dc8056a825",
+    "reason": "Turnover ratio candidate: past-month average dollar volume divided by past-year average dollar volume (user request), tested as a formula factor.",
+    "edits": [
+     {
+      "operation": "CREATE",
+      "factor_id": "turnover_ratio_21_252",
+      "preprocessing_recipe": "ROBUST_SECTOR_NEUTRAL_Z",
+      "specification": {
+       "factor_id": "turnover_ratio_21_252",
+       "family": "price-volume",
+       "formula_ref": "factor.formula",
+       "formula": "ts_mean(close * volume, 21) / ts_mean(close * volume, 252)",
+       "window_sessions": 252,
+       "lag_sessions": 0,
+       "return_convention": "ratio_of_mean_dollar_volume",
+       "required_fields": [
+        "close_split_adjusted",
+        "volume_raw"
+       ],
+       "literature_sources": [
+        "User-specified research definition; no literature source"
+       ],
+       "minimum_observations": 252,
+       "absolute_tolerance": 1e-10,
+       "relative_tolerance": 1e-10,
+       "track": "model",
+       "core_anchor": false
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "command": "feature plan",
+  "fields": {
+   "file": "output/feature.json"
+  }
+ },
+ {
+  "command": "feature plan",
+  "fields": {
+   "document": {
+    "input_binding_hash": "blake3:dd2d7261e6be",
+    "base_revision_hash": "blake3:47dc8056a825",
+    "parent_plan_hash": null,
+    "reason": "Turnover ratio candidate: past-month average dollar volume divided by past-year average dollar volume (user request), tested as a formula factor.",
+    "edits": [
+     {
+      "operation": "CREATE",
+      "factor_id": "turnover_ratio_21_252",
+      "preprocessing_recipe": "ROBUST_SECTOR_NEUTRAL_Z",
+      "specification": {
+       "factor_id": "turnover_ratio_21_252",
+       "family": "price-volume",
+       "formula_ref": "factor.formula",
+       "formula": "ts_mean(close * volume, 21) / ts_mean(close * volume, 252)",
+       "window_sessions": 252,
+       "lag_sessions": 0,
+       "return_convention": "ratio_of_mean_dollar_volume",
+       "required_fields": [
+        "close_split_adjusted",
+        "volume_raw"
+       ],
+       "literature_sources": [
+        "User-specified research definition; no literature source"
+       ],
+       "minimum_observations": 252,
+       "absolute_tolerance": 1e-10,
+       "relative_tolerance": 1e-10,
+       "track": "model",
+       "core_anchor": false
+      }
+     }
+    ]
+   }
+  }
+ }
+]

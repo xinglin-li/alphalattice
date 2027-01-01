@@ -53,6 +53,7 @@ from alphalattice.investment.alpha_research.scores.product_lifecycle import (
     AlphaModelLifecycleRecipe,
     ModelLifecycle,
 )
+from alphalattice.kernel.files import path_spelling, resolved_path
 from alphalattice.kernel.identity import blake3_from_hex
 
 # This is the repaired fixed sparse-source axis, not today's number of formulas.
@@ -206,7 +207,7 @@ def prepare_component_training_inputs(
     if training is None or training.ordered_factor_ids != factor_ids:
         raise ValueError("model_training.training_source_axis_mismatch")
     store = AlphaCurrentArtifactStore(workspace / "artifacts", packed_capacity=capacity)
-    if not store.root.is_relative_to(workspace.resolve()):
+    if not path_spelling(store.root).is_relative_to(resolved_path(workspace)):
         raise ValueError("model_training.artifact_root_outside_workspace")
     environment = AlphaRuntimeHeterogeneousPredictionOwner(
         component_ids=tuple(names),
@@ -257,8 +258,10 @@ def prepare_component_training_inputs(
                 (component.component_id, vintage, code) for vintage, code in rejected
             )
             relative = (
-                store._path("current/lifecycle-admissions", admission.content_hash, "json")
-                .relative_to(workspace.resolve())
+                path_spelling(
+                    store._path("current/lifecycle-admissions", admission.content_hash, "json")
+                )
+                .relative_to(resolved_path(workspace))
                 .as_posix()
             )
             result.append(

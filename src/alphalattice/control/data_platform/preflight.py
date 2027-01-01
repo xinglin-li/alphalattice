@@ -45,10 +45,11 @@ from alphalattice.foundation.market_data_ops.sources.price_integrity import (
     build_trading_session_authority,
 )
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.markets import market
 
-#: The common US research venues. One spelling, shared by the execution axis and
-#: this preflight, so a session is a session everywhere in the product.
-COMMON_US_CALENDAR_IDS: tuple[str, str] = ("XNYS", "XNAS")
+#: The venues of the market a list that names none is of. One spelling, shared by the execution
+#: axis and this preflight, so a session is a session everywhere in the product.
+COMMON_US_CALENDAR_IDS: tuple[str, ...] = market(None).mics
 
 DEFAULT_UNIVERSE_SPY_DIVERGENCE_POLICY_ID = "UNIVERSE_SPY_ABSOLUTE_0P05"
 

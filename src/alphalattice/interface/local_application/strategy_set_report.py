@@ -20,12 +20,13 @@ def came_to(
     better: Sequence[Mapping[str, Any]],
     ends_at: str | None,
     ended: Mapping[str, int] | None,
+    sealed: Mapping[str, int] | None = None,
     *,
     one_list: bool = True,
 ) -> list[str]:
     """What a person asks first: how many passed and which of them stands first; then how far it
-    has come. Versions that do not all run on `one_list` are no one contest, so none stands
-    first."""
+    has come, or how it `ended` and how its own bar was `sealed` again. Versions that do not all run
+    on `one_list` are no one contest, so none stands first."""
     of = sum(one["state"] != "refused" for one in rows)
     said = []
     files = max((one["files_counted"] for one in came), default=0)
@@ -50,6 +51,8 @@ def came_to(
         said.append(_said(code, of=len(came), files=files))
     if ended is not None:
         said.append(_said("ended", **ended))
+        if sealed is not None:
+            said.append(_said("sealed_again", **sealed))
     elif len(came) < of:
         far = {"done": len(came), "of": of}
         when = None if ends_at is None else ends_at[:16].replace("T", " ")
@@ -57,9 +60,12 @@ def came_to(
     return said
 
 
-def notes(rows: Sequence[Mapping[str, Any]]) -> list[str]:
-    """What a reader must know of the table: which versions its rows cannot be read alike of. A
-    row says its list among what it `varies` only where they run on several."""
+def notes(
+    rows: Sequence[Mapping[str, Any]], scripts: Sequence[Mapping[str, int]] = ()
+) -> list[str]:
+    """What a reader must know of the table: which versions its rows cannot be read alike of, and
+    what each number its agent said its `scripts` compared came to when the set was entered. A row
+    says its list among what it `varies` only where they run on several."""
     among = {
         "refused": [one for one in rows if one["state"] == "refused"],
         "judged_before": [one for one in rows if one.get("judged_before")],
@@ -67,7 +73,13 @@ def notes(rows: Sequence[Mapping[str, Any]]) -> list[str]:
     }
     lists = {one["varies"].get("universe") for one in rows} - {None}
     apart = [_said("other_lists")] if len(lists) > 1 else []
-    return apart + [_said(code, names=_titles(held)) for code, held in among.items() if held]
+    apart += [_said(code, names=_titles(held)) for code, held in among.items() if held]
+    for one in scripts:
+        code = "scripts_counted" if one["counted"] else "scripts_said_before"
+        if len(among["refused"]) == len(rows):
+            code = "count_none"
+        apart += [_said(code, tried=one["said"])] if one["said"] else []
+    return apart
 
 
 def _titles(rows: Sequence[Mapping[str, Any]]) -> str:

@@ -1,0 +1,157 @@
+{
+ "name": {
+  "en": "Work out a figure",
+  "zh": "计算一个指标"
+ },
+ "asks": {
+  "en": [
+   "How much is Apple up this year, and what was its deepest fall?",
+   "What would $10,000 put into Microsoft five years ago be worth now?",
+   "How volatile has Tesla been over the past year?"
+  ],
+  "zh": [
+   "苹果今年涨了多少，中间最大回撤是多少？",
+   "五年前投一万美元买微软，现在值多少？",
+   "特斯拉过去一年的波动有多大？"
+  ]
+ },
+ "gives": {
+  "en": "The result, the days it covers and how it was worked out.",
+  "zh": "计算结果、覆盖的日期和计算口径。"
+ },
+ "steps": {
+  "a": {
+   "kind": "identify",
+   "says": {
+    "en": "Confirm the stock's symbol",
+    "zh": "确认股票代码"
+   },
+   "option": "name-or-symbol",
+   "commands": [
+    "analyze look"
+   ]
+  },
+  "b": {
+   "kind": "get",
+   "says": {
+    "en": "Get the daily prices",
+    "zh": "获取每日行情"
+   },
+   "option": "us-daily-prices",
+   "commands": [
+    "data fetch"
+   ]
+  },
+  "g": {
+   "kind": "get",
+   "says": {
+    "en": "Are there enough prices?",
+    "zh": "行情是否充足"
+   },
+   "option": "us-daily-prices",
+   "gate": true,
+   "commands": [
+    "data show"
+   ]
+  },
+  "c": {
+   "kind": "compute",
+   "says": {
+    "en": "Work out the total return",
+    "zh": "计算累计收益率"
+   },
+   "option": "return-and-risk",
+   "commands": [
+    "analyze look"
+   ]
+  },
+  "v": {
+   "kind": "compute",
+   "says": {
+    "en": "Work out the deepest fall",
+    "zh": "计算最大回撤"
+   },
+   "option": "return-and-risk",
+   "commands": [
+    "analyze look"
+   ]
+  },
+  "d": {
+   "kind": "report",
+   "says": {
+    "en": "Give the results and how they were worked out",
+    "zh": "列出结果与计算口径"
+   },
+   "option": "text",
+   "commands": []
+  },
+  "x": {
+   "kind": "report",
+   "says": {
+    "en": "Say which prices are missing",
+    "zh": "说明行情缺口"
+   },
+   "option": "text",
+   "commands": []
+  }
+ },
+ "roads": [
+  {
+   "from": "in",
+   "to": "a"
+  },
+  {
+   "from": "a",
+   "to": "b"
+  },
+  {
+   "from": "b",
+   "to": "g"
+  },
+  {
+   "from": "g",
+   "to": "c",
+   "when": {
+    "en": "Yes",
+    "zh": "是"
+   }
+  },
+  {
+   "from": "g",
+   "to": "v",
+   "when": {
+    "en": "Yes",
+    "zh": "是"
+   }
+  },
+  {
+   "from": "g",
+   "to": "x",
+   "when": {
+    "en": "No",
+    "zh": "否"
+   }
+  },
+  {
+   "from": "c",
+   "to": "d"
+  },
+  {
+   "from": "v",
+   "to": "d"
+  },
+  {
+   "from": "d",
+   "to": "out"
+  },
+  {
+   "from": "x",
+   "to": "out"
+  }
+ ],
+ "carries": {
+  "en": "The symbol and the first and last day.",
+  "zh": "股票代码，以及起止日期。"
+ },
+ "edges": []
+}

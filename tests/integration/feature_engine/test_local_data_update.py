@@ -34,10 +34,16 @@ from alphalattice.foundation.data_layer.history import workspace_on_log
 from alphalattice.foundation.market_data_ops.sources.membership import WITHDRAWN
 from alphalattice.foundation.market_data_ops.sources.providers import ProviderFetchError
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.interface.local_application.cli_contract import (
+    ANSWER_LANGUAGE,
+    envelope,
+    task_runs,
+)
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchRequestDocument as PortfolioResearchAgentRequest,
 )
-from tests._support import development_universe
+from tests._support import development_universe, sector_tables
+from tests._support.history_fixtures import workspace_recorded
 from tests._support.identity_fixtures import fixture_digest
 from tests.portfolio_strategy_lab.host_requests import _json
 from tests.portfolio_strategy_lab.local_web_support import (
@@ -46,6 +52,7 @@ from tests.portfolio_strategy_lab.local_web_support import (
     _Resolver,
     admit_market_fixture,
 )
+from tests.pytest_environment import admitted
 from tests.researcher_methodology_surface.real_workspace import (
     HISTORY_START,
     SYMBOLS,
@@ -225,10 +232,26 @@ def test_verified_universe_proposal_requires_human_and_binds_book_head(qualified
         owner.portfolio_obligations = lambda: heads
         plan = _json(service, "/api/data-update/plan", method="POST", payload={})
         assert plan["status"] == "CONFIRMATION_REQUIRED"
+        assert not plan.get("next_requests")
+        assert plan["next_templates"]["confirm"] == {
+            "operation": "DATA_CHANGE_CONFIRM",
+            "update_plan_hash": plan["plan_hash"],
+            "person_confirmation": {"question": None, "words": None},
+        }
         assert plan["change"]["additions"] == ["NEW"]
         assert plan["change"]["removals"] == [SYMBOLS[0]]
         assert plan["change"]["renamed"] == [[SYMBOLS[0], "NEW"]]
         assert plan["renamed"] == list(renames_said([(SYMBOLS[0], "NEW")]))
+        for language, moved in (
+            ("en", f"Left: {SYMBOLS[0]}. Joined: NEW. Shall I use the new list?"),
+            ("zh", f"退出\uff1a{SYMBOLS[0]}。新增\uff1aNEW。是否采用新名单\uff1f"),
+        ):
+            held = ANSWER_LANGUAGE.set(language)
+            printed = envelope(
+                operation="DATA_UPDATE_PLAN", outcome="OK", body=plan, elapsed_seconds=0
+            )
+            ANSWER_LANGUAGE.reset(held)
+            assert moved in printed["detail"] and "`confirm`" in printed["detail"]
         assert provider.calls == []
         before = len(service.session.task_control_registry.tasks())
         agent = InstalledAgent(service.operations)
@@ -239,7 +262,7 @@ def test_verified_universe_proposal_requires_human_and_binds_book_head(qualified
                 )
             )
         )
-        assert "human_confirmation_required" in str(refused)
+        assert refused == {"refused": "workspace_data_update.human_confirmation_required"}
         assert len(service.session.task_control_registry.tasks()) == before
         heads["a" * 64] = ("c" * 64, ())
         with pytest.raises(ValueError, match="proposal_stale"):
@@ -258,6 +281,8 @@ def test_verified_universe_proposal_requires_human_and_binds_book_head(qualified
             payload={"update_plan_hash": plan["plan_hash"]},
         )
         assert approved == repeated and approved["lifecycle"] == "QUEUED"
+        # Nothing starts it but its own run: that is the step it owes, and no wait stands there.
+        assert approved["next_action"] == "RESUME_APPROVED_WORK" and not task_runs(approved)
         assert len(service.session.task_control_registry.tasks()) == before + 1
         assert provider.calls == []
         stored = owner.changes.content.artifact_path(
@@ -420,6 +445,8 @@ def test_a_partial_membership_update_reopens_its_exact_approved_task(
         events = market.membership_events("us-current-index-research")
 
     corrupt = not repair_source
+    # Reopening later lets the source use its remaining attempt in a new observation.
+    changed_at += timedelta(seconds=1)
     with LocalPortfolioWebSession(**settings) as live:
         agent = InstalledAgent(live.operations)
         recovery = json.loads(
@@ -736,6 +763,7 @@ def test_a_stopped_update_that_holds_the_stock_list_offers_its_cancel(
     workspace = tmp_path / "stopped-recheck"
     copy_workspace(entrant_seed, workspace)
     binding = bind_existing_data_workspace(workspace)
+    admit_market_fixture(workspace, binding.workspace_id)
     members = development_universe.MAINTENANCE_LISTINGS
     if holds:  # its zero-volume days set it aside again every day; without them it is let in
         set_aside = ("NEW", "SP500", "Technology", ("zero-volume",) * (holds == "a-list"))
@@ -1377,7 +1405,7 @@ def test_an_excluded_new_candidate_keeps_every_current_member_and_its_audit(
     from tests.workspace_maintenance.local_data_provider import RecordingProvider
 
     restore_seed(current_member_seed)  # its market rows live in the machine it was built on
-    workspace = copy_workspace(current_member_seed, tmp_path / "excluded-candidate")
+    workspace = admitted(copy_workspace(current_member_seed, tmp_path / "excluded-candidate"))
     workspace_on_log(workspace, workspace.name, named_workspace_id(workspace))
     binding = bind_existing_data_workspace(workspace)
     admit_market_fixture(workspace, binding.workspace_id)
@@ -1483,12 +1511,6 @@ def test_a_removed_historical_member_still_receives_its_owed_pre_exit_tail(
     from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
     from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
     from alphalattice.foundation.data_layer.panel_storage import open_panel_manifest_part
-    from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
-        PanelClosureArtifactStore,
-    )
-    from alphalattice.foundation.feature_engine.panels.feature_closure_ledger import (
-        FeatureClosureLedger,
-    )
     from alphalattice.foundation.feature_engine.producers.reference_data import SectorRefreshStager
     from alphalattice.foundation.feature_engine.publication.sector_map_activation import (
         SectorRevisionMapActivationCoordinator,
@@ -1517,34 +1539,33 @@ def test_a_removed_historical_member_still_receives_its_owed_pre_exit_tail(
     # activation owners, so removing a name leaves the five-member floor intact.
     from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 
-    stager = SectorRefreshStager(
-        manifest=previous,
-        provider=provider,
-        artifact_root=workspace / "staging" / "sector-reference",
-        staging_id=canonical_hash("owed-exit-tail-sector"),
-        activation_coordinator=SectorRevisionMapActivationCoordinator(
-            store=features,
-            mutation_gate=mutation_gate,
-            ledger=FeatureClosureLedger(
-                PanelClosureArtifactStore(ArtifactResolver(workspace / "artifacts"))
+    with workspace_recorded(binding.workspace_id, workspace):  # as its Host holds it
+        sector_tables.bring(market.path, binding.workspace_id)
+        stager = SectorRefreshStager(
+            manifest=previous,
+            provider=provider,
+            artifact_root=workspace / "staging" / "sector-reference",
+            staging_id=canonical_hash("owed-exit-tail-sector"),
+            activation_coordinator=SectorRevisionMapActivationCoordinator(
+                store=features,
+                mutation_gate=mutation_gate,
             ),
-        ),
-    )
-    assert stager.acquire(observed_at=NOW).status == "completed"
-    assert (
-        stager.commit(store=features, mutation_gate=mutation_gate, observed_at=NOW).status
-        == "completed"
-    )
-    sector = features.current_sector_state(previous)
-    assert sector is not None and sector.sector_distribution == {"Sector-0": len(SYMBOLS)}
-    WorkspaceReadinessGate(
-        market_data=market,
-        feature_state=features,
-        panel_state=panels,
-        profile_path=ROOT / "config/market-profiles/us-current-index-research.yaml",
-        provider=provider,
-        source_loader=lambda **_: candidate,
-    ).refresh_sources_if_due(observed_at=NOW)
+        )
+        assert stager.acquire(observed_at=NOW).status == "completed"
+        assert (
+            stager.commit(store=features, mutation_gate=mutation_gate, observed_at=NOW).status
+            == "completed"
+        )
+        sector = features.current_sector_state(previous)
+        assert sector is not None and sector.sector_distribution == {"Sector-0": len(SYMBOLS)}
+        WorkspaceReadinessGate(
+            market_data=market,
+            feature_state=features,
+            panel_state=panels,
+            profile_path=ROOT / "config/market-profiles/us-current-index-research.yaml",
+            provider=provider,
+            source_loader=lambda **_: candidate,
+        ).refresh_sources_if_due(observed_at=NOW)
     seconds = count(1)
     with LocalPortfolioWebSession(
         workspace=workspace,
@@ -1607,7 +1628,7 @@ def test_an_unknown_accumulated_listing_is_still_refused(current_member_seed, tm
     from alphalattice.control.product_host.composition.workspace import WorkspaceRuntime
 
     restore_seed(current_member_seed)  # its market rows live in the machine it was built on
-    workspace = copy_workspace(current_member_seed, tmp_path / "unknown-source")
+    workspace = admitted(copy_workspace(current_member_seed, tmp_path / "unknown-source"))
     workspace_on_log(workspace, workspace.name, named_workspace_id(workspace))
     binding = bind_existing_data_workspace(workspace).data_update
     assert binding is not None
@@ -1625,7 +1646,6 @@ def test_an_unknown_accumulated_listing_is_still_refused(current_member_seed, tm
         max_live_symbols=1000,
     )
     try:
-        runtime.prepare_feature_closure()
         gate = WorkspaceReadinessGate(
             market_data=runtime.market_data,
             feature_state=runtime.feature_state,

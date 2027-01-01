@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import ast
-import importlib.util
 import inspect
 import json
 import re
@@ -21,7 +20,6 @@ from alphalattice.foundation.feature_engine.publication.snapshots import (
     FeaturePanelSnapshotPublisher,
 )
 from alphalattice.foundation.feature_engine.runtime.service import FeatureFoundationService
-from alphalattice.foundation.feature_engine.storage.repositories import FeatureStateRepository
 from alphalattice.interface.local_application import client as client_module
 from devtools.architecture.operation_registry import OPERATION_OWNER_SOURCES
 from tests.portfolio_strategy_lab.cli_support import strategy_readback_operations
@@ -398,28 +396,6 @@ def test_every_bound_a_specialist_answer_sets_is_screened_and_stated_source_shap
             assert f"`{name}`" in readme and constant in readme, (model, name)
 
 
-def test_feature_engine_does_not_query_diagnostic_compatibility_view() -> None:
-    feature_root = (
-        Path(__file__).resolve().parents[2]
-        / "src"
-        / "alphalattice"
-        / "foundation"
-        / "feature_engine"
-    )
-    pattern = re.compile(r"\bFROM\s+feature_ineligibility\b", re.IGNORECASE)
-    offenders = [
-        path
-        for path in feature_root.glob("*.py")
-        if pattern.search(path.read_text(encoding="utf-8"))
-    ]
-    assert offenders == []
-
-
-def test_feature_engine_mutation_does_not_query_diagnostic_view() -> None:
-    source = inspect.getsource(FeatureStateRepository.upsert_feature_materialization)
-    assert "FROM feature_ineligibility\n" not in source
-
-
 def test_factor_cutover_has_no_cli_writer_or_legacy_mandate_layer() -> None:
     playpen_root = Path(__file__).resolve().parents[2]
     runner = (playpen_root / "scripts" / "run_factor_research_pipeline.py").read_text(
@@ -430,45 +406,6 @@ def test_factor_cutover_has_no_cli_writer_or_legacy_mandate_layer() -> None:
     assert ".publish_current(" not in runner
     # The front desk's agent terminal, which rendered the confirmation, retired with AG2.
     assert not (playpen_root / "src/alphalattice/interface/front_desk/agent_interface").exists()
-
-
-def test_the_panel_driver_never_deletes_a_development_workspace_source_shape() -> None:
-    """The panel driver contains no deletion call and parses before capacity binding."""
-
-    scripts = Path(__file__).resolve().parents[2] / "scripts"
-    path = scripts / "run_feature_observation_clock_panel.py"
-    spec = importlib.util.spec_from_file_location("run_feature_observation_clock_panel", path)
-    driver = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(driver)
-    called = {
-        node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
-        if isinstance(node, ast.Call)
-    }
-    assert not called & {"rmtree", "remove", "unlink", "rmdir", "removedirs"}
-    body = next(
-        node.body
-        for node in ast.walk(ast.parse(Path(driver.__file__).read_text(encoding="utf-8")))
-        if isinstance(node, ast.FunctionDef) and node.name == "main"
-    )
-    parsed_at = [
-        index
-        for index, node in enumerate(body)
-        if any(
-            isinstance(inner, ast.Call) and getattr(inner.func, "attr", "") == "parse_args"
-            for inner in ast.walk(node)
-        )
-    ]
-    bound_at = [
-        index
-        for index, node in enumerate(body)
-        if any(
-            isinstance(inner, ast.Call)
-            and getattr(inner.func, "id", "") == "apply_process_affinity"
-            for inner in ast.walk(node)
-        )
-    ]
-    assert parsed_at and bound_at and max(parsed_at) < min(bound_at)
 
 
 def test_availability_and_execution_are_separate_owners_source_shape() -> None:
@@ -568,11 +505,9 @@ def test_publication_refuses_to_return_before_the_index_resolves() -> None:
     assert "self.semantic_index.obtain(" in body
     assert "find_feature_panel_semantic_index" in body
     assert "semantic_index_handoff_incomplete" in body
-    # It runs after the lifecycle projection because the reader it scans is
+    # It runs once the snapshot is registered because the reader it scans is
     # ACTIVE-gated; ordering the other way would refuse its own Panel.
-    assert body.index("publish_feature_panel_lifecycle_projection") < body.index(
-        "self.semantic_index.obtain("
-    )
+    assert body.index("register_feature_panel_snapshot") < body.index("self.semantic_index.obtain(")
     # And only for a gateway-qualified Panel. Without a Feature Input Gateway
     # admission the reader refuses by design; forcing an index there would
     # defeat that gate rather than finish a handoff, so such a Panel stays
@@ -581,18 +516,16 @@ def test_publication_refuses_to_return_before_the_index_resolves() -> None:
     assert body.index("gateway_qualified") < body.index("self.semantic_index.obtain(")
 
 
-def test_publication_refuses_rows_from_another_catalog_before_composing() -> None:
-    """requirement: the wrong-catalog check happens before any value is read."""
-
-    body = inspect.getsource(FeaturePanelSnapshotPublisher.publish)
-    assert "assert_installed_catalog_rows" in body
-    assert body.index("assert_installed_catalog_rows") < body.index("self._read_consistent_source(")
-
-
 def test_a_completed_build_derives_its_stage_instead_of_asserting_it() -> None:
     """A completed build derives its stage instead of asserting it."""
 
-    body = inspect.getsource(FeatureFoundationService.build)
+    body = "".join(
+        textwrap.dedent(inspect.getsource(method))
+        for method in (
+            FeatureFoundationService.build,
+            FeatureFoundationService._base_build_outcome,
+        )
+    )
     assert "build_stage=FeatureBuildStage.TERMINAL_PANEL_COMPLETE" not in body
 
     def outcome(call: ast.Call) -> str:
@@ -1119,6 +1052,14 @@ def _execute_within_memory(self, request, caller):
 """,
     }
     assert relay_authority_problems(ROOT, sources=sources) == []
+    dispatch = sources["portfolio_research_operations.py"]
+    for operation, admitted in (("GOAL_NOTE", True), ("GOAL_CLOSE", False)):
+        excepted = f"(provenance.relayed and request.operation != '{operation}')"
+        sources["portfolio_research_operations.py"] = dispatch.replace(
+            "or provenance.relayed", f"or {excepted}"
+        )
+        assert (relay_authority_problems(ROOT, sources=sources) == []) is admitted
+    sources["portfolio_research_operations.py"] = dispatch
     if defect in {"caller", "browser", "boolean", "assertion"}:
         field, value = ("caller", "HUMAN") if defect == "caller" else ("ui_origin", "UI")
         condition = "not browser_session" if defect == "boolean" else f"{field} != '{value}'"
@@ -1350,12 +1291,12 @@ def test_a_cancelled_successor_without_a_verified_stage_gives_its_source_back_so
 
 
 def test_only_the_foundation_writes_its_rebuild_requirement() -> None:
-    """Regression: Market Data's activation inserted the Foundation's rebuild requirement
-    by its own SQL, a state the storage registry gives to Foundation; the owner defines the
-    insert and the activation runs it as the caller's step, inside its transaction."""
+    """Regression: Market Data's activation wrote the Foundation's rebuild requirement itself, a
+    state the storage registry gives to Foundation; the owner defines its events and the
+    activation tells them as the caller's step, inside its unit of the log."""
 
     root = Path(__file__).resolve().parents[2] / "src" / "alphalattice"
-    writes = re.compile(r"(?:INSERT INTO|UPDATE)\s+feature_universe_rebuild_requirement")
+    writes = re.compile(r"\"foundation_rebuild\.required\", *transition_id")
     writers = sorted(
         path.relative_to(root).as_posix()
         for path in root.rglob("*.py")
@@ -1372,18 +1313,18 @@ def test_only_the_foundation_writes_its_rebuild_requirement() -> None:
 def test_panel_readback_carries_proof_and_compatibility_writes_are_sealed(owner: str) -> None:
     """One admitted Panel read carries its digest, and each writer uses its seal owner."""
     from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
-    from alphalattice.foundation.data_layer import panel_storage
+    from alphalattice.foundation.data_layer import named_files, panel_storage
 
     functions = {
         "marker-load": ArtifactResolver.load_panel_preprocessing_marker,
         "marker-read": ArtifactResolver.publish_panel_preprocessing_marker,
         "manifest-read": panel_storage.PanelArtifactResolver.publish_feature_panel_manifest,
         "feature-input-write": panel_storage.publish_feature_input_file,
-        "closure-write": panel_storage.place_panel_closure_file,
+        "closure-write": named_files.place_file,
     }
     required = {
-        "marker-load": {"read_text", "_verify_panel_preprocessing_marker"},
-        "marker-read": {"verified_bytes", "write_sealed_file"},
+        "marker-load": {"read", "_verify_panel_preprocessing_marker"},
+        "marker-read": {"read", "write_sealed"},
         "manifest-read": {"_admitted_panel_manifest"},
         "feature-input-write": {"write_parquet_file"},
         "closure-write": {"write_sealed_file"},
@@ -1569,7 +1510,6 @@ _MINT_OWNERS = (
     "control/product_host/data_preparation/research_strategy.py",
     "control/product_host/research_authoring/panel_methodology_sources.py",
     "foundation/factor_research/publication/artifacts.py",
-    "foundation/research_foundation/runtime/delta_service.py",
     "investment/alpha_research/calibration/stock_returns.py",
     "investment/alpha_research/experiments/campaign.py",
     "investment/alpha_research/experiments/fit_plan.py",

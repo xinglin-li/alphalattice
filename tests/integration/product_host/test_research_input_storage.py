@@ -1393,7 +1393,7 @@ def _check_reclaim_command(workspace: Path, monkeypatch: pytest.MonkeyPatch) -> 
             vendor=member.vendor, session=member.session_id, goal_id=str(goal_id)
         )
 
-        def request(document):
+        def request(document, **_wait):
             token = REQUEST_PROVENANCE.set(provenance)
             try:
                 return host.execute(
@@ -1816,7 +1816,6 @@ def test_forgetting_a_source_takes_its_rows_from_everywhere_once_the_person_says
     )
     from alphalattice.control.product_host.plugins.authoring import new_plugin
     from alphalattice.control.product_host.plugins.registry import (
-        PluginRefused,
         PluginRegistry,
         workspace_plugin,
     )
@@ -1826,13 +1825,13 @@ def test_forgetting_a_source_takes_its_rows_from_everywhere_once_the_person_says
     from alphalattice.control.task_control.source_run import Live
     from alphalattice.control.workspace_runtime.network_access import set_network_access
     from alphalattice.foundation.data_layer import backup as machine_backup
-    from alphalattice.interface.local_application import cli, client
+    from alphalattice.interface.local_application import cli, client, tool_lines
+    from alphalattice.interface.local_application.cli_contract import refusal_problem
     from alphalattice.interface.local_application.dispatcher import LocalBackgroundDispatcher
     from alphalattice.interface.local_application.portfolio_research import (
         PortfolioResearchRequestDocument as Request,
     )
     from alphalattice.kernel.config import backup_root
-    from alphalattice.kernel.door import DECISIONS_DATABASE, Decisions
 
     monkeypatch.setenv("ALPHALATTICE_NETWORK_DISABLED", "0")  # each answer is this test's own
     monkeypatch.setenv(history.DATA_ROOT_ENV, str(tmp_path / "data"))
@@ -1877,12 +1876,31 @@ def test_forgetting_a_source_takes_its_rows_from_everywhere_once_the_person_says
             plan = {"operation": "STORAGE_PLAN", "source_name": "rates"}
             sampled = request(plan)  # nothing was run yet: what was recorded is asked about
             assert (sampled["files"], sampled["backups"]) == (1, 0)
-            with pytest.raises(PluginRefused) as unconfirmed:
-                host.plugins.guarded("rates", attended=True, records_result=True)
-            assert unconfirmed.value.decision is not None
-            Decisions(workspace / DECISIONS_DATABASE, uuid7).answer(
-                unconfirmed.value.decision, "approve", by_person=True
-            )
+            unconfirmed = request(run)
+            assert unconfirmed["failure_code"] == "plugin_registry.confirmation_required"
+            assert fingerprint in unconfirmed["detail"]
+            assert set(unconfirmed["next_requests"]) == {"approve", "decline"}
+            assert refusal_problem(unconfirmed) is None
+            approvals = unconfirmed["next_requests"]
+            mcp = tool_lines.turned(unconfirmed, tool_lines.Door())["next_requests"]
+            for choice, call in approvals.items():
+                assert call["decision_id"] == unconfirmed["decision_id"]
+                assert call["decision_answer"] == choice
+                fields = {k: v for k, v in call.items() if k != "operation"}
+                line = tool_lines.line_of("decision answer", fields, None)
+                assert f"--asked={tool_lines.as_given(unconfirmed['detail'])}" in line
+                assert f"--person-said={tool_lines.as_given('<their words>')}" in line
+                assert mcp[choice]["to_give"] == {
+                    "person_confirmation.words": "the person, in their own words"
+                }
+                offered = mcp[choice]["mcp_tool"]["arguments"]["fields"]
+                assert offered["person_confirmation"] == {"question": unconfirmed["detail"]}
+            assert refusal_problem(unconfirmed | {"next_requests": {}})
+            wrong = approvals["approve"] | {"person_confirmation": {"question": "Other words"}}
+            assert refusal_problem(unconfirmed | {"next_requests": approvals | {"approve": wrong}})
+            approve = {k: v for k, v in approvals["approve"].items() if k != "person_confirmation"}
+            assert request(approve)["failure_code"] == "door.person_required"
+            assert request(approve, "HUMAN")["status"] == "DECISION_ANSWERED"
             receipt = request(run)["receipt"]
             assert receipt["output"]["first"]["value"][0] == SAID
 
@@ -1916,7 +1934,7 @@ def test_forgetting_a_source_takes_its_rows_from_everywhere_once_the_person_says
                 args = parser.parse_args([*line, *yes])
                 fields = cli._client_fields(parser, args)
                 return client.reclaim_storage(
-                    SimpleNamespace(request=lambda one: request(one, "HUMAN")),
+                    SimpleNamespace(request=lambda one, **_wait: request(one, "HUMAN")),
                     fields["storage_reclaim_confirmation"],
                     fields["source_name"],
                 )

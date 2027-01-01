@@ -36,23 +36,28 @@ import threading
 import time
 import webbrowser
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager, suppress
+from contextlib import ExitStack, contextmanager, suppress
 from functools import partial
 from pathlib import Path
 from threading import Lock
-from typing import TYPE_CHECKING, Any, BinaryIO, TextIO
+from typing import TYPE_CHECKING, Any, BinaryIO, Final, TextIO
 
 from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts.host_stop import HOST_STOP_SECONDS
 from alphalattice.capabilities.domain_contracts.project_layout import (
+    ARRIVING,
     RESEARCH_WORKSPACE_MANIFEST_NAME,
     WorkspaceDataRootRefusal,
     command_prefix,
     held_serve_data_root,
+    project_asked_in,
+    project_of,
+    questions_of,
     recorded_data_root,
     resolve_playpen_root,
     restore_awaits_its_open,
     runtime_json,
+    taken_over_by,
     workspace_in_project,
 )
 from alphalattice.capabilities.domain_contracts.waits import pause
@@ -60,10 +65,12 @@ from alphalattice.interface.local_application.cli_contract import (
     ANSWER_LANGUAGE as ANSWER_LANGUAGE,
 )
 from alphalattice.interface.local_application.cli_contract import (
+    LocalResearchClientError,
     add_residency_options,
     agent_provenance_headers,
     agent_session,
     client_refusal,
+    for_one_shell,
     join,
     refusal_words,
     shell,
@@ -72,8 +79,18 @@ from alphalattice.interface.local_application.cli_contract import (
     worded,
     worded_refusal,
 )
-from alphalattice.interface.local_application.failure_codes import OccupiedHost, host_contact_error
-from alphalattice.interface.local_application.host_lookup import link_command, serving_answer
+from alphalattice.interface.local_application.failure_codes import (
+    OccupiedHost,
+    host_contact_detail,
+    host_contact_error,
+)
+from alphalattice.interface.local_application.host_lookup import (
+    link_command,
+    one_start,
+    serving_answer,
+)
+from alphalattice.interface.local_application.message_catalog import filled
+from alphalattice.interface.local_application.request_offers import one_shell
 from alphalattice.interface.local_application.thin_cli import (
     DETACHED_BREAKAWAY_DENIED,
     FIRST_USE_NOTICE,
@@ -81,6 +98,7 @@ from alphalattice.interface.local_application.thin_cli import (
     HOST_HELD_IF_DENIED,
     HOST_HELD_VARIABLE,
     HOST_IN_AGENT_SANDBOX,
+    HOST_LEFT_VARIABLE,
     HOST_RESIDENT_INVALID,
     HOST_START_REPLY_PREFIX,
     HOST_START_REPLY_VARIABLE,
@@ -91,6 +109,7 @@ from alphalattice.interface.local_application.thin_cli import (
     connect_current_host,
     connection_path,
     ended_path,
+    leaves_hosts,
 )
 from alphalattice.interface.local_application.thin_cli import HOST_READY_SECONDS as READY_SECONDS
 from alphalattice.interface.local_application.web import (
@@ -100,7 +119,9 @@ from alphalattice.interface.local_application.web import (
 from alphalattice.kernel.config import (
     AGENT_HOSTS,
     DATA_ROOT_ENV,
+    TERMINAL_SETUP_APP,
     Change,
+    agent_app,
     consume_secret,
     data_root,
     declare,
@@ -129,11 +150,9 @@ if TYPE_CHECKING:
 
 STOPPING: dict[str, object] = {
     "status": "HOST_STOPPING",
-    "detail": "This Host is stopping its Tasks at safe points and will keep their completed work "
-    "for resumption. It joins the workers before releasing the workspace. Read Task status "
-    "while it finishes; serve it again to resume.",
+    "detail": filled("host.stop.detail", {}, locale="en"),
     "finishing_task_ids": [],
-    "next_action": "SERVE_AGAIN_WHEN_WORK_NEEDS_IT",
+    "next_action": None,
 }
 """The answer to `host stop`, given before the Host begins to stop."""
 
@@ -281,7 +300,8 @@ def _refusal(
         answer["workspaces"] = workspaces
     if mcp_tool is not None:
         answer["mcp_tool"] = mcp_tool
-    line = json.dumps(answer | (launch_binding or {}) | (occupied_host or {}))
+    answer |= {**(launch_binding or {}), **(occupied_host or {})}
+    line = json.dumps(answer | for_one_shell(answer))
     if reply_to_parent:
         # The implicit launcher reserves this diagnostic line for the typed refusal.
         print(HOST_START_REPLY_PREFIX.decode("ascii") + line, file=sys.stderr, flush=True)  # noqa: TID251
@@ -368,7 +388,8 @@ def _workspace_refusal(workspace: Path) -> int | None:
     """Refuse an unusable workspace before a detached Host is launched."""
     # Checked before any launch: a containment refusal would hand on a command that cannot serve.
     try:
-        if holds_foreign_files(workspace) and not _names_a_host(workspace):
+        arrives = (workspace / ARRIVING).is_dir()  # the start goes on with its move
+        if holds_foreign_files(workspace) and not arrives and not _names_a_host(workspace):
             message_id = "host.start.not_a_workspace"
             inside = workspace.resolve()
             found = inside.glob(f"workspaces/*/{RESEARCH_WORKSPACE_MANIFEST_NAME}")
@@ -546,13 +567,13 @@ def _sandboxed_start(
     if os.name != "nt":
         return None
     session = agent_session(process_config().public)
-    codex = session is not None and session[0] == "codex"
+    server_message = agent_app(session[0] if session else None).behavior.windows_server_start
     # Every Windows start reads its own token, whatever a launch key or the held marker says;
     # a Codex session's own start is refused even with a token that reads clean.
-    if not spawn.sandboxed_token() and (not codex or held or serving):
+    if not spawn.sandboxed_token() and (not server_message or held or serving):
         return None
     workspace, root = str(arguments.workspace.resolve()), str(data_root().resolve())
-    if not codex and not held:  # only Codex's own server starts a held Host
+    if not server_message and not held:
         return _refusal(
             HOST_IN_AGENT_SANDBOX,
             str(worded("host.start.agent_sandbox")),
@@ -574,7 +595,7 @@ def _sandboxed_start(
         tool_arguments["resident"] = True
     if arguments.no_resident:
         tool_arguments["no_resident"] = True
-    message_id = "host.start.codex_mcp"
+    message_id = server_message or agent_app(TERMINAL_SETUP_APP).behavior.windows_server_start
     return _refusal(
         HOST_IN_AGENT_SANDBOX,
         str(worded(message_id)),
@@ -656,10 +677,33 @@ def stop_command(workspace: Path) -> str:
     return join([*command_prefix(), "--workspace", str(workspace), "host", "stop"], shell())
 
 
+def stop_line(workspace: Path) -> str:
+    """The stop command as a sentence of the start holds it, with the one shell it is written for
+    where not every one on this system reads it."""
+    line = stop_command(workspace)
+    only = one_shell(line)
+    return f"`{line}`" if only is None else f"`{line}` in {only}"
+
+
+_TO_TRY: Final = ("analyze", "look", "AAPL")
+"""A question any new workspace answers."""
+
+
+def person_step(workspace: Path, *, made: bool) -> str:
+    """What a person's own start says: the folder it made or found, and a question to ask from a
+    second terminal, whichever folder that one opens in."""
+    here = str(worded("host.workspace_made" if made else "host.workspace_stood"))
+    line = join([*command_prefix(), "--workspace", str(workspace), *_TO_TRY], shell())
+    only = one_shell(line)
+    ask = str(worded("host.try_a_question" if only is None else "host.try_a_question_in"))
+    ask = ask.format_map({"line": line, "shell": only})
+    return f"{here.format(workspace=workspace)}\n{ask}"
+
+
 def workbench_step(environ: Mapping[str, str]) -> str | None:
-    """The step a `--no-browser` launch prints after its ready lines: OPEN_THE_WORKBENCH's words
+    """The offer a `--no-browser` launch prints after its ready lines: OPEN_THE_WORKBENCH's words
     when an agent session runs it (`agent_session`), none for a person, whose terminal shows the
-    link and the stop line; an agent on a Host already serving reads the same step in its
+    link and the stop line; an agent on a Host already serving reads the same offer in its
     Session's first answer (`workbench`)."""
     return str(worded("host.open_the_workbench")) if agent_session(environ) is not None else None
 
@@ -699,11 +743,13 @@ def _served(
     )
     print(
         f"Loopback only. This Host (process {host.pid}) {lives}; "
-        f"`{stop_command(workspace)}` stops it. Log: {log_path}{idle}",
+        f"{stop_line(workspace)} stops it. Log: {log_path}{idle}",
         flush=True,
     )
-    step = workbench_step(process_config().public) if arguments.no_browser else None
-    if step:
+    step = workbench_step(process_config().public)
+    if step is None:
+        print(person_step(workspace, made=arguments.made), flush=True)
+    elif arguments.no_browser:
         print(step, flush=True)
     return HostStartOutcome.READY
 
@@ -721,7 +767,7 @@ def _failed_start(
         code, detail = refused
         if code == "data_layer.extension_unavailable":
             return _refusal(code, detail, "RESTORE_LOCKED_DATA_DEPENDENCIES")
-        result = _root_held(workspace, detail, seconds)
+        result = _root_held(workspace, seconds)
         if result is HostStartOutcome.REUSED:
             log_path.unlink(missing_ok=True)
         return result
@@ -775,7 +821,33 @@ def _detached_exit_reason(text: str) -> tuple[str, str, str] | None:
     return None
 
 
+def _question_at_work(workspace: Path) -> HostStartOutcome | None:
+    """The refusal of a project's first workspace while a Task of what it was asked still runs: the
+    workspace takes that over, and a Task is not moved from under its work."""
+    home = questions_of(project_of(workspace))
+    if home in (None, workspace) or not (home / RESEARCH_WORKSPACE_MANIFEST_NAME).is_file():
+        return None
+    from alphalattice.interface.local_application import client  # lazy: where questions stand
+
+    from .composition.goal_check import MOVING  # lazy: as above
+
+    try:
+        asked = client.LocalResearchClient(home)
+        tasks = asked.request({"operation": "TASKS"}).get("tasks") or ()
+    except client.LocalResearchClientError:
+        return None  # no Host serves it, so nothing runs
+    going = [one["task_id"] for one in tasks if one["lifecycle"] in MOVING]
+    if not going:
+        return None
+    code = "local_client.question_task_runs"
+    words = refusal_words(code)
+    detail = str(words["detail"]).format(task=", ".join(going), workspace=home)
+    return _refusal(code, detail, words["next_action"])
+
+
 def _reuse_before_launch(workspace: Path) -> HostStartOutcome | None:
+    if (at_work := _question_at_work(workspace)) is not None:
+        return at_work
     contact = connect_current_host(workspace, READY_SECONDS, mode="retire")
     if contact.status in {"ABSENT", "RETIRED"}:
         return None
@@ -792,7 +864,7 @@ def _report_reuse(
         refusal = client_refusal(code)
         return _refusal(
             code,
-            str(worded(refusal.detail)),
+            host_contact_detail(error.occupied_host or {}, refusal.detail),
             refusal.next_action,
             host_log=str(log_path) if log_path is not None else None,
             occupied_host=error.occupied_host,
@@ -835,18 +907,22 @@ def _data_start_refusal(text: str) -> tuple[str, str] | None:
     if not isinstance(answer, dict):
         return None
     code, detail = answer.get("failure_code"), answer.get("detail")
-    if code in codes and isinstance(detail, str) and detail:
+    if isinstance(code, str) and code in codes and isinstance(detail, str) and detail:
         return code, detail
     return None
 
 
-def _root_held(workspace: Path, detail: str, seconds: float) -> HostStartOutcome:
+_ONCE_MORE: Final = "SEND_THE_SAME_REQUEST_AGAIN_THEN_NAME_A_FRESH_DATA_ROOT"
+"""A holder that is not known yet is most often this project's own Host, still starting."""
+
+
+def _root_held(workspace: Path, seconds: float) -> HostStartOutcome:
     """Name the authenticated serving Host when the data-root lock has another holder."""
     answer: dict[str, object] = {
         "status": "REFUSED",
         "failure_code": "data_layer.host_running",
-        "next_action": "WAIT_FOR_THE_HOST_OR_NAME_A_FRESH_DATA_ROOT",
-        "detail": detail,
+        "next_action": _ONCE_MORE,
+        "detail": str(worded("host.start.data_root_held", slots={"root": data_root()})),
     }
     if seconds > 0:
         contact = connect_current_host(workspace, seconds, mode="held")
@@ -857,18 +933,22 @@ def _root_held(workspace: Path, detail: str, seconds: float) -> HostStartOutcome
             serving = Path(record["workspace"]).resolve()
             answer.update(
                 workspace=str(serving),
-                stop_command=stop_command(serving),
                 next_action="USE_THE_SERVING_HOST_OR_NAME_A_FRESH_DATA_ROOT",
+                detail=str(
+                    worded(
+                        "host.start.data_root_served",
+                        slots={"root": data_root(), "workspace": serving},
+                    )
+                ),
             )
             if contact.status == "SERVING":
-                answer.pop("failure_code")
+                del answer["failure_code"], answer["next_action"]
                 answer.update(
                     status="ALREADY_SERVING",
-                    next_action="USE_THE_SERVING_HOST",
                     detail="A Host already serves this workspace.",
                     next_commands=[link_command(serving)],
                 )
-    print(json.dumps(answer), flush=True)
+    print(json.dumps(answer | for_one_shell(answer)), flush=True)
     return (
         HostStartOutcome.REUSED
         if answer["status"] == "ALREADY_SERVING"
@@ -958,6 +1038,7 @@ def serve_profile(
     marker = process_config().secret(HOST_HELD_VARIABLE)
     opened = Path.cwd().resolve() if marker is not None else None
     held = marker is not None and marker.reveal() == HOST_HELD
+    named = process_config().secret(HOST_LEFT_VARIABLE) is not None  # by a read, that very one
 
     again = partial(
         serve_profile,
@@ -984,7 +1065,7 @@ def serve_profile(
             print(json.dumps({FIRST_USE_NOTICE: notice}), flush=True)
         return None
 
-    if opened is not None and selected.workspace.resolve() == opened:
+    if opened is not None and not named and selected.workspace.resolve() == opened:
         # It named no workspace and the project has no record: the project's own first use.
         prepare_native_threads(opened)
         install_storage_driver()
@@ -1198,6 +1279,7 @@ def main(
         "command line's.",
     )
     arguments = parser.parse_args(argv)
+    _meant(arguments)
     if arguments.lang is not None:
         ANSWER_LANGUAGE.set(arguments.lang)
     configured = configured_residency()
@@ -1209,6 +1291,7 @@ def main(
     hold = None if marker is None else marker.reveal()
     held = hold == HOST_HELD
     reply_to_parent = consume_secret(HOST_START_REPLY_VARIABLE) is not None
+    typed = marker is None or reply_to_parent  # by itself, or by a line that needs a Host
     serving = process_config().secret(LAUNCH_KEY_VARIABLE) is not None
     if (
         sandboxed := _sandboxed_start(
@@ -1228,34 +1311,90 @@ def main(
         ):
             return refusal
         prepare_native_threads(arguments.workspace)
-    if arguments.detach:
-        may_hold = hold == HOST_HELD_IF_DENIED
-        outcome = _detach(arguments, host_interpreter, new_research, held=held, may_hold=may_hold)
-        return outcome if reply_to_parent else _public_start_exit(outcome)
-    if (
-        process_config().secret(LAUNCH_KEY_VARIABLE) is None
-        and (reuse := _reuse_before_launch(arguments.workspace)) is not None
-    ):
-        return _public_start_exit(reuse)
-    # This process serves from here: it runs below the person's foreground programs for its
-    # life, before it starts a thread or child of its own, however it was started.
-    spawn.lower_worker_priority()
-    host_instance = secrets.token_hex(16)
-    if own_process_tree:
-        if sys.platform == "win32" and process_config().secret(LAUNCH_KEY_VARIABLE) is not None:
-            # The detached launcher verifies it escaped its caller's Job before
-            # we enter the serving process's own Job.
-            released = sys.stdin.read()
-            if process_config().secret(READY_VARIABLE) is not None and released != "1":
-                return 2
-        with served_process(
-            ended=ended_path(arguments.workspace.resolve()), host_instance=host_instance
-        ):
-            return _serve(arguments, host_instance)
-    return _serve(arguments, host_instance)
+    try:
+        with _first_of_its_project(arguments, typed=typed and not serving) as stands:
+            left = consume_secret(HOST_LEFT_VARIABLE) is not None
+            if arguments.detach:
+                may_hold = hold == HOST_HELD_IF_DENIED
+                with leaves_hosts(left):
+                    outcome = _detach(
+                        arguments, host_interpreter, new_research, held=held, may_hold=may_hold
+                    )
+                return outcome if reply_to_parent else _public_start_exit(outcome)
+            if (
+                process_config().secret(LAUNCH_KEY_VARIABLE) is None
+                and (reuse := _reuse_before_launch(arguments.workspace)) is not None
+            ):
+                return _public_start_exit(reuse)
+            # This process serves from here: it runs below the person's foreground programs for its
+            # life, before it starts a thread or child of its own, however it was started.
+            spawn.lower_worker_priority()
+            host_instance = secrets.token_hex(16)
+            if own_process_tree:
+                if (
+                    sys.platform == "win32"
+                    and process_config().secret(LAUNCH_KEY_VARIABLE) is not None
+                ):
+                    # The detached launcher verifies it escaped its caller's Job before
+                    # we enter the serving process's own Job.
+                    released = sys.stdin.read()
+                    if process_config().secret(READY_VARIABLE) is not None and released != "1":
+                        return 2
+                with served_process(
+                    ended=ended_path(arguments.workspace.resolve()), host_instance=host_instance
+                ):
+                    return _serve(arguments, host_instance, stands)
+            return _serve(arguments, host_instance, stands)
+    except LocalResearchClientError as pending:
+        if (code := str(pending)) != "local_client.host_handover_pending":
+            raise  # the launch's own, which the command words
+        words = refusal_words(code)
+        return _refusal(code, words["detail"], words["next_action"])
 
 
-def _serve(arguments: argparse.Namespace, host_instance: str) -> int:
+def _meant(arguments: argparse.Namespace) -> None:
+    """The workspace a start serves: the old place of a project's questions names the one that took
+    them over. `made` is whether this start makes it, which it says."""
+    arguments.workspace = taken_over_by(arguments.workspace.resolve()) or arguments.workspace
+    arguments.made = not (arguments.workspace / RESEARCH_WORKSPACE_MANIFEST_NAME).is_file()
+
+
+def _root_of_what_stands(arguments: argparse.Namespace, project: Path) -> None:
+    """The data root of the workspace that the other start made, or of the project's questions,
+    in place of one that this start only inferred."""
+    if arguments.made:
+        home = questions_of(project)
+        root = None if home is None else str(home.parents[1])
+    else:
+        root = recorded_data_root(arguments.workspace)
+    if root is not None and Path(root) != data_root().resolve():
+        change = Change("workspace-data-root", {DATA_ROOT_ENV: root}, by_default=True)
+        declare(change, native=True)
+
+
+@contextmanager
+def _first_of_its_project(
+    arguments: argparse.Namespace, *, typed: bool
+) -> Iterator[Callable[[], None]]:
+    """A start typed in a terminal that makes a workspace, or names a question's, waits for any
+    other first start of its project (`one_start`) and is alone until what it gives is called, once
+    its Host serves; a server's own start already is. What the other one made is seen only then, so
+    what this one serves, and the data root where nobody named one, are chosen again."""
+    with ExitStack() as alone:
+        workspace = arguments.workspace.resolve()
+        asked = project_asked_in(workspace)
+        if typed and (arguments.made or asked is not None):
+            project = project_of(workspace) if asked is None else asked
+            alone.enter_context(one_start(project))
+            _meant(arguments)
+            if not process_config().named(DATA_ROOT_ENV):
+                _root_of_what_stands(arguments, project)
+        yield alone.close
+
+
+def _serve(
+    arguments: argparse.Namespace, host_instance: str, stands: Callable[[], None] = lambda: None
+) -> int:
     """Run one Host and drain its work before releasing the service."""
     _utf8(sys.stdout)  # noqa: TID251  # Host lifecycle stream ownership
     _utf8(sys.stderr)  # noqa: TID251  # Host lifecycle stream ownership
@@ -1332,6 +1471,7 @@ def _serve(arguments: argparse.Namespace, host_instance: str) -> int:
             threading.Thread(target=watched, daemon=True).start()
         try:
             session.start()
+            stands()
         except DataError as error:
             if error.failure.code == "data_layer.root_moved":
                 return _refusal(
@@ -1345,10 +1485,8 @@ def _serve(arguments: argparse.Namespace, host_instance: str) -> int:
                 raise
             if handed:
                 # The parent reports the holder using its remaining start budget.
-                return _refusal(
-                    error.failure.code, str(error), "WAIT_FOR_THE_HOST_OR_NAME_A_FRESH_DATA_ROOT"
-                )
-            return _public_start_exit(_root_held(arguments.workspace, str(error), READY_SECONDS))
+                return _refusal(error.failure.code, str(error), _ONCE_MORE)
+            return _public_start_exit(_root_held(arguments.workspace, READY_SECONDS))
         if stop.is_set():  # stopped while starting: no launch line, no browser; `finally` stops it
             return 0
         # The launch URL gives the browser that opens it the session, and only it (HB):
@@ -1367,15 +1505,15 @@ def _serve(arguments: argparse.Namespace, host_instance: str) -> int:
         # A detached launch holds the key it handed over and prints it itself (never on disk).
         shown = re.sub(r"key=[^&#]+", HANDED_KEY, url) if handed else url
         print(f"Portfolio Research workspace: {shown}")
-        stop_line = stop_command(arguments.workspace.resolve())
+        stops = stop_line(arguments.workspace.resolve())
         print(
             (
-                f"Loopback only. Send 'stop' or close stdin, or run `{stop_line}`, to stop."
+                f"Loopback only. Send 'stop' or close stdin, or run {stops}, to stop."
                 if tied
                 else "Loopback only. No standard input holds this Host, so it serves until "
-                f"`{stop_line}` or its process ends."
+                f"{stops} or its process ends."
                 if arguments.stop_on_stdin
-                else f"Loopback only. Ctrl-C or `{stop_line}` to stop."
+                else f"Loopback only. Ctrl-C or {stops} to stop."
             )
             + ("" if warnings_log is None else f" Log: {warnings_log}")
             + (
@@ -1385,6 +1523,8 @@ def _serve(arguments: argparse.Namespace, host_instance: str) -> int:
             ),
             flush=True,
         )
+        if not handed and not tied and workbench_step(process_config().public) is None:
+            print(person_step(arguments.workspace.resolve(), made=arguments.made), flush=True)
         held = spawn.held_memory()
         if held is not None and held["unproved"]:  # the start says what its budget does
             print(str(worded("host.memory_observed")).format(reason=held["unproved"]), flush=True)
@@ -1396,6 +1536,8 @@ def _serve(arguments: argparse.Namespace, host_instance: str) -> int:
         if not arguments.no_browser:
             webbrowser.open(url)
         elif step := workbench_step(process_config().public):
+            if not handed:
+                print(str(worded("host.lives_in_this_command")))
             print(step, flush=True)
         if not trims_idle:
             _stop_when_idle(session, stop, needed, stopping)

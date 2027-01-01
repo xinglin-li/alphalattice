@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from pathlib import Path
 
@@ -24,6 +27,7 @@ from alphalattice.capabilities.quant.sector_history import (
     sector_treatment_of,
 )
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
+from alphalattice.foundation.data_layer.history import workspace_on_log
 from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
     PanelClosureArtifactStore,
 )
@@ -32,22 +36,36 @@ from alphalattice.foundation.feature_engine.panels.closure_contracts import (
     SectorRevisionMap,
     durable_payload,
 )
-from alphalattice.foundation.feature_engine.panels.feature_closure_contracts import (
-    SectorRevisionMapActivationReceipt,
-)
-from alphalattice.foundation.feature_engine.panels.feature_closure_ledger import (
-    copy_sector_history,
-    sector_history_as_of,
+from alphalattice.foundation.feature_engine.panels.feature_closure_ledger import identified
+from alphalattice.foundation.feature_engine.panels.sector_maps import (
+    UNCLASSIFIED,
+    named_map,
+    sector_history,
+    sector_map,
+    sectors_of,
 )
 from alphalattice.foundation.feature_engine.storage.repositories import (
     FeatureStateRepository,
     PanelStateRepository,
 )
+from alphalattice.foundation.market_data_ops.returns.sector_revision_identity import (
+    sector_revision_hash,
+)
+from alphalattice.foundation.market_data_ops.sources.manifest import UniverseManifest
 from alphalattice.foundation.market_data_ops.sources.sector_forward import (
     sector_effective_session,
 )
+from alphalattice.foundation.market_data_ops.storage import (
+    company_sectors,
+    sector_readings,
+    world_reads,
+)
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.foundation.market_data_ops.storage.world_reads import LATEST
+from tests._support import sector_tables
+from tests._support.history_fixtures import recording_history as recording_history
 from tests._support.identity_fixtures import fixture_digest
+from tests.feature_engine.panel_workspace import panel_machine as panel_machine
 from tests.workspace_maintenance.acquisition_manifest import acquisition_manifest
 
 MONDAY, TUESDAY, WEDNESDAY, THURSDAY = (date(2026, 8, day) for day in (3, 4, 5, 6))
@@ -157,34 +175,23 @@ def _observations(manifest, sectors: dict[str, str]) -> tuple[dict[str, object],
     )
 
 
-def _publish_through(feature_state: FeatureStateRepository, manifest, session: date) -> None:  # type: ignore[no-untyped-def]
-    connection = feature_state._connect()
-    try:
-        connection.execute(
-            """
-            INSERT INTO active_feature_panel_binding (
-                market_profile_id, manifest_revision, sector_revision, catalog_hash,
-                spy_revision, policy_hash, panel_hash, as_of_session, activated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            [
-                manifest.profile.market_profile_id,
-                manifest.revision_sha256,
-                "s" * 64,
-                "c" * 64,
-                "y" * 64,
-                "p" * 64,
-                "h" * 64,
-                session,
-                datetime(2026, 8, 3, tzinfo=UTC),
-            ],
+def _publish_through(panel_state: PanelStateRepository, manifest, session: date) -> None:  # type: ignore[no-untyped-def]
+    made = ("sector_revision", "catalog_hash", "spy_revision", "policy_hash", "panel_hash")
+    with panel_state._panels.telling() as telling:
+        telling.activate(
+            manifest.profile.market_profile_id,
+            {
+                **dict.fromkeys(made, "made"),
+                "manifest_revision": manifest.revision_sha256,
+                "as_of_session": session,
+            },
+            datetime(2026, 8, 3, tzinfo=UTC),
         )
-    finally:
-        connection.close()
 
 
+@pytest.mark.usefixtures("panel_machine")
 def test_a_planted_reclassification_is_read_forward_and_never_moves_a_published_session(
-    tmp_path: Path,
+    tmp_path: Path, recording_history: str
 ) -> None:
     """Requirement: a refresh that reclassifies a listing after a Panel published through
     Wednesday records it from Thursday on; every session through Wednesday reads what it read."""
@@ -192,7 +199,8 @@ def test_a_planted_reclassification_is_read_forward_and_never_moves_a_published_
     manifest = acquisition_manifest()
     market = MarketDataRepository(tmp_path / "workspace")
     feature_state = FeatureStateRepository(market.database, market_data=market)
-    PanelStateRepository(market.database, market_data=market)
+    panel_state = PanelStateRepository(market.database, market_data=market)
+    workspace_on_log(market.workspace, "sectors")
     market.bootstrap(manifest)
     first = {"listing-aapl": "Technology", "listing-msft": "Technology"}
     revision, changed, _receipt, effective = feature_state.activate_sector_revision(
@@ -205,7 +213,7 @@ def test_a_planted_reclassification_is_read_forward_and_never_moves_a_published_
     assert before is not None and before.reclassifications == ()
     assert before.identity == revision
 
-    _publish_through(feature_state, manifest, WEDNESDAY)
+    _publish_through(panel_state, manifest, WEDNESDAY)
     moved = {"listing-aapl": "Technology", "listing-msft": "Communication Services"}
     later, changed, _receipt, effective = feature_state.activate_sector_revision(
         manifest=manifest,
@@ -222,20 +230,13 @@ def test_a_planted_reclassification_is_read_forward_and_never_moves_a_published_
         assert history.at(published) == first
     assert history.at(THURSDAY) == moved
     assert history.identity != later
-    connection = feature_state._connect()
-    try:  # every column of both tables, as the statement-per-listing writer wrote them
-        written = [
-            [
-                [str(value) for value in row]
-                for row in connection.execute(f"FROM {table} ORDER BY ALL").fetchall()
-            ]
-            for table in ("sector_classification_current", "sector_classification_revision")
-        ]
-    finally:
-        connection.close()
-    assert canonical_hash(written) == (
-        "blake3:e18ea0141a75c5efad6f1cd99fcaca711234bdfa6d5f5ed29fc695a8b273c0b6"
-    )
+    told = company_sectors.at(market.path, list(first), [LATEST])[LATEST]
+    assert told.changes == list(history.reclassifications)
+    held = company_sectors.standing(market.path, list(first))
+    assert {one: (row["sector"], row["kind"], row["valid_from"]) for one, row in held.items()} == {
+        "listing-aapl": ("Technology", "first", company_sectors.ALWAYS),
+        "listing-msft": ("Communication Services", "changed", THURSDAY),
+    }
 
 
 def test_a_store_sealed_before_the_forward_rule_reads_no_reclassification(
@@ -243,109 +244,157 @@ def test_a_store_sealed_before_the_forward_rule_reads_no_reclassification(
 ) -> None:
     """A store sealed before the forward rule reads no reclassification."""
 
-    import duckdb
-
     manifest = acquisition_manifest()
     market = MarketDataRepository(tmp_path / "workspace")
     feature_state = FeatureStateRepository(market.database, market_data=market)
     PanelStateRepository(market.database, market_data=market)
     market.bootstrap(manifest)
     first = {"listing-aapl": "Technology", "listing-msft": "Technology"}
-    revision, _changed, _receipt, _effective = feature_state.activate_sector_revision(
-        manifest=manifest,
-        observations=_observations(manifest, first),
-        observed_at=datetime(2026, 8, 3, 21, tzinfo=UTC),
-    )
-    with duckdb.connect(str(market.database.path)) as connection:
+    with sector_tables.earlier_release():
+        feature_state.activate_sector_revision(
+            manifest=manifest,
+            observations=_observations(manifest, first),
+            observed_at=datetime(2026, 8, 3, 21, tzinfo=UTC),
+        )
+    with market.database.transaction() as connection:
         for column in ("effective_session", "sector_name", "prior_sector_name"):
             connection.execute(f"ALTER TABLE sector_classification_revision DROP COLUMN {column}")
-    history = feature_state.sector_history(manifest)
-    assert history is not None and history.current_revision == revision
-    assert history.reclassifications == ()
-    assert history.at(MONDAY) == first
+    told = company_sectors.at(market.path, list(first), [LATEST])[LATEST]
+    assert told.current == first and told.changes == [] and not told.lost
 
 
-def _map(revision: str, sectors: dict[str, str]) -> SectorRevisionMap:
-    entries = tuple(
-        SectorRevisionEntry(
-            listing_id=listing,
-            provider="fixture",
-            provider_symbol=listing.upper(),
-            sector_name=sector,
-            sector_key=None,
-            payload_hash=canonical_hash(["payload", listing, sector]),
-            evidence_hash=canonical_hash(["evidence", listing]),
+def _taking(
+    folder: Path,
+) -> tuple[UniverseManifest, FeatureStateRepository, Callable[..., str]]:
+    """A workspace, and a call that takes sectors into use for its list on a day of August."""
+    manifest = replace(acquisition_manifest(), revision_sha256=fixture_digest("a list"))
+    market = MarketDataRepository(folder)
+    feature_state = FeatureStateRepository(market.database, market_data=market)
+    PanelStateRepository(market.database, market_data=market)
+    market.bootstrap(manifest)
+
+    def take(day: int, *sectors: str) -> str:
+        revision, *_ = feature_state.activate_sector_revision(
+            manifest=manifest,
+            observations=_observations(
+                manifest, dict(zip(("listing-aapl", "listing-msft"), sectors, strict=True))
+            ),
+            observed_at=datetime(2026, 8, day, 21, tzinfo=UTC),
         )
-        for listing, sector in sorted(sectors.items())
-    )
-    manifest_revision = fixture_digest("manifest-revision")
-    draft = SectorRevisionMap.model_construct(
-        manifest_revision=manifest_revision, sector_revision=revision, entries=entries, map_hash=""
-    )
-    return SectorRevisionMap(
-        manifest_revision=manifest_revision,
-        sector_revision=revision,
-        entries=entries,
-        map_hash=canonical_hash(draft.model_dump(mode="json", exclude={"map_hash"})),
-    )
+        return revision
+
+    return manifest, feature_state, take
 
 
-def _receipt(
-    sector_map: SectorRevisionMap, observed: datetime, effective: date | None
-) -> SectorRevisionMapActivationReceipt:
-    values: dict[str, object] = {
-        "manifest_revision": sector_map.manifest_revision,
-        "sector_revision": sector_map.sector_revision,
-        "sector_map_hash": sector_map.map_hash,
-        "store_receipt_hash": canonical_hash(["store", sector_map.map_hash]),
-        "changed": True,
-        "observed_at": observed,
-        "effective_session": effective,
-    }
-    draft = SectorRevisionMapActivationReceipt.model_construct(**values, receipt_hash="0" * 64)
-    return SectorRevisionMapActivationReceipt(
-        **values,
-        receipt_hash=canonical_hash(draft.model_dump(mode="json", exclude={"receipt_hash"})),
-    )
-
-
+@pytest.mark.usefixtures("panel_machine")
 @pytest.mark.proves("feature_engine.closure_history_folds_its_revisions")
-def test_the_ledger_rebuilds_a_history_and_folds_what_came_before_the_rule(
+def test_each_revision_gives_its_own_map_and_the_history_known_when_it_was_taken(
     tmp_path: Path,
 ) -> None:
-    """Requirement: the history as of a revision is its map, then the changes its
-    activation receipts recorded with an effective session; a receipt written before the rule
-    folds into the backfill; a copy of what it reads answers the same history elsewhere."""
+    """A change no Panel had read folds into what was there; one after a published session holds
+    from the next; and a revision taken before it still answers as it did, by its name or by its
+    map's hash."""
+    workspace = tmp_path / "workspace"
+    manifest, feature_state, take = _taking(workspace)
+    folded = take(3, "Health", "Technology"), take(4, "Energy", "Technology")
+    market = MarketDataRepository(workspace)
+    panel_state = PanelStateRepository(market.database, market_data=market)
+    _publish_through(panel_state, manifest, WEDNESDAY)
+    forward = take(5, "Energy", "Health")
 
-    store = PanelClosureArtifactStore(ArtifactResolver(tmp_path / "artifacts"))
-    one = _map(fixture_digest("initial-sector-revision"), {"a": "Technology", "b": "Technology"})
-    two = _map(fixture_digest("backfilled-revision"), {"a": "Energy", "b": "Technology"})
-    three = _map(fixture_digest("forward-revision"), {"a": "Energy", "b": "Health"})
-    for value in (one, two, three):
-        store.publish_json(
-            category="sector-maps", content_hash=value.map_hash, payload=durable_payload(value)
-        )
-    receipts = (
-        _receipt(one, datetime(2026, 8, 3, 21, tzinfo=UTC), None),
-        _receipt(two, datetime(2026, 8, 4, 21, tzinfo=UTC), None),
-        _receipt(three, datetime(2026, 8, 5, 21, tzinfo=UTC), THURSDAY),
+    maps = [sector_map(workspace, one) for one in (*folded, forward)]
+    assert [[entry.sector_name for entry in one.entries] for one in maps] == [
+        ["Health", "Technology"],
+        ["Energy", "Technology"],
+        ["Energy", "Health"],
+    ]
+    assert {one.manifest_revision for one in maps} == {manifest.revision_sha256}
+    assert [named_map(workspace, one.map_hash, root=tmp_path / "book") for one in maps] == maps
+
+    before, after = (sector_history(workspace, one) for one in (folded[1], forward))
+    assert before.reclassifications == () and dict(before) == {
+        "listing-aapl": "Energy",
+        "listing-msft": "Technology",
+    }
+    assert after.reclassifications == (
+        SectorReclassification("listing-msft", THURSDAY, "Technology", "Health"),
     )
-    for value in receipts:
-        store.publish_json(
-            category="sector-activation-receipts",
-            content_hash=value.receipt_hash,
-            payload=durable_payload(value),
-        )
-    folded = sector_history_as_of(store, two.sector_revision)
-    assert folded.reclassifications == () and dict(folded) == {"a": "Energy", "b": "Technology"}
-    forward = sector_history_as_of(store, three.sector_revision)
-    assert forward.reclassifications == (
-        SectorReclassification("b", THURSDAY, "Technology", "Health"),
+    assert after.at(WEDNESDAY) == dict(before) and after == feature_state.sector_history(manifest)
+    assert not (workspace / "artifacts" / "feature-panel").exists(), "no file is written of them"
+
+    # by company, whichever revision named it: the same sectors, and one nobody spoke of apart
+    names = ["listing-msft", "listing-new", "listing-aapl"]
+    listed, said = sectors_of(workspace, names, manifest_revision=manifest.revision_sha256)
+    assert [one.listing_id for one in listed.entries] == sorted(names)
+    of = {one.listing_id: one for one in listed.entries}
+    assert [of[one.listing_id] for one in maps[2].entries] == list(maps[2].entries)
+    assert dict(said) == dict(after) | {"listing-new": UNCLASSIFIED}
+    assert said.reclassifications == after.reclassifications
+    # and by what had been said of them by the evening before
+    evening = world_reads.cutoff(datetime(2026, 8, 4, 22, tzinfo=UTC))
+    then, told = sectors_of(
+        workspace, names, manifest_revision=manifest.revision_sha256, known_us=evening
     )
-    assert forward.at(WEDNESDAY) == {"a": "Energy", "b": "Technology"}
-    copy = PanelClosureArtifactStore(ArtifactResolver(tmp_path / "copy"))
-    assert copy_sector_history(store, copy, three.sector_revision) == forward
-    assert sector_history_as_of(copy, three.sector_revision) == forward
+    named = {one.listing_id: one for one in then.entries}
+    assert [named[one.listing_id] for one in maps[1].entries] == list(maps[1].entries)
+    assert dict(told) == dict(before) | {"listing-new": UNCLASSIFIED}
+    assert told.reclassifications == ()
+
+
+@pytest.mark.usefixtures("panel_machine")
+@pytest.mark.proves("feature_engine.closure_history_folds_its_revisions")
+def test_a_revision_told_without_its_answers_is_read_from_the_map_sealed_then(
+    tmp_path: Path,
+) -> None:
+    """An earlier release sealed each map in a file and its upgrade tells an old revision without
+    its answers. That map is read where it was sealed; one kept nowhere is refused by name."""
+    workspace = tmp_path / "workspace"
+    manifest, _state, take = _taking(workspace)
+    taken = sector_map(workspace, take(3, "Technology", "Technology"))
+    old = _of_before(taken)
+    with pytest.raises(ValueError, match=r"feature_closure\.sector_map_capture_failed"):
+        sector_map(workspace, old.sector_revision)
+    PanelClosureArtifactStore(ArtifactResolver(workspace / "artifacts")).publish_json(
+        category="sector-maps", content_hash=old.map_hash, payload=durable_payload(old)
+    )
+    assert sector_map(workspace, old.sector_revision) == old
+    assert named_map(workspace, old.map_hash, root=tmp_path / "book") == old
+    with pytest.raises(ValueError, match=r"feature_closure\.sector_map_capture_failed"):
+        sector_history(workspace, old.sector_revision)  # no list here ever took it
+    told = {"sector_revision": old.sector_revision, "read_us": LATEST, "listings": 2}
+    sector_readings.bring(
+        str(world_reads.workspace(workspace / "market-data.duckdb")),
+        [
+            {
+                "type": sector_readings.TAKEN,
+                "subject": manifest.revision_sha256,
+                "attrs": json.dumps(told | {"receipt_hash": "r"}),
+                "text": None,
+                "occurred_us": 1,
+            }
+        ],
+    )
+    assert dict(sector_history(workspace, old.sector_revision)) == {
+        "listing-aapl": "Technology",
+        "listing-msft": "Technology",
+    }
+
+
+def _of_before(taken: SectorRevisionMap) -> SectorRevisionMap:
+    """The same sectors, as a list that is gone took them."""
+    manifest_revision = fixture_digest("a list of before")
+    entries = [one.model_dump(mode="python") for one in taken.entries]
+    return identified(
+        SectorRevisionMap,
+        {
+            "manifest_revision": manifest_revision,
+            "sector_revision": sector_revision_hash(
+                manifest_revision=manifest_revision, observations=entries
+            ),
+            "entries": taken.entries,
+        },
+        "map_hash",
+    )
 
 
 def test_the_forward_treatment_is_stated_only_where_a_reclassification_is_in_force() -> None:

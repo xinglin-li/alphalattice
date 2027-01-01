@@ -13,7 +13,7 @@
     "properties": {
       "rows_from": {
         "type": "string",
-        "description": "What the table begins from: the name of one kept here, a SELECT over the views `data show` lists with `symbol` and `day` among its columns, or the full path of a CSV or Parquet file."
+        "description": "A table kept here by name, a SELECT over the views of `data show` with `symbol` and `day`, or a CSV or Parquet file, by its name in the folder you are in or its full path."
       },
       "steps": {
         "type": "array",
@@ -21,7 +21,7 @@
           "type": "object"
         },
         "maxItems": 20,
-        "description": "Steps in order: transform adds columns or declares a model with made_by, describe reads columns and optional expected keys, check reads data coverage and limitations without counting a look, sort groups by a signal, regress tests a numeric signal (on) against a forward return (outcome) with one to six controls (beside), and test compares outcomes or a sort spread by regime."
+        "description": "Steps in order, each by its `do`: transform, describe, check, sort, regress or test; positions or curve only first. Transform adds columns or declares a model (made_by); describe reads columns; check reads coverage and counts no look; sort groups by a signal; regress tests a signal (on) against a forward return (outcome) with controls (beside); test compares outcomes or a sort by regime. Positions lays out shares held by day (of); curve sets an account (of), or the best of many, beside cash (or its rate a year), a fund and a pool column, as share, percent or worth."
       },
       "save_as": {
         "type": "string",
@@ -44,9 +44,13 @@
         "type": "string",
         "description": "`ANALYZE_TABLE`, or `REFUSED` with the code that says why and the `step` it stopped at."
       },
+      "in_words": {
+        "type": "array",
+        "description": "The answer in sentences, first of all: one for each `sort`, `test` and `regress`, in their order, saying what came after and whether luck alone brings it. Of a curve asked alone, first real or luck, with how often luck alone does as well and what a record can never show; then what it made by itself with its error, and how its lead over cash, over the fund and over its pool stands to luck, for versions all fixed before any was tested. It is no judge's verdict."
+      },
       "found": {
         "type": "array",
-        "description": "What each `describe`, `check`, `sort`, `regress` and `test` said, in their order. `shape` is what a row was set beside: `ONE`, one share's days beside each other; `SEVERAL`, a few shares on the days they share; `LIST`, thirty or more beside each other on each day. A judged value has its error and the bar it must pass for all the looks taken; stands is null where the days are too few to say. `would_have_seen` is the difference that would be seen 8 times in 10. Set describe's expected to an array of symbols, the workspace's recorded roster (list), or a dated roster from a kept table or SELECT. Set outcome to a saved forward-return column or a horizon such as after_21. Coverage separates missing end prices from a missing requested outcome when the prices are present. When made_by declares a language model and knowledge_ends, sort and test show the earlier sample separately and judge only later sessions. A regime is a binary state known at the day's close. A list sort with a sector column shows the leading industry in its highest group. Regress reports a daily-standardized signal slope, its same-sample unadjusted slope, their signed ratio, and descriptive control slopes."
+        "description": "What each `describe`, `check`, `sort`, `regress` and `test` said, in their order. `shape` is what a row was set beside: `ONE`, one share's days beside each other; `SEVERAL`, a few shares on the days they share; `LIST`, thirty or more beside each other on each day. A judged value has its error and the bar it must pass for all the looks taken; stands is null where the days are too few to say. What a later split may change, a price's level or a form that does not show otherwise, is told as a look back: a `detail` and its figures, with no verdict. `would_have_seen` is the difference that would be seen 8 times in 10. Set describe's expected to an array of symbols, the workspace's recorded roster (list), or a dated roster from a kept table or SELECT. Set outcome to a saved forward-return column or a horizon such as after_21. Coverage separates missing end prices from a missing requested outcome when the prices are present. When made_by declares a language model and knowledge_ends, sort and test show the earlier sample separately and judge only later sessions. A regime is a binary state known at the day's close. Each figure over names has the fewest and the most it compared on one of its days (`names_a_day`). A list sort also counts the names it put in groups (`ranked_a_day`), the rows of them with no outcome yet (`without_an_outcome`), and with a sector column the leading industry in its highest group. Regress reports a daily-standardized signal slope, its same-sample unadjusted slope, their signed ratio, and descriptive control slopes."
       },
       "table": {
         "type": "object",
@@ -80,28 +84,36 @@
   "command": {
     "noun": "analyze",
     "verb": "table",
-    "purpose": "Answers a question over one share, a few or the whole list in steps: describes a column, makes new ones, and says what came after a signal and whether chance alone would bring it.",
+    "purpose": "Answers a question over one share, a few or the whole list in steps: fetches the prices missing for a symbol its SELECT names, describes a column, makes new ones, and says what came after a signal and whether chance alone would bring it.",
     "positional": "rows_from",
     "says": {
       "en": [
+        "Make a factor: how far a price stands above its lowest close in two years. Do high scores go on to earn more?",
         "Which stocks fell out of this comparison, and which industry fills the highest score group?",
-        "Did last month's losers bounce back in weak markets too?",
-        "Which of these five banks tends to move first?"
+        "Which of these five banks tends to move first?",
+        "Do the shares my own list rates highest earn more afterwards?",
+        "My spreadsheet scores stocks: do high scores pay later?",
+        "Which shares dropped the most in one month, and how did they do in the month after?"
       ],
       "zh": [
+        "做一个因子：现价高出两年内最低收盘价多少，得分高的股票后来收益更高吗？",
         "比较时哪些股票缺失了？得分最高的一组主要来自哪个行业？",
-        "上个月跌得最狠的股票，在弱市也会反弹吗？",
-        "这五家银行里，哪一家的走势通常领先？"
+        "这五家银行里，哪一家的走势通常领先？",
+        "我自己打的分，分数高的股票之后收益更高吗？",
+        "我的表格给股票打了分，高分的后来涨得多吗？",
+        "一个月里跌得最多的股票，接下来一个月表现如何？"
       ]
     }
   },
   "readers": [
+    "courses",
     "keep_table",
     "table_bars",
     "table_cases",
     "table_factors",
     "table_look",
     "table_rows",
+    "table_tries",
     "session_after"
   ],
   "shelf": {
@@ -111,7 +123,7 @@
     },
     "unfit": {
       "en": "A signal that held is not yet a strategy. To judge one, use Strategy test.",
-      "zh": "有效的信号还不是策略。想评判一个策略，请使用策略检验。"
+      "zh": "有效的信号还不是策略。想检验一个策略，请使用策略检验。"
     },
     "methods": [
       {
@@ -193,6 +205,17 @@
         "when": {
           "en": "Where a step takes an industry or a measure out.",
           "zh": "步骤要求剔除行业或指标时。"
+        }
+      },
+      {
+        "id": "bar-for-tries",
+        "of": [
+          "in_words",
+          "found"
+        ],
+        "when": {
+          "en": "Where a curve of daily returns is held against luck.",
+          "zh": "将每日收益曲线与随机波动比较时。"
         }
       }
     ],

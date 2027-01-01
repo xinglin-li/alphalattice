@@ -29,13 +29,13 @@ from alphalattice.foundation.data_layer.history_alpha_arrays import (
     read_alpha_part_table,
 )
 from alphalattice.foundation.data_layer.history_runtime import (
-    _array_reader,
     _hold_existing_result,
     _once,
     _open,
     _record_result_count,
     _result_writer,
     catalog_projection,
+    log_reader,
     recording,
 )
 from alphalattice.foundation.data_layer.log import uuid7
@@ -102,7 +102,7 @@ def _profile(read: Callable[..., Any], kind: str, content_hash: str) -> Any:
 
 def _admitted(kind: str, content_hash: str) -> tuple[str, str] | None:
     """The artifact and profile a chunk digest names, or None for a legacy body."""
-    with _array_reader() as (_root, read):
+    with log_reader() as (_root, read):
         profile = _profile(read, kind, content_hash)
     if profile is None:
         return None

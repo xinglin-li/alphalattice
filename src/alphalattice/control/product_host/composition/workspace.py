@@ -31,10 +31,6 @@ from alphalattice.control.workspace_runtime.database import WorkspaceDatabase
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.control.workspace_runtime.writer_lease import WorkspaceWriterLease
 from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
-from alphalattice.foundation.feature_engine.catalog.layer import FeatureCatalogLayer
-from alphalattice.foundation.feature_engine.inputs.closure_source import (
-    FeatureClosureSourceRepository,
-)
 from alphalattice.foundation.feature_engine.inputs.gateway import (
     FeatureInputGateway,
     FeatureInputGovernanceService,
@@ -42,9 +38,6 @@ from alphalattice.foundation.feature_engine.inputs.gateway import (
 from alphalattice.foundation.feature_engine.panels.artifacts import PanelArtifactCompositionOwner
 from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
     PanelClosureArtifactStore,
-)
-from alphalattice.foundation.feature_engine.panels.feature_closure_coordinator import (
-    FeatureLayerClosures,
 )
 from alphalattice.foundation.feature_engine.panels.feature_closure_ledger import (
     FeatureClosureLedger,
@@ -71,17 +64,11 @@ from alphalattice.foundation.feature_engine.storage.repositories import (
     FeatureStateRepository,
     PanelStateRepository,
 )
-from alphalattice.foundation.market_data_ops.returns.semantic_revisions import (
-    AdjustedReturnSemanticRevisionPublisher,
-)
 from alphalattice.foundation.market_data_ops.sources.manifest import UniverseManifest
 from alphalattice.foundation.market_data_ops.sources.providers import (
     MarketDataProvider,
 )
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
-from alphalattice.foundation.research_foundation.runtime.delta_service import (
-    PreResearchDeltaService,
-)
 from alphalattice.kernel.clock import utc_now
 
 
@@ -209,16 +196,8 @@ class WorkspaceRuntime:
             artifact_resolver = ArtifactResolver(artifact_root)
             panel_artifacts = PanelArtifactCompositionOwner(artifact_resolver)
             closure_ledger = FeatureClosureLedger(PanelClosureArtifactStore(artifact_resolver))
-            # One closure per part of the catalog's layer: the shipped base and a column per
-            # activated factor.
-            feature_persistence = FeatureLayerClosures(
-                store=feature_state,
-                source=FeatureClosureSourceRepository(database.path),
-                ledger=closure_ledger,
-                layer=FeatureCatalogLayer.over(catalog),
-            )
             sector_activation = SectorRevisionMapActivationCoordinator(
-                store=feature_state, mutation_gate=mutation_gate, ledger=closure_ledger
+                store=feature_state, mutation_gate=mutation_gate
             )
             operations = PreFactorDataOperations(
                 market_data=market_data,
@@ -238,12 +217,16 @@ class WorkspaceRuntime:
                 provider=provider,
                 mutation_gate=mutation_gate,
                 panel_artifacts=panel_artifacts,
-                feature_persistence=feature_persistence,
                 sector_activation=sector_activation,
                 progress_sink=progress_publisher.publish,
                 installed_catalog=catalog,
                 kernel_registry=kernels,
                 session_authority_resolver=resolve_trading_session_authority,
+            )
+            tasks = (
+                _task_registry(database, mutation_gate)
+                if application_controls is None
+                else application_controls.task_control_registry
             )
             return cls(
                 database=database,
@@ -257,17 +240,11 @@ class WorkspaceRuntime:
                 writer_lease=lease,
                 feature_catalog=catalog,
                 feature_kernels=kernels,
-                task_control_registry=(
-                    _task_registry(database, mutation_gate)
-                    if application_controls is None
-                    else application_controls.task_control_registry
-                ),
+                task_control_registry=tasks,
                 data_operations=operations,
                 feature_foundation=feature_foundation,
                 sector_activation=sector_activation,
-                maintenance_registry=DuckDbWorkspaceMaintenanceRegistry(
-                    database.path, gate=mutation_gate
-                ),
+                maintenance_registry=DuckDbWorkspaceMaintenanceRegistry(tasks.workspace_id),
                 progress_publisher=progress_publisher,
                 closure_ledger=closure_ledger,
                 owns_writer_lease=owns_lease,
@@ -276,24 +253,6 @@ class WorkspaceRuntime:
             if owns_lease:
                 lease.close()
             raise
-
-    def prepare_feature_closure(self) -> None:
-        """Open the existing genesis owner only on an uninitialized publication plane.
-
-        Each part of the catalog's layer opens its own closure: a person's
-        activation opens its column's beside the held base's.
-        """
-        from alphalattice.foundation.feature_engine.runtime.closure_genesis import (
-            FeatureClosureGenesisService,
-        )
-
-        for part in self.feature_foundation.layer.parts:
-            if self.closure_ledger.current_head(part.binding.catalog_hash) is None:
-                FeatureClosureGenesisService(
-                    panel_state=self.panel_state,
-                    source=FeatureClosureSourceRepository(self.database.path),
-                    ledger=self.closure_ledger,
-                ).open_genesis(manifest=self.manifest, catalog=part)
 
     def maintenance_coordinator(
         self,
@@ -311,10 +270,6 @@ class WorkspaceRuntime:
             mutation_gate=self.mutation_gate,
             gateway=FeatureInputGateway(),
         )
-        adjusted_return_revisions = AdjustedReturnSemanticRevisionPublisher(
-            store=self.market_data,
-            resolver=self.artifact_resolver,
-        )
         return WorkspaceMaintenanceCoordinator(
             market_data=self.market_data,
             feature_state=self.feature_state,
@@ -329,7 +284,6 @@ class WorkspaceRuntime:
             snapshot_publisher=self.panel_snapshot_publisher(),
             diagnose=diagnose,
             recorded_data_confirmation=recorded_data_confirmation,
-            publish_adjusted_return_revision=adjusted_return_revisions.refresh,
             clock=clock,
             agent_budget=agent_budget or AgentExecutionBudget(),
         )
@@ -352,19 +306,6 @@ class WorkspaceRuntime:
             ),
             catalog=self.feature_catalog,
             kernel_registry=self.feature_kernels,
-        )
-
-    def pre_research_delta_service(self, *, profile_path: Path) -> PreResearchDeltaService:
-        """Return the startup delta adapter under this runtime's writer authority."""
-        return PreResearchDeltaService(
-            market_data=self.market_data,
-            feature_state=self.feature_state,
-            panel_state=self.panel_state,
-            profile_path=profile_path,
-            artifact_root=self.artifact_resolver.root,
-            mutation_gate=self.mutation_gate,
-            writer_lease=self.writer_lease,
-            progress_publisher=self.progress_publisher,
         )
 
     def close(self) -> None:

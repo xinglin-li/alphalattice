@@ -27,24 +27,31 @@ import pyarrow.compute as pc
 from pyarrow import parquet
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.foundation.data_layer import project, scripts
-from alphalattice.foundation.data_layer.chain import ENVELOPE, canonical
+from alphalattice.foundation.data_layer import goal_record, project, scripts
+from alphalattice.foundation.data_layer.chain import ENVELOPE, canonical, told_of_a_row
 from alphalattice.foundation.data_layer.history_file_results import YEAR_OPENED, YEAR_SHOWN
 from alphalattice.foundation.data_layer.history_file_tries import (
-    BACKUP_FILE_COUNT,
+    BACKUP_START_COUNT,
     METHOD,
     SET_ENDED,
     SET_ENTERED,
+    SET_SAID,
     STARTS,
+    TOLD,
+    TRIES_TOLD,
+    tell_tries_in,
 )
 from alphalattice.foundation.data_layer.history_forward_record import BOOK
 from alphalattice.foundation.data_layer.history_runtime import held, holding
+from alphalattice.foundation.data_layer.history_work_facts import SENTENCE_GIVEN
+from alphalattice.foundation.data_layer.list_updates import AUDIT, audit_says
 from alphalattice.foundation.data_layer.log import (
     HostLog,
     define_in,
     read_committed_log,
     uuid7,
 )
+from alphalattice.kernel.files import resolved_path
 
 _EPOCH: Final = datetime.fromtimestamp(0, UTC)
 FORMAT: Final = "alphalattice.record.v1"
@@ -72,6 +79,8 @@ _ARTIFACTS: Final = "(SELECT artifact_id FROM kept_artifact)"
 CARRIED: Final[Mapping[str, str]] = {
     "definition.registered": "e.seq IN (SELECT seq FROM defined)",
     "goal.set": _HERE,
+    **dict.fromkeys(goal_record.EVENTS, _HERE),
+    SENTENCE_GIVEN: _HERE,
     "goal.closed": _HERE,
     "selection.made": "e.subject_id IN (SELECT selection_id FROM used)",
     "recipe.defined": (
@@ -97,7 +106,9 @@ CARRIED: Final[Mapping[str, str]] = {
     YEAR_OPENED: _HERE,
     YEAR_SHOWN: _HERE,
     SET_ENTERED: _HERE,
+    TRIES_TOLD: _HERE,
     SET_ENDED: _HERE,
+    SET_SAID: _HERE,
     "strategy_days.exported": _HERE,
     "protected_validation.claimed": _HERE,
     "conclusion.drawn": _HERE,
@@ -121,7 +132,63 @@ CARRIED: Final[Mapping[str, str]] = {
     "person.question": _HERE,
     "workbench.opened": _HERE,
     "work.sent_on": _HERE,
+    "sector.taken": _HERE,
+    "sector.answered": _HERE,
+    "sector.deferred": _HERE,
+    "sector.joined": _HERE,
+    "prices.basis": _HERE,
+    "listing_workbook.read": _HERE,
     "agent.activity": f"{_HERE} AND e.event_id IN (SELECT id FROM cited)",
+    "maintenance.admitted": _HERE,
+    "maintenance.moved": _HERE,
+    "maintenance.settled": _HERE,
+    "maintenance.noted": _HERE,
+    "action_audit.received": _HERE,
+    "data_update.received": _HERE,
+    "feature.built": _HERE,
+    "feature.parts_ended": _HERE,
+    "remediation.failed": _HERE,
+    "listing.set_aside": _HERE,
+    "listing.taken_back": _HERE,
+    "listing.withdrawn": _HERE,
+    "listing.set_aside_again": _HERE,
+    "input_question.asked": _HERE,
+    "input_question.moved": _HERE,
+    "input_question.decided": _HERE,
+    "input_source.put_off": _HERE,
+    "input_source.tried_again": _HERE,
+    "input.admitted": _HERE,
+    "input_candidate.bound": _HERE,
+    "input_grant.given": _HERE,
+    "input_grant.taken_back": _HERE,
+    "feature_panel.built": _HERE,
+    "list_work.begun": _HERE,
+    "list_work.taken_over": _HERE,
+    "list_work.tried": _HERE,
+    "list_work.told": _HERE,
+    "list_work.written": _HERE,
+    "list_work.moved": _HERE,
+    "list_work.carried": _HERE,
+    "list_work.tried_again": _HERE,
+    "list_work.went": _HERE,
+    "list_work.completed": _HERE,
+    "list_work.put_off": _HERE,
+    "list_work.put_off_ended": _HERE,
+    "list_source.read": _HERE,
+    "list_waiting.kept": _HERE,
+    "list_waiting.ended": _HERE,
+    "list_change.proposed": _HERE,
+    "list_change.approved": _HERE,
+    "list_change.going": _HERE,
+    "list_change.in_force": _HERE,
+    "foundation_rebuild.required": _HERE,
+    "foundation_rebuild.began": _HERE,
+    "foundation_rebuild.fulfilled": _HERE,
+    "foundation_rebuild.blocked": _HERE,
+    "company_audit.sealed": _HERE,
+    "company_audit.bound": _HERE,
+    "company_fetch.answered": _HERE,
+    "remedy.executed": _HERE,
     "record.forgotten": (
         "EXISTS (SELECT 1 FROM event f"
         " WHERE f.seq = json_extract(e.attrs, '$.seq') AND f.workspace_id = :workspace)"
@@ -138,8 +205,18 @@ _DATA: Final = "the backup holds the data itself, with the day each of it became
 _BODIES: Final = "it says where a body lies on this computer; the backup holds its files by path"
 _ROADS: Final = "a run waits and goes on where its Host holds it; what it came to is in the record"
 _OWN: Final = "it is of this computer's store"
+_PANEL: Final = "no backup keeps a Panel: after a restore none is in use until one is built again"
 _UNWRITTEN: Final = "no release writes one"
 LEFT_OUT: Final[Mapping[str, str]] = {
+    **dict.fromkeys(
+        (
+            "feature_panel.activated",
+            "feature_panel.published",
+            "feature_panel.moved",
+            "feature_panel.files_checked",
+        ),
+        _PANEL,
+    ),
     **dict.fromkeys(
         (
             "task.requested",
@@ -184,6 +261,7 @@ LEFT_OUT: Final[Mapping[str, str]] = {
             "universe.bootstrapped",
             "universe.member_added",
             "universe.member_removed",
+            "market.correction_made_again",
         ),
         _DATA,
     ),
@@ -198,6 +276,8 @@ LEFT_OUT: Final[Mapping[str, str]] = {
             "alpha_score.registered",
             "file.kept",
             "table.made",
+            "operation_file.kept",
+            "operation_file.ended",
         ),
         _BODIES,
     ),
@@ -252,6 +332,13 @@ _PLACED: Final[Mapping[str, str]] = {"experience.recorded": "note_seq", "record.
 _FILE_METHOD: Final = (
     f"(SELECT definition_id FROM definition_name WHERE family = 'method' AND name = '{METHOD}')"
 )
+_TOLD_OF_IT: Final = TOLD.format(
+    file="CASE e.type WHEN 'recipe.defined' THEN json_extract(e.attrs, '$.params.file')"
+    " ELSE e.subject_id END"
+)
+"""How many versions the maker of the file an event is about was ever said to have tried, in
+whichever workspace: the mark of the file here, so a backup of one workspace says it too, as a
+number beside its own event and with nothing of who else was told."""
 _CHOSEN: Final = f"""
 WITH tried AS (
   SELECT t.trial_id, t.selection_id, t.recipe_key FROM trial t
@@ -301,13 +388,14 @@ SELECT e.*, x.text, b.body, c.event_id AS cause, (SELECT u.name FROM definition_
   CASE WHEN e.type = 'trial' AND e.phase = 'started' AND EXISTS (
     SELECT 1 FROM tried t JOIN recipe r USING (recipe_key)
     WHERE t.trial_id = e.subject_id AND r.method_id = {_FILE_METHOD}
-  ) THEN coalesce({BACKUP_FILE_COUNT.format(trial="e.subject_id")},
+  ) THEN coalesce({BACKUP_START_COUNT.format(trial="e.subject_id")},
     json_extract(e.attrs, '$.files'),
     CASE WHEN NOT EXISTS (
       SELECT 1 FROM event restored WHERE restored.type = '{BROUGHT}'
       AND e.seq BETWEEN json_extract(restored.attrs, '$.first_seq') AND restored.seq
     ) THEN (SELECT files FROM file_counts WHERE seq = e.seq) END
-  ) END AS files_at_start
+  ) END AS files_at_start,
+  CASE WHEN e.type IN ('recipe.defined', '{TRIES_TOLD}') THEN {_TOLD_OF_IT} END AS tries_told
 FROM event e LEFT JOIN event_text x USING (seq) LEFT JOIN event c ON c.seq = e.cause_seq
 LEFT JOIN artifact_body b ON e.type = 'artifact.produced' AND b.artifact_id = e.subject_id
 WHERE {" OR ".join(f"e.type = '{kind}' AND ({which})" for kind, which in CARRIED.items())}
@@ -332,6 +420,7 @@ _CONTENT: Final = tuple(one for one in ENVELOPE if one not in {"seq", "cause_seq
 
 COUNTED: Final[Mapping[str, str]] = {
     "goal.set": "questions",
+    goal_record.REVISED: "questions",
     "hypothesis.stated": "ideas",
     "trial.registered": "tries",
     "conclusion.drawn": "conclusions",
@@ -385,7 +474,7 @@ def _log(root: Path) -> Iterator[sqlite3.Connection | None]:
     """The log of `root` as it is on the disk, the open Host's batch written out first: what is
     recorded meanwhile waits for no reader, and one statement sees one moment."""
     log = holding()
-    if log is not None and log._root.resolve() == root.resolve():
+    if log is not None and resolved_path(log._root) == resolved_path(root):
         log.flush()
     if (root / "machine" / "log.sqlite").is_file():
         with read_committed_log(root) as con:
@@ -411,6 +500,7 @@ def read(root: Path, workspace_id: str) -> tuple[Record, list[tuple[str, pa.Tabl
     rows = [
         {one: row[one] for one in _COLUMNS}
         | ({"files_at_start": row["files_at_start"]} if row["files_at_start"] is not None else {})
+        | ({"tries_told": row["tries_told"]} if (row["tries_told"] or 1) > 1 else {})
         for row in _named(chosen)
     ]
     for row in rows:
@@ -492,6 +582,12 @@ def _left(folder: Path) -> list[dict[str, Any]]:
             or row["files_at_start"] < 1
         ):
             raise _newer("the backup has an invalid file count for a try")
+        if "tries_told" in row and (
+            row["type"] not in {"recipe.defined", TRIES_TOLD}
+            or type(row["tries_told"]) is not int
+            or row["tries_told"] < 1
+        ):
+            raise _newer("the backup has an invalid count of the tries told of a file")
     return _named(rows)
 
 
@@ -571,14 +667,17 @@ class _Here:
         """Whether this log has what the event says: the event itself, or the same definition,
         recipe or selection, which stands once whoever wrote it. Refused by name where it has
         another content."""
+        if row["type"] == AUDIT:
+            return self._received(row, attrs)
         found = self.con.execute(
             f"SELECT attrs, {', '.join(_CONTENT)} FROM event WHERE event_id = ?", (row["event_id"],)
         ).fetchone()
         if found is not None:
-            said, *content = found
-            if _plain(json.loads(said)) != _plain(attrs) or content != [
-                row[one] for one in _CONTENT
-            ]:
+            said, *held = found
+            other = {one for one, has in zip(_CONTENT, held, strict=True) if has != row[one]}
+            if told_of_a_row(row["event_id"]):  # each data root took the row in at its own hour
+                other.discard("recorded_us")
+            if other or _plain(json.loads(said)) != _plain(attrs):
                 raise _conflict(f"{row['type']} {row['event_id']}")
             return True
         if row["type"] == "definition.registered":
@@ -592,6 +691,20 @@ class _Here:
                 self.now[row["subject_id"]] = str(one[0])
                 return True
         return False
+
+    def _received(self, row: Mapping[str, Any], attrs: Mapping[str, Any]) -> bool:
+        """An audit of a company's actions is one by its receipt, whenever and on whichever data
+        root it was seen: the one that stands keeps its hour and its text."""
+        found = self.con.execute(
+            "SELECT e.attrs, t.text FROM action_audit a JOIN event e ON e.seq = a.received_seq"
+            " LEFT JOIN event_text t USING (seq) WHERE a.workspace_id = ? AND a.receipt_hash = ?",
+            (row["workspace_id"], row["subject_id"]),
+        ).fetchone()
+        if found is None:
+            return False
+        if audit_says(json.loads(found[0]), found[1]) != audit_says(attrs, row["text"]):
+            raise _conflict(f"{row['type']} {row['subject_id']}")
+        return True
 
     def _universe_here(self, attrs: Mapping[str, Any]) -> bool:
         name = attrs.get("universe")
@@ -646,7 +759,7 @@ class Merged:
         self.set: dict[str, int] = {}
         """Where each goal is first set: a revision sets it again."""
         for k, row in enumerate(rows):
-            if row["type"] == "goal.set":
+            if row["type"] in {"goal.set", goal_record.REVISED}:
                 self.set.setdefault(row["subject_id"], k)
 
     def __iter__(self) -> Iterator[dict[str, Any]]:
@@ -692,8 +805,14 @@ def admit(workspace: Path, beside: Sequence[Beside] = ()) -> int | None:
             written += 1
             if one.files_at_start is not None:
                 counts[row["subject_id"]] = one.files_at_start
+        own = next((row["workspace_id"] for row in rows if row["workspace_id"] is not None), None)
+        for row in (row for row in rows if own is not None and "tries_told" in row):
+            file = row["subject_id"]
+            if row["type"] != TRIES_TOLD:
+                file = json.loads(row["attrs"])["params"]["file"]
+            told = (own, file, row["tries_told"])
+            tell_tries_in(log, con, *told, source="backup", actor=("host", "host"))
         if first is not None:
-            own = next(row["workspace_id"] for row in rows if row["workspace_id"] is not None)
             define_in(log, con, "event_type", BROUGHT, *_BROUGHT_DEFINITION, workspace=own)
             attrs: dict[str, object] = {"first_seq": first}
             if counts:

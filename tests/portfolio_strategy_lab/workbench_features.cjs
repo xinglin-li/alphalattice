@@ -16,7 +16,7 @@ const settled=()=>new Promise(r=>setImmediate(r));
 const gates={};
 const gate=(route)=>{let release,refuse;const promise=new Promise((r,j)=>{release=r;refuse=j;});gates[route]={promise,release,refuse,entered:false};return gates[route];};
 const entered=async(held,label)=>{for(let i=0;i<50 && !held.entered;i++)await settled();assert.ok(held.entered,'the held request was entered: '+label);};
-const posts=[],toasts=[],opened=[],moves=[];
+const posts=[],sent=[],toasts=[],opened=[],moves=[];
 
 // the router's part in this: the address, one history entry per navigation, Back and Forward along
 // them, and the paint that ends the visit of the page it leaves
@@ -40,7 +40,7 @@ const forward=()=>{at+=1;c.app.page=place().get('page');render();};
 
 // the owners: controls and readback answer at once; PLAN and build are held
 const controls={template:{input_binding_hash:B,base_revision_hash:H('r')},input_binding_hash:B,definitions:[],
-  registered_formulas:[{factor_id:'mom_20',formula_ref:'MOM',required_fields:['provider_adjusted_close'],return_convention:'log'}],
+  registered_formulas:[{factor_id:'mom_20',formula_ref:'MOM',formula:'the ratio minus one',required_fields:['provider_adjusted_close'],return_convention:'log'}],
   registered_kernels:[{formula_ref:'MOM'}],source_input_factor_count:3,local_definition_factor_count:0,source_period:{start:'2020-01-02',end:'2026-07-31'}};
 const planBody=(hash)=>{
   const document={parent_plan_hash:null,reason:'walk',edits:[{operation:'CREATE',factor_id:'mom_20',specification:{factor_id:'mom_20'}}]};
@@ -55,7 +55,7 @@ const Data={
     if(p.startsWith('/api/features/readback')) return planBody(new URLSearchParams(p.split('?')[1]).get('feature_plan_hash'));
     throw Error('probe: unexpected read '+p);
   },
-  post:(p)=>{posts.push(p);const held=gates[p];if(!held)throw Error('probe: an ungated post '+p);held.entered=true;return held.promise;},
+  post:(p,body)=>{posts.push(p);sent.push(body);const held=gates[p];if(!held)throw Error('probe: an ungated post '+p);held.entered=true;return held.promise;},
   inputVersion:()=>({id:'factor-development'}),
 };
 const html=(s,...v)=>s.reduce((a,p,i)=>a+p+(Array.isArray(v[i])?v[i].join(''):v[i]??''),'');
@@ -64,7 +64,7 @@ const c={console,URLSearchParams,JSON,Object,Array,String,Number,Math,Promise,Er
   LiveTasks:{open:async(id)=>{opened.push(id);navigate('tasks',{task:id});}},LiveViews:{cutoffText:()=>'',inputState:()=>''},
   notify:(m)=>toasts.push(String(m)),download:()=>{},t:(s,vars)=>String(s).replace(/\{(\w+)\}/g,(_,k)=>String(vars?.[k]??'')),
   html,raw:(s)=>String(s),mono:(v)=>String(v),count:(n)=>String(n),countText:(n,one,many)=>String(n===1?one:many).replace('{n}',String(n)),
-  icon:()=>'',infoMark:()=>'',kv:(rows)=>rows.map(([k,v])=>k+'='+v).join(';'),panel:(title,note,body)=>'<panel>'+title+body+'</panel>',
+  factorSays:(id)=>id==='mom_20'?'told as a logarithm':'',icon:()=>'',infoMark:()=>'',kv:(rows)=>rows.map(([k,v])=>k+'='+v).join(';'),panel:(title,note,body)=>'<panel>'+title+body+'</panel>',
   codeRef:(title)=>'<code-ref>'+title+'</code-ref>',refusal:(r)=>'<refusal>'+(r.message||'')+'</refusal>',
   typedBtn:(label,action,value,cls,off)=>`<${action}${off?` held="${off}"`:''}>${label}</${action}>`,btn:(label,action)=>`<${action}>${label}</${action}>`,
   segBtn:(label,action,value)=>`<${action}:${value}>`,subjectChoice:(label,id)=>`<picker id="${id}">`,link:(label)=>String(label),pageWord:(p)=>p,
@@ -77,8 +77,10 @@ const shown=()=>c.F.page(), here=()=>entries[at];
 (async()=>{
   // 0. Staying on the page: the saved PLAN opens as its page, and the build opens its Task.
   navigate('features',{input_binding:B}); await settled(); c.F.select('mom_20');
+  assert.ok(shown().includes('told as a logarithm'),'the editor says beside a formula what its number is');
   let held=gate('/api/features/plan'), pending=c.F.plan();
   await entered(held,'PLAN while staying');
+  assert.deepEqual(JSON.parse(JSON.stringify(sent.at(-1).feature_document.edits[0].specification)),controls.registered_formulas[0],'the definition goes back as it was read');
   held.release(planBody(H('1'))); await pending; await settled();
   assert.equal(place().get('feature_plan'),H('1'),'staying, the saved PLAN is the page');
   assert.ok(String(shown()).includes('A trial runs against=<span class="owner-text">A completed Alpha study handed off'),'the PLAN says what its trial runs against, in the owner’s words');

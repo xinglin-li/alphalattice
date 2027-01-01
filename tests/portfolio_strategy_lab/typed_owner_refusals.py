@@ -284,6 +284,10 @@ def make_owner_exception(cls: type[Exception]) -> tuple[Exception, str]:
         return cls(target=day, reaching=0, total=1, minimum=1, latest=day), cls.failure_code
     if name == "ConflictingSessionRowsError":
         return cls("AAPL", date(2026, 1, 2), ("close",)), "data.conflicting_session_rows"
+    if name == "ManifestNotRegistered":
+        return cls(
+            "fixture:company-list"
+        ), "market_data_ops.universe_manifest_missing:fixture:company-list"
     if name == "ModelReadAhead":
         days = (date(2026, 1, 2), date(2026, 3, 2), 40, date(2026, 6, 1))
         return cls(*days), "strategy.model_may_have_read_ahead"
@@ -327,6 +331,7 @@ def make_owner_exception(cls: type[Exception]) -> tuple[Exception, str]:
         "evidence_as_of": datetime(2026, 1, 1, tzinfo=UTC),
         "entities": (),
         "failed": 0,
+        "standing": {},
         "operation": "WORKSPACE_SHOW",
         "option": "source_artifact_root",
         "type_name": "RuntimeError",
@@ -337,6 +342,10 @@ def make_owner_exception(cls: type[Exception]) -> tuple[Exception, str]:
         "content_hash": "blake3:" + "0" * 64,
         "fault": "a fixture fault",
         "problems": (),
+        "app": "a-fixture-app",
+        "addition": "{}",
+        "answer": {},
+        "path": "settings.json",
     }
     for parameter in signature.parameters.values():
         if parameter.name == "self" or parameter.kind in (

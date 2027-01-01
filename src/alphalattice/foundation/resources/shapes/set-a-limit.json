@@ -1,0 +1,165 @@
+{
+ "name": {
+  "en": "Set a limit on positions",
+  "zh": "设置持仓上限"
+ },
+ "asks": {
+  "en": [
+   "Never let one company take more than a twelfth of my money.",
+   "Stop buying if the strategy falls more than 15%.",
+   "Lower my single-stock limit to 3%."
+  ],
+  "zh": [
+   "任何一家公司占用的资金，不得高于总额的十二分之一。",
+   "策略回撤超过 15% 就停止买入。",
+   "把单只股票的上限降到 3%。"
+  ]
+ },
+ "gives": {
+  "en": "The limits in force and the strategies they cover.",
+  "zh": "现行上限及其适用的策略。"
+ },
+ "steps": {
+  "a": {
+   "kind": "rule",
+   "says": {
+    "en": "Settle what the limit covers",
+    "zh": "确定上限适用范围"
+   },
+   "option": "limits",
+   "commands": [
+    "strategy limits"
+   ]
+  },
+  "b": {
+   "kind": "rule",
+   "says": {
+    "en": "Read the limits in force",
+    "zh": "核对现行持仓上限"
+   },
+   "option": "limits",
+   "commands": [
+    "strategy limits"
+   ]
+  },
+  "g": {
+   "kind": "rule",
+   "says": {
+    "en": "Which way does it move?",
+    "zh": "上限调整方向"
+   },
+   "option": "limits",
+   "gate": true,
+   "commands": []
+  },
+  "y": {
+   "kind": "confirm",
+   "says": {
+    "en": "Approve a new or higher limit?",
+    "zh": "是否确认新增或调高"
+   },
+   "option": "raise-limit",
+   "gate": true,
+   "commands": [
+    "strategy set-limit",
+    "decision answer"
+   ]
+  },
+  "s": {
+   "kind": "rule",
+   "says": {
+    "en": "Set the new limit",
+    "zh": "设置新的持仓上限"
+   },
+   "option": "limits",
+   "commands": [
+    "strategy set-limit"
+   ]
+  },
+  "d": {
+   "kind": "report",
+   "says": {
+    "en": "List the limits in force and what they cover",
+    "zh": "列出现行上限与适用范围"
+   },
+   "option": "text",
+   "commands": [
+    "strategy limits"
+   ]
+  }
+ },
+ "roads": [
+  {
+   "from": "in",
+   "to": "a"
+  },
+  {
+   "from": "a",
+   "to": "b"
+  },
+  {
+   "from": "b",
+   "to": "g"
+  },
+  {
+   "from": "g",
+   "to": "y",
+   "when": {
+    "en": "New or higher",
+    "zh": "新增或调高"
+   }
+  },
+  {
+   "from": "g",
+   "to": "s",
+   "when": {
+    "en": "Lower",
+    "zh": "调低"
+   }
+  },
+  {
+   "from": "g",
+   "to": "d",
+   "when": {
+    "en": "Unchanged",
+    "zh": "不变"
+   }
+  },
+  {
+   "from": "y",
+   "to": "s",
+   "when": {
+    "en": "Approved",
+    "zh": "确认"
+   }
+  },
+  {
+   "from": "y",
+   "to": "d",
+   "when": {
+    "en": "Declined",
+    "zh": "不确认"
+   }
+  },
+  {
+   "from": "s",
+   "to": "d"
+  },
+  {
+   "from": "d",
+   "to": "out"
+  }
+ ],
+ "carries": {
+  "en": "The strategy or strategies the limit covers, and the person's own words where it is new or higher.",
+  "zh": "上限适用的策略；新增或调高时，还包括用户的原话。"
+ },
+ "edges": [
+  "yes-first"
+ ],
+ "walked": {
+  "right": 0,
+  "of": 1,
+  "day": "2026-12-28"
+ }
+}

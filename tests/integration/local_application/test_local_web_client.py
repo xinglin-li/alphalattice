@@ -88,7 +88,10 @@ def test_a_commands_language_is_the_language_of_what_the_host_writes(
 
     monkeypatch.setattr(client, "loopback_connection", lambda *_: Exchange())
     connection = SimpleNamespace(
-        token=app.external_token, instance=app.external_instance, url="http://127.0.0.1:9"
+        token=app.external_token,
+        instance=app.external_instance,
+        url="http://127.0.0.1:9",
+        workspace_key=workspace_connection_key(tmp_path),
     )
     caller = SimpleNamespace(
         workspace=tmp_path, connection=connection, goal=None, timeout=5.0, sender=None
@@ -282,7 +285,9 @@ def test_external_client_refuses_spoofing_before_operation_dispatch(request, mon
             client.connection, token=read_only_live.web.application.session_token
         )
     elif fault == "workspace":
-        client.workspace = read_only_live.workspace.parent / "another-workspace"
+        client.connection = dataclasses.replace(
+            client.connection, workspace=str(read_only_live.workspace.parent / "another-workspace")
+        )
     monkeypatch.setattr(
         type(read_only_live.operations),
         "execute",
@@ -1075,11 +1080,10 @@ def test_cli_document_reader_keeps_utf8_and_byte_limits_for_files_and_stdin(
                 [
                     "--workspace",
                     str(tmp_path),
-                    "request",
+                    "study",
+                    "plan",
                     "--from",
                     str(response),
-                    "--action",
-                    "preview",
                     "--file",
                     str(path),
                 ],
@@ -1144,10 +1148,9 @@ def test_cli_attaches_to_the_existing_host_and_reopens_exact_results(
     assert "research_context" not in view
     from alphalattice.interface.local_application.cli import main
 
-    monkeypatch.setattr(sys, "stdin", TextIOWrapper(BytesIO(b"operation: TASKS"), encoding="utf-8"))
     assert (
         main(
-            ["--workspace", str(live.workspace), "--view", "full", "request", "--file", "-"],
+            ["--workspace", str(live.workspace), "--view", "full", "task", "list"],
             serve=lambda _: 99,
         )
         == 0
@@ -1158,7 +1161,7 @@ def test_cli_attaches_to_the_existing_host_and_reopens_exact_results(
     assert tasks == client.request({"operation": "TASKS"})
     monkeypatch.setattr(sys, "stdin", TextIOWrapper(BytesIO(b"{}"), encoding="utf-8"))
     code = main(
-        ["--workspace", str(live.workspace), "request", "--choices", "-", "--from", "-"],
+        ["--workspace", str(live.workspace), "study", "plan", "--choices", "-", "--from", "-"],
         serve=lambda _: 99,
     )
     conflict_output = capsys.readouterr().out
@@ -1237,14 +1240,10 @@ def test_cli_attaches_to_the_existing_host_and_reopens_exact_results(
 
 def test_cli_saves_owner_refusals_and_rejects_removed_submit_commands(live, tmp_path):
     "Owner refusals are saved and a removed submit command admits no Task."
-    refusal = tmp_path / "review.yaml"
-    refusal.write_text("operation: CRO_REVIEW", encoding="utf-8")
-    refusal_output = tmp_path / "refused-review.json"
-    _reply1 = _cli(
-        live.workspace, "request", "--file", str(refusal), "--output", str(refusal_output)
-    )
+    refusal_output = tmp_path / "refused-task.json"
+    _reply1 = _cli(live.workspace, "task", "show", str(uuid4()), "--output", str(refusal_output))
     code, refused, _ = _reply1
-    assert code == 2 and refused["data"]["disposition"].startswith("REFUSED")
+    assert (code, refused["failure_code"]) == (2, "task_control.task_not_found")
     assert json.loads(refusal_output.read_text(encoding="utf-8")) == refused["data"]
     empty_assessment = tmp_path / "assessment.json"
     empty_assessment.write_text("{}", encoding="utf-8")
@@ -1294,6 +1293,8 @@ _INFLIGHT_HOST_CASES = {
     "reply": (None, None),
     "abort": ("CONFIRMED_HOST_LOSS", "spawn.host_aborted"),
     "memory": ("CONFIRMED_HOST_LOSS", "spawn.tree_memory_limit"),
+    "old-memory": ("CONFIRMED_HOST_LOSS", "spawn.tree_memory_limit"),
+    "old-abort": ("CONFIRMED_HOST_LOSS", "spawn.host_aborted"),
     "unrecorded": ("AMBIGUOUS", "local_client.connection_lost_task_may_still_run"),
     "unbound-abort": ("AMBIGUOUS", "local_client.connection_lost_task_may_still_run"),
     "replacement-abort": ("AMBIGUOUS", "local_client.connection_lost_task_may_still_run"),
@@ -1313,6 +1314,7 @@ _INFLIGHT_HOST_CASES = {
                 "incomplete_body",
                 "timeout_body",
                 "timeout_open",
+                "timeout_frozen",
                 "timeout_gone",
                 "body_deadline",
                 "reply",
@@ -1330,6 +1332,16 @@ _INFLIGHT_HOST_CASES = {
             )
             for case in _DETACHED_START_CASES
         ),
+        *(
+            pytest.param(
+                case,
+                marks=(
+                    pytest.mark.proves("local_application.inflight_host_loss_names_the_evidence"),
+                    pytest.mark.skipif(sys.platform != "win32", reason="Windows extended path"),
+                ),
+            )
+            for case in ("old-memory", "old-abort")
+        ),
     ),
     ids=str,
 )
@@ -1342,7 +1354,12 @@ def test_cli_reports_an_interrupted_response_body_without_retrying_work(
         return
     from alphalattice.interface.local_application.call_span import CALL_PATH
     from alphalattice.interface.local_application.cli import main
-    from alphalattice.interface.local_application.thin_cli import OPERATIONS_PATH
+    from alphalattice.interface.local_application.thin_cli import (
+        CLIENT_HEADER,
+        INSTANCE_HEADER,
+        OPERATIONS_PATH,
+        WORKSPACE_HEADER,
+    )
 
     if fault == "body_deadline":
         _check_loopback_body_deadline(monkeypatch)
@@ -1356,11 +1373,16 @@ def test_cli_reports_an_interrupted_response_body_without_retrying_work(
     class InterruptedResponse:
         status = 200
 
+        def __init__(self, probe=False):
+            self.probe = probe
+
         def getheader(self, _name):
             return None
 
         def read(self):
-            if fault == "timeout_body":
+            if self.probe and fault != "timeout_frozen":
+                return b'{"status":"ANSWERED"}'
+            if self.probe or fault == "timeout_body":
                 raise TimeoutError("private transport detail must not be printed")
             raise http.client.IncompleteRead(b"", 100)
 
@@ -1380,11 +1402,20 @@ def test_cli_reports_an_interrupted_response_body_without_retrying_work(
         def request(self, method, path, **kwargs):
             self.path = path
             requests.append((path, self.timeout))
-            if fault in {"timeout_open", "timeout_gone"}:
+            if self.timeout == 3.0:
+                assert json.loads(kwargs["body"]) == {
+                    "operation": "OPERATION_LIST",
+                    "schema_operation": "WORKSPACE_SHOW",
+                }
+                assert all(
+                    kwargs["headers"][key]
+                    for key in (CLIENT_HEADER, INSTANCE_HEADER, WORKSPACE_HEADER)
+                )
+            elif fault in {"timeout_open", "timeout_frozen", "timeout_gone"}:
                 raise TimeoutError("private transport detail must not be printed")
 
         def getresponse(self):
-            return InterruptedResponse()
+            return InterruptedResponse(probe=self.timeout == 3.0)
 
         def close(self):
             if self.path is not None:
@@ -1399,10 +1430,11 @@ def test_cli_reports_an_interrupted_response_body_without_retrying_work(
     )
     body = json.loads(capsys.readouterr().out)
     # A late answer asks once whether the Host is still up, and sends the work no second time.
-    late = fault in {"timeout_body", "timeout_open"}
+    late = fault in {"timeout_body", "timeout_open", "timeout_frozen"}
     assert code == (5 if late else 4)
     expected_requests = [(OPERATIONS_PATH, 120.0)]
     if late:
+        expected_requests.append((OPERATIONS_PATH, 3.0))  # only a passive, authenticated check
         expected_requests.append((CALL_PATH, 2.0))  # finish the invocation's span, never the work
     assert requests == expected_requests
     assert closed == [path for path, _ in expected_requests]
@@ -1416,6 +1448,9 @@ def test_cli_reports_an_interrupted_response_body_without_retrying_work(
     assert body["operation_outcome"] == "UNKNOWN"
     assert body["next_requests"]["read"]["operation"] == body["operation"]  # the same read
     assert body["next_action"] == "SEND_THE_SAME_READ_AGAIN" and "Task" not in body["detail"]
+    if fault == "timeout_frozen":
+        assert "stuck" in body["detail"] and "restart it through its launcher" in body["detail"]
+        assert "Host is running" not in body["detail"]
     from alphalattice.interface.local_application.cli_contract import client_failure
 
     # Answered, then lost while following: the read was answered, so its Task words stand.
@@ -1552,8 +1587,16 @@ def _check_inflight_host_loss(tmp_path, monkeypatch, end, state, code):
     from alphalattice.interface.local_application.cli_contract import client_failure
     from alphalattice.interface.local_application.failure_codes import LocalResearchClientError
 
-    receipt = tmp_path / "host.ended"
-    monkeypatch.setattr(thin_cli, "ended_path", lambda _path: receipt)
+    canonical = tmp_path / "host.ended"
+    monkeypatch.setattr(thin_cli, "ended_path", lambda _path: canonical)
+    receipt = canonical
+    if end.startswith("old-"):
+        from alphalattice.kernel.identity import blake3_filename
+
+        old_workspace = Path(os.sep * 2 + "?" + os.sep + str(tmp_path.resolve()))
+        name = blake3_filename(thin_cli.issued_workspace_key(old_workspace))
+        receipt = LocalResearchConnection.path(tmp_path).with_name(f"{name}.ended")
+        receipt.parent.mkdir(parents=True, exist_ok=True)
     connection = LocalResearchConnection(
         workspace=str(tmp_path),
         workspace_id="fixture",
@@ -1614,6 +1657,12 @@ def _check_inflight_host_loss(tmp_path, monkeypatch, end, state, code):
             record, Exchange("127.0.0.1", 34100, timeout=2.0), ["task", "list"], tmp_path, tmp_path
         )
     assert (str(lost.value), str(relayed.value)) == (code, code)
+    if end.startswith("old-"):
+        expired, _, used = thin_cli.host_end_receipt(tmp_path, instance=connection.instance)
+        assert expired == code
+        assert used == receipt.with_suffix(".abort" if end.endswith("abort") else ".ended")
+        assert not canonical.exists()
+        assert thin_cli.host_end(tmp_path, instance="c" * 16) == (None, {})
     refusal, facts = client_failure(code, request, lost.value.__cause__, 2.0, False)
     assert facts.get("transport_state") == state
     assert facts["next_requests"]["read"] == {"operation": "STATUS", "task_id": request["task_id"]}

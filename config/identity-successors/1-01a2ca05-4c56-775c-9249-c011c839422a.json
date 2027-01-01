@@ -1,0 +1,13 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:181883b6d4e58a3fb1b8f996e7f879adfe244e22d5f41f76774424396d96c035",
+   "successor": "blake3:cb59af397a779c371c54de0813c94d361eb07d78af28ccb01903ea242f48bb41",
+   "change": "A strategy whose list gained or lost companies is updated again, each company by its own figures.",
+   "reason": "The columns of a capture come from its own listings, where the members of the last epoch had replaced them; with an unchanged list every value is the same."
+  }
+ ]
+}

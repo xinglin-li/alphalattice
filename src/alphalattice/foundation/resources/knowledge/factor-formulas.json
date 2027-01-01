@@ -241,7 +241,7 @@
  },
  "residual_mom_252_21": {
   "family": "momentum",
-  "paper": "blitz11"
+  "origin": "own"
  },
  "residual_reversal_vol_scaled_5": {
   "family": "reversal",

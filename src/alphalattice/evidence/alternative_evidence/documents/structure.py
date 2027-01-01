@@ -28,6 +28,8 @@ from collections import Counter
 from dataclasses import dataclass
 from datetime import date
 
+from ..contracts import form_family
+
 FAMILY_OPERATIONS = "OPERATIONS_RESULTS_OUTLOOK"
 FAMILY_FINANCING = "FINANCING_CAPITAL"
 FAMILY_TRANSACTIONS = "TRANSACTIONS"
@@ -317,7 +319,7 @@ def heading_kind(text: str, *, document_type: str) -> tuple[str, str] | None:
     source markup before the canonical text exists.
     """
     stripped = text.strip()
-    family_form = document_type.upper().removesuffix("/A")
+    family_form = form_family(document_type)
     raw_bound = _MAX_ITEM_8K_HEADING_LENGTH + 20 if family_form == "8-K" else _MAX_HEADING_LENGTH
     if family_form != "8-K" and len(stripped) > raw_bound:
         stripped, _parenthetical = _item_head(stripped)
@@ -697,7 +699,7 @@ class DocumentStructure:
     def __init__(self, text: str, *, document_type: str) -> None:
         """Index headings and report periods from one canonical filing."""
         self.document_type = document_type.upper()
-        self.family_form = self.document_type.removesuffix("/A")
+        self.family_form = form_family(document_type)
         self.length = len(text)
         self.headings: tuple[StructureHeading, ...] = self._promote_bare_titles(self._scan(text))
         self.cover_end: int = self._cover_end(text, self._body_start())

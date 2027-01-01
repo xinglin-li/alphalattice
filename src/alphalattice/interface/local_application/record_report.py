@@ -142,9 +142,10 @@ class FileCame(NamedTuple):
 
 
 def files_said(files: Sequence[FileCame], language: Language) -> str | None:
-    """What files came to in one sentence: how many of them passed, how many led and
-    cannot be told, and of the one that led most for its error how far, and how far it had to; None
-    for one that did not run."""
+    """What files came to in one sentence: how many passed of those that showed a result, how many
+    led and cannot be told, and of the one that led most for its error how far, and how far it had
+    to; None where none did."""
+    files = [one for one in files if one.state != "none"]
     ran = [one for one in files if one.lead is not None and one.error]
     best = max(ran, key=lambda one: (one.lead or 0.0) / (one.error or 1.0), default=None)
     passed = sum(one.state == "passed" for one in files)
@@ -272,6 +273,7 @@ _REFUSED: Final = {
 }
 """What a refusal of each registered category is to a person; any other is the program's fault."""
 _STOPS: Final = {
+    "goal.text_damaged": "lost",
     "data.truth_review_required": "doubt",
     "data.listing_updates_incomplete": "unfetched",
     "research_update.session_observations_missing": "unfetched",
@@ -309,10 +311,10 @@ def why_said(row: Mapping[str, Any], source: str, language: Language) -> str | N
         language: The reader's.
 
     Returns:
-        One sentence; None for a work under way, left open, still being read or finished.
+        One sentence; None for a work under way, left open or finished.
     """
     state, code = row["state"], (row["reason_code"] or "").partition(":")[0]
-    if state in {"running", "open", "reading", "finished"}:
+    if state in {"running", "open", "finished"}:
         return None
     if state == "dropped":
         return cast("str | None", row["reason"])

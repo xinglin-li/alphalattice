@@ -206,11 +206,11 @@ def test_scene_shows_the_same_context_refusals_correction_and_owner_readback(
     service.drain()
     source_id = UUID(prepared["task_id"])
     assert service.registry.task(source_id).lifecycle is TaskLifecycle.SUCCEEDED
-    # Every book is a run: the packet request is the one the reply hands
+    # Every book is a run: the packet request is the one the finished Task hands
     # out, selected by its operation as a client selects it.
     (packet_request,) = [
         value
-        for value in prepared["next_requests"].values()
+        for value in client.request(prepared["next_requests"]["task"])["next_requests"].values()
         if value.get("operation") == "EVIDENCE_PACKET"
     ]
     exported = client.request(packet_request)
@@ -573,9 +573,9 @@ def test_the_two_commands_carry_each_specialist_from_its_bundle_to_a_receipt(
     def files_of(bundle: dict[str, Any]) -> dict[str, str]:
         directory = Path(bundle["bundle_directory"])
         files = {path.name: path.read_text(encoding="utf-8") for path in directory.iterdir()}
-        assert json.loads(files.pop("workspace.json")) == {
-            "workspace": str(service.session.workspace.resolve())
-        }
+        marker = json.loads(files.pop("workspace.json"))
+        assert marker["workspace"] == str(service.session.workspace.resolve())
+        assert marker["files"].keys() == files.keys() - {"answer.json"}  # the specialist's own
         return files
 
     language = written_in("Review the book.")
@@ -820,12 +820,13 @@ def test_the_two_commands_carry_each_specialist_from_its_bundle_to_a_receipt(
         "accepted_items": len(submission["risks"]),
         "dropped_items": 1,
     }
-    # The lead goes on from this answer: its Task, and the book's Evidence and CRO.
-    assert verdict["next_requests"] == {
-        "task": {"operation": "STATUS", "task_id": verdict["task_id"]},
-        "book": {"operation": "EVIDENCE_CRO", "result_hash": selected["result_hash"]},
-    }
+    # The lead goes on from this answer: its Task, whose end leads to the book it names.
+    status = {"operation": "STATUS", "task_id": verdict["task_id"]}
+    assert verdict["next_requests"] == {"task": status}
+    assert verdict["review_selector"] == {"result_hash": selected["result_hash"]}
     service.drain()
+    ways = client.request(status)["next_requests"]
+    assert ways["book"] == {"operation": "EVIDENCE_CRO", **verdict["review_selector"]}
     review = service.review.review_publications.find_for_review_key(
         service.registry.task(UUID(verdict["task_id"])).input.input_hash
     )
@@ -1171,6 +1172,8 @@ def _a_correction_cut_short_is_completed_once(host, monkeypatch, *, filed: bool)
     assert retried["answer_number"] == 1  # never a second answer counted for the first
     if filed:
         client._test_session = "original"
+        if notice := retried.pop("session_binding", None):
+            assert notice["detail"]
     assert client.request(request) == retried
     floor = committee.thread_of(
         service.session.operations.goals.store, committee.thread_id(made["bundle_reference"])
@@ -1180,7 +1183,7 @@ def _a_correction_cut_short_is_completed_once(host, monkeypatch, *, filed: bool)
     assert said[1]["reply_to"] == said[0]["id"]
     assert said[0]["intended_reference"] == said[1]["correction_reference"]
     if not filed:  # an unfiled correction intent cannot become an acceptance of another record
-        from threading import RLock
+        from contextlib import nullcontext
         from types import SimpleNamespace
 
         from alphalattice.capabilities.domain_contracts.identity import canonical_hash
@@ -1205,7 +1208,7 @@ def _a_correction_cut_short_is_completed_once(host, monkeypatch, *, filed: bool)
             return "new-answer"
 
         committee_answer.file_answer(
-            SimpleNamespace(lock=RLock()),
+            SimpleNamespace(deciding=nullcontext),
             mock_floor,
             ("ANALYST", "bundle", invalid),
             {"status": "ACCEPTED", "answer_reference": "other"},

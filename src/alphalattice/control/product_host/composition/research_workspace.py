@@ -9,8 +9,10 @@ workspace.
 
 from __future__ import annotations
 
+import errno
 import json
 import os
+import shutil
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import closing
 from dataclasses import dataclass
@@ -24,13 +26,20 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError,
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.project_layout import (
-    RESEARCH_WORKSPACE_MANIFEST_NAME as RESEARCH_WORKSPACE_MANIFEST_NAME,
-)
-from alphalattice.capabilities.domain_contracts.project_layout import (
+    ARRIVING,
+    LEAVING,
+    WORKSPACE_LOCK_NAME,
     WorkspaceDataRootRefusal,
     absolute_recorded_data_root,
+    keep_question_home,
+    project_of,
+    question_home,
     read_research_workspace_document,
     resolve_workspace_data_root,
+    taken_over_by,
+)
+from alphalattice.capabilities.domain_contracts.project_layout import (
+    RESEARCH_WORKSPACE_MANIFEST_NAME as RESEARCH_WORKSPACE_MANIFEST_NAME,
 )
 from alphalattice.capabilities.domain_contracts.project_layout import (
     WorkspacePurpose as WorkspacePurpose,
@@ -49,6 +58,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.contracts import
     ScoreSourceMode,
 )
 from alphalattice.kernel.config import data_root
+from alphalattice.kernel.files import path_spelling, replace_with_retry, resolved_path
 from alphalattice.kernel.identity import BLAKE3_PATTERN, is_blake3
 
 if TYPE_CHECKING:
@@ -770,10 +780,14 @@ def initialize_research_workspace(
 
     root = workspace.resolve()
     if (root / RESEARCH_WORKSPACE_MANIFEST_NAME).exists():
+        if (root / ARRIVING).is_dir():
+            _left(root, question_home(project_of(root), data_root().resolve()))
         return
     lease = WorkspaceWriterLease.acquire(root)
     try:
         if (root / RESEARCH_WORKSPACE_MANIFEST_NAME).exists():
+            return
+        if purpose == "RESEARCH" and _took_over_a_question(root):
             return
         if holds_foreign_files(root):
             raise ResearchWorkspaceError("research_workspace.nonempty_manifest_absent")
@@ -787,6 +801,99 @@ def initialize_research_workspace(
         lease.close()
 
 
+def _took_over_a_question(workspace: Path) -> bool:
+    """Whether the project's first workspace took over what its questions left in the data root,
+    by steps that each can be sent again: a stop at any of them leaves `ARRIVING` in the project's,
+    which is then the one meant, and the next start goes on. The manifest comes last, so no
+    workspace stands before it is whole."""
+    from alphalattice.control.workspace_runtime.writer_lease import (  # lazy: a start's lock
+        WorkspaceWriterLease,
+    )
+
+    home = question_home(project_of(workspace), data_root().resolve())
+    if not home.is_dir():
+        return False
+    # Nobody may serve it while it leaves; a Host that does refuses this start by name, and of two
+    # first workspaces the second finds it gone.
+    lease = WorkspaceWriterLease.acquire(home, keep_facts=False)
+    try:
+        arriving, manifest = workspace / ARRIVING, home / RESEARCH_WORKSPACE_MANIFEST_NAME
+        begun = taken_over_by(home)
+        if begun not in (None, workspace) or not (
+            manifest.is_file() or (begun and (home / LEAVING).is_file())
+        ):
+            return False
+        if begun is None:
+            if holds_foreign_files(workspace):
+                return False
+            _without_empty_folders(workspace)
+            keep_question_home(home, project_of(workspace), workspace)
+            arriving.mkdir()
+        if manifest.is_file():
+            replace_with_retry(manifest, home / LEAVING)
+        for entry in home.iterdir():
+            if entry.name not in (WORKSPACE_LOCK_NAME, LEAVING):
+                _moved(entry, workspace / entry.name, arriving)
+        _moved(home / LEAVING, workspace / RESEARCH_WORKSPACE_MANIFEST_NAME, arriving)
+    finally:
+        lease.close()
+    _left(workspace, home)
+    return True
+
+
+def _without_empty_folders(workspace: Path) -> None:
+    """Remove the empty folders a workspace may begin with (`holds_foreign_files`), so that what
+    stands in it during a move is what the move placed."""
+    for folder, _, _ in workspace.walk(top_down=False):
+        if folder != workspace:
+            folder.rmdir()
+
+
+def _left(workspace: Path, home: Path) -> None:
+    """Remove what a finished move leaves: the empty old place, and the folder that said it went
+    on."""
+    if not (home / RESEARCH_WORKSPACE_MANIFEST_NAME).is_file():
+        shutil.rmtree(home, ignore_errors=True)
+    shutil.rmtree(workspace / ARRIVING, ignore_errors=True)
+
+
+def _moved(entry: Path, target: Path, arriving: Path) -> None:
+    """Move one entry. From another drive it is copied beside its place, has its name once whole,
+    and only then leaves the old one: a target that stands is whole."""
+    if not target.exists():
+        try:
+            replace_with_retry(entry, target)
+            return
+        except OSError as error:
+            if error.errno != errno.EXDEV and getattr(error, "winerror", None) != 17:
+                raise
+        coming = arriving / entry.name
+        if coming.is_dir():
+            shutil.rmtree(coming)
+        if entry.is_dir():
+            shutil.copytree(entry, coming, copy_function=_copied)
+        else:
+            _copied(entry, coming)
+        replace_with_retry(coming, target)
+    shutil.rmtree(entry) if entry.is_dir() else entry.unlink()
+
+
+def _copied(source: str | Path, target: str | Path) -> None:
+    """Copy one file to another drive and read the copy back, since the first one is removed."""
+    from alphalattice.control.workspace_runtime.verified_facts import (  # lazy: only a move
+        verified_file_digest,
+    )
+    from alphalattice.foundation.data_layer.root import link_body  # lazy: only a move takes it
+
+    kept = Path(source)
+
+    def same(copy: Path) -> None:
+        if verified_file_digest(copy) != verified_file_digest(kept):
+            raise OSError(errno.EIO, "the copy differs from the file it was made of", str(target))
+
+    link_body(kept, Path(target), verify=same)
+
+
 def select_tryout_workspace(project: Path, requested: Path | None) -> Path:
     """Choose the open tryout, or the next number when its goal has ended."""
     from alphalattice.control.product_host.publication.goals import (  # lazy: read trial state
@@ -794,7 +901,7 @@ def select_tryout_workspace(project: Path, requested: Path | None) -> Path:
     )
 
     parent = project / "workspaces"
-    if parent.resolve() != parent:
+    if resolved_path(parent) != path_spelling(parent):
         raise ResearchWorkspaceError("tryout.first_use_workspace")
     candidates = {
         int(suffix): path
@@ -811,7 +918,7 @@ def select_tryout_workspace(project: Path, requested: Path | None) -> Path:
     vacant: set[int] = set()
     for number in sorted(candidates, reverse=True):
         workspace = candidates[number]
-        if workspace.resolve() != workspace or not workspace.is_dir():
+        if resolved_path(workspace) != path_spelling(workspace) or not workspace.is_dir():
             continue
         manifest_path = workspace / RESEARCH_WORKSPACE_MANIFEST_NAME
         if not manifest_path.exists():
@@ -821,7 +928,9 @@ def select_tryout_workspace(project: Path, requested: Path | None) -> Path:
         manifest = read_research_workspace_manifest(workspace)
         if manifest.purpose != "TRYOUT":
             continue
-        goal = GoalStore(workspace / "artifacts", manifest.workspace_id).tryout()
+        goal = GoalStore(
+            workspace / "artifacts", manifest.workspace_id, manifest.data_root
+        ).tryout()
         if goal is None:
             pending = pending or workspace
         elif goal.state == "OPEN":

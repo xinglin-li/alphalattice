@@ -108,6 +108,7 @@ def test_a_planted_unlisted_writer_is_refused_and_a_listed_one_passes(tmp_path: 
         "class DemoStore:\n"
         "    def put(self, path, data):\n"
         "        path.write_bytes(data)\n"
+        "        publish_new(path, sealed)\n"
         "        return tantivy.Index(schema, path=path)\n"
         "def read(path):\n"
         "    with path.open('rb') as stream:\n"
@@ -130,7 +131,7 @@ def test_a_planted_unlisted_writer_is_refused_and_a_listed_one_passes(tmp_path: 
     )
     sites = discover_persistence_sites((module,), source_root=tmp_path / "src")
     assert sites == {
-        "demo.store:DemoStore": ["tantivy.Index", "write_bytes"],
+        "demo.store:DemoStore": ["publish_new", "tantivy.Index", "write_bytes"],
         "demo.store:chosen": ["open"],
         "demo.store:count": ["os.open"],
         "demo.store:log": ["open"],

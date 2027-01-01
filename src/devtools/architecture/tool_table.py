@@ -48,7 +48,7 @@ _APP: Final = "src/alphalattice/interface/local_application/assets/workbench-sou
 PAGES: Final = f"{_APP}/tools.js"
 WORDS: Final = "config/registries/messages.json"
 _WORD: Final = "workbench.tools."
-GUIDE: Final = "docs/public-source/extending.md"
+GUIDE: Final = "docs/public-source/verification/extending-workspace.md"
 READS: Final = "src/alphalattice/interface/local_application/cli_contract.py"
 _MARKS: Final = {
     GUIDE: ("<!-- tools: written from their declarations -->\n", "<!-- /tools -->\n"),
@@ -637,7 +637,7 @@ def _guide_table(tools: dict[str, ToolSpec]) -> str:
     table = "| Command | What it answers | Its declaration |\n|---|---|---|\n"
     for name, spec in tools.items():
         command = f"`{spec.command.noun} {spec.command.verb}`"
-        opened = f"[{name}](../../{TOOLS}/{name}/tool.json)"
+        opened = f"[{name}](../../../{TOOLS}/{name}/tool.json)"
         table += f"| {command} | {spec.command.purpose} | {opened} |\n"
     return table
 
@@ -709,11 +709,9 @@ def _part(root: Path, tool: str, name: str) -> str:
 def _words_text(root: Path, tools: dict[str, ToolSpec], asked: Collection[str] = ()) -> str:
     """The message register with one row for each tool's name and each of its words, at its
     end."""
-    kept = [
-        line
-        for line in (root / WORDS).read_text(encoding="utf-8").splitlines()
-        if not line.startswith(f'    "{_WORD}')
-    ]
+    source = (root / WORDS).read_text(encoding="utf-8")
+    old = json.loads(source)["entries"]
+    kept = [line for line in source.splitlines() if not line.startswith(f'    "{_WORD}')]
     said: dict[str, ToolWords] = {}
     told: dict[str, str] = {}
     counts: dict[str, dict[str, Any]] = {}
@@ -749,6 +747,7 @@ def _words_text(root: Path, tools: dict[str, ToolSpec], asked: Collection[str] =
         if filled[0] != filled[1]:
             raise ToolRefused(f"tools.words_differ: {key} fills other places in each language")
         row = {
+            **({"by_id": True} if old.get(key, {}).get("by_id") is True else {}),
             "owner": "alphalattice.tools",
             "kind": "MESSAGE",
             "arguments": filled[0],

@@ -43,6 +43,7 @@ from alphalattice.control.workspace_runtime.paths import (
     resolve_confined,
 )
 from alphalattice.kernel.execution import execution_publication
+from alphalattice.kernel.files import unlink_with_retry
 from alphalattice.protocols.plugin_contract import (
     ActionInvocation,
     ActionReceipt,
@@ -197,7 +198,7 @@ class PluginStaging:
             output = checked_plugin_output(staged_answer, spec)
             if arrow:
                 # Release the map before replacing the folder on Windows.
-                staged_answer.unlink()
+                unlink_with_retry(staged_answer)
                 json_answer = resolve_confined(self._workspace, f"{run}/{OUTPUT}")
                 with json_answer.open("x", encoding="utf-8") as sink:
                     json.dump(output, sink)
@@ -527,10 +528,11 @@ def checked_plugin_output(path: Path, spec: ActionSpec) -> object:
 
 
 def _validate_schema(spec: ActionSpec, field: str, value: object, *, arrays: bool = False) -> None:
-    """Hold a value to one of the capability's schemas; a ValueError says what does not meet it."""
-    from jsonschema import ValidationError, validators  # lazy: a plugin's run, never a Host's start
+    """Hold a value against a declared schema; a ValueError where it does not keep to it."""
+    from jsonschema import exceptions as schema_errors  # lazy: only a plugin's call has a schema
+    from jsonschema import validators  # lazy: as above
     from referencing import Registry  # lazy: as above
-    from referencing.exceptions import Unresolvable  # lazy: as above
+    from referencing import exceptions as reference_errors  # lazy: as above
 
     schema = spec.model_dump(mode="json")[field]
     validator = validators.validator_for(schema)
@@ -554,5 +556,5 @@ def _validate_schema(spec: ActionSpec, field: str, value: object, *, arrays: boo
         )
     try:
         validator(schema, registry=Registry()).validate(value)
-    except (ValidationError, Unresolvable) as error:
-        raise ValueError(str(error)) from error
+    except (schema_errors.ValidationError, reference_errors.Unresolvable) as error:
+        raise ValueError(f"{spec.capability_id} does not keep to its {field}") from error

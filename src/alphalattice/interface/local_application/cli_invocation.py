@@ -7,9 +7,11 @@ import builtins
 import codecs
 import errno
 import io
+import os
 import sys
 import tempfile
 from collections.abc import Callable, Mapping
+from contextlib import suppress
 from contextvars import ContextVar
 from pathlib import Path
 from time import monotonic
@@ -51,6 +53,8 @@ class Call(NamedTuple):
     """When its waits end, so that what they waited for is still read and sent in time."""
     answer_by: float | None = None
     """When its last request ends, where its caller gave a deadline."""
+    typed: bool = False
+    """Whether its texts came as values and not in a shell's line: none of them names a file."""
 
     def within(self, deadline: float | None, arrived: float) -> Self:
         """This command as a call that `arrived` then and gives it `deadline` seconds."""
@@ -62,6 +66,12 @@ class Call(NamedTuple):
 
 
 CLI_CALL: ContextVar[Call | None] = ContextVar("cli_invocation", default=None)
+
+
+def typed() -> bool:
+    """Whether this command's texts are a tool call's values, of which none names a file."""
+    call = CLI_CALL.get()
+    return call is not None and call.typed
 
 
 def closed_output_pipe(error: OSError, output: TextIO) -> bool:
@@ -105,6 +115,22 @@ def cwd() -> Path:
     """Read the command's own directory without changing the process directory."""
     call = CLI_CALL.get()
     return Path.cwd() if call is None else call.cwd
+
+
+def typed_folder() -> Path:
+    """The command's own directory as its shell names it, before any link on the way is followed:
+    a POSIX shell keeps that name in ``PWD``, and the system's own answer has lost it."""
+    folder, named = cwd(), environment().get("PWD", "")
+    with suppress(OSError):
+        if os.name != "nt" and os.path.isabs(named) and os.path.samefile(named, folder):
+            return Path(named)
+    return folder
+
+
+def home() -> Path:
+    """The home folder of the person whose command this is."""
+    named = environment().get("USERPROFILE" if os.name == "nt" else "HOME")
+    return Path(named) if named else Path.home()
 
 
 def unused_answer() -> Path:

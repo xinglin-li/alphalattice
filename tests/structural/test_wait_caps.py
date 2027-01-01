@@ -107,6 +107,9 @@ def test_every_host_deadline_owner_has_its_wait_or_nonwait_reviewed() -> None:
             # Makes every waiter's one deadline (its --max-wait within the hour, or the hour); it
             # does not wait.
             "_deadline",
+            # Turns that deadline into the one timeout of a request that does a whole store's work
+            # (a backup, a storage clean-up), which `_exchange` spends; it does not wait.
+            "_work_wait",
             "_sleep_before_read",
             "_read_through_restarts",
             "_follow",
@@ -204,6 +207,8 @@ def test_every_host_deadline_owner_has_its_wait_or_nonwait_reviewed() -> None:
             # Prints a step's command for the person, with its call's seconds as its --max-wait.
             ("interface/local_application/lead_steps.py", "_command"),
             ("interface/local_application/mcp_stdio.py", "_wait_task"),
+            # Checks the number of seconds a caller gives; it waits for nothing.
+            ("interface/local_application/mcp_stdio.py", "_across_fields"),
             # The launcher sets one deadline, then spends its remainder on drain and teardown.
             ("control/product_host/serving.py", "begin_stop"),
             ("control/product_host/serving.py", "stopping"),

@@ -6,6 +6,9 @@ agent opens those it judges worth reading and names the sentence each company st
 kept only when the filing holds it letter for letter. One file a search keeps what was read, so a
 stopped one goes on from there. The Host keeps each opened filing's words as it read them, under
 their digest; the file an agent reads is a copy, and no sentence is checked against it.
+
+Asked of one company by its name, a search finds, opens and quotes in one call and keeps nothing:
+the question is the yes to that company's filings, a few of them, for that answer alone.
 """
 
 from __future__ import annotations
@@ -15,14 +18,20 @@ import os
 import shutil
 import time
 from collections.abc import Callable, Mapping
-from contextlib import suppress
-from datetime import datetime, timedelta
+from contextlib import closing, suppress
+from datetime import date, datetime, timedelta
 from functools import partial
 from itertools import islice
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 from uuid import UUID
 
+from alphalattice.control.product_host.composition.data_question import (
+    READS_ONLY,
+    Filer,
+    FilesOfAQuestion,
+    reads_only,
+)
 from alphalattice.control.product_host.composition.plain_refusals import refused
 from alphalattice.control.workspace_runtime.verified_facts import write_sealed_file
 from alphalattice.evidence.alternative_evidence.contracts import (
@@ -30,14 +39,17 @@ from alphalattice.evidence.alternative_evidence.contracts import (
     SecIssuerRegistrySnapshot,
 )
 from alphalattice.evidence.alternative_evidence.sources import filing_search as sec
+from alphalattice.evidence.alternative_evidence.sources.sec_edgar import (
+    SecEdgarSource,
+    SecOfficialResponse,
+)
 from alphalattice.foundation.data_layer.log import uuid7
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.interface.local_application.failure_codes import public_failure
+from alphalattice.interface.local_application.request_offers import join, shell
 from alphalattice.kernel.identity import FileDigestTrust
 
 if TYPE_CHECKING:
-    from alphalattice.evidence.alternative_evidence.sources.sec_edgar import SecEdgarSource
-
     from .operation_route_families import WorkspaceOperationCall
     from .portfolio_research_operations import PortfolioResearchOperations
 
@@ -62,6 +74,17 @@ _SOURCE_REFUSALS: Final = {
     "alternative_evidence.sec_campaign_body_budget_exhausted": "evidence_search.budget_spent",
 }
 """The SEC client's own refusals, in this question's words."""
+_BACK: Final = timedelta(days=450)
+"""How far back one company's newest filings are looked for: its last annual report is among them
+even where the next one is late."""
+_YEARS: Final = 5
+"""The most years one question of a company may name."""
+_TOLD: Final = 10
+"""The most sentences and rows told of one company's filings."""
+_REQUESTS: Final = 40
+"""The most one question of a company sends the SEC, its tries again among them."""
+_BYTES: Final = 200_000_000
+"""The most it reads, unpacked; a long annual report is 10 MB."""
 _SHORTEST: Final = 20
 """The fewest letters a sentence that places a company may have."""
 
@@ -72,7 +95,8 @@ def route(call: WorkspaceOperationCall[PortfolioResearchOperations]) -> dict[str
     workspace = operations.workspace_session.workspace
     try:
         if request.operation == "EVIDENCE_SEARCH":
-            assert request.filing_question is not None
+            if request.filing_question is None:
+                return _said_by(call)
             return _search(operations, workspace, dict(request.filing_question))
         assert request.filing_search_id is not None
         return _quote(operations, workspace, request.filing_search_id, request.filing_quotes or {})
@@ -122,10 +146,93 @@ def _search(
                 "status": "FILING_SEARCH_GOES_ON",
                 "search_id": str(search.search_id),
                 "phrases": _phrases(search),
-                "next_action": "ASK_THE_SAME_QUESTION_AGAIN",
                 "next_requests": {"again": again},
             }
     return _found(search)
+
+
+def _said_by(call: WorkspaceOperationCall[PortfolioResearchOperations]) -> dict[str, Any]:
+    """What the filings of the one company named say in the words asked: found, opened and quoted
+    in this call. Nothing is kept, and whoever may only read brings nothing."""
+    request, operations = call.request, call.operations
+    companies, phrases = request.companies or (), request.filing_phrases or ()
+    if len(companies) != 1:
+        return refused("evidence_search.one_company")
+    if reads_only(call.caller):
+        line = ["alphalattice", "evidence", "search", *companies]
+        line += [part for one in phrases for part in ("--phrase", one)]
+        return refused(READS_ONLY) | {"command": join(line, shell())}
+    now, years = operations.goals.clock(), tuple(dict.fromkeys(request.filing_years or ()))
+    today = now.date()
+    if len(years) > _YEARS:
+        raise ValueError("evidence_search.question_invalid")
+    try:
+        question = sec.FilingQuestion(
+            phrases=phrases,
+            forms=("10-K",) if years else ("10-K", "10-Q", "8-K"),
+            filed_from=date(min(years), 1, 1) if years else today - _BACK,
+            filed_to=min(today, date(max(years) + 1, 12, 31)) if years else today,
+            press_releases=True,
+        )
+    except ValueError as error:
+        raise ValueError("evidence_search.question_invalid") from error
+    with closing(FilesOfAQuestion(operations, requests=_REQUESTS, size=_BYTES)) as files:
+        filer = files.filer(companies[0])
+        if not isinstance(filer, Filer):
+            return filer
+        source = SecEdgarSource(files.transport)
+        search = sec.FilingSearch(
+            search_id=UUID(str(uuid7())),
+            question=question,
+            companies={filer.cik: (filer.symbol,)},
+            asked_at=now,
+        )
+        try:
+            search = sec.first_pages(search, source.read)
+            opened = sec.worth_opening(search, years)
+            said = {
+                accession: sec.said_with(
+                    body.content, question.phrases, html=body.content_type == "text/html"
+                )
+                for accession, held in opened.items()
+                for body in (_body(search, accession, held, source),)
+            }
+        except RuntimeError:  # the client's own tries are spent
+            return refused("evidence_search.sec_did_not_answer")
+        used = files.use(filer, len(opened))
+    given = sec.given(said, _TOLD)
+    rows = [
+        _quoted(search, accession, held) | {"sentences": given[accession]}
+        for accession, held in opened.items()
+    ]
+    covered = {_chosen(held).period_end for held in opened.values()}
+    lacking = [year for year in years if year not in {day.year for day in covered if day}]
+    return {
+        "status": "SENTENCES_FOUND" if any(given.values()) else "NO_SENTENCE_FOUND",
+        "company": {"symbol": filer.symbol, "name": filer.name, "cik": filer.cik},
+        "phrases": _phrases(search),
+        "filings": rows,
+        "filings_not_shown": len(search.filings) - len(opened),
+        "left_out": {"years_with_no_report_that_says_it": lacking} if years else {},
+        "claim_limit": "Each line is the filing's own. The SEC's search finds words and not "
+        "meanings, and a company may use a short form or another word; a number is what its own "
+        "sentence or table says it is, for the period and in the unit given there.",
+        "network_use": used,
+    }
+
+
+def _quoted(search: sec.FilingSearch, accession: str, held: sec.Held) -> dict[str, Any]:
+    """The filing a sentence stands in, and where to read it."""
+    document = _chosen(held)
+    ends = None if document.form.startswith("8-K") else document.period_end
+    return {
+        "form": document.form,
+        "filed_on": document.filed_on.isoformat(),
+        **({} if ends is None else {"period_end": ends.isoformat()}),
+        "accession": accession,
+        "document": document.kind,
+        "link": sec.archive(search.filer(document.filers), accession, document.name),
+    }
 
 
 def _listed(workspace: Path, named: object) -> tuple[str, ...]:
@@ -216,10 +323,10 @@ def _phrases(search: sec.FilingSearch) -> list[dict[str, Any]]:
 
 def _filing(search: sec.FilingSearch, accession: str, held: sec.Held) -> dict[str, Any]:
     document = _chosen(held)
-    cik = search.company(document.filers)
+    cik, filer = search.company(document.filers), search.filer(document.filers)
     return {
         "accession": accession,
-        "company": document.filers[cik],
+        "company": document.filers[filer],
         "tickers": list(search.companies[cik]),
         "cik": cik,
         "form": document.form,
@@ -228,7 +335,7 @@ def _filing(search: sec.FilingSearch, accession: str, held: sec.Held) -> dict[st
         "accepted_at": search.accepted[accession].isoformat(),
         "phrases": sorted({phrase for _, said in held.values() for phrase in said}),
         "document": document.kind,
-        "link": sec.archive(cik, accession, document.name),
+        "link": sec.archive(filer, accession, document.name),
     }
 
 
@@ -251,7 +358,7 @@ def _found(search: sec.FilingSearch) -> dict[str, Any]:
             {
                 "tickers": list(search.companies[cik]),
                 "filed_on": one.filed_on.isoformat(),
-                "link": sec.archive(cik, one.accession, one.name),
+                "link": sec.archive(search.filer(one.filers), one.accession, one.name),
             }
             for cik, one in sorted(search.said_before.items())
         ],
@@ -274,12 +381,9 @@ def _found(search: sec.FilingSearch) -> dict[str, Any]:
         "left_out": left_out,
         "claim_limit": "The SEC's search finds words, not meanings: a company is on the list only "
         "for a sentence its filing holds. A company is read under the SEC number its ticker has "
-        "now, so filings from before a reorganization that changed the number are not seen, and a "
+        "now and the earlier ones the product knows; one of a small company may be missing, so a "
         "first time says nothing of one in nothing_filed_before. A model that reads a past span "
         "may know what followed.",
-        "next_action": "OPEN_THE_FILINGS_THEN_NAME_THE_SENTENCES"
-        if shown
-        else "WORD_IT_ANOTHER_WAY",
         **(
             {
                 "next_requests": {
@@ -382,7 +486,6 @@ def _quote(
         "opened_of": {"opened": len(search.opened), "at_most": MAXIMUM_OPENED},
         **(
             {
-                "next_action": "NAME_THE_SENTENCE_EACH_COMPANY_STANDS_ON",
                 "next_requests": {
                     "name": {
                         "operation": "EVIDENCE_QUOTE",
@@ -392,7 +495,7 @@ def _quote(
                 },
             }
             if shown
-            else {"next_action": "TELL_THE_PERSON"}
+            else {}
         ),
     }
 
@@ -427,12 +530,19 @@ def _room(search: sec.FilingSearch, accession: str) -> None:
 def _fetched(
     search: sec.FilingSearch, accession: str, held: sec.Held, source: SecEdgarSource
 ) -> str:
+    answer = _body(search, accession, held, source)
+    return sec.filing_text(answer.content, html=answer.content_type == "text/html")
+
+
+def _body(
+    search: sec.FilingSearch, accession: str, held: sec.Held, source: SecEdgarSource
+) -> SecOfficialResponse:
     document = _chosen(held)
-    url = sec.archive(search.company(document.filers), accession, document.name)
+    url = sec.archive(search.filer(document.filers), accession, document.name)
     answer = source.read(url, DEFAULT_SOURCE_DOCUMENT_BYTES)
     if answer.content_type not in {"text/html", "text/plain"}:
         raise ValueError("alternative_evidence.sec_filing_media_type_invalid")
-    return sec.filing_text(answer.content, html=answer.content_type == "text/html")
+    return answer
 
 
 def _opened(

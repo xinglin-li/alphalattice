@@ -13,7 +13,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from threading import Lock, get_ident
-from typing import Any, Literal, cast
+from typing import Any, BinaryIO, Literal, cast
 from uuid import uuid4
 
 from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
@@ -24,6 +24,7 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
     source_root,
     tracked_path,
 )
+from alphalattice.capabilities.domain_contracts.spans import span
 from alphalattice.kernel.clock import wall_time_ns
 from alphalattice.kernel.config import cache_root
 from alphalattice.kernel.identity import (
@@ -353,43 +354,70 @@ def _parsed(
             entry = proofs.get(key)
         if entry is not None:
             _confirm_source_stamp(path, key[0][1])
+            _first_read(path, _blake3_of, entry[0][0])
             if proofs is not None:
                 proofs[key] = proofs[entry[0]] = entry
             return entry[1]
 
-    payload = _read_source_bytes(path, stamp=bound_stamp)
-    digest = _RoleSources.version_digest(path, payload, bound_stamp)
+    payload, read = _read_source_bytes(path, stamp=bound_stamp)
+    digest = _RoleSources.version_digest(path, payload, read)
     entry = _syntax_entry(
         payload, package=package, filename=path.name, bindings=bindings, digest=digest
     )
-    if key is not None:
+    _first_read(path, _blake3_of, entry[0][0])
+    if key is not None and read == stamp:
         _PARSED[key] = entry  # the exact key its read made, carried
         if proofs is not None:
             proofs[key] = entry
     return entry[1]
 
 
-def _read_source_bytes(path: Path, *, stamp: Stamp | None = None) -> bytes:
+def _read_source_bytes(path: Path, *, stamp: Stamp | None = None) -> tuple[bytes, Stamp | None]:
+    """The file's bytes and the stamp they were read under, from one open file.
+
+    Another program that links the file somewhere else, or drops such a link, moves its change
+    time and nothing else (`FileDigestTrust.same_version`). So where that time alone is not the
+    one observed (`stamp`), the file is read once more: the same bytes stand, under the stamp it
+    has now. Other bytes, another size, write time or file are a write, and are refused, as are
+    bytes that are not those this acquisition first read of the path.
+
+    Raises:
+        ValueError: `shared_kernel.source_identity_unsettled` for a file written meanwhile.
+    """
+    if stamp is None:
+        try:
+            return path.read_bytes(), None
+        except OSError as error:
+            raise ValueError("shared_kernel.source_syntax_unreadable") from error
+    scope = _ACQUIRED_ROLE_SOURCES.get()
     try:
-        if stamp is None:
-            return path.read_bytes()
         with path.open("rb") as handle:
-            before = FileDigestTrust.stamp(path, handle=handle)
-            if before != stamp:
-                raise ValueError(f"shared_kernel.source_identity_unsettled:{path}")
             payload = handle.read()
-            named = path.stat()
-            if (
-                FileDigestTrust.stamp(path, handle=handle) != before
-                or (named.st_dev, named.st_ino) != before[:2]
-            ):
-                raise ValueError(f"shared_kernel.source_identity_unsettled:{path}")
+            after = _still(path, handle, stamp)
+            if after != stamp:
+                with span("verify", "file_stamp_changed"):
+                    handle.seek(0)
+                    if handle.read() != payload:
+                        raise _unsettled(path)
+                    after = _still(path, handle, stamp)
+                if scope is not None:
+                    scope.hold(path, payload)
     except OSError as error:
-        if stamp is not None:
-            raise ValueError(f"shared_kernel.source_identity_unsettled:{path}") from error
-        raise ValueError("shared_kernel.source_syntax_unreadable") from error
-    _confirm_source_stamp(path, stamp)
-    return payload
+        raise _unsettled(path) from error
+    _confirm_source_stamp(path, after)
+    return payload, after
+
+
+def _still(path: Path, handle: BinaryIO, stamp: Stamp) -> Stamp:
+    """The stamp the open file has now, which is still the version observed and the path's file."""
+    now, named = FileDigestTrust.stamp(path, handle=handle), path.stat()
+    if not FileDigestTrust.same_version(now, stamp) or (named.st_dev, named.st_ino) != now[:2]:
+        raise _unsettled(path)
+    return now
+
+
+def _unsettled(what: object) -> ValueError:
+    return ValueError(f"shared_kernel.source_identity_unsettled:{what}")
 
 
 _SYNTAX_PROOFS = ContextVar[SourceSyntaxProofs | None]("source_syntax_proofs", default=None)
@@ -901,21 +929,26 @@ def _canonical(path: Path, package: str) -> _Canonical:
     bound_stamp, stamp = _trusted_source_stamp(path)
     if stamp is not None and (held := _canonical_at_stamp(stamp, package)) is not None:
         _confirm_source_stamp(path, stamp)
+        _first_read(path, change_xxh3_128_hex, held.key[0])
         return held
-    parsed = _read_canonical(path, package, stamp=bound_stamp)
-    if stamp is not None:
+    parsed, read = _read_canonical(path, package, stamp=bound_stamp)
+    if stamp is not None and read == stamp:
         _MODULE_STAMPS[stamp, package] = parsed.key
     return parsed
 
 
-def _read_canonical(path: Path, package: str, *, stamp: Stamp | None = None) -> _Canonical:
-    payload = _read_source_bytes(path, stamp=stamp)
+def _read_canonical(
+    path: Path, package: str, *, stamp: Stamp | None = None
+) -> tuple[_Canonical, Stamp | None]:
+    """The module's canonical form, and the stamp its bytes were read under."""
+    payload, read = _read_source_bytes(path, stamp=stamp)
     key = _bytes_key(payload, package)
+    _first_read(path, change_xxh3_128_hex, key[0])
     kept = _CANONICAL.get(key)
     if kept is None:
-        digest = _RoleSources.version_digest(path, payload, stamp)
+        digest = _RoleSources.version_digest(path, payload, read)
         kept = _CANONICAL[key] = _cached_canonical(payload, key, path.name, bytes_digest=digest)
-    return kept
+    return kept, read
 
 
 def _cached_canonical(
@@ -1590,6 +1623,8 @@ class _RoleSources:
         self.opened: dict[Path, _FileVersion] = {}
         self.confirmed: dict[Path, _FileVersion] = {}
         self.digests: dict[Path, tuple[Stamp, Blake3Digest]] = {}  # each version's one digest
+        self.first: dict[Path, tuple[Callable[[bytes], object], object]] = {}
+        """The digest of the bytes first read of each path, with what takes it."""
         self.phase: str | None = None
         self.phase_releases: dict[object, Callable[[str], None]] = {}
         self._observations = Lock()
@@ -1609,6 +1644,18 @@ class _RoleSources:
         digest = identity_blake3(payload)
         acquiring.digests[path] = stamp, digest
         return digest
+
+    def keep(self, path: Path, of: Callable[[bytes], object], digest: object) -> None:
+        """Keep the digest of the bytes first read of a path; another of a later read is refused."""
+        first = self.first.setdefault(path, (of, digest))
+        if first[0] is of and first[1] != digest:
+            raise _unsettled(path)
+
+    def hold(self, path: Path, payload: bytes) -> None:
+        """Refuse bytes that are not the ones first read of this path."""
+        first = self.first.get(path)
+        if first is not None and first[0](payload) != first[1]:
+            raise _unsettled(path)
 
     def version(self, path: Path) -> _FileVersion:
         with self._observations:
@@ -1688,6 +1735,20 @@ def _trusted_source_stamp(path: Path) -> tuple[Stamp | None, Stamp | None]:
     return (stamp if scope is not None else settled_stamp), settled_stamp
 
 
+def _blake3_of(payload: bytes) -> bytes:
+    return identity_blake3(payload).digest()
+
+
+def _tagged_blake3_of(payload: bytes) -> str:
+    return tagged_blake3(identity_blake3(payload))
+
+
+def _first_read(path: Path, of: Callable[[bytes], object], digest: object) -> None:
+    """Keep the digest of the bytes the running acquisition first read of a path."""
+    if (scope := _ACQUIRED_ROLE_SOURCES.get()) is not None:
+        scope.keep(path, of, digest)
+
+
 def _confirm_source_stamp(path: Path, stamp: Stamp) -> None:
     """Share an observation proved by retained syntax or the bracketed cold read."""
     if (scope := _ACQUIRED_ROLE_SOURCES.get()) is not None:
@@ -1721,15 +1782,16 @@ class _ClosureInputs:
             # New bytes need their own final check. A retained parse can carry the
             # observation already confirmed by another role in this acquisition.
             self.acquired.confirmed.pop(path, None)
-            parsed = _read_canonical(path, package, stamp=stamp if self.scoped else None)
+            parsed, _ = _read_canonical(path, package, stamp=stamp if self.scoped else None)
             if settled and stamp is not None:
                 self.parsed[path, package] = stamp, parsed
+        self.acquired.keep(path, change_xxh3_128_hex, parsed.key[0])
         routed = _routed(parsed)  # an installed route is identity input, as in canonical_closure
         return routed, routed.walked
 
     def stable(self) -> bool:
+        stable = _matches_role(self.versions.items(), self.recorded_at, self.acquired)
         confirmed = self.acquired.confirmed
-        stable = _matches_role(self.versions.items(), self.recorded_at, confirmed)
         # The final check can also confirm the modules parsed in this acquisition.
         # When it stops at a changed input, independently confirm only the unvisited modules.
         for (path, package), (stamp, parsed) in self.parsed.items():
@@ -1741,24 +1803,36 @@ class _ClosureInputs:
 
 
 def _matches_role(
-    files: Iterable[tuple[Path, _FileVersion]],
-    recorded_at: int,
-    acquired: dict[Path, _FileVersion] | None = None,
+    files: Iterable[tuple[Path, _FileVersion]], recorded_at: int, acquired: _RoleSources
 ) -> bool:
+    """Whether each file is still the one read. A stamp says so once it is settled and has not
+    moved. One whose change time alone moved, or that a write in the same tick could share, says
+    nothing of the bytes: the file is read once more, and stands where they are the first ones.
+    Each role looks for itself: a write after an earlier role's look can share its stamp."""
     check = _SOURCE_ADMISSION.get()
     for path, version in files:
         if check is not None:
             check()
-        present, stamp = version
-        if present and not _settled_stamp(stamp, recorded_at):
-            return False
-        observed = acquired.get(path) if acquired is not None else None
+        observed = acquired.confirmed.get(path)
         if observed is None:
-            observed = _file_version(path)
-            if acquired is not None:
-                acquired[path] = observed
-        if observed != version:
+            observed = acquired.confirmed[path] = _file_version(path)
+        (present, stamp), (there, now) = version, observed
+        if observed == version and (not present or _settled_stamp(stamp, recorded_at)):
+            continue
+        if not present or not there or stamp is None or now is None:
             return False
+        if not FileDigestTrust.same_version(now, stamp):
+            return False
+        if path not in acquired.first:
+            continue  # only its presence was asked
+        with span("verify", "file_stamp_unsettled"):
+            try:
+                with path.open("rb") as handle:
+                    acquired.hold(path, handle.read())
+                    now = _still(path, handle, stamp)
+            except (OSError, ValueError):
+                return False
+        acquired.confirmed[path] = True, now
     return True
 
 
@@ -1826,11 +1900,11 @@ def source_rule_closure_hash(
         )
         if observing:
             return digest
-        # The first accepted identity is the one this process holds. A read inside a stamp's
-        # racy window, or of a file that changed while it was read, cannot be held, so it is
-        # withheld rather than returned: one process never reads two identities.
+        # The first accepted identity is the one this process holds. A read of a file that was
+        # written while it was read cannot be held, so it is withheld rather than returned: one
+        # process never reads two identities.
         if not inputs.stable():
-            raise ValueError(f"shared_kernel.source_identity_unsettled:{numerical_role}")
+            raise _unsettled(numerical_role)
         _ROLE_CLOSURES[key] = digest
         return digest
 
@@ -1839,13 +1913,17 @@ def _resource_digest(root: Path, relative: str, inputs: _ClosureInputs) -> str:
     path = resource_path(root, relative)
     if inputs.is_file(path):
         inputs.acquired.confirmed.pop(path, None)
-        return FileDigestTrust.fresh_digest(path)
+        digest = FileDigestTrust.fresh_digest(path)
+        inputs.acquired.keep(path, _tagged_blake3_of, digest)
+        return digest
     # Development runners are not runtime entries. The wheel carries the
     # accepted tree's byte commitments, preserving the same closure value.
     manifest = root / "config/release/source-hashes.json"
     if inputs.is_file(manifest):
         inputs.acquired.confirmed.pop(manifest, None)
-        hashes = json.loads(manifest.read_text(encoding="utf-8"))
+        payload = manifest.read_bytes()
+        inputs.acquired.keep(manifest, _blake3_of, _blake3_of(payload))
+        hashes = json.loads(payload)
         value = hashes.get(relative)
         if isinstance(value, str) and is_blake3(value):
             return value

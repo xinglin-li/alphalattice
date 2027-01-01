@@ -64,6 +64,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
 from types import FrameType, ModuleType
 from typing import Any
 
@@ -102,8 +103,6 @@ WRITES: Mapping[str, tuple[tuple[int, int | None], ...]] = {
     "shutil.rmtree": ((0, 1),),
 }
 PROBE = "alphalattice.plugin_guard.probe"
-_LONG = "\\\\?\\"
-"""What Windows puts before a path it has followed to its end."""
 """The event the child raises once its hook is added, so a registration an earlier hook
 suppressed is caught before the plugin loads."""
 _WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_TRUNC
@@ -118,15 +117,23 @@ class Refused(Exception):
         self.code, self.detail, self.refusals = code, detail, tuple(refusals)
 
 
+if __package__:
+    from alphalattice.kernel.files import path_spelling, resolved_path
+else:
+    # The library interpreter runs this file with an isolated import path. Load the
+    # same standard-library module by its installed location before guarding imports.
+    _path_file = Path(__file__).parents[2] / "kernel" / "files" / "paths.py"
+    _path_spec = importlib.util.spec_from_file_location("_alphalattice_paths", _path_file)
+    assert _path_spec is not None and _path_spec.loader is not None
+    _paths = importlib.util.module_from_spec(_path_spec)
+    _path_spec.loader.exec_module(_paths)
+    path_spelling = _paths.path_spelling
+    resolved_path = _paths.resolved_path
+
+
 def leads_to(path: str) -> str:
-    """Where a path leads through its links, in one form. On Windows realpath looks a second time
-    before it drops the `\\\\?\\` its first look added, and keeps it where that look fails, as one
-    can for a moment on a busy machine: the same place would then stand in no folder it is in."""
-    real = os.path.realpath(path)
-    if sys.platform == "win32" and real.startswith(_LONG) and not path.startswith(_LONG):
-        unc = real.startswith(_LONG + "UNC\\")
-        real = "\\\\" + real[len(_LONG) + 4 :] if unc else real[len(_LONG) :]
-    return os.path.normcase(real)
+    """Follow links and use the platform's casing for the audit hook's comparisons."""
+    return os.path.normcase(resolved_path(path))
 
 
 class Guard:
@@ -223,9 +230,10 @@ class Guard:
         text = os.fsdecode(path)
         if directory not in (None, -1) and not os.path.isabs(text):
             return False  # relative to a directory descriptor the guard cannot place
-        absolute = os.path.normcase(os.path.abspath(text))
+        absolute = os.path.abspath(text)
         real = leads_to(absolute)
-        return real == absolute and (real == self.root or real.startswith(self.root + os.sep))
+        named = os.path.normcase(path_spelling(Path(absolute)))
+        return real == named and (real == self.root or real.startswith(self.root + os.sep))
 
     def _held(self, place: str) -> bool:
         real = leads_to(place)
@@ -788,7 +796,7 @@ def serve(
     )
     from alphalattice.protocols.plugin_contract import ExecutionContext  # lazy: as above
 
-    staging = os.path.realpath(params["staging_dir"])
+    staging = os.fspath(Path(params["staging_dir"]).resolve())
     lease = params["context"]["lease"]
     confine(staging, lease)
     sources = Sources({path: base64.b64decode(body) for path, body in params["sources"].items()})
@@ -871,7 +879,7 @@ def library(params: Mapping[str, Any]) -> dict[str, Any]:
     raised what the call says means that it holds nothing. The key is taken out of it, however an
     answer may spell it (`hides`), before it is written.
     """
-    staging = os.path.realpath(params["staging_dir"])
+    staging = os.fspath(Path(params["staging_dir"]).resolve())
     confine(staging, {**params["lease"], "network": True})
     if sys.platform != "win32":  # a killed Host's Job ends it there; here its own clock does
         signal.alarm(math.ceil(params["lease"]["timeout_ms"] / 1000) + 1)

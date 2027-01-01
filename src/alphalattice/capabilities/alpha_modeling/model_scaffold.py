@@ -123,7 +123,7 @@ def declaration_template() -> str:
     example = {name: value for name, value in example.items() if value is not None}
     example["model_id"] = "my_model"
     lines = [
-        "# A model's declaration to edit; `model scaffold --file <this file>` then writes the",
+        '# A model\'s declaration to edit; `model scaffold --file "<this file>"` then writes the',
         "# model's adapter, declaration and contract test from it. The values are the installed",
         "# regularized_linear model's, a worked example: replace each with your model's.",
         "#",
@@ -143,7 +143,7 @@ def scaffold_model(declaration: Path, *, root: Path | None = None) -> dict[str, 
         root: The checkout; the one this module is in when omitted.
 
     Returns:
-        `SCAFFOLDED`, the files written, and what to do next.
+        `SCAFFOLDED`, the files written, and the parts of the adapter left to write.
 
     Raises:
         ValueError: `model_extension.library_outside_lock:<names>` for a declared library the lock
@@ -190,7 +190,11 @@ def scaffold_model(declaration: Path, *, root: Path | None = None) -> dict[str, 
         "status": "SCAFFOLDED",
         "model_id": model_id,
         "files": [path.relative_to(checkout).as_posix() for path in files],
-        "next_action": "WRITE_FIT_AND_PREDICT_THEN_MODEL_CHECK",
+        "unwritten": ["fit", "predict"],
+        "detail": (
+            f"The adapter's `fit` and `predict` are not written yet, and `model check {model_id}` "
+            "fails until both are."
+        ),
     }
 
 

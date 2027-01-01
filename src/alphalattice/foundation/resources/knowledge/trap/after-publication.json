@@ -16,6 +16,38 @@
    "样本外"
   ]
  },
+ "asks": {
+  "en": [
+   "The paper shows a great effect, does it still pay today?",
+   "Everybody knows this factor by now, is it dead?",
+   "A well-known anomaly worked for decades, can I expect the same from here?",
+   "Do strategies from finance textbooks still make money?",
+   "I read about this trick in a book, does it still work?",
+   "If everyone does it, is there anything left?",
+   "Cheap stocks used to win, is that over?"
+  ],
+  "zh": [
+   "论文里的因子现在还有效吗？",
+   "大家都知道的规律还能赚钱吗？",
+   "书上写的策略现在还赚钱吗？",
+   "人人都在用的方法还有效吗？"
+  ]
+ },
+ "lookups": {
+  "en": [
+   "Find the paper that first described this effect.",
+   "Which factors are known?",
+   "Build the strategy from this book.",
+   "List papers on cheap stocks.",
+   "How is this factor computed in the paper?"
+  ],
+  "zh": [
+   "找一下最早提出这个效应的论文。",
+   "有哪些已知的因子？",
+   "把这本书里的策略做出来。",
+   "论文里这个因子怎么算的？"
+  ]
+ },
  "claim": {
   "en": "Patterns earn less once they are published. Over 97 of them, returns were 26% lower outside the years first studied and 58% lower after publication.",
   "zh": "规律发表后收益下降。97 个指标的平均结果：样本外收益低 26%，发表后低 58%。",
@@ -44,6 +76,10 @@
   "by": [
    "jensen"
   ]
+ },
+ "enough": {
+  "en": "The days after publication are the test, since nobody could fit the rule to them. For that one rule, as it was printed, take its mean over its block standard error on those days alone, against the bar for one try, 1.66 over nine years; for several published rules, the bar for that many. Above it the pattern has lasted so far. Below it is undecided, and with few years since publication that is the usual outcome. Lower than in the published years is no proof of decay: a rule is published because those years were good, and a constant effect falls back too. Decay is claimed only against earlier years the authors did not use, or with their selection allowed for.",
+  "zh": "发表之后的日子才是真正的检验，因为没有人能用这些日子去拟合规则。对按原文写定的单条规则，只用发表后的日子计算均值与区块标准误之比，与单次检验的临界值比较，九年样本为 1.66；同时检验多条已发表规则时，使用相应次数的临界值。高于临界值，说明这一规律到目前为止仍然存在。低于则尚无定论；发表后年数不多时，这是常见结果。发表后低于论文所用年份，并不能证明规律减弱：正因为那些年份表现好，它才得以发表，即使效应不变，之后也会回落。只有与作者未使用过的更早年份相比，或已校正其挑选过程，才能说它减弱了。"
  },
  "use": [
   "strategy judge"

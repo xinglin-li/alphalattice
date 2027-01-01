@@ -1,0 +1,191 @@
+{
+ "title": {
+  "en": "How is my account doing?",
+  "zh": "我的账户表现如何？"
+ },
+ "asks": {
+  "en": [
+   "Here is my account, how am I doing?",
+   "How is my portfolio doing?",
+   "These are my holdings, am I doing well?",
+   "How have my investments performed?",
+   "Did I do a good job this year?",
+   "Take a look at my account.",
+   "I hold these stocks, how did I do?",
+   "Am I beating the market?",
+   "How much did I really make?",
+   "Review my portfolio.",
+   "Is my account in good shape?",
+   "How has my portfolio done this year?",
+   "Overall, how are my holdings doing? I own a few stocks and a fund.",
+   "Am I underperforming? My broker shows a small gain since spring.",
+   "My account is down since June, is that normal?",
+   "Review my holdings please.",
+   "Did I make or lose money overall, dividends counted?",
+   "Is there anything in my portfolio I should worry about?",
+   "What is my real return after fees on this account?",
+   "How has everything I bought in 2022 performed compared to just holding an index?",
+   "Am I doing okay with my investments?",
+   "Is my mix of stocks and bonds doing fine?",
+   "My broker says I am up, is that good?",
+   "Give me an honest review of my investments.",
+   "Here is my brokerage statement with the deposits. How am I doing, and should I keep picking shares myself or hold a fund?",
+   "Should I keep picking stocks myself?",
+   "I pay an adviser and also pick shares on my own, is it worth it?",
+   "Judge my stock picking from my statement against the market.",
+   "Did my account do better than an index fund, deposits left aside?"
+  ],
+  "zh": [
+   "这是我的账户，我做得怎么样？",
+   "帮我看看我的持仓表现。",
+   "我的投资做得好不好？",
+   "我今年到底赚了多少？",
+   "我手里这些股票，成绩怎么样？",
+   "看一下我的账户。",
+   "我跑赢市场了吗？",
+   "点评一下我的组合。",
+   "帮我看看账户今年整体表现怎么样。",
+   "我两年前买的几只股票，现在总共赚了多少？",
+   "我的持仓结构合理吗，回撤有点大。",
+   "我今年的收益跑输指数了吗？",
+   "这样配置，整体表现算好还是坏？",
+   "账户比上个月少了，正常吗？",
+   "扣掉手续费，我实际赚了多少？",
+   "这是我的对账单和入金记录，我自己选股做得怎么样？",
+   "还要不要继续自己选股？",
+   "用对账单看看我有没有跑赢大盘。",
+   "顾问费花得值不值，还是自己选股？"
+  ]
+ },
+ "lookups": {
+  "en": [
+   "Show the first line of the file I uploaded.",
+   "How has Nvidia done this year?",
+   "What does my portfolio hold?",
+   "List my open positions.",
+   "What are my limits?"
+  ],
+  "zh": [
+   "显示我上传文件的第一行。",
+   "英伟达今年涨了多少？",
+   "我的组合持有哪些股票？",
+   "列出我的设置。"
+  ]
+ },
+ "facts": [
+  {
+   "know": {
+    "en": "What was paid in and taken out, and on which days.",
+    "zh": "什么时候存入、取出了多少钱。"
+   },
+   "missed": {
+    "en": "Money paid in reads as a gain: an account that grew by half may have earned nothing.",
+    "zh": "存入的钱会被当成盈利：账户多了一半，也可能一分没赚。"
+   },
+   "ask": {
+    "en": "What did you pay in or take out, and when?",
+    "zh": "你存入和取出过多少钱，分别在什么时候？"
+   }
+  },
+  {
+   "know": {
+    "en": "What was held, how much of it, and since when.",
+    "zh": "持有什么、各有多少、从哪天开始。"
+   },
+   "missed": {
+    "en": "Today's holdings leave out what was sold at a loss.",
+    "zh": "现在的持仓里看不到已经亏损卖出的。"
+   },
+   "ask": {
+    "en": "Which shares did you hold, how many, and from when to when? Sold ones too.",
+    "zh": "持有过哪些股票、多少股、从何时到何时？已卖出的也算。"
+   }
+  },
+  {
+   "know": {
+    "en": "Each holding's return over the days it was held, dividends in.",
+    "zh": "每只股票在持有期间的收益，含分红。"
+   },
+   "missed": {
+    "en": "A price chart leaves the dividends out.",
+    "zh": "价格走势图不含分红。"
+   },
+   "call": {
+    "command": "analyze look",
+    "fields": {
+     "names": [
+      "KO"
+     ],
+     "since": "2025-12-31",
+     "amount": 10000
+    }
+   }
+  },
+  {
+   "know": {
+    "en": "What an index fund gave over the same days.",
+    "zh": "同一段时间指数基金的收益。"
+   },
+   "missed": {
+    "en": "Fifteen per cent is a poor year when the market made twenty.",
+    "zh": "市场涨 20% 的年份，赚 15% 并不算好。"
+   },
+   "call": {
+    "command": "analyze compare",
+    "fields": {
+     "names": [
+      "KO",
+      "SPY"
+     ],
+     "since": "2025-12-31"
+    }
+   }
+  },
+  {
+   "know": {
+    "en": "How much of it is one bet: one share, one sector, or the market itself.",
+    "zh": "其中有多少其实是同一个押注：一只股票、一个行业，或市场本身。"
+   },
+   "missed": {
+    "en": "The gain of one lucky holding reads as skill at picking.",
+    "zh": "一只碰巧大涨的股票，会让人误以为自己会选股。"
+   },
+   "call": {
+    "command": "analyze relate",
+    "fields": {
+     "names": [
+      "KO"
+     ],
+     "since": "2024-12-31"
+    }
+   }
+  },
+  {
+   "know": {
+    "en": "Fees, taxes and the cash that lay idle.",
+    "zh": "费用、税和闲置的现金。"
+   },
+   "missed": {
+    "en": "They are in no price, and often take more than the lead.",
+    "zh": "价格里看不到这些，却常常比多赚的部分还多。"
+   },
+   "ask": {
+    "en": "What fees and taxes did you pay, and how much stood in cash?",
+    "zh": "付了多少费用和税？账上有多少现金闲着？"
+   }
+  }
+ ],
+ "enough": {
+  "en": "The account's figure is its time-weighted return: for each stretch between payments, the value just before the next payment over the value just after the last one; these multiplied together, less one. An account that never moved gives 1, so 0%, and money paid in is no gain. It is set against the total return, dividends in, of a fund over the same days. The yearly difference has a standard error of about the tracking error over the square root of the years, taking the days as independent: at a tracking error of 10 points and 4 years, 5 points. Ahead: the difference lies more than 1.96 errors above zero, here 9.8 points a year. Behind: more than that below. Between them it is undecided, and the record shows neither skill nor its absence. What needs no test counts then: fees, turnover, the largest holding's share, and the deepest fall beside the fund's.",
+  "zh": "账户收益用时间加权收益率：在两次存取款之间的每一段，以下一次存取款之前的市值除以上一次之后的市值，各段连乘后减 1。账户始终没有变动时乘积为 1，收益率为 0%；存入的钱不算收益。比较对象是同一段日期内基金含分红的总收益。把各交易日视为相互独立时，年化差异的标准误约为跟踪误差除以年数的平方根：跟踪误差 10 个百分点、4 年时为 5 个百分点。领先：差异比零高出 1.96 倍标准误以上，此例为每年 9.8 个百分点。落后：低于零同样幅度以上。介于两者之间为尚无定论，既不能证明有选股能力，也不能证明没有。此时应看无需检验的部分：费用、换手率、最大持仓的占比，以及最大回撤与基金相比如何。"
+ },
+ "like": [
+  "compare",
+  "find-a-fact"
+ ],
+ "pages": [
+  "trap/hidden-bets",
+  "trap/the-wrong-benchmark",
+  "trap/a-few-days-made-it"
+ ]
+}

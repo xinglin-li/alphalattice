@@ -9,7 +9,7 @@ import pytest
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.data_layer.experiences import note_text, render
 from alphalattice.foundation.data_layer.knowledge import Chunk, RetrievedHit, SearchHit
-from alphalattice.foundation.data_layer.recall import ordered
+from alphalattice.foundation.data_layer.recall import ACROSS, CLEAR, UNLIKE, nearest, ordered
 
 TEST_SOURCE = "src/alphalattice/foundation/data_layer/experiences.py"
 TEXT = note_text("Momentum pays", "12-1 momentum", "It paid, thinly", ["Mind costs"])
@@ -141,8 +141,66 @@ def _order(known: dict, verdicts: dict, stale: dict | None = None) -> list[str]:
     hits = [_hit(source, rowid) for rowid, source in enumerate(known)]
     trials = dict.fromkeys(known, ("t",))
     marks = {source: (stale or {}).get(source, ()) for source in known}
-    found = ordered(hits, known, verdicts, trials, marks, cutoff_us=100 * HOUR, limit=5)
+    same = dict.fromkeys(known, False)
+    settled = {"likenesses": None, "across": same, "cutoff_us": 100 * HOUR, "limit": 5}
+    found = ordered(hits, known, verdicts, trials, marks, **settled)
     return [one.hit.hit.source_id for one in found]
+
+
+def _alike(stale: tuple[str, ...] = (), **reviews: tuple[float, bool]):
+    """Reviews by likeness and whether in another language, each less alike one a day newer; those
+    of `stale` cite a fact that no longer stands."""
+    names = sorted(reviews, key=lambda name: -reviews[name][0])
+    return ordered(
+        [_hit(source, rowid) for rowid, source in enumerate(names)],
+        {source: rowid * 24 * HOUR for rowid, source in enumerate(names)},
+        dict.fromkeys(names, "failure"),
+        dict.fromkeys(names, ("t",)),
+        {name: ({"fact": "gone"},) if name in stale else () for name in names},
+        likenesses={name: reviews[name][0] for name in names},
+        across={name: reviews[name][1] for name in names},
+        cutoff_us=100 * HOUR,
+        limit=5,
+    )
+
+
+@pytest.mark.proves("data_layer.recall_orders_by_relevance_recency_and_importance")
+def test_a_review_more_alike_stands_before_a_newer_one():
+    """Age settles only between equals; one in another language is lifted by what its likeness
+    lacks, and by no more."""
+    found = _alike(old=(0.6, False), new=(0.59, False))
+    assert [one.hit.hit.source_id for one in found] == ["old", "new"]
+    found = _alike(own=(0.3, False), other=(0.3 - ACROSS / 2, True), far=(0.0, True))
+    assert [one.hit.hit.source_id for one in found] == ["other", "own", "far"]
+
+
+@pytest.mark.proves("data_layer.recall_says_how_alike")
+@pytest.mark.parametrize(
+    ("reviews", "grade"),
+    [
+        pytest.param({"a": (CLEAR, False), "b": (0.1, True)}, "CLEAR", id="one-is-clearly"),
+        pytest.param({"a": (UNLIKE, False), "b": (0.1, False)}, "UNCLEAR", id="one-perhaps"),
+        pytest.param({"a": (UNLIKE - 0.01, False)}, "UNLIKE", id="none"),
+        pytest.param({}, "UNLIKE", id="no-review-at-all"),
+        pytest.param(
+            {"a": (0.3, False), "b": (0.9, True)}, "ACROSS_LANGUAGES", id="another-language"
+        ),
+    ],
+)
+def test_a_recall_says_how_alike_its_nearest_is(reviews, grade):
+    """Clearly so by one in the question's own language alone; another language cannot be told."""
+    found = _alike(**reviews)
+    assert nearest(found) == grade
+    assert all((one.alike == "ACROSS_LANGUAGES") == one.across for one in found)
+
+
+@pytest.mark.proves("data_layer.recall_says_how_alike")
+def test_a_review_that_no_longer_stands_hides_no_missing_one():
+    """The answer speaks of what still stands: one clearly alike that does not, and one unlike that
+    does, are none like it."""
+    found = _alike(stale=("gone",), gone=(0.9, False), stands=(0.1, False))
+    assert {one.alike for one in found} == {"CLEAR", "UNLIKE"} and nearest(found) == "UNLIKE"
+    assert nearest(_alike(stale=("gone",), gone=(0.9, False))) == "UNLIKE"
 
 
 @pytest.mark.proves("data_layer.recall_orders_by_relevance_recency_and_importance")

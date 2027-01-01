@@ -57,6 +57,7 @@ def test_one_half_of_the_pair_as_a_file_holds_what_the_installed_book_holds(
         close_moves=rng.normal(0, 0.01, scores.shape),
         leaves=np.zeros(scores.shape, dtype=bool),
         capacity_evidence_available=False,
+        paper=None,
         sector_exposure_matrix=np.zeros((1, NAMES)),
         equal_weight_sector_exposure=np.zeros(1),
     )

@@ -21,9 +21,12 @@ from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.control.data_platform.readiness import latest_settled_us_session
+from alphalattice.control.data_platform.readiness import latest_settled_session
 from alphalattice.control.product_host.composition import strategy_documents
-from alphalattice.control.product_host.composition.data_question import names_told
+from alphalattice.control.product_host.composition.data_question import (
+    bring_written,
+    names_told,
+)
 from alphalattice.control.product_host.composition.strategy_activation import Opening
 from alphalattice.control.product_host.composition.strategy_judge_task import checked_file
 from alphalattice.control.product_host.research_authoring.feature_activations import (
@@ -64,6 +67,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.strategy_book im
 from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import Word
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.identity import identity_blake3, tagged_blake3
+from alphalattice.markets import Market
 
 if TYPE_CHECKING:
     from alphalattice.foundation.market_data_ops.sources.manifest import UniverseManifest
@@ -174,6 +178,8 @@ def file_opening(host: FileHost, file: NamedFile, *, asked: bool = False) -> Ope
         for row in activations.manifest().decision_updates or ()
         if row.closes_after is not None
     }
+    of = read_list(file.strategy.universe)
+    venue = None if of is None else of.venue
     back = _goes_on(host, file, trial)
     if not asked:
         activations.between_updates(None if back else file.runs_as)
@@ -181,25 +187,25 @@ def file_opening(host: FileHost, file: NamedFile, *, asked: bool = False) -> Ope
     if back is not None:
         since = back[1]
     else:
-        settled = latest_settled_us_session(activations.clock())
+        settled = latest_settled_session(activations.clock(), of=venue)
         if date.fromisoformat(shut["through"]) < settled:
             raise ValueError("strategy_deploy.prices_behind")
         # The run ends with the last holding that has ended; the daily run asks from the next day.
         since = max(
             point.formation_session
-            for point in planned_local_qa_schedule(settled - timedelta(days=14), settled)
+            for point in planned_local_qa_schedule(settled - timedelta(days=14), settled, of=venue)
             if point.holding_end_session <= settled
         )
         year = (date.fromisoformat(card["span"]["last"]), settled)
-    decides_on, enters_on, closes_after, behind = activations.first_days(since)
-    of = read_list(file.strategy.universe)
+    decides_on, enters_on, closes_after, behind = activations.first_days(since, of=venue)
     judged_on = None if of is None else _list_today(host, of, trial)
     return Opening(
         book_task_id=None,
         trial=trial,
-        list_revision=_revision(_listed(host), judged_on),
+        list_revision=_revision(_listed(host, of=venue), judged_on),
         judged_on=judged_on,
         opened=date.fromisoformat(shut["opened"]) if "opened" in shut else None,
+        seen=date.fromisoformat(shut["seen_through"]) if "seen_through" in shut else None,
         package_hash=file.strategy.hash,
         universe=file.strategy.universe if of is None else of.shown,
         decides_on=decides_on,
@@ -361,7 +367,7 @@ def start_file(
     written = () if of is None else of.names
 
     def opened(now: datetime) -> PortfolioFileCheckpoint:
-        listed = _listed(host)  # the yes was given on it, as `takeover` has just found
+        listed = _listed(host, of=None if of is None else of.venue)
         market = MarketDataRepository(host.workspace_session.workspace)
         return running_file(
             file.strategy,
@@ -372,6 +378,7 @@ def start_file(
             listings=written_names(written, market, listed) | _names(listed),
             source_hash=listed.revision_sha256,
             now=now,
+            workspace_id=world_reads.workspace(market.path),
             learned=None if learned is None else LEARNT.validate_python(learned),
             ranks_across=across,
         )
@@ -394,8 +401,12 @@ def _list_today(host: FileHost, of: FileList, trial: str) -> DayList:
     if of.form is Form.INDEX:
         names_told(cast(Any, host))  # the question says of which day the list is
     workspace = host.workspace_session.workspace
+    through = sessions_held(workspace, of=of.venue)[1]
+    written = of.names if of.venue is None else ()  # another market's list holds its own prices
+    if (lacks := bring_written(written, cast(Any, host), "HUMAN", through=through)) is not None:
+        raise DataError(str(lacks["detail"]), code=str(lacks["failure_code"]))
     _, judged_on, short = list_of_day(
-        *(workspace, workspace_feature_catalog(workspace), of, sessions_held(workspace)[1]),
+        *(workspace, workspace_feature_catalog(workspace, of=of.venue), of, through),
         now_us=world_reads.cutoff(utc_now()),
         across=by_the_whole(entry_of(ledger()[0], trial)),
     )
@@ -416,11 +427,11 @@ def _revision(listed: UniverseManifest, judged_on: DayList | None) -> str:
     return str(tagged_blake3(identity_blake3(f"{own} {judged_on.members}".encode())))
 
 
-def _listed(host: FileHost) -> UniverseManifest:
+def _listed(host: FileHost, *, of: Market | None = None) -> UniverseManifest:
     """The names the workspace's own list holds now."""
     listed = MarketDataRepository(
         host.workspace_session.workspace
-    ).current_quality_filtered_research_manifest(market_profile_id=LIST)
+    ).current_quality_filtered_research_manifest(market_profile_id=LIST if of is None else of.id)
     if listed is None:
         raise ValueError("portfolio_update.checkpoint_listing_authority_mismatch")
     return listed

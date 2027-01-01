@@ -1,0 +1,65 @@
+# Whether a company's prices may be used in a workspace, and why not. An Open Data Contract Standard file;
+# `customProperties` holds what the standard has no word for (world_tables.py).
+apiVersion: v3.2.0
+kind: DataContract
+id: listing_quality
+version: "1"
+status: active
+schema:
+  - name: listing_quality
+    physicalType: table
+    dataGranularityDescription: One judgement of a company's prices in a workspace, from the moment it was made.
+    description: >-
+      A workspace's own checks refuse a company whose prices are too few, or whose listing has to be looked at, and
+      take it in again once its prices pass. Each change of that is a version. A company with prices and no row was
+      never refused; one with neither has no prices yet.
+    properties:
+      - name: workspace_id
+        logicalType: string
+        physicalType: VARCHAR
+        primaryKey: true
+        primaryKeyPosition: 1
+        required: true
+        description: The workspace whose checks judged the company, since each holds a list and a history of its own.
+        customProperties:
+          - {property: identity, value: link}
+      - name: listing_id
+        logicalType: string
+        physicalType: UUID
+        primaryKey: true
+        primaryKeyPosition: 2
+        required: true
+        description: The company's listing.
+        customProperties:
+          - {property: identity, value: link}
+      - name: judgement
+        logicalType: string
+        physicalType: VARCHAR
+        required: true
+        description: "What the checks said: `READY`, `DATA_UNREADY`, `QUALITY_INELIGIBLE` or `LISTING_REQUIRES_REVIEW`."
+      - name: summary
+        logicalType: string
+        physicalType: VARCHAR
+        required: true
+        description: Why, by the codes of the checks that refused it.
+      - name: observed_at
+        logicalType: timestamp
+        physicalType: TIMESTAMPTZ
+        required: true
+        description: When the checks ran; of two judgements the later stands.
+        customProperties:
+          - {property: compared, value: false}
+    quality:
+      - id: unknown_judgement
+        type: custom
+        engine: alphalattice
+        description: One of the four the checks say.
+        implementation: judgement IN ('READY', 'DATA_UNREADY', 'QUALITY_INELIGIBLE', 'LISTING_REQUIRES_REVIEW')
+    customProperties:
+      - {property: knownFrom, value: observed_at}
+      - {property: knownLagSeconds, value: 0}
+      - {property: marketClose, value: false}
+      - {property: judgedBy, value: observed_at}
+      - {property: source, value: workspace-checks}
+slaProperties:
+  - {property: retention, value: forever}

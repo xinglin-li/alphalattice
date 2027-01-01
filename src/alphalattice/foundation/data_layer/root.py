@@ -3,6 +3,8 @@ store.
 
 machine/log.sqlite      the event log and every table projected from it (schema/log.sql), with
                         the seed registry and the knowledge store's sources, chunks and embeddings
+machine/private.sqlite  what no read shows and no backup carries (`private_store`), made at its
+                        first use
 machine/catalog.sqlite  the DuckLake catalog (schema/catalog.sql), made at its first use by the
                         store (`catalog`), using the installed extension wheels when the data
                         extra is present; nothing is ever fetched
@@ -36,7 +38,9 @@ from uuid import uuid4
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.persistence import (
     fsync_directory,
+    replace_durably,
     replace_with_retry,
+    write_new,
 )
 from alphalattice.capabilities.domain_contracts.project_layout import installation
 from alphalattice.kernel import storage
@@ -45,11 +49,14 @@ from alphalattice.kernel.config import data_root as data_root
 from alphalattice.kernel.identity import FileDigestTrust, Sealed, SealingOutput, seal_file
 from alphalattice.kernel.resources import cpu_width
 
-SCHEMA_VERSION: Final = 17
+SCHEMA_VERSION: Final = 18
+"""`PRAGMA user_version` of the databases this code creates. A change to any schema file, or to how
+world derives the rows a root holds, takes the next number, so a root an earlier build made is
+refused by name."""
+UNMOVED: Final = 17
+"""The number of a root no workspace of which has moved its own tables here: this code reads it as
+its own, and the releases before the move read no other: they would find a moved workspace empty."""
 _SQLITE_HEADER_BYTES: Final = 100
-"""`PRAGMA user_version` of the databases this code creates; it refuses any other. A change to
-any schema file, or to how world derives the rows a root holds, takes the next number, so a root
-an earlier build made is refused by name."""
 FOLDERS: Final = ("machine", "data", "blobs", "staging", "extensions")
 CATALOG_DEFERRED: Final = "catalog: deferred (ducklake extension absent)"
 SPEC_FIELDS: Final = {
@@ -117,6 +124,28 @@ def statements(text: str) -> list[str]:
     return [part.strip() for part in bare.split(";") if part.strip()]
 
 
+def add_later_tables(connection: sqlite3.Connection) -> None:
+    """Give a log an earlier release made the tables of `project.LATER_TABLES` it lacks, each whole
+    with its indexes and guards as log.sql makes them, all in one transaction."""
+    from alphalattice.foundation.data_layer.project import LATER_TABLES  # lazy: as `build_log`
+
+    lacking = connection.execute(
+        "SELECT json_group_array(value) FROM json_each(?) WHERE value NOT IN"
+        " (SELECT name FROM sqlite_schema WHERE type = 'table')",
+        (json.dumps(LATER_TABLES),),
+    ).fetchone()[0]
+    if lacking == "[]":
+        return
+    with closing(sqlite3.connect(":memory:")) as new:
+        new.executescript(schema_text("log.sql"))
+        made = new.execute(
+            "SELECT group_concat(sql, ';\n') FROM (SELECT sql FROM sqlite_schema WHERE sql IS NOT"
+            " NULL AND tbl_name IN (SELECT value FROM json_each(?)) ORDER BY rowid)",
+            (lacking,),
+        ).fetchone()[0]
+    connection.executescript(f"BEGIN IMMEDIATE;\n{made};\nCOMMIT;")
+
+
 def build_log(
     connection: sqlite3.Connection,
     *,
@@ -177,8 +206,34 @@ def view_statements(table_ids: Mapping[str, str]) -> Iterator[str]:
 
 
 def market_statements() -> Iterator[str]:
-    """The market's views in a person's words, for a session that holds the log and the catalog."""
+    """The market's views in a person's words, for a session that holds the log and the catalog,
+    over what the files of `alphalattice.markets` say of each exchange."""
+    from alphalattice.markets import MARKETS, market  # lazy: a command only names the root
+
+    rows = []
+    for mic, one in MARKETS.items():
+        source = one.sources.get("yfinance")
+        basis = f"'{source.prices}'" if source is not None else "NULL"
+        rows.append(
+            f"('{mic}', '{one.id}', '{one.zone.key}', {one is market(None)},"
+            f" {one.quote_scale}, '{one.reach}', '{one.day_ends}', {basis})"
+        )
+    declared = ", ".join(rows)
+    yield (
+        "CREATE VIEW declared_market AS SELECT * FROM"
+        f" (VALUES {declared}) declared(mic, market, zone, of_the_unnamed,"
+        " quote_scale, reach, day_ends, price_basis)"
+    )
     yield from statements(schema_text("market.sql"))
+
+
+def schema_number(path: Path) -> int | None:
+    """The user version a database's header holds; None where the file has no such header."""
+    with path.open("rb") as stream:
+        header = stream.read(_SQLITE_HEADER_BYTES)  # sqlite.org/fileformat.html#user_version_number
+    if len(header) != _SQLITE_HEADER_BYTES or not header.startswith(b"SQLite format 3\0"):
+        return None
+    return int.from_bytes(header[60:64], "big", signed=True)
 
 
 def require_log_schema(
@@ -186,34 +241,66 @@ def require_log_schema(
 ) -> None:
     """Refuse another log format before a writable open or attachment.
 
-    The user version is committed in the main database before the log is published and never
-    changes. Refuse an older header without letting SQLite create WAL sidecars in that root.
+    The user version is committed in the main database before the log is published, and changes
+    once, when the first workspace of a root made before the move moves (`mark_moved`). Refuse an
+    older header without letting SQLite create WAL sidecars in that root.
     When a writer is about to open, a current header is enough for that first check. The
     writer must check its live SQLite version before publishing or writing on its connection.
     A header whose version is unreadable still needs a read-only check before a writable open.
     """
-    with path.open("rb") as stream:
-        header = stream.read(_SQLITE_HEADER_BYTES)  # sqlite.org/fileformat.html#user_version_number
-    found = (
-        int.from_bytes(header[60:64], "big", signed=True)
-        if len(header) == _SQLITE_HEADER_BYTES and header.startswith(b"SQLite format 3\0")
-        else None
-    )
-    if before_writer and found == SCHEMA_VERSION:
+    found = schema_number(path)
+    if before_writer and found in (UNMOVED, SCHEMA_VERSION):
         return
-    if found in (None, SCHEMA_VERSION):
+    if found in (None, UNMOVED, SCHEMA_VERSION):
         if connection is None:
             uri = sqlite_read_only_uri(path.absolute())
             with closing(sqlite3.connect(uri, uri=True)) as reader:
                 found = reader.execute("PRAGMA user_version").fetchone()[0]
         else:
             found = connection.execute("PRAGMA user_version").fetchone()[0]
-    if found != SCHEMA_VERSION:
+    if found not in (UNMOVED, SCHEMA_VERSION):
         raise DataError(
-            f"{path} is schema version {found}. This product reads version {SCHEMA_VERSION}. "
-            "Open it with the original release, or start a fresh data root to use this version.",
+            f"{path} is schema version {found}{_moved_by(path, found)}. This product reads versions"
+            f" {UNMOVED} and {SCHEMA_VERSION}. Open it with the original release, or start a fresh"
+            " data root to use this version.",
             code="data_layer.schema_mismatch",
         )
+
+
+def mark_moved(connection: sqlite3.Connection) -> None:
+    """Give a root the number the releases before the move refuse, inside the open transaction that
+    records its first workspace's switch, so neither stands without the other."""
+    (number,) = next(connection.execute("PRAGMA user_version"))
+    if number == UNMOVED:
+        connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+
+
+def _moved_by(path: Path, found: int) -> str:
+    """The release that moved a root this one is too old for, and the newest backup made before it
+    that an earlier release opens, as its log tells them; nothing where it does not."""
+    if found < SCHEMA_VERSION:
+        return ""
+    try:
+        uri = sqlite_read_only_uri(path.absolute())
+        if not path.with_name(path.name + "-wal").exists():
+            uri += "&immutable=1"  # no process has it open: no file is made beside it
+        with closing(sqlite3.connect(uri, uri=True)) as reader:
+            rows = reader.execute(
+                "SELECT s.attrs ->> '$.release', b.attrs ->> '$.backups.machine.generation'"
+                " FROM event s JOIN event b ON b.subject_id = s.subject_id AND b.type = s.type"
+                " AND b.attrs ->> '$.kind' = 'started' WHERE s.type = 'upgrade.progress'"
+                " AND s.attrs ->> '$.kind' = 'switched' ORDER BY s.seq DESC, b.seq DESC"
+            )
+            # Each later workspace's move began with a backup too, of a root that had moved already.
+            for release, backup in rows:
+                with suppress(OSError, TypeError):
+                    before = schema_number(Path(backup) / "machine/log.sqlite")
+                    if before is not None and before < found:
+                        was = f"whose backup from before it is at {backup}"
+                        return f", moved by AlphaLattice {release}, {was}"
+    except sqlite3.Error:
+        return ""
+    return ""
 
 
 def last_opened_folder(root: Path, workspace_id: str) -> str | None:
@@ -805,8 +892,9 @@ info written before it is one envelope, which reads as a list of one (`owed_even
 
 
 def owed_events(info: str) -> list[dict[str, Any]]:
-    """The `admission.committed` envelopes an admission snapshot's commit info carries, in their
-    admissions' order. Refused by name: a version this Host does not read."""
+    """The envelopes an admission snapshot's commit info carries: each `admission.committed` in its
+    admissions' order, then its producer's own (`StorePort.owe`). Refused by name: a version this
+    Host does not read."""
     carried = json.loads(info)
     if "event_id" in carried:  # one envelope, as a commit before OWED_EVENTS_VERSION wrote it
         return [carried]
@@ -1354,6 +1442,17 @@ def catalog_matches(lake: Any, *, name: str = "lake") -> dict[str, dict[str, tup
     return world
 
 
+def local_identity(root: Path) -> str:
+    """What names this data root and no other: made here, once, and in no backup of it, so a root
+    restored at its path has another. Asked for by the process that holds the root's log."""
+    path = root / "machine" / "identity"
+    if not path.is_file():
+        made = path.with_name(f"identity.{uuid4().hex}")
+        write_new(made, uuid4().hex.encode("ascii"))
+        replace_durably(made, path)
+    return path.read_text(encoding="ascii")
+
+
 def create_data_root(path: Path, *, before_log_writer: bool = False) -> DataRoot:
     """Make the data root at `path`, or find it whole; running it again changes nothing.
 
@@ -1371,5 +1470,6 @@ def create_data_root(path: Path, *, before_log_writer: bool = False) -> DataRoot
             make_body_directory(directory)
             created.append(folder)
     if made_log:
+        local_identity(path)
         created.append("machine/log.sqlite")
     return DataRoot(path=path, created=tuple(created))

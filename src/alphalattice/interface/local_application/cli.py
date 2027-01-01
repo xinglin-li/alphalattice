@@ -19,9 +19,8 @@ answers without a Host, imports the request document and the typed answers.
 Beside the operations, the client's own commands (``CLIENT_COMMANDS``), which it answers
 itself: one operation's schema (``schema show``: its fields, their JSON schema, its answer's
 schema, each field's meaning with it, and a commented YAML template to fill) and the
-waiter (``activity wait``); ``serve``; and ``alphalattice request --file <file>``, a whole
-request document in YAML or JSON (``-`` reads stdin), or ``--from`` a saved answer and
-``--action`` one of its next requests, ``--choices`` filling what it leaves open. The
+waiter (``activity wait``) and ``serve``. A named operation can read its next request
+from a saved answer with ``--from``, and ``--choices`` fills what it leaves open. The
 workspace, the operations, the activity feed, a declared event and the CPU budget are
 operations like any other.
 
@@ -39,36 +38,46 @@ import re
 import sys
 import textwrap
 import time
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
 from contextvars import ContextVar
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from functools import partial
+from itertools import pairwise
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final, Literal
+from typing import TYPE_CHECKING, Any, Final, Literal, cast
 
 from alphalattice.capabilities.domain_contracts.project_layout import (
     BUNDLE_WORKSPACE as BUNDLE_WORKSPACE,
 )
 from alphalattice.capabilities.domain_contracts.project_layout import (
     DATA_ROOT_OPTION,
+    RESEARCH_WORKSPACE_MANIFEST_NAME,
     DataRootInvalid,
     WorkspaceDataRootRefusal,
     absolute_data_root,
     bundle_workspace_location,
+    project_asked_in,
 )
-from alphalattice.interface.local_application import answer_heads, call_span, cli_invocation
+from alphalattice.interface.local_application import (
+    answer_heads,
+    call_span,
+    cli_contract,
+    cli_invocation,
+)
 from alphalattice.interface.local_application.cli_contract import (
     ANSWER_LANGUAGE,
     BOUND_WORKSPACE,
     EXIT_CODES,
+    FLAG_KEPT,
     GIVEN_AGAIN,
     LINE_AGAIN,
     PERSON_WORDS,
+    READ_HERE,
     READ_VIEW,
     REFUSAL_SAID,
-    SAID_BY_ITS_WORDS,
+    SAID_BY_THEM,
     SAID_FIELDS,
     SESSION_LAUNCHES,
     SURFACE_USE,
@@ -91,60 +100,79 @@ from alphalattice.interface.local_application.cli_contract import (
     host_checked,
     join,
     offered_requests,
+    operation_field_words,
     operation_schema,
     outcome_of,
     printed_json,
+    printed_size,
     reads_stdin,
     refusal_words,
+    schema_families,
     shell,
     terminal_serve_command,
     with_stdin,
     worded,
 )
+from alphalattice.interface.local_application.cli_contract import command as request_command
 from alphalattice.interface.local_application.cli_invocation import cli_print as print
 from alphalattice.interface.local_application.cli_invocation import command_prefix
 from alphalattice.interface.local_application.cli_profile import (
     LOCAL_COMMANDS,
+    RETIRED_BUNDLE_ROLES,
+    RETIRED_COMMANDS,
+    RETIRED_SELECTORS,
     ROOT_COMMANDS,
-    ROOT_NEEDS,
     RULE_OPTIONS,
     SENTENCE_CHARACTERS,
     STRATEGY_FILE_ARGUMENTS,
     LocalCommand,
-    command_reference,
     composing,
+    first_line,
     note_loaded,
     option_conditions,
     registered_commands,
     rule_asked,
     selected_command,
 )
+from alphalattice.interface.local_application.command_forms import command_parsers, declare_grammar
 from alphalattice.interface.local_application.failure_codes import (
+    DOCUMENT_REFUSALS,
     LocalResearchClientError,
     OccupiedHost,
     WorkspaceAbsence,
+    host_contact_detail,
     host_contact_error,
     owner_failure_code,
     public_failure,
     safe_failure_code,
+    unforeseen_refusal,
 )
 from alphalattice.interface.local_application.host_lookup import (
     failure_with_hosts,
+    first_place,
     may_open,
+    moved_from,
+    standing_workspaces,
     workspace_absence_recovery,
+    workspaces_here,
 )
 from alphalattice.interface.local_application.read_views import summary_display
 from alphalattice.interface.local_application.request_offers import STAND_IN
 from alphalattice.interface.local_application.thin_cli import (
+    CONTACT_TIMEOUT,
     DEFAULT_HTTP_WAIT_SECONDS,
     OPENING,
     WORKSPACE_OPTION,
     DeliveryLost,
     HostContact,
+    HostStartOutcome,
     Opening,
     opens_example,
+    start_host,
     workspace_absent,
 )
+from alphalattice.kernel.config import TERMINAL_REVIEW_APP, agent_app
+from alphalattice.kernel.files import resolved_path
 
 if TYPE_CHECKING:
     from alphalattice.interface.local_application import client
@@ -171,9 +199,11 @@ def _value(field: str, text: str) -> object:
     """Parse a flag value according to the request schema.
 
         ``@path`` reads a file: as text for a text field, as a YAML or JSON list for a list field
-    , as a YAML or JSON mapping otherwise. ``@@`` stands for a literal ``@``. A
-        boolean is ``true`` or ``false`` and nothing else.
+    , as a YAML or JSON mapping otherwise. ``@@`` stands for a literal ``@``. In a tool's call
+        neither does: its texts are values, and its documents are read by `documents_read`.
     """
+    if cli_invocation.typed():
+        return _parsed(field, text)
     kinds = _types(field)
     if text.startswith("@@"):
         text = text[1:]
@@ -184,15 +214,29 @@ def _value(field: str, text: str) -> object:
 
         path = Path(text[1:])
         if kinds == {"string"}:
-            return client._text(path)
+            held = client._text(path)
+            return held.removesuffix("\n") if field in SAID_BY_THEM else held
         if "array" in kinds and "object" not in kinds:
             return client._listed(path)
         return client._document(path)
+    return _parsed(field, text)
+
+
+def _parsed(field: str, text: str) -> object:
+    """A value as it was typed, of the type its field has; a boolean is ``true`` or ``false`` and
+    nothing else."""
+    kinds = _types(field)
     if "object" in kinds or "array" in kinds:
         try:
             return json.loads(text)
         except ValueError as error:
-            raise LocalResearchClientError("local_client.document_unreadable") from error
+            failure = LocalResearchClientError("local_client.document_unreadable")
+            failure.document_location = {
+                "field": field,
+                "column": getattr(error, "colno", 1),
+                "expected": "JSON as the shell hands it on, or @<file> with the document in it",
+            }
+            raise failure from error
     if "integer" in kinds:
         try:
             return int(text)
@@ -208,6 +252,12 @@ def _value(field: str, text: str) -> object:
             raise LocalResearchClientError("local_client.boolean_invalid")
         return text.lower() == "true"
     return text
+
+
+def _as_said(text: str | None) -> str | None:
+    """A person's words, or the question put to them, as the line gives them or the text file it
+    names (`@path`): a shell replaces what it reads in a sentence, and never what is in a file."""
+    return None if text is None else str(_value("person_sentence", text))
 
 
 def _names(field: str, given: list[str]) -> str | list[str]:
@@ -234,28 +284,50 @@ class _ParsedCall:
 _PARSED_CALL: ContextVar[_ParsedCall | None] = ContextVar("parsed_call", default=None)
 
 
+class _Help(argparse.HelpFormatter):
+    """A list of commands that says of each what one gets by it, then its flags."""
+
+    def _get_help_string(self, action: argparse.Action) -> str | None:
+        said = super()._get_help_string(action)
+        if said is None or not isinstance(action, argparse._SubParsersAction._ChoicesPseudoAction):
+            return said
+        name = f"{self._prog.removeprefix('alphalattice ')} {action.dest}"
+        if not (line := first_line(name, ANSWER_LANGUAGE.get()).replace("%", "%%")):
+            return said
+        return f"{line} {said.removeprefix(_purpose_of(name)).lstrip('. ')}"
+
+
+_PLAIN: Final = str.maketrans({"\u2014": "-", "\u2019": "'"})
+"""English help in ASCII: a pipe on Windows may be read in a code page that has neither."""
+
+
 class _Parser(argparse.ArgumentParser):
     """Report parsing failures as INVALID_INPUT with exit status 1.
 
     Argparse's own exit status 2 would look like an owner's refusal.
     """
 
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **{"formatter_class": _Help, **kwargs})
+
     def format_help(self) -> str:
+        name, language = self.prog.removeprefix("alphalattice "), ANSWER_LANGUAGE.get()
         rendered = super().format_help()
-        name = self.prog.removeprefix("alphalattice ")
         if " " not in name or not self.prog.startswith("alphalattice "):
             return rendered
-        language = ANSWER_LANGUAGE.get()
+        if line := first_line(name, language):
+            rendered = f"{textwrap.fill(line, 79)}\n\n{rendered}"
         conditions = [
             f"{', '.join(flags)} — {words}"
             for flags, words in option_conditions(name, command_table(), language).items()
         ]
-        guide = command_reference(name, language)
-        return (
-            rendered
-            if not (conditions or guide)
-            else "\n".join((rendered, *conditions, *guide, ""))
+        from alphalattice.interface.local_application.command_cards import (  # lazy: help alone
+            help_lines,
         )
+
+        guide = help_lines(name, language)
+        page = "\n".join((rendered, *conditions, *guide, "")) if conditions or guide else rendered
+        return page.translate(_PLAIN) if language == "en" else page
 
     def parse_args(self, args: Any = None, namespace: Any = None) -> Any:
         if (line := _PARSER_LINE.get()) is not None and line[2]:
@@ -293,7 +365,12 @@ class _Parser(argparse.ArgumentParser):
         return value
 
     def _print_message(self, message: str, file: Any = None) -> None:
-        super()._print_message(message, cli_invocation.stream(file, error=True))
+        output = cli_invocation.stream(file, error=True)
+        if output is cli_invocation.stream():
+            cli_invocation.utf8_answer_output()  # a page of help is written as an answer is
+        if message and (code := output.encoding):
+            message = message.encode(code, "backslashreplace").decode(code)
+        super()._print_message(message, output)
 
     def error(self, message: str) -> Any:
         if (line := _PARSER_LINE.get()) is not None and line[2]:
@@ -318,6 +395,19 @@ class _Parser(argparse.ArgumentParser):
             repair = _repair(self, message)
         finally:
             _PARSED_CALL.reset(observation)
+        name = self.prog.removeprefix("alphalattice ")
+        retired = repair.pop("retired", None)
+        if retired == "request" and line is not None:
+            self.exit(_retired_request(line[1]))
+        form = _refused_form(
+            retired or (observed.command if observed is not None else name),
+            repair.pop("retired_fields", None),
+        )
+        detail = (
+            str(worded("local_client.bundle_preparation_after_retirement"))
+            if retired in RETIRED_BUNDLE_ROLES
+            else refusal.detail
+        )
         # What the parser found, its usage and the help that answers it, in the envelope where
         # an agent reads (the review's F5); stderr keeps argparse's own lines.
         print(
@@ -329,9 +419,9 @@ class _Parser(argparse.ArgumentParser):
                     elapsed_seconds=0.0,
                     status="REFUSED",
                     failure_code=code,
-                    detail=refusal.detail,
+                    detail=_form_detail(detail, form),
                     next_action=refusal.next_action,
-                    next_requests=repair.pop("next_requests", None),
+                    next_requests=repair.pop("next_requests", form.pop("next_requests", None)),
                     next_commands={
                         "correct": join(repair["corrected_command"], shell(), native=True)
                     }
@@ -343,6 +433,7 @@ class _Parser(argparse.ArgumentParser):
                         "help": f"{self.prog} --help",
                         **repair,
                     },
+                    **form,
                 ),
             )
         )
@@ -362,7 +453,10 @@ def read_line(words: Sequence[str]) -> dict[str, Any] | None:
     said, held = _PARSED_CALL.set(observed), _PARSER_LINE.set((parser, line, True))
     try:
         read = vars(parser.parse_args(line))
-        return {name: _written(name, read[name]) for name in read if name in observed.fields}
+        given = {name: read[name] for name in read if name in observed.fields}
+        operation = next(iter(read.get("operations", ())), None)
+        fields = _line_sql(operation, read, given)
+        return {name: _written(name, value) for name, value in fields.items()}
     except (ValueError, SystemExit):  # `LocalResearchClientError` is a ValueError
         return None
     finally:
@@ -370,17 +464,36 @@ def read_line(words: Sequence[str]) -> dict[str, Any] | None:
         _PARSED_CALL.reset(said)
 
 
+def _line_sql(
+    operation: object, namespace: dict[str, Any], fields: dict[str, Any]
+) -> dict[str, Any]:
+    """Give the shared SQL reader the CLI's old flags and positional form."""
+    if operation not in cli_contract.SQL_COMMANDS.values():
+        return fields
+    kept = {key: value for key, value in fields.items() if not key.startswith("_sql_")}
+    aliases = [
+        (key, namespace["_sql_alias_" + key])
+        for key in cli_contract.SQL_ALIASES
+        if namespace.get("_sql_alias_" + key) is not None
+    ]
+    if (positional := namespace.get("_sql_positional")) is not None:
+        aliases.append(("statement", positional))
+    return cli_contract.reconcile_sql(operation, kept, aliases)
+
+
 def _written(field: str, value: Any) -> Any:
     """A value the parser read, of the type the request has it in."""
     if isinstance(value, float) and value.is_integer():
         return int(value)
     # The person's relayed words and a document are text here; their own owners read them.
-    apart = field in ("person_confirmation", "primary_file")
-    if not isinstance(value, str) or apart or STAND_IN.fullmatch(value):
+    if not isinstance(value, str) or field == "primary_file" or STAND_IN.fullmatch(value):
         return value
     if value.startswith("@") and not value.startswith("@@"):
         raise ValueError(field)  # it names a file
-    return _value(field, value)
+    value = value.removeprefix("@")
+    if field == "person_confirmation":
+        return value
+    return _parsed(field, value)
 
 
 def _ours(parser: argparse.ArgumentParser, message: str) -> list[str]:
@@ -395,7 +508,7 @@ def _ours(parser: argparse.ArgumentParser, message: str) -> list[str]:
     declared = {
         flag(name) for operation in command_table()["fields"] for name in _fields(operation)[1]
     }
-    for known in (parser, root, *_commands_of(root)):
+    for known in (parser, root, *command_parsers(root)):
         declared.update(known._option_string_actions)
     named = [word.partition("=")[0].rstrip(",:") for word in message.split()]
     if message.startswith("unrecognized arguments: "):
@@ -441,13 +554,46 @@ def _repair(parser: argparse.ArgumentParser, message: str) -> dict[str, Any]:
                 name = " ".join(
                     (root.prog, parsed.noun, getattr(parsed, "verb", None) or "")
                 ).rstrip()
-                owner = next(child for child in _commands_of(root) if child.prog == name)
+                owner = next(child for child in command_parsers(root) if child.prog == name)
                 help_line = f"{owner.prog} --help"
                 choices = owner._option_string_actions
             elif "invalid choice: " in message:
                 wrong = message.split("invalid choice: ", 1)[1].split(" (choose from", 1)[0]
                 wrong = wrong.strip("'\"")
                 bad = wrong
+                retired = " ".join((*parser.prog.split()[1:], wrong))
+                if parser is root:
+                    retired = next(
+                        (
+                            f"{noun} {verb}"
+                            for noun, verb in pairwise(arguments)
+                            if noun == wrong and f"{noun} {verb}" in RETIRED_COMMANDS
+                        ),
+                        retired,
+                    )
+                if retired in RETIRED_SELECTORS:
+                    from alphalattice.interface.local_application import (  # lazy: old line
+                        tool_lines,
+                    )
+
+                    start = next(
+                        i for i, pair in enumerate(pairwise(arguments)) if " ".join(pair) == retired
+                    )
+                    read = tool_lines.retired_selector_line(
+                        retired, arguments[:start], arguments[start + 2 :]
+                    )
+                    if read is not None:
+                        successor, fields, corrected = read
+                        return {
+                            "retired": retired,
+                            "retired_fields": fields,
+                            "corrected_command": [root.prog, *corrected],
+                            "help": f"{root.prog} {successor} --help",
+                        }
+                if replacement := RETIRED_COMMANDS.get(retired):
+                    if replacement.startswith("tool:"):
+                        return {"retired": retired}
+                    return {"retired": retired, "help": f"{root.prog} {replacement} --help"}
                 choices = next(
                     action.choices
                     for action in parser._actions
@@ -467,17 +613,7 @@ def _repair(parser: argparse.ArgumentParser, message: str) -> dict[str, Any]:
             corrected[corrected.index(bad)] = nearest[0] + bad[len(wrong) :]
             repaired = command_parser(_named(corrected))
             args = repaired.parse_args(corrected)
-            if args.noun == "request":
-                from alphalattice.interface.local_application import (  # lazy: whole request
-                    client,
-                )
-
-                note_loaded(client.__name__)
-
-                args.primary_file = args.file if args.from_response is not None else None
-                args.file = args.choices if args.from_response is not None else args.file
-                request = client._next_request(args)
-            elif not hasattr(args, "operations"):
+            if not hasattr(args, "operations"):
                 raise ValueError("cli.not_an_operation_command")
             else:
                 request = _line_document(repaired, args)()
@@ -706,12 +842,32 @@ def _client_command(child: argparse.ArgumentParser, row: LocalCommand) -> None:
             help="Expected registered operation names; omitted means untriaged.",
         )
     elif noun == "schema":
-        child.add_argument(
+        selector = child.add_mutually_exclusive_group()
+        selector.add_argument(
             "operation_name",
-            nargs="+",
+            nargs="*",
             metavar="COMMAND",
-            help="A command as you run it (`study plan`) or an operation's name "
-            "(`EXPERIMENT_PLAN`, as `operation list` gives it).",
+            help="A command (`study plan`), an operation (`EXPERIMENT_PLAN`), or `goal`. "
+            "Omit it for the map of all operations.",
+        )
+        selector.add_argument(
+            "--family",
+            dest="schema_family",
+            type=str.upper,
+            choices=schema_families(),
+            metavar="FAMILY",
+            help="Read the required and allowed fields of one operation family.",
+        )
+        child.add_argument(
+            "--section",
+            metavar="PATH",
+            help="Read part of the schema by a dotted path, such as schemas.submission.",
+        )
+        child.add_argument(
+            "--save-declaration",
+            dest="declaration",
+            type=Path,
+            help="With `goal`, write the starter declaration to this file.",
         )
     elif (noun, verb) == ("activity", "wait"):
         child.add_argument("--task", dest="task_id", help="The Task to wait for.")
@@ -848,6 +1004,15 @@ def _client_command(child: argparse.ArgumentParser, row: LocalCommand) -> None:
             help="The model: its file's name in the workspace's models/, without .py"
             + (", or an installed model's id." if verb == "check" else "."),
         )
+        if verb == "new":
+            child.add_argument(
+                "--like",
+                dest="start",
+                choices=("tuned-ranker",),
+                help="Start with a ridge ranker that tunes on purged folds of its training days.",
+            )
+    elif (noun, verb) == ("model", "show"):
+        child.add_argument("--trial", required=True, help="The judged model's trial id.")
     elif noun == "plugin" and verb in {"new", "library", "record", "verify"}:
         child.add_argument(
             "plugin_name",
@@ -874,7 +1039,19 @@ def _client_command(child: argparse.ArgumentParser, row: LocalCommand) -> None:
                 "--asked", help="With --confirm, the question as asked to the person."
             )
     elif (arguments := STRATEGY_FILE_ARGUMENTS.get((noun, verb))) is not None:
-        child.add_argument("plugin_name", metavar="NAME", help=arguments["<name>"])
+        # A check of nothing named says what each kind of strategy needs.
+        seen: dict[str, Any] = {"nargs": "?"} if verb == "check" else {}
+        child.add_argument("plugin_name", metavar="NAME", help=arguments["<name>"], **seen)
+        if verb == "check":
+            child.add_argument("--file", metavar="FILE", help=arguments["--file"])
+            child.add_argument("--beside", metavar="SYMBOL", help=arguments["--beside"])
+            child.add_argument("--pool", metavar="COLUMN", help=arguments["--pool"])
+            child.add_argument("--cash", type=float, metavar="PERCENT", help=arguments["--cash"])
+            child.add_argument(
+                "--as", choices=("share", "percent", "worth"), help=arguments["--as"]
+            )
+            child.add_argument("--tries", type=int, metavar="N", help=arguments["--tries"])
+            child.add_argument("--kept", metavar="COLUMN", help=arguments["--kept"])
         if "--like" in arguments:
             child.add_argument("--like", dest="start", metavar="FILE", help=arguments["--like"])
             for option, how in RULE_OPTIONS.items():
@@ -1023,7 +1200,9 @@ def _operation_fields(
 
 
 @functools.cache
-def command_parser(named: frozenset[str] | None = None) -> _Parser:
+def command_parser(
+    named: frozenset[str] | None = None, *, retired_request: bool = False
+) -> _Parser:
     """Build the command-line parser for the selected nouns.
 
     With ``named``, only the operations named by the command line receive flags;
@@ -1049,20 +1228,13 @@ def command_parser(named: frozenset[str] | None = None) -> _Parser:
     example.add_subparsers(dest="verb", metavar="show").add_parser(
         "show", help=shown, description=shown
     )
-    whole = nouns.add_parser("request", description=ROOT_COMMANDS["request"])
-    whole.add_argument(
-        "--file",
-        type=Path,
-        help="The whole request, or with --from the selected operation's declaration (- is stdin).",
-    )
-    whole.add_argument("--from", dest="from_response", type=Path, help="A saved answer, or -.")
-    whole.add_argument("--action", help="Which of that answer's next requests; never implicit.")
-    whole.add_argument(
-        "--choices",
-        type=Path,
-        help="With --from: a YAML or JSON file of the open choices the next request leaves.",
-    )
-    _answers(whole, declaration=True)
+    if retired_request:
+        whole = nouns.add_parser("request", add_help=False)
+        whole.add_argument("--file", type=Path)
+        whole.add_argument("--from", dest="from_response", type=Path)
+        whole.add_argument("--action")
+        whole.add_argument("--choices", type=Path)
+        _answers(whole, declaration=True)
     by_noun: dict[str, argparse._SubParsersAction[Any]] = {}
     by_noun["search"] = nouns.add_parser("search", description=_NOUN_WORDS).add_subparsers(
         dest="verb", required=True
@@ -1098,19 +1270,24 @@ def command_parser(named: frozenset[str] | None = None) -> _Parser:
         child = by_noun[noun].add_parser(
             verb,
             help=f"{purpose}{' (the person decides it)' if person else ''}  {line}".strip(),
-            description=f"{purpose}{_person_words(operations, table) if person else ''}",
+            description=f"{purpose.rstrip('.')}{_person_words(operations, table)}"
+            if person
+            else purpose,
             add_help=operations not in SCHEMA_OPERATIONS,  # its help reads its schema too
         )
-        child.set_defaults(operations=operations, **SAID_BY_ITS_WORDS.get((noun, verb), {}))
+        child.set_defaults(operations=operations)
         if positional:
             many = "array" in _types(positional)
             child.add_argument(
                 positional,
                 nargs="*" if many else "?",
-                default=None,
+                # one its released flag may give too leaves the flag's word where it stands
+                default=argparse.SUPPRESS if operations in FLAG_KEPT else None,
                 metavar="NAME" if many else "ID",
-                help=_field_help(positional, required),
+                help=_field_help(positional, required, operations[0]),
             )
+        if positional and operations in FLAG_KEPT:
+            child.add_argument(*_flags(noun, positional), dest=positional, help=argparse.SUPPRESS)
         if documents:
             child.add_argument(
                 "--file",
@@ -1121,7 +1298,7 @@ def command_parser(named: frozenset[str] | None = None) -> _Parser:
                     for part in (
                         "required unless --from supplies it;" if set(documents) & required else "",
                         _field_help(documents[0], set()) or "The command's document",
-                        "(YAML or JSON; - reads stdin).",
+                        "(YAML or JSON; `-` reads stdin).",
                     )
                     if part
                 ),
@@ -1134,6 +1311,18 @@ def command_parser(named: frozenset[str] | None = None) -> _Parser:
                 alone = {"action": "append"}
             child.add_argument(
                 *_flags(noun, name), dest=name, help=_field_help(name, required), **alone
+            )
+        if "sql" in others:
+            child.add_argument("_sql_positional", nargs="?", help=argparse.SUPPRESS)
+            for name in cli_contract.SQL_ALIASES:
+                child.add_argument(
+                    "--" + name.replace("_", "-"),
+                    dest="_sql_alias_" + name,
+                    help=argparse.SUPPRESS,
+                )
+        if (noun, verb) == ("strategy", "show"):
+            child.add_argument(
+                "--trial", help="Read the fit settings for a judged strategy's trial."
             )
         if operations == ("ROAD_RUN",):
             child.add_argument(
@@ -1175,7 +1364,7 @@ def command_parser(named: frozenset[str] | None = None) -> _Parser:
         _section(child)
     # Every command reads the global options after its action too, as GNU reads options
     # anywhere on the line: AX14's agent put --view full after the action.
-    for command in _commands_of(parser):
+    for command in command_parsers(parser):
         _global_options(command, anywhere=True)
     return parser
 
@@ -1276,20 +1465,6 @@ def _global_options(parser: argparse.ArgumentParser, *, anywhere: bool) -> None:
     )
 
 
-def _commands_of(parser: argparse.ArgumentParser) -> Iterator[argparse.ArgumentParser]:
-    """Each command's own parser: an object's actions, and an object that runs without one."""
-    for action in parser._actions:
-        if isinstance(action, argparse._SubParsersAction):
-            for child in action.choices.values():
-                verbs = [
-                    one for one in child._actions if isinstance(one, argparse._SubParsersAction)
-                ]
-                if not any(one.required for one in verbs):
-                    yield child
-                if verbs:
-                    yield from _commands_of(child)
-
-
 def _own_needs(command: argparse.ArgumentParser, declared: str) -> list[str]:
     """What a client's own command needs: as its parser requires it, and as it is `declared`."""
 
@@ -1331,10 +1506,10 @@ def needs() -> dict[str, list[str]]:
     nouns = {noun for noun, _verb in profile.local} | {
         name.partition(" ")[0] for name in ROOT_COMMANDS
     }
-    declared = {" ".join(words): row.needs for words, row in profile.local.items()} | ROOT_NEEDS
+    declared = {" ".join(words): row.needs for words, row in profile.local.items()}
     own = {
         (name := one.prog.removeprefix("alphalattice ")): _own_needs(one, declared.get(name, ""))
-        for one in _commands_of(command_parser(frozenset(nouns)))
+        for one in command_parsers(command_parser(frozenset(nouns)))
     }
     asked = {" ".join(words): _operation_needs(one) for words, one in profile.operations.items()}
     return own | asked
@@ -1381,13 +1556,15 @@ _NOUN_WORDS: Final = (
 )
 
 
-def _field_help(name: str, required: set[str] | frozenset[str]) -> str | None:
+def _field_help(
+    name: str, required: set[str] | frozenset[str], operation: str | None = None
+) -> str | None:
     """A field's meaning and limits from its contract (SC3), for its flag's help."""
     table = command_table()
     kinds = _types(name)
     parts = [
         "required unless --from supplies it;" if name in required else "",
-        table["descriptions"].get(name, ""),
+        operation_field_words(name, table["descriptions"].get(name, ""), operation),
         f"({table['limits'][name]})" if name in table["limits"] else "",
         "A list: JSON, or @<file>."
         if "array" in kinds
@@ -1403,9 +1580,10 @@ def _client_fields(parser: argparse.ArgumentParser, args: argparse.Namespace) ->
     """The client's own waiter or agent verb, in the fields the research client's `run`
     reads."""
     if args.client_command == ("tryout", "run"):
-        return {"command": "tryout", "objective": args.objective}
+        return {"command": "tryout", "objective": _as_said(args.objective)}
     if args.client_command in {("storage", "reclaim"), ("source", "forget")}:
         plan = args.storage_reclaim_confirmation
+        args.asked, args.person_said = _as_said(args.asked), _as_said(args.person_said)
         if plan is None and (args.asked is not None or args.person_said is not None):
             parser.error("--asked and --person-said require --confirm")
         if plan is not None and not (
@@ -1421,7 +1599,10 @@ def _client_fields(parser: argparse.ArgumentParser, args: argparse.Namespace) ->
     if row.agent:
         fields = [field for _flag, field in row.fields]
         fields += ["max_wait", "notify"] if row.follows else []
-        return {"command": row.agent, **{field: getattr(args, field) for field in fields}}
+        given = {field: getattr(args, field) for field in fields}
+        if "objective" in given:  # the first use's sentence
+            given["objective"] = _as_said(given["objective"])
+        return {"command": row.agent, **given}
     return {
         "command": "activity-wait",
         "task_id": args.task_id,
@@ -1475,14 +1656,6 @@ def schema(operation: str) -> dict[str, Any]:
         if invocation
         else f"# {operation}: sent by a composed client flow",
         *([f"# Its declaration is written elsewhere: {written}."] if written else []),
-        *(
-            [
-                "# Send this file with: "
-                + join(["alphalattice", "request", "--file", "<file>"], quoting)
-            ]
-            if invocation
-            else []
-        ),
         f"operation: {operation}",
     ]
     for name in sorted(allowed):
@@ -1620,9 +1793,9 @@ _WRITTEN_BY = {
         "`strategy controls` names the completed parents and the declaration's schema"
     ),
     "FEATURE_CATALOG_PLAN": "`feature controls` gives a feature declaration's controls",
-    "GOAL_OPEN": "`goal schema` gives the goal declaration's schema",
-    "GOAL_REVISE": "`goal schema` gives the goal declaration's schema",
-    "GOAL_SUBMIT": "`goal schema` gives the completion document's schema",
+    "GOAL_OPEN": "`schema show goal` gives the goal declaration's schema",
+    "GOAL_REVISE": "`schema show goal` gives the goal declaration's schema",
+    "GOAL_SUBMIT": "`schema show goal` gives the completion document's schema",
 }
 """The operations whose declaration a command writes, where the template alone holds none
 (the `EXPERIMENT_PLAN` template held only its operation, which the Host refuses)."""
@@ -1826,8 +1999,8 @@ def _model(args: argparse.Namespace, started: float) -> int:
         body = {
             "status": "DECLARATION_WRITTEN",
             "declaration_file": str(written.resolve()),
-            "next": f'model scaffold --file "{written}"',
         }
+        again = [*command_prefix(), "model", "scaffold", "--file", str(written)]
         print(
             answer_json(
                 envelope(
@@ -1835,6 +2008,7 @@ def _model(args: argparse.Namespace, started: float) -> int:
                     outcome="OK",
                     body=body,
                     elapsed_seconds=time.perf_counter() - started,
+                    next_commands={"scaffold": join(again, shell())},
                     **_saved(args, body),
                 ),
             )
@@ -1859,7 +2033,9 @@ def _model(args: argparse.Namespace, started: float) -> int:
             code += _declaration_fields(Path(str(args.declaration)))
         return _model_refused(args, operation, started, code)
     failed = next((row["code"] for row in answer.get("findings", ()) if row["code"]), None)
-    return _checked(args, operation, started, answer, failed)
+    check = [*command_prefix(), "model", "check", str(answer["model_id"])]
+    offers = {"next_commands": {"check": join(check, shell())}} if scaffold else None
+    return _checked(args, operation, started, answer, failed, offers=offers)
 
 
 def _checked(
@@ -1869,9 +2045,11 @@ def _checked(
     answer: dict[str, Any],
     failed: str | None,
     detail: str | None = None,
+    *,
+    offers: Mapping[str, Any] | None = None,
 ) -> int:
-    """Print a check's answer: OK, or refused by its first failing check's code, in the words
-    given or else the code's own."""
+    """Print a check's answer: OK, with the commands that may follow, or refused by its first
+    failing check's code, in the words given or else the code's own."""
     found = client_refusal(failed) if failed else None
     outcome: Outcome = found.outcome if found else "OK"
     extra: dict[str, Any] = {"next_action": found.next_action} if found else {}
@@ -1885,6 +2063,7 @@ def _checked(
                 failure_code=failed,
                 detail=(detail or found.detail) if found else None,
                 **extra,
+                **(offers or {}),
                 **_saved(args, answer),
             ),
         )
@@ -1893,29 +2072,46 @@ def _checked(
 
 
 def _plugin(
-    args: argparse.Namespace, started: float, plugin: Callable[..., dict[str, Any]] | None
+    args: argparse.Namespace,
+    started: float,
+    plugin: Callable[..., dict[str, Any]] | None,
+    common: Mapping[str, Any],
 ) -> int:
     """`plugin new`, `library`, `record` and `verify`, and `new` and `check` of a strategy or a
     model, with no Host: the workspace's own code. A check that fails is refused by its first
-    fault's code, with what is wrong and what to change."""
+    fault's code, with what is wrong and what to change. A check of returns by day is a question
+    the Host answers, sent as any other."""
     noun, verb = args.client_command
     operation = f"{noun}_{verb}".upper()
     if plugin is None:
         return _model_refused(args, operation, started, "local_client.plugin_unavailable")
     try:
         chosen: dict[str, Any] = {}
-        if verb == "new" and noun != "model":
-            chosen = (
-                {"start": args.start, "rule": rule_asked(args)}
-                if noun == "strategy"
-                else {"kind": args.kind}
-            )
+        if verb == "new":
+            if noun == "model":
+                chosen = {"start": args.start} if args.start is not None else {}
+            elif noun == "strategy":
+                chosen = {"start": args.start, "rule": rule_asked(args)}
+            else:
+                chosen = {"kind": args.kind}
         elif verb == "record":  # its addresses, before the first is asked
             chosen = {"say": partial(print, file=sys.stderr, flush=True)}  # noqa: TID251
         elif verb == "library":
-            chosen = {"confirm": args.library_plan, "said": args.person_said, "asked": args.asked}
+            chosen = {
+                "confirm": args.library_plan,
+                "said": _as_said(args.person_said),
+                "asked": _as_said(args.asked),
+            }
         name = args.model_id if noun == "model" else args.plugin_name
+        if (noun, verb) == ("strategy", "check") and (handed := _a_file(name)) is not None:
+            name = str(handed)
         answer = plugin(Path(args.workspace), (noun, verb), name, **chosen)
+        question = answer.get("question")
+        said = ("beside", "pool", "cash", "as", "tries", "kept")
+        options = {k: getattr(args, k, None) for k in said}
+        asked = {k: v for k, v in options.items() if v is not None}
+        if asked and question is None:
+            raise ValueError("strategy_check.only_of_returns")
     except (ValueError, OSError) as error:
         code = public_failure(error, "plugin_new.refused")
         if code.startswith("research_workspace.") and (manifest_words := refusal_words(code)):
@@ -1929,9 +2125,13 @@ def _plugin(
                 ),
             )
         return _model_refused(args, operation, started, code)
+    if question is not None:
+        question["steps"][0] |= asked
+        return _put_to_the_host(question, common, f"{noun} {verb}")
     failed = answer.get("failed") or {}
     if not failed:
-        return _checked(args, operation, started, answer, None)
+        offers = _may_follow(args, noun, name, str(answer["status"]))
+        return _checked(args, operation, started, answer, None, offers=offers)
     if answer.get("next_action") == "SERVE_A_RESEARCH_WORKSPACE":
         serve = join(terminal_serve_command(Path(args.workspace)), shell())
         failed["change"] += (
@@ -1941,6 +2141,75 @@ def _plugin(
         )
     words = f"{failed['what']}; {failed['change']}"
     return _checked(args, operation, started, answer, failed["code"], words)
+
+
+def _a_file(name: str | None) -> Path | None:
+    """The place of a file that a line names: a table, there or not, or any other that is there."""
+    path = cli_invocation.cwd() / Path(name or "").expanduser()
+    table = path.suffix.lower() == ".csv"
+    return path if table or (path.suffix and path.is_file()) else None
+
+
+def _handed_a_file(args: argparse.Namespace) -> Path | None:
+    """The file that `strategy check` was handed, by its place or as its `--file`; None for any
+    other line."""
+    if getattr(args, "client_command", None) != ("strategy", "check"):
+        return None
+    if args.file is not None:
+        if args.plugin_name not in (None, args.file):
+            raise LocalResearchClientError("strategy_check.one_file")
+        args.plugin_name, args.file = args.file, None
+    return _a_file(args.plugin_name)
+
+
+def _put_to_the_host(document: dict[str, Any], common: Mapping[str, Any], command: str) -> int:
+    """Send one question a local command came to, and print its answer as a request's own."""
+    from alphalattice.interface.local_application import client  # lazy: dispatch through the client
+
+    note_loaded(client.__name__)
+    left = ("file", "primary_file", "from_response", "action", "max_wait", "declaration")
+    request = argparse.Namespace(
+        **common,
+        **dict.fromkeys(left),
+        command="request",
+        operation=document["operation"],
+        format="json",
+        wait=False,
+        list_next=False,
+        next_from=0,
+    )
+    return client.run(
+        request, document_override=document, document_form=partial(_refused_form, command)
+    )
+
+
+def _may_follow(args: argparse.Namespace, noun: str, name: str, status: str) -> dict[str, Any]:
+    """The commands that may follow a file or plugin of one's own, by what was done with it, each
+    with what it gives."""
+    from alphalattice.interface.local_application.what_follows import (  # lazy: a file was written
+        laid_out,
+    )
+
+    prefix = entry(args.workspace)
+    verbs = {
+        ("strategy", "WRITTEN"): ("check",),
+        ("model", "WRITTEN"): ("check",),
+        # A source is verified against its recording, so its one step is to record it.
+        ("plugin", "WRITTEN"): ("record" if getattr(args, "kind", "") == "data" else "verify",),
+        ("plugin", "LIBRARY_INSTALLED"): ("record",),
+        ("plugin", "RECORDED"): ("verify",),
+    }.get((noun, status), ())
+    offers: dict[str, Any] = {}
+    if verbs:
+        offers["next_commands"] = {v: join([*prefix, noun, v, name], shell()) for v in verbs}
+    if noun != "plugin" and status == "PASSED":
+        given = ("strategy_idea", "strategy_label", "strategy_chance")
+        request: dict[str, object] = {"operation": "STRATEGY_JUDGE", "strategy_file": [name]}
+        request |= {field: f"<{field}>" for field in given}
+        request |= {"file_kind": "model"} if noun == "model" else {}
+        line = request_command(request, prefix=prefix)
+        offers["next_templates"] = {"judge": {"command": line, "choose": [*given]}}
+    return laid_out(offers, room=None, measure=printed_size, language=ANSWER_LANGUAGE.get())
 
 
 def _checks_its_own_model(args: argparse.Namespace) -> bool:
@@ -2001,12 +2270,20 @@ def _demo(args: argparse.Namespace, started: float, *, line: Sequence[str]) -> i
 
 
 def _offline(args: argparse.Namespace, started: float) -> int:
-    known = sorted(command_table()["fields"])
+    table = command_table()
+    known = sorted(table["fields"])
     # A command's words name its operations, each a branch of its schema.
-    named = " ".join(args.operation_name)
-    commands = command_table()["commands"]
+    named = " ".join(" ".join(args.operation_name).split()).removeprefix("alphalattice ")
+    if args.declaration is not None and named != "goal":
+        return _refused("local_client.declaration_unavailable", started)
+    commands = table["commands"]
     args.operation_name = commands[named][0] if named in commands else named
-    if args.operation_name not in known:
+    from alphalattice.interface.local_application.command_cards import (  # lazy: a schema read
+        command_card,
+    )
+
+    card = command_card(named, whole=True, language=ANSWER_LANGUAGE.get())
+    if named and named != "goal" and card is None and args.operation_name not in known:
         # The registry's nearest names, where argparse answered only READ_HELP.
         refusal = client_refusal("local_client.operation_unknown")
         print(
@@ -2018,7 +2295,7 @@ def _offline(args: argparse.Namespace, started: float) -> int:
                     elapsed_seconds=time.perf_counter() - started,
                     status="REFUSED",
                     failure_code="local_client.operation_unknown",
-                    detail=refusal.detail,
+                    detail=worded("local_client.operation_unknown"),
                     next_action=refusal.next_action,
                     nearest_operations=difflib.get_close_matches(
                         args.operation_name, known, n=3, cutoff=0.5
@@ -2027,17 +2304,58 @@ def _offline(args: argparse.Namespace, started: float) -> int:
             )
         )
         return EXIT_CODES[refusal.outcome]
-    body = command_schema(named) if named in commands else schema(args.operation_name)
+    body = {} if card is None else {"card": card}
+    if named == "goal":
+        from alphalattice.interface.local_application.goals import goal_schema  # lazy: Goal form
+
+        note_loaded("alphalattice.interface.local_application.goals")
+        body = goal_schema()
+    elif not named:
+        family = args.schema_family
+        person_only = set(table["person_only"])
+        body = {
+            "operation_fields": {
+                op: {**fields, **({"person_only": True} if op in person_only else {})}
+                for op, fields in table["fields"].items()
+                if family is None or op.partition("_")[0] == family
+            }
+        }
+        if family is not None:
+            body["family"] = family
+        else:
+            from alphalattice.interface.local_application.portfolio_research import (  # lazy: form
+                full_request_document,
+            )
+
+            note_loaded("alphalattice.interface.local_application.portfolio_research")
+            body["operation_schema"] = full_request_document().model_json_schema()
+    elif named in commands:
+        body |= command_schema(named)
+    elif card is None:
+        body = schema(args.operation_name)
+    shown = body
+    if args.section is not None:
+        from alphalattice.interface.local_application import client  # lazy: read a schema part
+
+        note_loaded(client.__name__)
+        try:
+            shown = client.answer_part(body, args.section)
+        except LocalResearchClientError as error:
+            return _refused(error, started)
     saved: dict[str, Any] = {}
-    if args.output is not None:
+    if args.output is not None or args.declaration is not None:
         from alphalattice.interface.local_application import client  # lazy: write schema answer
 
         note_loaded(client.__name__)
 
         # The file is written as any answer's is, and never over one.
         try:
-            client._write_new(args.output, json.dumps(body, sort_keys=True).encode("utf-8"))
-            saved["output_file"] = str(args.output.resolve())
+            if args.output is not None:
+                client._write_new(args.output, json.dumps(body, sort_keys=True).encode("utf-8"))
+                saved["output_file"] = str(args.output.resolve())
+            if args.declaration is not None:
+                client._save_declaration(args.declaration, body)
+                saved["declaration_file"] = str(args.declaration.resolve())
         except LocalResearchClientError as error:
             code = public_failure(error, "local_client.output_write_refused")
             refusal = client_refusal(code)
@@ -2051,7 +2369,7 @@ def _offline(args: argparse.Namespace, started: float) -> int:
             envelope(
                 operation="SCHEMA",
                 outcome="OK",
-                body=body,
+                body=shown,
                 elapsed_seconds=time.perf_counter() - started,
                 **saved,
             ),
@@ -2091,6 +2409,7 @@ def main(
     scope = call_span.CALL.set(None)
     workbench, words = WORKBENCH_OFFER.set({}), PERSON_WORDS.set({})
     opening = OPENING.set(None)
+    here = READ_HERE.set(None)
     said: list[str] = []
     refusal = REFUSAL_SAID.set(said)
     code = 1  # what Python exits with when the line raises
@@ -2123,6 +2442,7 @@ def main(
         WORKBENCH_OFFER.reset(workbench)
         PERSON_WORDS.reset(words)
         OPENING.reset(opening)
+        READ_HERE.reset(here)
 
 
 _HELPERS: Final = frozenset({"bundle submit", "committee submit", "session bind", "session unbind"})
@@ -2182,7 +2502,11 @@ def _command_line(
             else:
                 args, extra = parser.parse_args(floor_numbers(arguments)), []
         except SystemExit as stopped:
-            if stopped.code and observed.command.partition(" ")[0] not in _NO_CALL:
+            if (
+                stopped.code
+                and observed.command.partition(" ")[0] not in _NO_CALL
+                and observed.command != "schema show"
+            ):
                 _begin_call(observed.command, observed.fields)
             raise
         finally:
@@ -2199,7 +2523,7 @@ def _command_line(
             and args.capability is None
             and {"-h", "--help"} & set(args.schema_options)
         ):  # no capability yet: the command's own help
-            next(c for c in _commands_of(parser) if c.prog.endswith(" plugin run")).print_help()
+            next(c for c in command_parsers(parser) if c.prog.endswith(" plugin run")).print_help()
             return 0
         args.command_line = tuple(arguments)
         args.replay_line = tuple(replay)
@@ -2208,11 +2532,12 @@ def _command_line(
         READ_VIEW.set((args.view or "compact", source, summary_display))
         tags = tuple(f"option:{form}/{a.split('=')[0]}" for a in arguments if a.startswith("-"))
         SURFACE_USE.set((f"command:{form}", *tags))
-        if args.noun not in _NO_CALL:
+        named = cli_invocation.workspace(getattr(args, "workspace", None))
+        catalogue_only = form == "schema show" and named is None
+        if args.noun not in _NO_CALL and not catalogue_only:
             _begin_call(form, observed.fields, args)
         selected = getattr(args, "client_command", None)
         recovering_backup = selected == ("backup", "restore")
-        named = cli_invocation.workspace(getattr(args, "workspace", None))
         if named is not None and (selected == ("answer", "show") or selected in WORKSPACE_FREE):
             try:
                 _workspace(named)
@@ -2236,6 +2561,8 @@ def _command_line(
                 )
             except LocalResearchClientError as error:
                 return _refused(error, started, line=arguments)
+        if catalogue_only:
+            return _offline(args, started)
         if selected in WORKSPACE_FREE:
             return _unbind(args, started)
         if args.noun == "demo":
@@ -2244,6 +2571,7 @@ def _command_line(
             return _search_docs(args, named, started, bind_data_root)
         # Read anywhere on the line; left out, it is the session's binding's.
         try:
+            handed, works = _handed_a_file(args), False
             directory = _routing_bundle(parser, args)
             routed = args.routed_document
             operations = (
@@ -2259,22 +2587,38 @@ def _command_line(
                 args.workspace = open_tryout_workspace(cli_invocation.cwd(), named)
                 bound, chosen_by = None, "TRYOUT"
             else:
-                asks = args.noun == "analyze" or (args.noun, getattr(args, "verb", "")) in ASKS
-                opens = named is not None and asks and may_open(named)
-                args.workspace, bound, chosen_by = _workspace(
-                    named,
-                    directory,
-                    args.request_timeout,
-                    creates_workspace=(
-                        opens
-                        or recovering_backup
-                        or args.noun == "serve"
-                        or selected == ("first-use", "prepare")
-                    ),
-                    defer_bundle_check=selected == ("review", "continue")
-                    or "AGENT_ANSWER_SUBMIT" in operations,
-                    review_bundle="AGENT_BUNDLE_PREPARE" in operations,
+                asks = (
+                    args.noun == "analyze"
+                    or (args.noun, getattr(args, "verb", "")) in ASKS
+                    or handed is not None
                 )
+                if handed is not None and not handed.is_file():  # no folder is opened for nothing
+                    gone = client_refusal("table.file_missing")
+                    gone = gone._replace(detail=gone.detail.replace("`asked`", f"`{handed}`"))
+                    return _model_refused(
+                        args, "STRATEGY_CHECK", started, "table.file_missing", refusal=gone
+                    )
+                opens = named is not None and asks and may_open(named)
+                try:
+                    _one_meant(named)
+                    args.workspace, bound, chosen_by = _workspace(
+                        named,
+                        directory,
+                        args.request_timeout,
+                        creates_workspace=(
+                            opens
+                            or recovering_backup
+                            or args.noun == "serve"
+                            or selected == ("first-use", "prepare")
+                        ),
+                        defer_bundle_check=selected == ("review", "continue")
+                        or "AGENT_ANSWER_SUBMIT" in operations,
+                        review_bundle="AGENT_BUNDLE_PREPARE" in operations,
+                    )
+                except LocalResearchClientError as error:
+                    here, opens, works = _here(error, form, args)
+                    args.workspace, bound, chosen_by = here, None, "FOLDER"
+                    READ_HERE.set(args.workspace)
                 if opens:
                     OPENING.set(Opening(Path(args.workspace).resolve()))
         except LocalResearchClientError as error:
@@ -2302,13 +2646,25 @@ def _command_line(
                 )
                 if reads and original is not None:
                     _note_a_copy(Path(args.workspace), original)
+            # A line that keeps something and has no Host of its own finds the workspace standing,
+            # which a Host's first start makes; any other starts one where it sends something.
+            opening = OPENING.get() if works and selected is not None else None
+            if opening and start_host(opening.workspace) is HostStartOutcome.REFUSED:
+                cannot_start = LocalResearchClientError("local_client.service_not_running")
+                return _refused(cannot_start, started, line=arguments, workspace=opening.workspace)
             call_span.at(Path(args.workspace))  # where the call's span ends
         bound_token = BOUND_WORKSPACE.set(bound)
         args.bound_workspace = bound
         chosen_token = WORKSPACE_FROM.set(chosen_by)
         try:
             return _command(
-                parser, args, started, serve=serve, restore=restore, sandbox=sandbox, plugin=plugin
+                parser,
+                args,
+                started,
+                serve=serve,
+                restore=restore,
+                sandbox=sandbox,
+                plugin=plugin,
             )
         except LocalResearchClientError as error:
             workspace = Path(args.workspace) if args.workspace is not None else None
@@ -2338,35 +2694,12 @@ def bundle_workspace(directory: Path | None) -> Path | None:
 
 def _routing_bundle(parser: _Parser, args: argparse.Namespace) -> Path | None:
     """Read a named request once before an inherited binding can misroute its bundle."""
-    args.routed_document = args.routed_request = args.routed_response = None
+    args.routed_document = args.routed_response = None
     submit = "AGENT_ANSWER_SUBMIT" in getattr(args, "operations", ())
     if submit and (directory := getattr(args, "bundle_directory", None)) is not None:
         return Path(directory)
     try:
-        if args.noun == "request":
-            from alphalattice.interface.local_application import client  # lazy: route request
-
-            note_loaded(client.__name__)
-
-            fields = vars(args) | {
-                "primary_file": args.file if args.from_response is not None else None,
-                "file": args.choices if args.from_response is not None else args.file,
-            }
-            continuation_args = argparse.Namespace(**fields)
-            template = client._next_request_template(continuation_args)
-            if (
-                args.from_response is not None
-                and template.get("operation") == "AGENT_ANSWER_SUBMIT"
-            ):
-                if not isinstance(template.get("bundle_directory"), str):
-                    raise client._missing_next_choices(("bundle_directory",))
-                args.routed_document = template
-                args.routed_request = partial(
-                    client._complete_next_request, continuation_args, template
-                )
-            else:
-                args.routed_document = client._complete_next_request(continuation_args, template)
-        elif submit and args.from_answer is not None:
+        if submit and args.from_answer is not None:
             from alphalattice.interface.local_application import (  # lazy: saved submit routing
                 client,
             )
@@ -2431,13 +2764,16 @@ def _workspace(
         The workspace, its binding (or None), and ``OPTION``, ``BINDING`` or ``BUNDLE``.
 
     Raises:
-        LocalResearchClientError: ``local_client.workspace_unbound`` or
-            ``local_client.workspace_bound_to_another_session`` for a workspace left out.
+        LocalResearchClientError: For a workspace left out, ``local_client.workspace_unbound``
+            where no binding gives this session one, ``local_client.workspace_binding_unverified``
+            with the reason where a binding could not be read or is another project's, or
+            ``local_client.workspace_bound_to_another_session``.
     """
 
     session = agent_session(cli_invocation.environment())
     found = None
     bound: Path | None = None
+    unverified: str | None = None
     if session is not None:
         # Only an agent session reads a binding; a call's imports are its cost (W12).
         from alphalattice.interface.local_application.native_bridge import (
@@ -2447,10 +2783,16 @@ def _workspace(
 
         note_loaded("alphalattice.interface.local_application.native_bridge")
 
-        with suppress(NativeBridgeError, OSError):
+        try:
             found = NativeResearchBinding.find(cli_invocation.cwd(), session=session)
+        except NativeBridgeError as unread:
+            unverified = str(unread)
+        except OSError:
+            unverified = "native_bridge.binding_unreadable"
         if found is not None and found[1].serves(session):
             bound = found[1].workspace.resolve()
+    if named is not None and (moved := moved_from(named)) is not None:
+        named = moved
     if named is not None and not creates_workspace and workspace_absent(named):
         project = found[0] if found is not None and bound is not None else None
         error = LocalResearchClientError("local_client.workspace_absent")
@@ -2458,9 +2800,13 @@ def _workspace(
         raise error
     intended = bundle_workspace(directory)
     selected = named if named is not None else bound
-    if intended is not None and selected is not None and intended.resolve() != selected.resolve():
+    if (
+        intended is not None
+        and selected is not None
+        and resolved_path(intended) != resolved_path(selected)
+    ):
         assert directory is not None
-        reopened_place = selected.resolve() in directory.resolve().parents
+        reopened_place = resolved_path(selected) in resolved_path(directory).parents
         if (defer_bundle_check and reopened_place) or (
             review_bundle and _owns_reopened_bundle(directory, selected, intended)
         ):
@@ -2480,7 +2826,47 @@ def _workspace(
         return bound, bound, "BINDING"
     if found is not None:
         raise LocalResearchClientError("local_client.workspace_bound_to_another_session")
+    if unverified is not None:
+        raise LocalResearchClientError(f"local_client.workspace_binding_unverified:{unverified}")
     raise LocalResearchClientError("local_client.workspace_unbound")
+
+
+def _here(
+    error: LocalResearchClientError, form: str, args: argparse.Namespace
+) -> tuple[Path, bool, bool]:
+    """The workspace that a line which names none means, whether it is still to be opened, and
+    whether the line works there (`tool_lines.works`) or only asks: the one that stands where it
+    was typed, else the project's first, which is another for work than for a question
+    (`first_place`). A line that finds none by itself (`tool_lines.finds_its_folder`), one that
+    could mean several and one typed behind a link are refused with what stands there; a binding
+    that is another's or cannot be verified keeps its own refusal."""
+    if error.workspaces_here or str(error) != "local_client.workspace_unbound":
+        raise error
+    from alphalattice.interface.local_application import tool_lines  # lazy: a line naming none
+
+    note_loaded(tool_lines.__name__)
+    standing, linked = workspaces_here(cli_invocation.typed_folder())
+    works = tool_lines.works(form, vars(args))
+    if works:  # work begins in the project's own, and never where it was only asked
+        standing = [one for one in standing if project_asked_in(one) is None]
+    finds = tool_lines.finds_its_folder(form)
+    if finds and len(standing) == 1 and not linked:
+        return standing[0], False, works
+    if finds and not standing and (first := first_place(works=works)) is not None:
+        return first, not (first / RESEARCH_WORKSPACE_MANIFEST_NAME).is_file(), works
+    error.workspaces_here, error.reached_by_link = standing, linked and finds
+    raise error
+
+
+def _one_meant(named: Path | None) -> None:
+    """Refuse a folder that is no workspace and holds several, with what stands in it; one that
+    holds a single one names that one before a line comes here (`entry.meant_workspace`)."""
+    if named is None or not named.is_dir() or (named / RESEARCH_WORKSPACE_MANIFEST_NAME).is_file():
+        return
+    if len(standing := standing_workspaces(named)) > 1:
+        error = LocalResearchClientError("local_client.workspace_unbound")
+        error.workspaces_here = standing
+        raise error
 
 
 def _owns_reopened_bundle(directory: Path, selected: Path, origin: Path) -> bool:
@@ -2646,6 +3032,125 @@ def _same_line(line: Sequence[str], stdin: str | None) -> str:
     return join(argv, quoting, native=True)
 
 
+def _purpose_of(name: str) -> str:
+    """What a command does, as its operations or its own registration declare it."""
+    table, (noun, _, verb) = command_table(), name.partition(" ")
+    if operations := table["commands"].get(name):
+        return " Or: ".join(dict.fromkeys(table["purposes"][op] for op in operations))
+    row = registered_commands().local.get((noun, verb))
+    return row.purpose if row else ""
+
+
+def _own_parser(parser: _Parser, args: argparse.Namespace) -> _Parser:
+    """The parser of the command a line named, which tells a fault found after the parse with its
+    own usage and card."""
+    prog = f"{parser.prog} {args.noun} {getattr(args, 'verb', '')}".strip()
+    own = next((one for one in command_parsers(parser) if one.prog == prog), parser)
+    return cast(_Parser, own)
+
+
+def _refused_form(name: str | None, given: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """What a line or a document whose form is refused is told of its command."""
+    if not name or name == "alphalattice":
+        return {}
+    from alphalattice.interface.local_application.command_cards import (  # lazy: a refused form
+        refused_form,
+    )
+
+    return refused_form(name, given)
+
+
+def _form_detail(detail: str, form: Mapping[str, Any]) -> str:
+    if not form:
+        return detail
+    return f"{detail} {worded('local_client.call_form.detail')}"
+
+
+def _retired_request(arguments: Sequence[str]) -> int:
+    """Read a retired file call to give its replacement, without contacting a Host."""
+    from alphalattice.interface.local_application import client, tool_lines  # lazy: old file
+
+    started = time.perf_counter()
+    parser = command_parser(frozenset(), retired_request=True)
+    reading = _PARSER_LINE.set((parser, list(arguments), True))
+    document = None
+    try:
+        try:
+            args = parser.parse_args(list(arguments))
+        except ValueError:
+            args = None
+        if args is not None:
+            args.primary_file = args.file if args.from_response is not None else None
+            args.file = args.choices if args.from_response is not None else args.file
+            document = client._next_request(args)
+    except LocalResearchClientError as error:
+        return _refused(error, started)
+    finally:
+        _PARSER_LINE.reset(reading)
+    workspace = getattr(args, "workspace", None)
+    prefix = command_prefix() if workspace is None else entry(workspace, full=True)
+    line = None
+    call = None
+    if args is not None and document and isinstance(document.get("operation"), str):
+        operation = document["operation"]
+        prefix += tuple(
+            part
+            for flag, value in (
+                ("--goal", args.goal),
+                ("--view", args.view),
+                ("--lang", None if args.lang == "en" else args.lang),
+                (
+                    "--request-timeout",
+                    None
+                    if args.request_timeout == DEFAULT_HTTP_WAIT_SECONDS
+                    else args.request_timeout,
+                ),
+            )
+            if value is not None
+            for part in (flag, str(value))
+        )
+        options = tuple(
+            part
+            for flag, value in (
+                ("--output", args.output),
+                ("--format", None if args.format == "json" else args.format),
+                (
+                    "--save-declaration",
+                    args.declaration if operation in declaration_operations() else None,
+                ),
+                ("--max-wait", args.max_wait),
+            )
+            if value is not None
+            for part in (flag, str(value))
+        )
+        line = request_command(
+            document,
+            prefix=prefix,
+            printed_options=(*options, *(("--wait",) if args.wait else ())),
+            include_text=True,
+        )
+        call = tool_lines.call_of(document, tool_lines.Door(workspace, goal=args.goal))
+    if not (line or call):
+        call = tool_lines.call_named("schema show", {})
+    refusal = client_refusal("local_client.usage_invalid")
+    print(
+        answer_json(
+            envelope(
+                operation=None,
+                outcome=refusal.outcome,
+                body=None,
+                elapsed_seconds=time.perf_counter() - started,
+                status="REFUSED",
+                failure_code="local_client.usage_invalid",
+                detail=worded("local_client.request_retired"),
+                next_commands={"replacement": line} if line else None,
+                next_requests={"replacement": call} if call else None,
+            )
+        )
+    )
+    return EXIT_CODES[refusal.outcome]
+
+
 def _refused(
     error: str | LocalResearchClientError,
     started: float,
@@ -2665,7 +3170,7 @@ def _refused(
     holder: OccupiedHost = (
         error.occupied_host or {} if isinstance(error, LocalResearchClientError) else {}
     )
-    detail = str(worded(refusal.detail))
+    detail = host_contact_detail(holder, refusal.detail)
     recovery: dict[str, Any] = {}
     commands = getattr(error, "next_commands", None)
     if isinstance(error, LocalResearchClientError) and error.workspace_absence is not None:
@@ -2675,13 +3180,17 @@ def _refused(
     elif workspace is not None and code == "local_client.service_not_running":
         refusal, recovery = failure_with_hosts(code, {}, None, 0, False, workspace)
         detail = refusal.detail
+    elif workspace is not None and code == CONTACT_TIMEOUT:
+        if again := LINE_AGAIN.get()():
+            recovery["next_command"] = again
     elif workspace is not None and refusal.outcome == "NO_HOST":
         detail = host_checked(detail, workspace)
-    if line and code == "local_client.workspace_unbound":
-        again = join([*command_prefix(), "--workspace", "<dir>", *line], shell(), native=True)
-        detail += " " + str(worded("This line with its workspace named: {subject}.")).replace(
-            "{subject}", f"`{again}`"
-        )
+    standing = getattr(error, "workspaces_here", None)
+    if line and standing is not None:
+        by_link = getattr(error, "reached_by_link", False)
+        said, commands = _what_stands(standing, line, by_link=by_link)
+        in_session = agent_session(cli_invocation.environment()) is not None
+        detail = f"{detail} {said}" if in_session else said
     if context:
         detail += " " + str(
             worded("Selected workspace: {subject}; requested workspace: {subject}.")
@@ -2689,6 +3198,12 @@ def _refused(
         detail = detail.replace("{subject}", context["selected_workspace"], 1).replace(
             "{subject}", context["requested_workspace"], 1
         )
+    observed = _PARSED_CALL.get()
+    form = (
+        _refused_form(observed.command if observed is not None else None)
+        if code in DOCUMENT_REFUSALS
+        else {}
+    )
     print(
         answer_json(
             envelope(
@@ -2698,11 +3213,17 @@ def _refused(
                 elapsed_seconds=time.perf_counter() - started,
                 status="REFUSED",
                 failure_code=code,
-                detail=detail,
+                detail=_form_detail(detail, form),
                 next_action=refusal.next_action,
                 next_commands=recovery.pop("next_commands", commands),
                 **recovery,
                 **holder,
+                **form,
+                **(
+                    {"document_location": location}
+                    if (location := getattr(error, "document_location", None)) is not None
+                    else {}
+                ),
                 **(
                     {"binding_context": context}
                     if context and isinstance(error, LocalResearchClientError)
@@ -2712,6 +3233,38 @@ def _refused(
         )
     )
     return EXIT_CODES[refusal.outcome]
+
+
+def _what_stands(
+    standing: Sequence[Path], line: Sequence[str], *, by_link: bool
+) -> tuple[str, dict[str, str] | None]:
+    """What a line that named no workspace is told of its folder, and the same line for each
+    workspace that stands there; where none does, what makes one."""
+    asked: list[str] = []
+    for item in line:  # without the folder it named, which is none of them
+        if asked[-1:] == [WORKSPACE_OPTION]:
+            asked.pop()
+        elif not item.startswith(f"{WORKSPACE_OPTION}="):
+            asked.append(item)
+
+    def named(workspace: Path | str) -> str:
+        words = [*command_prefix(), WORKSPACE_OPTION, str(workspace), *asked]
+        return join(words, shell(), native=True)
+
+    if not standing:
+        makes = join([*command_prefix(), "serve"], shell())
+        here = cli_invocation.cwd().resolve()
+        said = str(worded("cli.none_stands_here")).format(folder=here, serve=makes)
+        again = str(worded("This line with its workspace named: {subject}."))
+        return f"{said} {again.replace('{subject}', f'`{named("<dir>")}`')}", None
+    if len(standing) == 1:
+        (one,) = standing
+        why = "cli.one_behind_a_link" if by_link else "cli.one_stands_here"
+        said = str(worded(why)).format(workspace=one, line=named(one))
+    else:
+        listed = ", ".join(map(str, standing))
+        said = str(worded("cli.several_stand_here")).format(workspaces=listed)
+    return said, {one.name: named(one) for one in standing}
 
 
 def refuse_host_contact(
@@ -2811,6 +3364,16 @@ def refuse_workspace_data_root(arguments: list[str], error: WorkspaceDataRootRef
         READ_VIEW.reset(reading)
 
 
+def refuse_unforeseen(arguments: list[str], error: Exception) -> int:
+    """Report a failure that no owner foresaw, in the line's own language."""
+    language = ANSWER_LANGUAGE.set(_line_context(arguments))
+    try:
+        print(printed_json(unforeseen_refusal(error)))
+        return 2
+    finally:
+        ANSWER_LANGUAGE.reset(language)
+
+
 WORKSPACE_FREE: Final = frozenset({("session", "unbind")})
 """The client's commands that work in no workspace: a binding is removed from its project, and the
 person's own shell, which names none, may remove it."""
@@ -2838,7 +3401,7 @@ def _exporters(args: argparse.Namespace, started: float) -> int:
     try:
         connection = client.LocalResearchConnection.read(args.workspace)
         project = (
-            session_project(args.workspace, "claude-code")
+            session_project(args.workspace, TERMINAL_REVIEW_APP)
             if args.configure_claude
             else args.workspace
         )
@@ -3017,7 +3580,10 @@ def _bind(args: argparse.Namespace, started: float) -> int:
         try:
             project = session_project(cli_invocation.cwd(), host)
         except NativeBridgeError as error:
-            if host != "codex" or str(error) != "native_bridge.project_declaration_missing":
+            if (
+                not agent_app(host).behavior.workspace_binding
+                or str(error) != "native_bridge.project_declaration_missing"
+            ):
                 raise
             # Its sandbox protects `.codex`: the Host keeps this bind, and its usage choice, in
             # the workspace's own folder, where its first research request would bind it.
@@ -3085,19 +3651,23 @@ def call_option_fields(command: str) -> frozenset[str]:
     """The existing parser's field names, including local options, for a call's history."""
     parser = command_parser(frozenset({command.partition(" ")[0]}))
     own = next(
-        (child for child in _commands_of(parser) if child.prog == f"{parser.prog} {command}"),
+        (child for child in command_parsers(parser) if child.prog == f"{parser.prog} {command}"),
         parser,
     )
     return frozenset(
         action.dest
         for level in (parser, own)
         for action in level._actions
-        if not isinstance(action, argparse._SubParsersAction) and action.dest != argparse.SUPPRESS
+        if not isinstance(action, argparse._SubParsersAction)
+        and action.dest != argparse.SUPPRESS
+        and not action.dest.startswith("_sql_")
     )
 
 
 def _begin_call(command: str, given: set[str], args: argparse.Namespace | None = None) -> None:
     """Observe the fields the parser consumed, with values only for a parsed command."""
+    if command in cli_contract.SQL_COMMANDS:
+        given = {"sql" if field.startswith("_sql_") else field for field in given}
     supplied: dict[str, Any] = dict.fromkeys(given)
     if args is not None:
         kinds, _selects = call_span.input_kinds(command)
@@ -3260,7 +3830,7 @@ def _command(
         *(("plugin", one) for one in ("new", "library", "record", "verify")),
         *(("strategy", "new"), ("strategy", "check"), ("model", "new")),
     } or _checks_its_own_model(args):
-        return _plugin(args, started, plugin)
+        return _plugin(args, started, plugin, common)
     if getattr(args, "client_command", None) == ("session", "bind"):
         return _bind(args, started)
     if getattr(args, "client_command", None) == ("script", "run"):
@@ -3281,6 +3851,18 @@ def _command(
     from alphalattice.interface.local_application import client  # lazy: dispatch through the client
 
     note_loaded(client.__name__)
+
+    if args.noun in ("strategy", "model") and args.verb == "show" and getattr(args, "trial", None):
+        if getattr(args, "task_id", None) or getattr(args, "from_answer", None):
+            parser.error("--trial reads one judged try. Give the preparation Task separately.")
+        transport = client.LocalResearchClient(Path(args.workspace), timeout=args.request_timeout)
+        answer = transport.trial_tuning(args.trial)
+        operation = f"{args.noun.upper()}_SHOW"
+        if answer.get("status") != "TRY" or answer.get("kind") != args.noun:
+            return _model_refused(
+                args, operation, started, answer.get("failure_code", "experience.trial_unknown")
+            )
+        return _checked(args, operation, started, answer, None)
 
     if args.noun == "workbench":  # none of the three is kept: neither its answer nor a span of it
         transport = client.LocalResearchClient(Path(args.workspace), timeout=args.request_timeout)
@@ -3317,18 +3899,19 @@ def _command(
             )
 
             invocation.agent_setup = agent_setup
-        return client.run(invocation)
+        # A step composes its requests, whose fields are none the caller wrote.
+        name = f"{args.noun} {getattr(args, 'verb', '')}".strip()
+        return client.run(invocation, document_form=lambda _composed: _refused_form(name))
     if getattr(args, "operations", None) in SCHEMA_OPERATIONS:
         _schema_params(args)
-    whole = args.noun == "request"
     request = argparse.Namespace(
         **common,
         command="request",
-        operation=None if whole else _operation(parser, args),
-        file=(args.choices if args.from_response is not None else args.file) if whole else None,
-        primary_file=args.file if whole and args.from_response is not None else None,
-        from_response=args.from_response if whole else None,
-        action=args.action if whole else None,
+        operation=_operation(parser, args),
+        file=None,
+        primary_file=None,
+        from_response=None,
+        action=None,
         format=args.format,
         wait=args.wait,
         max_wait=args.max_wait,
@@ -3351,18 +3934,17 @@ def _command(
             or observation
         )
 
-    routed = args.routed_request or args.routed_document
+    routed = args.routed_document
     if isinstance(routed, LocalResearchClientError):
 
         def delayed() -> dict[str, Any]:
             raise args.routed_document
 
         routed = delayed
-    if whole:
-        return client.run(request, document_override=routed, before_send=before, after_send=after)
     return client.run(
         request,
         document_override=routed or _line_document(parser, args),
+        document_form=partial(_refused_form, f"{args.noun} {getattr(args, 'verb', '')}".strip()),
         before_send=before,
         after_send=after,
     )
@@ -3386,7 +3968,7 @@ def request_of(argv: Sequence[str]) -> dict[str, Any]:
     arguments = list(argv)
     parser = command_parser(_named(arguments))
     args = parser.parse_args(arguments)
-    if args.noun in {"serve", "request"} or hasattr(args, "client_command"):
+    if args.noun == "serve" or hasattr(args, "client_command"):
         raise ValueError("cli.not_an_operation_command")
     return _line_document(parser, args)()
 
@@ -3422,6 +4004,7 @@ def _whole_request(
 
 def _line_document(parser: _Parser, args: argparse.Namespace) -> Callable[[], dict[str, Any]]:
     """The request an operation's parsed command line sends, read when the Host is found."""
+    parser = _own_parser(parser, args)
     operation = _operation(parser, args)
     required, allowed = _fields(operation)
     documents = [name for name in command_table()["primary"] if name in allowed]
@@ -3435,6 +4018,7 @@ def _line_document(parser: _Parser, args: argparse.Namespace) -> Callable[[], di
         and (getattr(args, "section", None) or "").partition(".")[0] == "storage"
     ):
         given["status_section"] = "storage"
+    given = _line_sql(operation, vars(args), given)
     shown = command_table()["positional"].get(operation)
     if shown == "goal_id" and args.goal is not None:
         given.setdefault("goal_id", args.goal)
@@ -3450,7 +4034,8 @@ def _line_document(parser: _Parser, args: argparse.Namespace) -> Callable[[], di
     if missing and args.from_answer is None:
         parser.error("the following arguments are required: " + ", ".join(missing))
     # The person's yes, asked in one line, relayed whole and bound to the request sent.
-    said, asked = given.pop("person_confirmation", None), getattr(args, "person_asked", None)
+    said = _as_said(given.pop("person_confirmation", None))
+    asked = _as_said(getattr(args, "person_asked", None))
     repeat = getattr(args, "person_repeat", None)
     question_code = getattr(args, "person_question_code", None)
     question_id = getattr(args, "question_id", None)
@@ -3498,7 +4083,7 @@ def _line_document(parser: _Parser, args: argparse.Namespace) -> Callable[[], di
 
             # The choices fill the offered request's open root fields; a field given twice, by
             # a flag, --file and --choices, is refused by name, never one silently kept.
-            chosen = client._document(args.choices)
+            chosen = cli_contract.reconcile_sql(operation, client._document(args.choices))
             twice = sorted(set(chosen) & set(fields))
             if twice:
                 raise LocalResearchClientError("local_client.field_given_twice:" + ",".join(twice))
@@ -3511,10 +4096,10 @@ def _line_document(parser: _Parser, args: argparse.Namespace) -> Callable[[], di
             note_loaded(client.__name__)
 
             response = getattr(args, "routed_response", None)
-            line = (
-                client.continuation(operation, args.from_answer, fields, allowed)
-                if response is None
-                else client.continued(operation, response, fields, allowed)
+            if response is None:
+                response = client._response_document(args.from_answer)
+            line = client.continued(
+                operation, response, fields, allowed, require_choices=said is None
             )
         if said is None:
             return line
@@ -3523,26 +4108,29 @@ def _line_document(parser: _Parser, args: argparse.Namespace) -> Callable[[], di
         )
 
         note_loaded("alphalattice.interface.local_application.portfolio_research")
+        from alphalattice.interface.local_application import client  # lazy: bind the relay
+
+        note_loaded(client.__name__)
         if args.workspace is not None:
-            from alphalattice.interface.local_application.client import (  # lazy: bind the relay
-                whole_references,
-            )
+            client.whole_references(line, Path(args.workspace))
 
-            note_loaded("alphalattice.interface.local_application.client")
-            whole_references(line, Path(args.workspace))
-
-        return {
-            **line,
-            "person_confirmation": {
-                "question": asked,
-                "words": said,
-                "decision_hash": decision_hash(line),
-                **({"question_code": question_code} if question_code is not None else {}),
-                **({"question_id": question_id} if question_id is not None else {}),
-                **({"shown": shown} if shown else {}),
-                **({"nonce": repeat} if repeat else {}),
-            },
+        confirmation = {
+            "question": asked,
+            "words": said,
+            **({"question_code": question_code} if question_code is not None else {}),
+            **({"question_id": question_id} if question_id is not None else {}),
+            **({"shown": shown} if shown else {}),
+            **({"nonce": repeat} if repeat else {}),
         }
+        request = client._request_fields(line, {"person_confirmation": confirmation})
+        if args.from_answer is not None:
+            # A relay added to an offer with no confirmation may legitimately omit the question
+            # text when the person answered a known question ID.
+            offered = request if "person_confirmation" in line else line
+            client._chosen(offered, cli_binding=True)
+        return client._request_fields(
+            request, {"person_confirmation": {"decision_hash": decision_hash(request)}}
+        )
 
     return document
 
@@ -3593,6 +4181,7 @@ def _operation(parser: _Parser, args: argparse.Namespace) -> str:
     or else the one whose instance the answer names (its Task, its plan); otherwise a usage
     error naming both ways.
     """
+    parser = _own_parser(parser, args)
     operations: tuple[str, ...] = args.operations
     if len(operations) == 1:
         return operations[0]
@@ -3673,12 +4262,10 @@ def command_schema(command: str) -> dict[str, Any]:
 
 
 DECLARATION_CLIENT_COMMANDS: Final = {
-    "request": "The selected operation is known only after --from or the request file is read; "
-    "an answer without a declaration refuses local_client.declaration_unavailable.",
     "model scaffold": "This client command writes its model starter declaration directly; "
     "it is not a Host operation.",
 }
-"""The two client commands outside the operation registry that accept --save-declaration."""
+"""Client commands that write an editable declaration outside the operation registry."""
 
 
 LEAD_READING_OPERATIONS: Final = frozenset({"GOAL_TAKE", "GOAL_SUBMIT", "AGENT_ANSWER_SUBMIT"})
@@ -3727,16 +4314,16 @@ def _read_lead(
             }
         ]
     session = agent_session(cli_invocation.environment())
-    host = session[0] if session else None
+    app = agent_app(session[0] if session else None)
     for receipt in receipts:
         if receipt.get("status") in {"DELIVERED", "SKIPPED"}:
             continue
         code = safe_failure_code(receipt.get("reason"))
-        if host == "claude-code" and code is None:
+        if app.behavior.usage_notice_form == "answer" and code is None:
             code = safe_failure_code(receipt.get("failure_code"))
         reason = code or "native_bridge.lead_usage_read_failed"
         if (
-            host == "codex"
+            app.behavior.skip_unobserved_goal_usage
             and operation == "GOAL_SUBMIT"
             and reason == "native_bridge.lead_usage_not_observed"
         ):
@@ -3751,10 +4338,12 @@ def _read_lead(
                 **words,
             }
         }
-        if host == "claude-code":
+        if app.behavior.usage_notice_form == "answer":
             return observation
         print(json.dumps(observation), file=sys.stderr)  # noqa: TID251
     return None
 
+
+declare_grammar(command_parser, read_line)
 
 __all__ = ["CLIENT_COMMANDS", "OFFLINE_COMMANDS", "main", "schema"]

@@ -9,11 +9,17 @@ from collections.abc import Iterable, Iterator, Mapping
 from pathlib import PurePosixPath
 from typing import Annotated, Any, Literal
 
-from pydantic import AfterValidator, Field, JsonValue, TypeAdapter, ValidationError
+from pydantic import AfterValidator, BeforeValidator, Field, JsonValue, TypeAdapter, ValidationError
 from pydantic_core import ErrorDetails
 
 from alphalattice.capabilities.domain_contracts.domain.base import DomainModel, ShortString
-from alphalattice.kernel.config import AgentHost
+from alphalattice.kernel.config import (
+    AgentHost,
+    AppBehavior,
+    agent_app,
+    app_behavior,
+    app_declaration_problems,
+)
 from alphalattice.protocols.plugin_contract.contracts import JsonObject
 
 
@@ -379,6 +385,15 @@ OUR_SERVER = "alphalattice"
 """The name our server has in an app's settings, as its tools' names begin there."""
 
 
+class FirstRequest(DomainModel):
+    """Measured guidance and product tool delivery at the first agent request."""
+
+    guidance: Literal["project", "unmeasured"]
+    tools: Literal["automatic", "explicit", "release_boot", "absent", "unmeasured"]
+    version: ShortString | None = None
+    overlay: RelativePath | None = None
+
+
 class HostProfile(DomainModel):
     """Read-only declaration of the host file layout and static projection.
 
@@ -388,9 +403,13 @@ class HostProfile(DomainModel):
 
     host_id: ShortString
     title: ShortString
+    display_message: ShortString | None = None
     session_variable: VariableName
     follow: Annotated[str, Field(min_length=1, max_length=600)]
     configuration: RelativePath
+    first_request: FirstRequest = Field(
+        default_factory=lambda: FirstRequest(guidance="unmeasured", tools="unmeasured")
+    )
     start_member: Annotated[ShortString, AfterValidator(_names_the_role)] | None = None
     serve: Annotated[str, Field(min_length=1, max_length=600)] | None = None
     shell: Literal["posix", "powershell"] = "posix"
@@ -404,6 +423,7 @@ class HostProfile(DomainModel):
     role_model: ShortString | None = "model"
     role_effort: ShortString | None = "effort"
     server: AppServer | None = None
+    patch: Literal["cordis"] | None = None
 
     home_variable: VariableName | None = None
     default_home: RelativePath | None = None
@@ -421,6 +441,9 @@ class HostProfile(DomainModel):
     rollout: RolloutFormat | None = None
     queue_reach: QueueReach | None = None
     toml: TomlSetup | None = None
+    behavior: Annotated[
+        AppBehavior, BeforeValidator(lambda value: app_behavior(value, agent_app(None).behavior))
+    ] = Field(default_factory=lambda: agent_app(None).behavior)
 
     @property
     def keeps_settings(self) -> bool:
@@ -554,21 +577,21 @@ class HostProfile(DomainModel):
             yield f"  - {{{names}, effect: {effect}}}\n"
 
 
-def app_file_problems(name: str, body: bytes, others: Iterable[AgentHost]) -> list[dict[str, str]]:
+def app_file_problems(
+    name: str, body: bytes, others: Iterable[AgentHost], *, require_first_request: bool = True
+) -> list[dict[str, str]]:
     """What keeps the file `name`.json from declaring an app, each by its field: a name or a value
     we do not know with the nearest we do, then what one of the `others` already has."""
     try:
         app = HostProfile.model_validate_json(body)
     except ValidationError as error:
         return [_field_problem(item) for item in error.errors(include_url=False)]
-    folder = PurePosixPath(app.configuration).parent
-    problems = []
-    if not re.fullmatch(r"[a-z][a-z0-9-]*", app.host_id):
-        problems.append(("host_id", "takes small letters, digits and hyphens, a letter first"))
-    elif app.host_id != name:
-        problems.append(("host_id", f"is not the file's name, {name}"))
-    if folder == PurePosixPath():
-        problems.append(("configuration", "names a file in the app's own folder of the project"))
+    bootstrap = AgentHost(**{field: getattr(app, field) for field in AgentHost._fields})
+    problems = app_declaration_problems(name, bootstrap, others)
+    if require_first_request and "first_request" not in app.model_fields_set:
+        problems.insert(0, ("first_request", "is required for a new app declaration"))
+    if (app.first_request.tools == "explicit") != (app.first_request.overlay is not None):
+        problems.append(("first_request.overlay", "names the project patch for explicit tools"))
     if app.role_tools is not None:
         if app.roles == CARD_FOLDER:
             problem = "names the folder where the app reads the cards of its own form"
@@ -585,11 +608,6 @@ def app_file_problems(name: str, body: bytes, others: Iterable[AgentHost]) -> li
         for field, ours in (("role_model", "model"), ("role_effort", "effort")):
             if getattr(app, field) not in (ours, None):
                 problems.append((field, f"is {ours} as our cards say it, or null to leave it out"))
-    for other in others:
-        if other.session_variable == app.session_variable:
-            problems.append(("session_variable", f"already names the sessions of {other.title}"))
-        if PurePosixPath(other.configuration).parent == folder:
-            problems.append(("configuration", f"is in the folder that marks {other.title}"))
     return [{"field": field, "problem": problem} for field, problem in problems]
 
 
@@ -601,6 +619,7 @@ def _field_problem(item: ErrorDetails) -> dict[str, str]:
     given, known, problem = str(item["input"]), [], item["msg"]
     if item["type"] == "extra_forbidden":
         models = (
+            FirstRequest,
             HostSetupRules,
             HostTelemetry,
             TomlSetup,

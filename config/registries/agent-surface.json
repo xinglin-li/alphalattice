@@ -1,74 +1,5 @@
 {
   "corrections": {
-    "answer:EXPERIENCE_RECORD.cost_usd": {
-      "from": {
-        "required": true,
-        "schema": {
-          "type": "number"
-        }
-      },
-      "to": {
-        "required": true,
-        "schema": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "reason": "Usage the run did not report is now null. Reported zero values stay zero.",
-      "release": "0.3.3"
-    },
-    "answer:EXPERIENCE_RECORD.input_tokens": {
-      "from": {
-        "required": true,
-        "schema": {
-          "type": "integer"
-        }
-      },
-      "to": {
-        "required": true,
-        "schema": {
-          "anyOf": [
-            {
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "reason": "Usage the run did not report is now null. Reported zero values stay zero.",
-      "release": "0.3.3"
-    },
-    "answer:EXPERIENCE_RECORD.output_tokens": {
-      "from": {
-        "required": true,
-        "schema": {
-          "type": "integer"
-        }
-      },
-      "to": {
-        "required": true,
-        "schema": {
-          "anyOf": [
-            {
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "reason": "Usage the run did not report is now null. Reported zero values stay zero.",
-      "release": "0.3.3"
-    },
     "answer:COMMITTEE_OPEN.pm_route": {
       "from": {
         "required": false,
@@ -139,6 +70,305 @@
       },
       "reason": "never true on the wire: the Host sends null before the stances are revealed and before a verdict",
       "release": "0.2.13"
+    },
+    "answer:DATA_CHANGE_CONFIRM.next_action": {
+      "from": {
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "to": {
+        "required": true,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "reason": "An answer that succeeded names a step only where something begun waits for one, so this field is null in the others.",
+      "release": "0.3.4"
+    },
+    "answer:DATA_ISSUE_CONFIRM.next_action": {
+      "from": {
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "to": {
+        "required": true,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "reason": "An answer that succeeded names a step only where something begun waits for one, so this field is null in the others.",
+      "release": "0.3.4"
+    },
+    "answer:DATA_UPDATE_PLAN.next_action": {
+      "from": {
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "to": {
+        "required": true,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "reason": "An answer that succeeded names a step only where something begun waits for one, so this field is null in the others.",
+      "release": "0.3.4"
+    },
+    "answer:EXPERIENCE_RECORD.cost_usd": {
+      "from": {
+        "required": true,
+        "schema": {
+          "type": "number"
+        }
+      },
+      "to": {
+        "required": true,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "reason": "Usage the run did not report is now null. Reported zero values stay zero.",
+      "release": "0.3.3"
+    },
+    "answer:EXPERIENCE_RECORD.input_tokens": {
+      "from": {
+        "required": true,
+        "schema": {
+          "type": "integer"
+        }
+      },
+      "to": {
+        "required": true,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "reason": "Usage the run did not report is now null. Reported zero values stay zero.",
+      "release": "0.3.3"
+    },
+    "answer:EXPERIENCE_RECORD.output_tokens": {
+      "from": {
+        "required": true,
+        "schema": {
+          "type": "integer"
+        }
+      },
+      "to": {
+        "required": true,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "reason": "Usage the run did not report is now null. Reported zero values stay zero.",
+      "release": "0.3.3"
+    },
+    "answer:EXPERIMENT_PLAN.next_action": {
+      "from": {
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "to": {
+        "required": true,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "reason": "An answer that succeeded names a step only where something begun waits for one, so this field is null in the others.",
+      "release": "0.3.4"
+    },
+    "answer:EXPERIMENT_PREVIEW_READBACK.next_action": {
+      "from": {
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "to": {
+        "required": true,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "reason": "An answer that succeeded names a step only where something begun waits for one, so this field is null in the others.",
+      "release": "0.3.4"
+    },
+    "answer:FINALIZATION.next_lawful_action": {
+      "from": {
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "to": {
+        "required": true,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "reason": "An answer that succeeded names a step only where something begun waits for one, so this field is null in the others.",
+      "release": "0.3.4"
+    },
+    "answer:HOST_STOP.next_action": {
+      "from": {
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "to": {
+        "required": true,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "reason": "An answer that succeeded names a step only where something begun waits for one, so this field is null in the others.",
+      "release": "0.3.4"
+    },
+    "answer:NETWORK_ACCESS.next_action": {
+      "from": {
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "to": {
+        "required": true,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "reason": "An answer that succeeded names a step only where something begun waits for one, so this field is null in the others.",
+      "release": "0.3.4"
+    },
+    "answer:NETWORK_ACCESS_SET.next_action": {
+      "from": {
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "to": {
+        "required": true,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "reason": "An answer that succeeded names a step only where something begun waits for one, so this field is null in the others.",
+      "release": "0.3.4"
+    },
+    "answer:PORTFOLIO_UPDATE_PLAN.next_action": {
+      "from": {
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "to": {
+        "required": true,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "reason": "An answer that succeeded names a step only where something begun waits for one, so this field is null in the others.",
+      "release": "0.3.4"
     }
   },
   "digest_transitions": {
@@ -62163,6 +62393,7 @@
     "refusal:experience.sql_names_a_path": {},
     "refusal:experience.sql_off_the_surface": {},
     "refusal:experience.no_market": {},
+    "refusal:experience.no_member_history": {},
     "refusal:experience.sql_refused": {},
     "refusal:experience.trial_unknown": {},
     "refusal:experience.trials_malformed": {},
@@ -68640,6 +68871,627 @@
     },
     "view:summary": {
       "const": "summary"
+    },
+    "option:data ask/--sql": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": null
+    },
+    "option:data ask/--experience-statement": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": null
+    },
+    "option:data ask/--statement": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": null
+    },
+    "option:data ask/--sentence": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": null
+    },
+    "option:data ask/--query": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": null
+    },
+    "option:data take/--sql": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": null
+    },
+    "option:data take/--experience-statement": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": null
+    },
+    "option:data take/--statement": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": null
+    },
+    "option:data take/--sentence": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": null
+    },
+    "option:data take/--query": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": null
+    },
+    "request:Request.sql": {
+      "required": false,
+      "schema": {
+        "anyOf": [
+          {
+            "maxLength": 8192,
+            "minLength": 1,
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      }
+    },
+    "answer:DATA_ASK.file_issue": {
+      "required": false,
+      "schema": {
+        "anyOf": [
+          {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      }
+    },
+    "answer:DATA_ASK.shown_rows": {
+      "required": false,
+      "schema": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      }
+    },
+    "answer:DATA_ASK.summary": {
+      "required": false,
+      "schema": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      }
+    },
+    "answer:DATA_ASK.total_rows": {
+      "required": false,
+      "schema": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      }
+    },
+    "answer:DATA_ASK.whole_table": {
+      "required": false,
+      "schema": {
+        "anyOf": [
+          {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      }
+    },
+    "option:analyze compare/--until": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": null
+    },
+    "option:analyze look/--until": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": null
+    },
+    "option:analyze relate/--until": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": null
+    },
+    "refusal:analysis.until_after_close": {},
+    "refusal:analysis.until_before_since": {},
+    "request:Request.until": {
+      "required": false,
+      "schema": {
+        "anyOf": [
+          {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      }
+    },
+    "answer:RESEARCH_STRATEGY_READBACK/ResearchStrategyReadbackAnswer.gap": {
+      "required": true,
+      "schema": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "answer:RESEARCH_STRATEGY_READBACK/ResearchStrategyReadbackAnswer.status": {
+      "required": true,
+      "schema": {
+        "type": "string"
+      }
+    },
+    "answer:RESEARCH_STRATEGY_READBACK/StrategyStandingAnswer.status": {
+      "required": true,
+      "schema": {
+        "enum": [
+          "ACTIVE",
+          "CLOSING",
+          "MOVED",
+          "INACTIVE"
+        ],
+        "type": "string"
+      }
+    },
+    "answer:RESEARCH_STRATEGY_READBACK/ResearchStrategyReadbackAnswer.authority": {
+      "required": true,
+      "schema": {
+        "anyOf": [
+          {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "answer:RESEARCH_STRATEGY_READBACK/StrategyStandingAnswer.stopped_at": {
+      "required": false,
+      "schema": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      }
+    },
+    "option:strategy deactivate/--reason": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": null
+    },
+    "answer:RESEARCH_STRATEGY_READBACK/StrategyStandingAnswer.strategy_package_id": {
+      "required": true,
+      "schema": {
+        "type": "string"
+      }
+    },
+    "option:strategy show/--package": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": null
+    },
+    "answer:RESEARCH_STRATEGY_READBACK/ResearchStrategyReadbackAnswer.error_info": {
+      "required": false,
+      "schema": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/ErrorInfo"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      }
+    },
+    "answer:RESEARCH_STRATEGY_READBACK/ResearchStrategyReadbackAnswer.task_id": {
+      "required": true,
+      "schema": {
+        "type": "string"
+      }
+    },
+    "answer:RESEARCH_STRATEGY_READBACK/ResearchStrategyReadbackAnswer.next_requests": {
+      "required": true,
+      "schema": {
+        "additionalProperties": true,
+        "type": "object"
+      }
+    },
+    "answer:RESEARCH_STRATEGY_READBACK/ResearchStrategyReadbackAnswer.read_request": {
+      "required": false,
+      "schema": {
+        "anyOf": [
+          {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      }
+    },
+    "answer:RESEARCH_STRATEGY_READBACK/StrategyStandingAnswer.stop_reason": {
+      "required": false,
+      "schema": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      }
+    },
+    "answer:RESEARCH_STRATEGY_READBACK/StrategyStandingAnswer.read_request": {
+      "required": false,
+      "schema": {
+        "anyOf": [
+          {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      }
+    },
+    "answer:RESEARCH_STRATEGY_READBACK/StrategyStandingAnswer.error_info": {
+      "required": false,
+      "schema": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/ErrorInfo"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      }
+    },
+    "answer:RESEARCH_STRATEGY_READBACK/ResearchStrategyReadbackAnswer.failure_code": {
+      "required": true,
+      "schema": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "answer:RESEARCH_STRATEGY_READBACK/ResearchStrategyReadbackAnswer.claim": {
+      "required": true,
+      "schema": {
+        "type": "string"
+      }
+    },
+    "answer:RESEARCH_STRATEGY_READBACK/StrategyStandingAnswer.stop_record_id": {
+      "required": false,
+      "schema": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      }
+    },
+    "answer:STRATEGY_DEACTIVATE.stop_reason": {
+      "required": false,
+      "schema": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      }
+    },
+    "answer:RESEARCH_STRATEGY_READBACK": {
+      "$defs": {
+        "ErrorInfo": {
+          "additionalProperties": false,
+          "properties": {
+            "category": {
+              "type": "string"
+            },
+            "domain": {
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            },
+            "message_id": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            },
+            "field_violations": {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "category",
+            "domain",
+            "reason",
+            "message_id",
+            "message",
+            "field_violations"
+          ],
+          "type": "object"
+        },
+        "ResearchStrategyReadbackAnswer": {
+          "additionalProperties": true,
+          "properties": {
+            "error_info": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ErrorInfo"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "status": {
+              "type": "string"
+            },
+            "task_id": {
+              "type": "string"
+            },
+            "failure_code": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "authority": {
+              "anyOf": [
+                {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "gap": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "claim": {
+              "type": "string"
+            },
+            "next_requests": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "read_request": {
+              "anyOf": [
+                {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "status",
+            "task_id",
+            "failure_code",
+            "authority",
+            "gap",
+            "claim",
+            "next_requests"
+          ],
+          "type": "object"
+        },
+        "StrategyStandingAnswer": {
+          "additionalProperties": false,
+          "properties": {
+            "error_info": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ErrorInfo"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "status": {
+              "enum": [
+                "ACTIVE",
+                "CLOSING",
+                "MOVED",
+                "INACTIVE"
+              ],
+              "type": "string"
+            },
+            "strategy_package_id": {
+              "type": "string"
+            },
+            "stop_reason": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "stop_record_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "stopped_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "read_request": {
+              "anyOf": [
+                {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "status",
+            "strategy_package_id"
+          ],
+          "type": "object"
+        }
+      },
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ResearchStrategyReadbackAnswer"
+        },
+        {
+          "$ref": "#/$defs/StrategyStandingAnswer"
+        }
+      ]
+    },
+    "answer:STRATEGY_DEACTIVATE.stop_reason_withheld": {
+      "required": false,
+      "schema": {
+        "default": null,
+        "type": "boolean"
+      }
+    },
+    "answer:STRATEGY_DEACTIVATE.stop_record_id": {
+      "required": false,
+      "schema": {
+        "default": null,
+        "type": "string"
+      }
+    },
+    "answer:STRATEGY_DEACTIVATE.stop_record_missing": {
+      "required": false,
+      "schema": {
+        "default": null,
+        "type": "boolean"
+      }
     }
   },
   "frozen_at": "802c4cda09d4a91472af21cb944c7be0c7f27509",
@@ -68678,6 +69530,60 @@
       "reason": "Research inputs are kept once on this machine while a study names them; storage cleanup no longer holds or releases them.",
       "replacement": "answer:STORAGE_READBACK.evidence",
       "status": "Deprecated"
+    },
+    "command:committee verdict": {
+      "reason": "Submit committee verdicts with committee submit.",
+      "removed_in": "0.3.4",
+      "replacement": "command:committee submit",
+      "status": "Removed"
+    },
+    "command:evidence refresh": {
+      "reason": "Prepare fresh Analyst material with bundle prepare.",
+      "removed_in": "0.3.4",
+      "replacement": "command:bundle prepare",
+      "status": "Removed"
+    },
+    "command:goal schema": {
+      "reason": "Read goal schemas and save a starter declaration with schema show goal.",
+      "removed_in": "0.3.4",
+      "replacement": "command:schema show",
+      "status": "Removed"
+    },
+    "command:operation": {
+      "reason": "Run schema show without a name for the complete operation map.",
+      "removed_in": "0.3.4",
+      "replacement": "command:schema show",
+      "status": "Removed"
+    },
+    "command:operation list": {
+      "reason": "Run schema show without a name for the complete operation map.",
+      "removed_in": "0.3.4",
+      "replacement": "command:schema show",
+      "status": "Removed"
+    },
+    "command:request": {
+      "reason": "Use the command named by the document or the registered MCP run tool.",
+      "removed_in": "0.3.4",
+      "replacement": "tool:run",
+      "status": "Removed"
+    },
+    "command:review request": {
+      "reason": "Prepare a CRO's review material with bundle prepare.",
+      "removed_in": "0.3.4",
+      "replacement": "command:bundle prepare",
+      "status": "Removed"
+    },
+    "command:storage pin": {
+      "reason": "Use storage show to see what is retained. The binding keeps the research input.",
+      "removed_in": "0.3.4",
+      "replacement": "command:storage show",
+      "status": "Removed"
+    },
+    "command:storage rebuild": {
+      "reason": "Use storage show to read storage state. The retrieval store keeps no evidence index.",
+      "removed_in": "0.3.4",
+      "replacement": "command:storage show",
+      "status": "Removed"
     },
     "operation:STORAGE_EVIDENCE_REBUILD": {
       "announced": "0.2.8",

@@ -3,27 +3,54 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from datetime import date
-from typing import Protocol
+from datetime import UTC, date, datetime
+from typing import NamedTuple, Protocol
 from uuid import UUID
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from alphalattice.interface.local_application.cli_contract import refusal_words
 from alphalattice.interface.local_application.person_report import Language
 from alphalattice.interface.local_application.web import LocalWebError
+from alphalattice.kernel.identity import is_blake3
+
+
+class TodayUnreadable(ValueError):
+    """A day's existing refusal, together with the date list and the recovery entries."""
+
+    def __init__(self, code: str, answer: dict[str, object]):
+        """Preserve the refusal code and add the Overview recovery facts."""
+        super().__init__(code)
+        self.answer = {**answer, "status": "REFUSED", "refused": code}
 
 
 class _Days(Protocol):
     """The Host's operations, by the one read of theirs that Home asks."""
 
     def today(
-        self, day: str | None, language: Language, *, book: str | None, update: str | None
+        self,
+        day: str | None,
+        language: Language,
+        *,
+        book: str | None,
+        update: str | None,
+        update_publication_hash: str | None = None,
     ) -> dict[str, object]: ...
 
 
-def _optional(query: Mapping[str, list[str]], key: str) -> str | None:
+PUBLICATION_FIELD = "update_publication_hash"
+
+
+def _optional(
+    query: Mapping[str, list[str]], key: str, *, publication_task_field: str | None = None
+) -> str | None:
     values = query.get(key) or []
     if not values:
         return None
     if len(values) != 1 or not values[0]:
+        raise LocalWebError(f"local_web.query_parameter_invalid:{key}")
+    if publication_task_field is not None and (
+        _optional(query, publication_task_field) is None or not is_blake3(values[0])
+    ):
         raise LocalWebError(f"local_web.query_parameter_invalid:{key}")
     return values[0]
 
@@ -61,6 +88,32 @@ def dated_field(query: Mapping[str, list[str]], name: str) -> str | None:
     return _read(query, name, _day)
 
 
+class OwnDays(NamedTuple):
+    """The days of a reader's own clock."""
+
+    zone: ZoneInfo
+    asked: date | None
+    """The one asked for."""
+
+    def of(self, at_us: int) -> date:
+        """The day a moment fell on."""
+        return datetime.fromtimestamp(at_us / 1e6, self.zone).date()
+
+
+def days_of(query: Mapping[str, list[str]]) -> OwnDays:
+    """The reader's own days, by the clock their page names (`tz`), and the one asked for."""
+    asked, clock = _optional(query, "day"), _optional(query, "tz") or "UTC"
+    try:
+        return OwnDays(ZoneInfo(clock), None if asked is None else date.fromisoformat(asked))
+    except (ValueError, OSError, ZoneInfoNotFoundError) as error:
+        raise LocalWebError("local_web.query_parameter_invalid:day") from error
+
+
+def moment(at_us: int) -> str:
+    """A moment of the log as a page's answer names it."""
+    return datetime.fromtimestamp(at_us / 1e6, UTC).isoformat()
+
+
 def _read(query: Mapping[str, list[str]], name: str, read: Callable[[str], str]) -> str | None:
     if (value := _optional(query, name)) is None:
         return None
@@ -81,5 +134,15 @@ def _id(value: str) -> str:
 def read_workbench_today(operations: _Days, query: Mapping[str, list[str]]) -> dict[str, object]:
     """Home's one read: the latest delivered date's first screen, or a named day's; of one update,
     or of one saved book's own updates, when the query names it."""
-    asked, language = dated(query), language_of(query)
-    return operations.today(asked["day"], language, book=asked["book"], update=asked["update"])
+    asked, language = dated(query, PUBLICATION_FIELD), language_of(query)
+    publication = _optional(query, PUBLICATION_FIELD, publication_task_field="update")
+    try:
+        return operations.today(
+            asked["day"],
+            language,
+            book=asked["book"],
+            update=asked["update"],
+            update_publication_hash=publication,
+        )
+    except TodayUnreadable as error:  # with what to do next, as any refusal says it
+        return {**refusal_words(str(error)), **error.answer}

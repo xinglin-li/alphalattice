@@ -74,6 +74,7 @@ from alphalattice.interface.local_application.portfolio_research import (
 from alphalattice.investment.portfolio_strategy_lab.application.advancement_task import (
     ADVANCEMENT_TASK_KIND,
 )
+from alphalattice.kernel.config import agent_app
 from alphalattice.kernel.execution import TIMERS, Timers
 from alphalattice.protocols.actor_execution.bundles import moment_text
 
@@ -464,6 +465,8 @@ class ResearchUpdateAutomation:
         self._closing = False
         self._next_due: datetime | None = None
         self._last_attempt: dict[str, object] | None = None
+        self._attempts: dict[str, dict[str, object]] = {}
+        """Each strategy's own last attempt since the service started."""
         self._schedule_version = 0
         self._pending: list[str] = []  # Scheduling order only; Tasks remain durable elsewhere.
         self._round: date | None = None
@@ -656,6 +659,7 @@ class ResearchUpdateAutomation:
                 else self._next_due.isoformat(),
                 "failure_code": self.host.last_error_code,
                 "last_attempt_in_service": self._last_attempt,
+                "last_attempts": dict(self._attempts),
                 "refused_days": self.refused_days(),
                 "source_or_fit_authority_granted": False,
                 "detail": (
@@ -752,8 +756,40 @@ class ResearchUpdateAutomation:
         with self._authority:
             self.index.commit(_AUTOMATION_SETTINGS, _after(previous), value)
 
+    def _without_the_stopped(self, value: ResearchUpdateAutomationSettings) -> None:
+        """Take the strategies the person has stopped off the schedule. The others go on under the
+        yes they were given, over the very rows it was given on: one that moved still asks again.
+        A schedule none is left on stays as it was, until another strategy takes it over."""
+        bound = {row.strategy_package_id for row in self.manifest.decision_updates or ()}
+        gone = {
+            package
+            for package, held in (value.rows or {}).items()
+            if held.get("decision_updates") and package not in bound
+        }
+        stay = tuple(package for package in value.package_ids if package not in gone)
+        if not gone or not stay:
+            return
+        kept = {
+            package: held for package, held in (value.rows or {}).items() if package not in gone
+        }
+        self._commit(value, package_ids=stay, rows=kept)
+        self._go_on(stay)
+
+    def _go_on(self, packages: tuple[str, ...], begun: str | None = None) -> None:
+        """Cycle a schedule that changed, with nothing said of a strategy that is off it or of an
+        earlier account of the one that has `begun`."""
+        self._attempts = {
+            package: held
+            for package, held in self._attempts.items()
+            if package in packages and package != begun
+        }
+        self._pending = list(packages)
+        self._attend_afresh()
+        self._arm(self.clock())
+
     def follow(self) -> None:
-        """Move the schedule to the strategy that took it over, as the person said yes to.
+        """Move the schedule as the person's own stop or start of a strategy does: off the one
+        stopped, and to the one that took it over, as they said yes to.
 
         The manifest's row names the very setting their yes moved. It is moved once, only while
         that setting is still the newest: a later choice of theirs stands, and a second call, or
@@ -772,8 +808,10 @@ class ResearchUpdateAutomation:
                 ),
                 None,
             )
-            if value is None or not value.enabled or taken is None:
+            if value is None or not value.enabled:
                 return
+            if taken is None:
+                return self._without_the_stopped(value)
             package, takeover = taken
             runs = {row.strategy_package_id for row in rows if row.closes_after is None}
             packages = tuple(sorted((set(value.package_ids) & runs) | {package}))
@@ -785,9 +823,7 @@ class ResearchUpdateAutomation:
                 approval=_approval(takeover.approved_at, takeover.relayed),
                 resumed_from=None,
             )
-            self._pending = list(packages)
-            self._attend_afresh()
-            self._arm(self.clock())
+            self._go_on(packages, package)
 
     def follow_soon(self) -> None:
         """Have the schedule read the person's answer again, at once and on its own thread.
@@ -1203,6 +1239,7 @@ class ResearchUpdateAutomation:
                 "settings_hash": settings.content_hash,
                 **asked,
             }
+            self._attempts[package] = self._last_attempt
             self._refusals.pop(package, None)
             if _refused(result):
                 words = refusal_words(str(result.get("failure_code")))
@@ -1600,7 +1637,10 @@ def dated_plan(
         code = str(error)
         if code == "research_update.target_before_publication":
             return {**refused(code), "next_requests": latest}
-        if code == "research_update.day_changing":
+        if code in {
+            "research_update.day_changing",
+            "market_data_ops.universe_manifest_publish_pending",
+        }:
             fields = {k: getattr(request, k) for k in ("observed_through", "positions_date")}
             same = {**offer, **{k: v for k, v in fields.items() if v is not None}}
             return {**refused(code), "next_requests": {"plan": same}}
@@ -2015,7 +2055,7 @@ def _wake_codex(host: _Host, goal_id: UUID, task: str) -> None:
     for session in sessions_of(host.goals.store.attributed(goal_id)):
         # A wake not registered leaves the admitted update to its offered status read.
         with suppress(ValueError, OSError):
-            if session["vendor"] == "codex":
+            if agent_app(session["vendor"]).supports_wake:
                 host.workspace_session.task_control_registry.register_wake(
                     UUID(task),
                     session["session_id"],

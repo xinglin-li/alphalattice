@@ -1,0 +1,49 @@
+{
+  "feature_document": {
+    "input_binding_hash": "blake3:829a80bcc700ddda6d00cb76faf309bd38c7f42d44d80754dc778879b6377194",
+    "base_revision_hash": "blake3:829a80bcc700ddda6d00cb76faf309bd38c7f42d44d80754dc778879b6377194",
+    "edits": [
+      {
+        "operation": "RETIRE",
+        "factor_id": "example_factor"
+      }
+    ],
+    "reason": "Remove the superseded local definition."
+  },
+  "factor_study": {
+    "experiment": {
+      "kind": "factor.screening-development",
+      "schema_id": "research-experiment-envelope",
+      "data_snapshot_handle": "blake3:829a80bcc700ddda6d00cb76faf309bd38c7f42d44d80754dc778879b6377194",
+      "universe_handle": "us-current-index-research",
+      "sessions": {
+        "start": "2026-01-02",
+        "end": "2026-03-31",
+        "as_of": {
+          "session": "2026-03-31",
+          "phase": "OFFICIAL_CLOSE"
+        }
+      },
+      "budget": {
+        "maximum_candidates": 256,
+        "maximum_numerical_calls": 5000
+      },
+      "determinism": {
+        "seed": 20260816,
+        "thread_limit": 1,
+        "network_disabled": true
+      },
+      "output_workspace": "managed",
+      "baseline_workspace": "managed",
+      "publication_intent": "DEVELOPMENT_EVIDENCE_ONLY"
+    },
+    "factor": {
+      "factor_ids": [
+        "rev_21"
+      ],
+      "prediction_horizon_sessions": 1,
+      "screening_policy": "BENJAMINI_YEKUTIELI_FDR",
+      "redundancy_policy": "ABSOLUTE_CORRELATION_CLUSTER"
+    }
+  }
+}

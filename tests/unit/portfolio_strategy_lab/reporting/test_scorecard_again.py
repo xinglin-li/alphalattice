@@ -16,6 +16,7 @@ KEPT: dict[str, Any] = {
     "span": {"first": "2024-01-02", "sessions": 3},
     "daily": {"sessions": ["2024-01-02", "2024-01-03", "2024-01-04"], "strategy": [0.1, 0.2, 0.3]},
     "years": [{"year": 2024, "strategy": 0.6}],
+    "before_it": {"yearly": 0.1, "left_out": 1},
     "last_book": {"parts": [{"names": {"one": 0.5}}]},
     "read_from": {"known_us": 1, "code": "c", "definitions": "d"},
 }
@@ -60,14 +61,18 @@ def test_a_fact_that_differs_is_named_where_it_first_does(
 
 
 def test_what_is_not_compared_is_named() -> None:
-    """A fact a later judge adds; one that is gone differs."""
+    """A fact a later judge adds, as the names of the files that were left out of a comparison are
+    one; one that is gone differs."""
+    named = KEPT["before_it"] | {"left_out_files": [{"trial": "t", "name": "Short"}]}
     later = again(days_read={"as_they_stood": 0}, daily=KEPT["daily"] | {"traded_more": [1.0]})
+    later["before_it"] = named
     del later["file"]
 
     differs, not_compared = held_against(KEPT, later)
 
     assert [one["field"] for one in not_compared] == [
         "daily.traded_more",
+        "before_it.left_out_files",
         "days_read",
     ]
     assert differs == [{"field": "file", "kept": "a", "again": None, "places": 1}]

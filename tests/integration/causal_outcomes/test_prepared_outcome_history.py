@@ -52,6 +52,7 @@ def _source(
     changed_open=None,
     through=date(2026, 9, 11),
     listing_ids=("A", "B"),
+    **listing_metadata,
 ):
     schedule = planned_local_qa_schedule(date(2026, 9, 1), through)
     days = tuple(v.formation_session for v in schedule if v.formation_session <= through)
@@ -86,6 +87,7 @@ def _source(
         schedule=schedule,
         bars=bars,
         actions=actions,
+        **listing_metadata,
     )
 
 
@@ -122,7 +124,18 @@ def _head(root, inventory):
 def test_artifact_preparation_keeps_the_source_owners_complete_validation(
     tmp_path, monkeypatch, kept_here
 ):
-    source = _source()
+    from alphalattice.foundation.market_data_ops.storage.listing_terms import HeldListingTerms
+
+    day = date(2026, 9, 11)
+    terms = HeldListingTerms(100, True, day, day, fixture_digest("listing-terms"), day)
+    source = _source(
+        through=day,
+        listing_terms={"A": (terms,)},
+        later_split_basis={"B": 2.0},
+    )
+    wire = source.model_dump(mode="json")
+    assert wire["listing_terms"]["A"][0][0] == 100
+    assert wire["later_split_basis"] == {"B": 2.0}
     store = ContentAddressedStore(tmp_path / "source", uri_prefix="qa-source")
     store.publish_model(category="market-inputs", value=source, identity_field="content_hash")
     validate = LocalQAMarketSnapshot.model_validate_json
@@ -147,6 +160,7 @@ def test_artifact_preparation_keeps_the_source_owners_complete_validation(
         )
         # Not kept: the preparation reloads and validates the source again.
         assert len(validations) == (1 if kept_here else 2)
+        assert value.listing_terms["A"] == (terms,)
         expected, expected_bars, expected_axis = local_qa_snapshot_rows(
             value, sessions=_days(value), through=value.through
         )

@@ -18,13 +18,9 @@ from alphalattice.capabilities.portfolio_backtesting.active_metrics import (
 from alphalattice.capabilities.portfolio_backtesting.metrics import (
     evaluate_net_simple_return_path,
 )
+from alphalattice.control.observation_runtime.log_reads import LogObservations
 from alphalattice.control.product_host.composition import strategy_documents
-from alphalattice.control.product_host.composition.day_facts import (
-    index_returns,
-    index_sessions,
-    replayed_days,
-    result_beside_index,
-)
+from alphalattice.control.product_host.composition.day_facts import result_beside_index
 from alphalattice.control.product_host.composition.local_web_query import _optional
 from alphalattice.control.product_host.composition.plain_refusals import (
     refused,
@@ -32,10 +28,6 @@ from alphalattice.control.product_host.composition.plain_refusals import (
 )
 from alphalattice.control.product_host.composition.portfolio_result_context import (
     installed_source,
-)
-from alphalattice.control.product_host.composition.strategy_activation_task import (
-    StartedFile,
-    started_files,
 )
 from alphalattice.control.product_host.composition.strategy_judge_task import (
     days_since,
@@ -48,12 +40,19 @@ from alphalattice.control.product_host.composition.task_kinds import (
     YEARS_BEHIND_TASK_KIND,
 )
 from alphalattice.control.product_host.research_authoring.timing import binding_temporal_scope
+from alphalattice.control.product_host.strategies.started import StartedFile, started_files
+from alphalattice.control.product_host.verdicts.index_days import (
+    index_returns,
+    last_priced,
+    replayed_days,
+)
 from alphalattice.control.task_control.contracts import TaskLifecycle, TaskRecord
 from alphalattice.control.task_control.file_list import read_list
 from alphalattice.control.task_control.strategy_authoring import example
 from alphalattice.foundation.data_layer.history_file_research import files_of
 from alphalattice.foundation.data_layer.history_file_results import StandingResult, file_result
 from alphalattice.foundation.data_layer.history_file_tries import ledger
+from alphalattice.foundation.data_layer.history_runtime import opened_log
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.interface.local_application.message_catalog import catalog_words
 from alphalattice.interface.local_application.person_report import Language
@@ -63,7 +62,7 @@ from alphalattice.interface.local_application.portfolio_research import (
 from alphalattice.interface.local_application.strategy_page import Strategy, strategy_page
 from alphalattice.interface.local_application.web import LocalWebError
 from alphalattice.investment.portfolio_strategy_lab.application.contracts import (
-    PortfolioStudyWindowGuard,
+    PortfolioDeclaredPathReport,
 )
 from alphalattice.investment.portfolio_strategy_lab.application.task import (
     PORTFOLIO_PUBLIC_TASK_KIND,
@@ -151,16 +150,21 @@ def standing_strategies(operations: _PortfolioOperationsCore) -> tuple[list[Stra
     other = "trial" if manifest is not None and manifest.purpose == "TRYOUT" else "saved"
     held, lost = _held(operations)
     spans, unread = _at_work(operations, rows)
+    inactive = tuple(sorted({one.package for one in held if one.package} - set(running) - stopping))
+    opened = opened_log() if inactive else None
+    reasons = {} if opened is None else LogObservations(*opened).strategy_stop_reasons(inactive)
     strategies = [
         replace(
             one,
             **spans.get(one.package, {}),
+            stop_reason=reasons.get(one.package, (None, False))[0],
+            stop_reason_by_agent=reasons.get(one.package, (None, False))[1],
             state="in_use"
             if one.package in running
             else "stopping"
             if one.package in stopping
             else "stopped"
-            if one.named
+            if one.named or one.package in reasons
             else other,
         )
         for one in sorted(held, key=lambda one: one.saved, reverse=True)
@@ -276,7 +280,9 @@ def _files(
                 operations.todays[key] = held
             scorecard = held["scorecard"]
             # its days are more with every session that closes
-            beside = stands_beside(scorecard, days_since(scorecard["file"]))
+            beside = stands_beside(
+                scorecard, days_since(scorecard["file"], venue=scorecard.get("venue"))
+            )
             word = _word_today(scorecard, result)
             files.append(replace(held["figures"], **known, word=word, robust=beside))
         except (ValueError, LookupError, OSError, DataError) as error:
@@ -437,7 +443,7 @@ def _read(
     """Each strategy with its figures and its line, the index read once for all of them; and those
     whose own record cannot be read."""
     workspace = operations.workspace_session.workspace
-    through = max(index_sessions(workspace), default=None)
+    through = last_priced(workspace)
     books, lost = [], []
     for package, task in saved:
         try:
@@ -505,7 +511,7 @@ def book_record(
         else tuple(part.component_id for part in installed.component_plan),
         "side": ledgers["economics"].cost_bps_per_side,
         "fills": None,
-        **_source(operations, report.window_guard),
+        **_source(operations, report),
     }
 
 
@@ -522,12 +528,15 @@ def saved_books(operations: _PortfolioOperationsCore) -> dict[str, UUID]:
 
 
 def _source(
-    operations: _PortfolioOperationsCore, window: PortfolioStudyWindowGuard
+    operations: _PortfolioOperationsCore, report: PortfolioDeclaredPathReport
 ) -> dict[str, Any]:
     """What an installed book's own research input says of its members over its backtest (`scope`),
     how far its data goes (`through`) and how many companies of it were left out."""
     workspace, manifest = operations.workspace_session.workspace, operations.workspace_manifest
-    source = None if manifest is None else installed_source(workspace, manifest)
+    assert operations.application is not None
+    program = operations.application.ledger.load_program(report.program_hash)
+    authority, window = program.alpha_evidence_manifest_hash, report.window_guard
+    source = None if manifest is None else installed_source(workspace, manifest, authority)
     if source is None:
         return {"scope": {}, "through": None, "left_out": 0}
     scope = binding_temporal_scope(

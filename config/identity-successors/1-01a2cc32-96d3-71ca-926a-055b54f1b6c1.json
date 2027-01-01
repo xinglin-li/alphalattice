@@ -1,0 +1,55 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:9d4bef66eb50c013afffcc6c8200f1f1a2acb1bc4c3a4ced0fe973831c218dcb",
+   "successor": "blake3:8ff9bb623b7e8efab98c1fcbd50335f2010ef1a9a28ac199542643783d266719",
+   "change": "Every payout that Yahoo lists for a fund or a share now counts in its total return, and one that it lists twice is left out and named in the answer",
+   "reason": "Every payout that Yahoo lists for a fund or a share now counts in its total return, and one that it lists twice is left out and named in the answer"
+  },
+  {
+   "role": "product_host.strategy_file_daily",
+   "predecessor": "blake3:a96abd665dac7208aaa06b22b5c4fea3354076d720efca928a7df2add453979b",
+   "successor": "blake3:d46115731aca64431ece4443b66a3feaee8d7c48abdf9304cdbd647342643db5",
+   "change": "Every payout that Yahoo lists for a fund or a share now counts in its total return, and one that it lists twice is left out and named in the answer",
+   "reason": "Every payout that Yahoo lists for a fund or a share now counts in its total return, and one that it lists twice is left out and named in the answer"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:3e9c9b6ce8abd159b49e9292881afc83232fcd619555da0f29eefdfd88c60d46",
+   "successor": "blake3:af90e44f0b1426e260f5202010c787ee31cf8b11a093794b59d2a4b4c0cea0ed",
+   "change": "Every payout that Yahoo lists for a fund or a share now counts in its total return, and one that it lists twice is left out and named in the answer",
+   "reason": "Every payout that Yahoo lists for a fund or a share now counts in its total return, and one that it lists twice is left out and named in the answer"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:fa0c695161fe0e526ff1a1ad3b8a50e1322c27dca165afd814f079f70a0cffae",
+   "successor": "blake3:8f822b6efa21a672cfa07fc7e2ee530fc69bac868581742913398bd2ba962bb6",
+   "change": "Every payout that Yahoo lists for a fund or a share now counts in its total return, and one that it lists twice is left out and named in the answer",
+   "reason": "Every payout that Yahoo lists for a fund or a share now counts in its total return, and one that it lists twice is left out and named in the answer"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:3794b4bbc231ee7ed6d502e4f06b657d223c0ff8250b79f044ff5e413126f838",
+   "successor": "blake3:6a831d0834e70bed2ff9512c3644d159bf7776a5794fc10e44350677ff340327",
+   "change": "Every payout that Yahoo lists for a fund or a share now counts in its total return, and one that it lists twice is left out and named in the answer",
+   "reason": "Every payout that Yahoo lists for a fund or a share now counts in its total return, and one that it lists twice is left out and named in the answer"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:035c04669ae53166f64540b2d26bd816d3ee6d4fd2575dabb939925461f8dcc0",
+   "successor": "blake3:0f1d2a149c63de3d43f99fee26f032d0ceea203e757454d928f1ea87593092b8",
+   "change": "Every payout that Yahoo lists for a fund or a share now counts in its total return, and one that it lists twice is left out and named in the answer",
+   "reason": "Every payout that Yahoo lists for a fund or a share now counts in its total return, and one that it lists twice is left out and named in the answer"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:0c60006cc4266ae88f71517e08fae3eb6ac96a63a89d8eabfe77ce1693c617d4",
+   "successor": "blake3:edb9a0f7223d0b3c9f12c024e2c8a9ca5faf110701719265ded8b6cc81b41d6d",
+   "change": "Every payout that Yahoo lists for a fund or a share now counts in its total return, and one that it lists twice is left out and named in the answer",
+   "reason": "Every payout that Yahoo lists for a fund or a share now counts in its total return, and one that it lists twice is left out and named in the answer"
+  }
+ ]
+}

@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
+from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.foundation.data_layer.panel_storage import PanelArtifactResolver
+from alphalattice.kernel.identity import blake3_digest
 from tests._support.identity_fixtures import fixture_digest
+from tests._support.named_documents import Documents
 
 TEST_SOURCE = "src/alphalattice/control/workspace_runtime/artifacts.py"
 
@@ -33,3 +37,22 @@ def test_a_uri_that_does_not_match_its_content_hash_is_refused(tmp_path: Path):
             content_hash=HASH,
             metadata_hash=HASH,
         )
+
+
+@pytest.mark.proves("workspace_runtime.a_panels_document_is_written_once_under_its_identity")
+def test_other_bytes_under_a_documents_identity_are_refused(tmp_path: Path) -> None:
+    """The same document again is the one that stands; a damaged one is not written over."""
+    resolver, kept = ArtifactResolver(tmp_path), Documents()
+    resolver._panel_files = cast(Any, kept)
+    said = {"method": "robust"}
+    identity = canonical_hash(said)
+    payload = {**said, "binding_hash": identity}
+    first = resolver.publish_panel_preprocessing_binding(payload=payload, binding_hash=identity)
+    again = resolver.publish_panel_preprocessing_binding(payload=payload, binding_hash=identity)
+    assert first == again and first.metadata_hash == blake3_digest(*kept.values())
+
+    (name,) = kept
+    kept[name] = b"{}"
+    with pytest.raises(ValueError, match="identity was reused"):
+        resolver.publish_panel_preprocessing_binding(payload=payload, binding_hash=identity)
+    assert kept == {name: b"{}"}

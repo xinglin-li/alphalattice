@@ -11,11 +11,12 @@ from typing import TYPE_CHECKING, Any, Final
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.foundation.data_layer.chain import canonical, digest
-from alphalattice.foundation.data_layer.history_runtime import _open, holding
+from alphalattice.foundation.data_layer.history_runtime import _open, holding, workspace_folder_key
 from alphalattice.foundation.data_layer.knowledge import KnowledgeStore, SourceOrigin
 from alphalattice.foundation.data_layer.log import read_committed_log
 from alphalattice.foundation.data_layer.root import data_root
 from alphalattice.kernel import storage
+from alphalattice.kernel.files import resolved_path
 
 if TYPE_CHECKING:
     from alphalattice.foundation.data_layer.log import HostLog
@@ -31,7 +32,7 @@ def _invalid(detail: str) -> DataError:
 
 def _carried(folder: Path) -> Path:
     path = folder / CARRIED_KNOWLEDGE
-    if path.is_symlink() or not path.parent.resolve().is_relative_to(folder.resolve()):
+    if path.is_symlink() or not resolved_path(path.parent).is_relative_to(resolved_path(folder)):
         raise _invalid("carried knowledge leaves its workspace")
     return path
 
@@ -40,7 +41,7 @@ def _snapshot_set(con: Connection, workspace: Path) -> bytes | None:
     """Read one workspace and its snapshot closure in one consistent log read."""
     row = con.execute(
         "SELECT workspace_id FROM workspace WHERE folder = ? AND status = 'active'",
-        (str(workspace.resolve()),),
+        (workspace_folder_key(workspace),),
     ).fetchone()
     if row is None:
         return None
@@ -98,7 +99,7 @@ def carry_knowledge_snapshots(
     """Place a complete carry file in a copy or backup staging area, if it has Evidence."""
     where = data_root() if root is None else root
     log = holding()
-    if log is not None and Path(_open["root"]).resolve() == where.resolve():
+    if log is not None and resolved_path(Path(_open["root"])) == resolved_path(where):
         with log.reading() as con:
             payload = _snapshot_set(con, workspace)
     elif (where / "machine" / "log.sqlite").is_file():

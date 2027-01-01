@@ -1,0 +1,71 @@
+# The words around the tasks of guide/tasks.md; the tasks say their own.
+en:
+  now: Available now
+  next: Version {}
+  later: Planned
+  confirm: Needs your approval
+  inner: Opens a task of its own
+  always: Always taken
+  sometimes: Taken on a condition
+  score: '{} of {} right'
+  unscored: Not tested yet
+  commands: Commands
+  options: What it can do, and when
+  by_agent: Done by the agent itself
+  opens: See the whole of “{}”
+  methods: How it is worked out
+  in: Start
+  out: End
+  ask: “{}”
+  kinds: What each kind of step can do
+  edges: What holds in every task
+  instead: What to do instead
+  changes: What version {} changes
+  tasks_layer: Tasks
+  commands_layer: Commands
+  methods_layer: Methods
+  added: Added
+  changed: Changed
+  gone: Removed
+  same: No change
+  first: This page begins with version {}.
+  with: ' ({})'
+  comma: ', '
+  then: ' → '
+  colon: ': '
+  stop: '; '
+zh:
+  now: 当前可用
+  next: '{} 版本'
+  later: 后续计划
+  confirm: 需本人确认
+  inner: 含子流程
+  always: 必经路径
+  sometimes: 条件路径
+  score: 实测答对 {}/{}
+  unscored: 尚未测试
+  commands: 相关命令
+  options: 功能与可用状态
+  by_agent: 由智能体执行
+  opens: 查看「{}」的完整流程
+  methods: 计算方法
+  in: 开始
+  out: 结束
+  ask: “{}”
+  kinds: 各类步骤的功能
+  edges: 所有任务都遵守的规则
+  instead: 可替代的做法
+  changes: '{} 版本的变化'
+  tasks_layer: 任务
+  commands_layer: 命令
+  methods_layer: 计算方法
+  added: 新增
+  changed: 调整
+  gone: 移除
+  same: 无变化
+  first: 本页自 {} 版本起提供。
+  with: （{}）
+  comma: 、
+  then: ' → '
+  colon: ：
+  stop: ；

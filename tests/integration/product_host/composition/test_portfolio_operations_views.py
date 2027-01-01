@@ -17,6 +17,7 @@ from alphalattice.control.product_host.composition import (
     day_facts,
     portfolio_operations_views,
     research_delivery,
+    research_history,
     workbench_review,
 )
 from alphalattice.control.product_host.composition.local_web_session import read_workbench_today
@@ -84,10 +85,23 @@ LOST_REVIEW, UPDATE = _lost("CRO_REVIEW"), "portfolio_public_watermark_advanceme
 
 
 def _asked(
-    books, reviewed, still_open, day, monkeypatch, of=None, update=None, begun=(), owed=True
+    books,
+    reviewed,
+    still_open,
+    day,
+    monkeypatch,
+    of=None,
+    update=None,
+    begun=(),
+    owed=True,
+    web=False,
+    at_work=(),
+    refused=(),
+    publication=None,
 ):
     """Ask for a day over what History lists; the first screen is its book's. `begun` names the
-    updates whose review road was approved."""
+    updates whose review road was approved, `at_work` the accounts that run, the one that has run
+    longest last, and `refused` those of them whose schedule could not run a day."""
     lost = [book for book in books if "kind" in book]
     books = [book for book in books if "kind" not in book]
     listed = [
@@ -103,7 +117,7 @@ def _asked(
     read = []
 
     def published_floor(_store, task, _hash):
-        read.append(task)
+        read.append((task, _hash))
         return task
 
     monkeypatch.setattr(committee, "published_floor", published_floor)
@@ -114,10 +128,25 @@ def _asked(
         roads=SimpleNamespace(
             ledger=SimpleNamespace(update_road=lambda task: object() if task in begun else None)
         ),
-        activations=None,
-        _research_history=lambda: SimpleNamespace(listing=listing, checkpoint=_sealed),
+        activations=SimpleNamespace(running=lambda: [*map(_of, at_work)]) if at_work else None,
+        automation=SimpleNamespace(
+            refused_days=lambda: {name: {"outcome": {}} for name in refused}
+        ),
+        workspace_manifest=SimpleNamespace(
+            decision_updates=[
+                SimpleNamespace(strategy_package_id=_of(name), checkpoint_hash=name)
+                for name in at_work
+            ]
+        ),
+        _research_history=lambda: SimpleNamespace(
+            listing=listing,
+            checkpoint=lambda named: _sealed(
+                named, *([NOW - timedelta(days=at_work.index(named))] if named in at_work else [])
+            ),
+        ),
         _first_screen=lambda entry, standing, review, _language, _now, floor: {
             "floor": floor(*entry["book"].values()),
+            "selector": entry["book"],
             "earlier_update": None,
             "owed": owed,
             "waits": "an update brings it",
@@ -125,16 +154,33 @@ def _asked(
             "date": entry["positions_session"],
             "review": standing,
             "reviewed": review is not None,
+            **{"compared": True, "counts": {"NEW": 1}, "verdict": None, "late": []},
         },
     )
-    answer = PortfolioOperationsViews.today(host, day, "en", of, update)
+    if web:
+        host.today = lambda day, language, **asked: PortfolioOperationsViews.today(
+            host, day, language, **asked
+        )
+        fields = {"date": [day]} if day else {}
+        if publication is not None:
+            fields |= {"update": [update], "update_publication_hash": [publication]}
+        answer = read_workbench_today(host, fields)
+    else:
+        answer = PortfolioOperationsViews.today(host, day, "en", of, update)
     assert asked == [None], "History is asked once, for every entry"
     assert len(read) == len(set(read)), "and each committee once"
     return answer
 
 
-def _sealed(checkpoint):
-    return SimpleNamespace(book_task_id=checkpoint)
+def _of(account):
+    """The strategy an account is of: `old#2` is the second one of `old`."""
+    return account.partition("#")[0]
+
+
+def _sealed(checkpoint, activated_at=None):
+    return SimpleNamespace(
+        book_task_id=_of(checkpoint), history_hash=checkpoint, activated_at=activated_at
+    )
 
 
 def _counted(read, reads, asking):
@@ -159,6 +205,20 @@ NOW = datetime(2026, 12, 17, tzinfo=UTC)
 READING, HASH = Reading(), fixture_digest("a day's publication")
 MON, TUE, WED = "2026-12-14", "2026-12-15", "2026-12-16"
 TWO_DAYS = [_book("tue", TUE), _book("mon", MON)]
+
+
+def _damaged_update(dated):
+    task = str(UUID(int=42))
+    row = _lost(UPDATE, MON, MON) | {
+        "entry_id": f"task:{task}",
+        "record_id": f"task:{task}",
+        "task_id": task,
+    }
+    kept = [SimpleNamespace(update_subject=SimpleNamespace(update_task_id=task, entry_session=MON))]
+    research_history._bind_unread_dates([row], {}, kept if dated else [])
+    return row
+
+
 NONE, DELIVERED = (None, None, False), ("DELIVERED", None, True)
 
 
@@ -197,6 +257,8 @@ NONE, DELIVERED = (None, None, False), ("DELIVERED", None, True)
         ([*TWO_DAYS, _lost(UPDATE, MON, WED)], "tue mon", "", None, f"store.lost_{UPDATE}", *NONE),
         ([*TWO_DAYS, _lost(UPDATE, MON)], "tue mon", "", None, f"store.lost_{UPDATE}", *NONE),
         ([*TWO_DAYS, _lost("research_experiment", WED)], "tue", "", None, "tue", *DELIVERED),
+        ([_book("tue", TUE), _damaged_update(True)], "tue", "", None, "tue", *DELIVERED),
+        ([_book("tue", TUE), _damaged_update(False)], "tue", "", None, "tue", *DELIVERED),
     ],
     ids=[
         "the latest delivered",
@@ -221,6 +283,8 @@ NONE, DELIVERED = (None, None, False), ("DELIVERED", None, True)
         "one that began before and ended after cannot be read",
         "one that began before and still runs cannot be read",
         "a study cannot be read",
+        "the damaged day has an intact dated review",
+        "the damaged day has only its Task identity",
     ],
 )
 def test_home_shows_the_latest_delivered_day_or_the_day_named(
@@ -237,6 +301,17 @@ def test_home_shows_the_latest_delivered_day_or_the_day_named(
         return
     assert (answer["book"], answer["review"]) == (shown, standing)
     assert answer["reviewed"] is (shown in reviewed.split())
+    if tomb := next((row for row in books if row.get("entry_id")), None):
+        known = tomb.get("positions_sessions", [])
+        assert answer["days"] == [TUE, *known]
+        [damage] = answer["damage"]
+        assert damage["dates"] == known and damage["id"] == tomb["record_id"]
+        assert damage["ended_at"] == tomb["ended_at"]
+        assert damage["command"].endswith("history list --entry " + tomb["entry_id"])
+        refused = _asked(books, reviewed.split(), [], MON, monkeypatch, web=True)
+        assert refused["status"] == "REFUSED" and refused["refused"] == tomb["failure_code"]
+        assert refused["date"] == MON and refused["damage"] == [damage]
+
     assert answer["earlier_update"] == (None if on_its_page else shown), "any other, by its update"
     owed = (True, "an update brings it") if on_its_page else (False, "")
     assert (answer["owed"], answer["waits"]) == owed, "of any other, a later one came"
@@ -254,6 +329,116 @@ def test_a_day_without_its_review_says_whether_one_was_begun(day, begun, monkeyp
     said = answer["newer"] if day is None else answer
     assert (said["review"], said["review_begun"]) == ("REVIEW_UNFINISHED", bool(begun))
     assert day is not None or "review_begun" not in answer, "a day delivered has had its review"
+
+
+def _by(name, session):
+    return _book(f"{name}-{session[-2:]}", session, of=name) | {"strategy_package_id": _of(name)}
+
+
+@pytest.mark.proves("product_host.every_strategy_at_work_stands_on_the_first_page")
+@pytest.mark.parametrize(
+    ("running", "books", "shown", "days"),
+    [
+        (("new", "old"), [("new", TUE), ("old", MON)], "old-14", {"old": MON, "new": TUE}),
+        (("new", "old"), [("new", TUE)], "new-15", {"old": None, "new": TUE}),
+        (("new", "old"), [], None, {"old": None, "new": None}),
+        (("old",), [("old", MON)], "old-14", None),
+        (
+            ("third", "new", "old"),
+            [("third", WED), ("gone", WED), ("new", TUE), ("old", MON)],
+            "old-14",
+            {"old": MON, "new": TUE, "third": WED},
+        ),
+        (("new", "old#2"), [("new", TUE), ("old", WED)], "new-15", {"old": None, "new": TUE}),
+        (("new#2", "old#2"), [("new", TUE), ("old", MON)], None, {"old": None, "new": None}),
+        (("old#2",), [("old", MON)], None, {"old": None}),
+        (("old#2",), [("old#2", TUE), ("old", MON)], "old#2-15", None),
+    ],
+    ids=[
+        *("the later one first", "one waits", "both wait", "one alone", "three and one stopped"),
+        *("one put to work again", "both put to work again", "the only one put to work again"),
+        "the only one with a day since",
+    ],
+)
+def test_the_first_page_lists_every_strategy_at_work(running, books, shown, days, monkeypatch):
+    """The longest at work first, and the day below is its own whatever another published since. A
+    strategy put to work again has another account: a day of its earlier one is none of its own."""
+    answer = _asked([_by(*one) for one in books], (), (), None, monkeypatch, at_work=running)
+    assert answer.get("book") == shown
+    rows = answer.get("at_work")
+    assert (rows and {row["strategy_package_id"]: row["date"] for row in rows}) == days
+    assert days is None or [row["strategy_package_id"] for row in rows] == [
+        *map(_of, running[::-1])
+    ]
+
+
+@pytest.mark.proves("product_host.every_strategy_at_work_stands_on_the_first_page")
+def test_what_holds_one_strategy_back_stands_in_its_own_row(monkeypatch):
+    """A day that cannot be read and a refused day are the one's alone; the other's day shows."""
+    books = [_by("new", TUE), _by("old", MON), _lost(UPDATE, WED) | {"strategy_package_id": "old"}]
+    answer = _asked(
+        books, ["new-15"], (), None, monkeypatch, at_work=("new", "old"), refused=("old",)
+    )
+    old, new = answer["at_work"]
+    assert (old["unread"], old["date"]) == (f"store.lost_{UPDATE}", None) and old["refused_day"]
+    assert (new["unread"], new["date"], new["review"]) == (None, TUE, "DELIVERED")
+    assert new["refused_day"] is None and answer["book"] == "new-15"
+
+
+@pytest.mark.proves("product_host.every_strategy_at_work_stands_on_the_first_page")
+@pytest.mark.parametrize("asked", [None, "old"], ids=["nothing-named", "by-its-name"])
+@pytest.mark.parametrize(
+    ("of", "sealed", "refused"),
+    [
+        ("old", "old", False),
+        ("gone", "gone", False),
+        ("old", "old#2", True),
+        ("old", None, True),
+        (None, None, True),
+    ],
+    ids=["its-earlier-account", "one-gone", "its-own", "whose-is-not-told", "nothing-told"],
+)
+def test_with_no_day_yet_only_a_lost_day_of_theirs_refuses(of, sealed, refused, asked, monkeypatch):
+    """Two put to work again, neither with a day: what an earlier account lost is not theirs."""
+    lost = _lost(UPDATE, WED) | {"strategy_package_id": of, "checkpoint_hash": sealed}
+    call = partial(_asked, [_by("old", MON), lost], (), (), None, monkeypatch, asked)
+    if refused:
+        with pytest.raises(ValueError, match=f"store.lost_{UPDATE}"):
+            call(at_work=("new#2", "old#2"))
+        return
+    answer = call(at_work=("new#2", "old#2"))
+    if asked is None:
+        assert answer["status"] == "NO_BOOK"
+        assert [(row["date"], row["unread"]) for row in answer["at_work"]] == [(None, None)] * 2
+
+
+@pytest.mark.proves("product_host.every_strategy_at_work_stands_on_the_first_page")
+@pytest.mark.parametrize(
+    ("asked", "days", "running", "told"),
+    [
+        ({"update": "new-16"}, [WED, TUE], True, True),
+        ({"of": "new"}, [WED, TUE], True, True),
+        ({"update": "new-15"}, [WED, TUE], True, False),
+        ({"of": "old"}, [TUE], True, True),
+        ({"update": "old-14"}, [MON], False, False),
+    ],
+    ids=[
+        *("its last day", "by its name", "a day before it", "the other by its name"),
+        "a day of its earlier account",
+    ],
+)
+def test_a_strategys_day_is_told_by_its_own_account(asked, days, running, told, monkeypatch):
+    """A limit moved since is told on each one's own last day, whatever another delivered later."""
+    moved = "alphalattice.control.product_host.limits.owner_limits.moved_since"
+    monkeypatch.setattr(moved, lambda _planned, _language: ["a limit"])
+    books = [_by("new", WED), _by("new", TUE), _by("old#2", TUE), _by("old", MON)]
+    names = [str(b["book"]["update_task_id"]) for b in books]
+    answer = _asked(
+        *(books, names, (), None, monkeypatch, asked.get("of"), asked.get("update")),
+        at_work=("new", "old#2"),
+    )
+    assert (answer["days"], answer["running"]) == (days, running)
+    assert ("limits_moved" in answer) is told
 
 
 TWO_BOOKS = [
@@ -343,6 +528,26 @@ def test_a_day_says_whether_it_is_the_one_an_unnamed_ask_answers(
         assert answer["said"] == "The positions of Dec 14 are in another update"
         return
     assert (answer["book"], answer["latest"]) == (shown, latest)
+
+
+@pytest.mark.proves("product_host.today_is_the_latest_delivered_day")
+def test_a_link_to_an_intermediate_publication_opens_its_own_day(monkeypatch):
+    """One Task brought two publications; its hash selects the intermediate despite the date."""
+    task = str(UUID(int=12))
+    first, final = fixture_digest("intermediate day"), fixture_digest("final day")
+    entries = [
+        _book(task, TUE) | {"book": {"update_task_id": task, "update_publication_hash": final}},
+        _book(task, MON, final=False)
+        | {"book": {"update_task_id": task, "update_publication_hash": first}},
+    ]
+    shown = _asked(
+        entries, [first, final], [], TUE, monkeypatch, update=task, web=True, publication=first
+    )
+    assert (shown["date"], shown["earlier_update"], shown["latest"]) == (MON, task, False)
+    assert shown["selector"]["update_publication_hash"] == first
+    assert shown["days"] == [TUE, MON]
+    with pytest.raises(ValueError, match=r"portfolio_update\.publication_not_bound_to_task"):
+        _asked(entries, [], [], TUE, monkeypatch, update=task, web=True, publication=HASH)
 
 
 @pytest.mark.proves("product_host.a_day_without_positions_says_why")

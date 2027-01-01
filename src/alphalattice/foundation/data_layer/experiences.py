@@ -193,28 +193,43 @@ def recorded(
             -1 if limit is None else limit,
         ),
     )
-    return list(_review_records(log, rows, cutoff).values()), rows[0]["total"] if rows else 0
+    return list(_review_records(log, rows, _notes(rows), cutoff).values()), rows[0][
+        "total"
+    ] if rows else 0
 
 
 def recalled(
     log: HostLog, pairs: list[tuple[str, int]], cutoff_us: int
 ) -> dict[str, dict[str, Any]]:
-    """Read the versions selected by recall, including replacements when recall asks for them."""
+    """Read the versions selected by recall, including replacements when recall asks for them, each
+    with the three sentences of its review as one text (`said`)."""
     rows = log.read(
         f"WITH review AS ({_READ_REVIEW}) SELECT r.* FROM json_each(?) j JOIN review r"
         " ON r.experience_id = json_extract(j.value, '$[0]')"
         " AND r.version = json_extract(j.value, '$[1]')",
         (json.dumps(pairs),),
     )
-    return _review_records(log, rows, cutoff_us)
+    notes = _notes(rows)
+    return {
+        key: found
+        | {"said": ". ".join(notes[key][part] for part in ("hypothesis", "method", "conclusion"))}
+        for key, found in _review_records(log, rows, notes, cutoff_us).items()
+    }
+
+
+def _notes(rows: Sequence[sqlite3.Row]) -> dict[str, dict[str, Any]]:
+    """What each review says, by its experience."""
+    return {row["experience_id"]: json.loads(row["text"]) for row in rows}
 
 
 def _review_records(
-    log: HostLog, rows: Sequence[sqlite3.Row], cutoff_us: int
+    log: HostLog,
+    rows: Sequence[sqlite3.Row],
+    notes: Mapping[str, dict[str, Any]],
+    cutoff_us: int,
 ) -> dict[str, dict[str, Any]]:
     if not rows:
         return {}
-    notes = {row["experience_id"]: json.loads(row["text"]) for row in rows}
     facts = sorted({fact for written in notes.values() for fact in cited(written)})
     standing = {row[0]: row[1:] for row in log.read(_STANDING, (json.dumps(facts), cutoff_us))}
     found = {}

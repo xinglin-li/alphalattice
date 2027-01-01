@@ -162,7 +162,7 @@ def test_naming_what_a_summary_leaves_out_never_costs_the_rows_it_kept() -> None
 @pytest.mark.parametrize(
     ("operation", "status", "action", "offer"),
     [
-        ("first-use", "ALREADY_PREPARED", "BUILD_THE_STRATEGY", "next_command"),
+        ("first-use", "ALREADY_PREPARED", None, "next_command"),
         ("first-use", "BLOCKED", "RESOLVE_DATA_ISSUES", "next_commands"),
         ("ROAD_PROPOSE", "ROAD_PROPOSED", None, "next_commands"),
         ("ROAD_RUN", "PERSON_DECISION", "ASK_THE_PERSON_ONCE", "next_templates"),

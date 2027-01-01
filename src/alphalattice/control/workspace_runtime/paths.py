@@ -7,6 +7,7 @@ import stat
 from pathlib import Path, PurePosixPath
 
 from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceSecurityError
+from alphalattice.kernel.files import path_spelling
 
 _WINDOWS_DEVICES = {
     "CON",
@@ -93,10 +94,10 @@ def resolve_workspace_root(root: Path) -> Path:
 
 def _assert_within(root: Path, candidate: Path) -> None:
     try:
-        common = os.path.commonpath((str(root), str(candidate)))
+        common = os.path.commonpath((path_spelling(root), path_spelling(candidate)))
     except ValueError as exc:
         raise WorkspaceSecurityError("path is on a different filesystem root") from exc
-    if os.path.normcase(common) != os.path.normcase(str(root)):
+    if os.path.normcase(common) != os.path.normcase(path_spelling(root)):
         raise WorkspaceSecurityError("resolved path escapes workspace")
 
 

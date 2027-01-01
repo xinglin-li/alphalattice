@@ -47,6 +47,7 @@ from alphalattice.control.product_host.data_preparation.remediation import (
     preparation_replan_refusal,
 )
 from alphalattice.control.task_control.contracts import TaskLifecycle, TaskReplan
+from alphalattice.interface.local_application import request_offers
 from alphalattice.interface.local_application.cli_contract import command_table, refusal_words
 from alphalattice.interface.local_application.message_catalog import catalog_words
 from alphalattice.interface.local_application.portfolio_research import (
@@ -244,6 +245,16 @@ def test_every_composed_task_input_kind_reaches_recovery(plan_admission_check) -
             assert check(consent), "A run cannot replace the required human confirmation"
             confirm = {**admission, "operation": "DATA_CHANGE_CONFIRM"}
             assert check({**consent, "next_requests": {"confirm": confirm}}) is None
+            pending = {
+                "status": "CONFIRMATION_REQUIRED",
+                "change": {"action": "UNIVERSE"},
+                "plan_hash": confirm["update_plan_hash"],
+            }
+            template = {**confirm, "person_confirmation": {"question": None, "words": None}}
+            assert check({**pending, "next_templates": {"confirm": template}}) is None
+            assert check({**pending, "next_requests": {"confirm": template}})
+            wrong_plan = {**template, "update_plan_hash": fixture_digest("b")}
+            assert check({**pending, "next_templates": {"confirm": wrong_plan}})
         assert check({**body, "next_requests": {"run": {"operation": "RESULTS"}}}), declared
         assert check(
             body, {key: value for key, value in routes.items() if key != declared.admitting}
@@ -477,11 +488,11 @@ def test_a_stopped_update_is_reached_again_past_the_update_that_settles_its_inpu
 def test_every_offer_of_a_books_controls_names_an_installed_package() -> None:
     """Controls without a package are refused once two are installed, as a first use installs."""
     from alphalattice.control.product_host.composition.plain_refusals import named_books
-    from alphalattice.control.product_host.data_preparation.application import research_next
+    from alphalattice.control.product_host.data_preparation.application import strategy_requests
 
     manifest = SimpleNamespace(strategy_installation="NON_DEFAULT_RESEARCH")
     study = {"research_controls:b": {"operation": "EXPERIMENT_CONTROLS"}}
-    prepared = {"next_requests": {**research_next(manifest)[1], **study}}
+    prepared = {"next_requests": {**strategy_requests(manifest, sector_research=True), **study}}
 
     def book(package):
         return {"operation": "CONTROLS", "strategy_package_id": package}
@@ -540,6 +551,7 @@ def test_a_finished_task_names_the_workspaces_first_intent(
     open_once = iter([_FIRST_USE] if in_first_use else [])  # it closes once it was read
     operations.goals = SimpleNamespace(first_use_intent=lambda _task: next(open_once, {}))
     operations.experiments = SimpleNamespace(intents=studies)
+    operations._review = operations.review_factory = None
     kinds = {"data": DATA_UPDATE_TASK_KIND, "dated": "update"}
     task = SimpleNamespace(
         task_id=UUID(int=84),
@@ -566,10 +578,9 @@ def test_a_finished_task_names_the_workspaces_first_intent(
     ids=["first-use", "outside-it", "another-stop", "another-kind"],
 )
 def test_an_activation_a_held_file_stopped_offers_the_first_use_again(
-    tmp_path: Path, monkeypatch, kind, code, held, offered
+    tmp_path: Path, kind, code, held, offered
 ) -> None:
     """The first use sent again admits the activation anew, so its stop names that command."""
-    monkeypatch.setenv("ALPHALATTICE_SHELL", "posix")
     declared = SimpleNamespace(
         kind="FIRST_USE",
         objective="Positions, please.",
@@ -594,9 +605,20 @@ def test_an_activation_a_held_file_stopped_offers_the_first_use_again(
     )
     assert list(way) == (["next_command"] if offered else [])
     if offered:
-        assert way["next_command"].endswith(
-            "first-use prepare --sentence 'Positions, please.' --date 2026-08-06"
-        )
+        argv = request_offers.split(way["next_command"], request_offers.shell())
+        assert argv is not None
+        assert argv[-10:] == [
+            "--workspace",
+            str(tmp_path),
+            "--goal",
+            str(first.goal_id),
+            "first-use",
+            "prepare",
+            "--sentence",
+            "Positions, please.",
+            "--date",
+            "2026-08-06",
+        ]
 
 
 @pytest.mark.proves("product_host.a_journey_is_added_by_its_own_module")

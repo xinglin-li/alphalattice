@@ -9,15 +9,33 @@ import posixpath
 import re
 import shutil
 import tomllib
+from collections.abc import Iterable
+from functools import cache, partial
 from pathlib import Path, PurePosixPath
+from statistics import NormalDist
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
+import numpy as np
 import yaml
-from verify_reference import glyphs, inventory
+from drawing import drawn
+from task_page import Page
+from verify_reference import explained, functions, glyphs, inventory, read_example, releases
 
-from alphalattice.capabilities.knowledge.methods import in_code, library_page, method_told, methods
-from alphalattice.capabilities.knowledge.pages import page_sections
+from alphalattice.capabilities.knowledge.known import known_sources
+from alphalattice.capabilities.knowledge.methods import (
+    in_code,
+    library_page,
+    method_told,
+    methods,
+)
+from alphalattice.capabilities.knowledge.pages import page_sections, with_example_intro
+from alphalattice.capabilities.portfolio_backtesting.active_metrics import (
+    TRADING_SESSIONS_PER_YEAR,
+)
+from alphalattice.capabilities.validation.chance import bar
+from alphalattice.interface.local_application.cli_contract import EXIT_CODES
+from alphalattice.interface.local_application.glossary import glossary
 from alphalattice.interface.local_application.tool_shelf import method_uses
 from alphalattice.protocols.plugin_contract.source_reference import Language, source_rows
 
@@ -26,12 +44,25 @@ SITE = ROOT / "docs" / "site"
 PUBLIC_SOURCE = ROOT / "docs" / "public-source"
 LANGUAGES = ("en", "zh")
 PUBLIC_SITE = "https://alphalattice.dev/"
+CASES = yaml.safe_load((SITE / "cases.yml").read_text("utf-8"))
+NOTATION = SITE / "notation.yml"
+OUTCOMES = SITE / "outcomes.yml"
 PREFIXES = {"en": "docs/", "zh": "docs/zh/"}
 TITLES = {
     "en": {
         "use": "In AlphaLattice",
         "when": " ({})",
+        "verdicts": "How to read the result",
+        "says": "Result",
+        "met": "When",
         "calculation": "The calculation",
+        "sources": "Sources",
+        "uses": "Methods it uses",
+        "real": "In the example",
+        "follows": " Source: {}.",
+        "colon": ": ",
+        "python": "In Python",
+        "since": "Available since {}.",
         "parameters": "Parameters",
         "returns": "Returns",
         "notes": "Notes and limits",
@@ -52,7 +83,17 @@ TITLES = {
     "zh": {
         "use": "在 AlphaLattice 中使用",
         "when": "\uff08{}\uff09",  # full width, as Chinese sets them
+        "verdicts": "结果怎样判读",
+        "says": "结论",
+        "met": "条件",
         "calculation": "计算方法",
+        "sources": "出处",
+        "uses": "用到的方法",
+        "real": "示例中的结果",
+        "follows": "出处：{}。",  # noqa: RUF001
+        "colon": "：",  # noqa: RUF001  # noqa: RUF001
+        "python": "用 Python 计算",
+        "since": "{} 起提供。",
         "parameters": "参数",
         "returns": "返回值",
         "notes": "说明与限制",
@@ -126,17 +167,192 @@ def grid(columns: list[str], rows: list[list[str]]) -> str:
     )
 
 
-def examples(example: dict[str, Any], words: dict[str, str]) -> list[str]:
-    return [
-        heading(words["examples"], "examples"),
-        example["given"],
-        fenced("python docs-example", "\n".join(example["run"])),
-        fenced("text", "\n".join(example["prints"])),
-        example["means"],
+def figures_of(language: str) -> dict[str, float]:
+    """The example's own figures: the best version of its first study beside its list, and the
+    newest portfolio beside the index."""
+    held, read = read_example(ROOT)
+    study = read(language, "experience-research?goal_id={study}")["tries"]
+    best = max(study, key=lambda one: one["t"])
+    judged = read(language, f"workbench/try?trial={best['trial']}")
+    risks = [
+        json.loads(held["files"][at])
+        for address, at in held["reads"].items()
+        if address.startswith(f"{language} /api/tools/book-risk?")
     ]
+    book = max(risks, key=lambda one: one["beside_index"]["since"])
+    past, (_, year) = book["historical_tail_loss"], book["model_record"]["spans"]
+    worst = min(book["past_falls"], key=lambda one: one["index"])
+    sector = max(book["sectors"], key=lambda one: one["share"])
+    tested = [
+        json.loads(held["files"][at])["test"]
+        for address, at in held["reads"].items()
+        if address.startswith(f"{language} /api/workbench/factors?study=")
+    ]
+    month = next(one for one in tested if one["horizon"] == 21)
+    factor = max(month["factors"], key=lambda one: one["t"] or 0.0)
+    beside = {
+        f"{of}_{name}": abs(judged[path][field]) * scale
+        for of, path in (("best", "strategy"), ("base", "list"))
+        for name, field, scale in (
+            ("volatility", "yearly_volatility", 100),
+            ("sharpe", "sharpe", 1),
+            ("fall", "deepest_fall", 100),
+        )
+    }
+    return {
+        **beside,
+        "book_beta": book["beside_index"]["beta"],
+        "book_swing": 100 * book["volatility_per_session"],
+        "book_loss": 100 * book["loss_one_day_in_twenty"],
+        "book_shortfall": 100 * book["expected_shortfall_one_day_in_twenty"],
+        "book_past_loss": 100 * past["loss_one_day_in_twenty"],
+        "book_past_shortfall": 100 * past["expected_shortfall_one_day_in_twenty"],
+        "book_companies": book["companies"],
+        "book_as_many_as": book["as_many_as"],
+        "book_shared": 100 * book["shared_share"],
+        "book_directions": book["directions"]["effective_directions"],
+        "book_first_direction": 100 * book["directions"]["largest_share"],
+        "group_names": len(book["groups"][0]["names"]),
+        "group_weight": 100 * book["groups"][0]["weight"],
+        "group_share": 100 * book["groups"][0]["share"],
+        "sector_weight": 100 * sector["weight"],
+        "sector_share": 100 * sector["share"],
+        "model_expected": 100 * year["expected_volatility_annualized"],
+        "model_came": 100 * year["came_volatility_annualized"],
+        "model_beyond": year["days_beyond_the_loss"],
+        "model_beyond_expected": year["days_beyond_expected"],
+        "factors_tested": month["tested"],
+        "factors_passed": month["passed"],
+        "factor_cutoff": month["needed"],
+        "factor_t": factor["t"],
+        "factor_ic": factor["ic"],
+        "factor_spread": 100 * factor["spread"],
+        "factor_q": factor["q"],
+        "worst_index": -100 * worst["index"],
+        "worst_book": -100 * worst["book"],
+        "best_lead": 100 * best["lead"]["yearly"],
+        "best_error": 100 * best["lead"]["error"],
+        "best_t": best["t"],
+        "best_cutoff": study[-1]["mark"],
+    }
 
 
-def answer_fields(key: str, language: str) -> list[str]:
+@cache
+def in_the_example() -> dict[str, float]:
+    """The example's figures. One study is told in both languages, so they may not differ."""
+    told, other = figures_of("en"), figures_of("zh")
+    if differ := sorted(name for name in told if told[name] != other[name]):
+        raise ValueError(f"the example's English and Chinese differ in: {', '.join(differ)}")
+    return told
+
+
+def spoken(text: str, language: str) -> str:
+    """Words folded over lines, joined as the language joins them."""
+    if language == "en":
+        return " ".join(text.split())
+    wide = r"[\u3000-\u9fff\uff00-\uffef]"
+    return re.sub(rf"(?<={wide})\s+(?={wide})", "", " ".join(text.split()))
+
+
+def products(first: list[float], second: list[float]) -> float:
+    """The sum of two runs' products, each less its own mean."""
+    return float(np.cov(first, second, ddof=0)[0, 1] * len(first))
+
+
+def means_of_runs(days: list[float], long: int) -> list[float]:
+    """The mean of the run of days that starts on each, the last ones going round."""
+    around = [*days, *days[: long - 1]]
+    return [float(np.mean(around[at : at + long])) for at in range(len(days))]
+
+
+NORMAL = NormalDist()
+WORKS = {
+    "average": np.mean,
+    "means_of_runs": means_of_runs,
+    "bar": bar,
+    "deviation": partial(np.std, ddof=1),
+    "density": NORMAL.pdf,
+    "log": np.log,
+    "exp": np.exp,
+    "quantile": NORMAL.inv_cdf,
+    "products": products,
+    "root": np.sqrt,
+}
+"""What a case may work its numbers out with."""
+
+
+def notation(language: str) -> str:
+    """The symbols every method shares, as a table."""
+    heads = ["Symbol", "Meaning"] if language == "en" else ["符号", "含义"]
+    return grid(heads, [[f"${one['tex']}$", one[language]] for one in read_yaml(NOTATION)])
+
+
+def exit_codes(language: str) -> str:
+    """Each outcome of a command with its exit code, as the code has them."""
+    said = read_yaml(OUTCOMES)
+    if said.keys() != EXIT_CODES.keys():
+        raise ValueError(f"outcomes without their words: {sorted(said.keys() ^ EXIT_CODES.keys())}")
+    heads = ["Exit code", "Meaning"] if language == "en" else ["退出码", "含义"]
+    rows = [[f"{code} `{name}`", said[name][language]] for name, code in EXIT_CODES.items()]
+    return grid(heads, rows)
+
+
+def words_told(language: Language, route: str, records: dict[str, str]) -> str:
+    """The words the product shows, each with its meaning, the pages that show it and the page that
+    says more."""
+    heads = ["Word", "Meaning", "Shown on"] if language == "en" else ["词", "含义", "出现在"]
+    parts, comma = [], ", " if language == "en" else "\u3001"
+    for at, group in enumerate(glossary().groups, 1):
+        rows = []
+        for key, word in group.words.items():
+            target = records[word.method] if word.method else word.page
+            named = f"{link(word.written(language), route, target)}{{#{key}}}"
+            shown = f"{comma}<br>".join(word.places(language))
+            rows.append([named, getattr(word.means, language), shown])
+        table = f'<div class="glossary" markdown="1">\n\n{grid(heads, rows)}\n\n</div>'
+        parts += [heading(getattr(group.title, language), f"words-{at}"), table]
+    return "\n\n".join(parts)
+
+
+def told_by_a_case(case: dict[str, Any], language: str) -> dict[str, str]:
+    """A case's words, picture and formulas in one language, each number worked out here."""
+    numbers: dict[str, Any] = {
+        "year": TRADING_SESSIONS_PER_YEAR,
+        **case["given"],
+        **in_the_example(),
+    }
+    for name, work in case["works"].items():
+        numbers[name] = eval(work, dict(WORKS), numbers)
+
+    def put(text: str) -> str:
+        return re.sub(r"<(\w+):([^>]+)>", lambda m: format(numbers[m[1]], m[2]), text)
+
+    told = {
+        part: spoken(put(case[part][language]), language)
+        for part in ("says", "case", "where", "then", "reads", "real")
+        if part in case
+    }
+    if shape := case.get("picture"):
+        names = {of: put(name[language]) for of, name in case["names"].items()}
+        told["picture"] = drawn(shape["kind"], [numbers[name] for name in shape["of"]], names)
+    told["formula"] = f"$$\n{case['formula']} \\qquad {put(case['worked'])}\n$$"
+    return told
+
+
+def in_python(example: dict[str, Any] | None, calls: list[str]) -> list[str]:
+    """For a reader of code, at the end: the example as a program, then the calls behind it."""
+    ran = (
+        [
+            fenced("python docs-example", "\n".join(example["run"])),
+            fenced("text", "\n".join(example["prints"])),
+        ]
+        if example
+        else []
+    )
+    return [*ran, *([fenced("python", "\n".join(calls))] if calls else [])]
+
+
+def answer_fields(key: str, language: str, *, subsection: bool = False) -> list[str]:
     fields = ANSWER_FIELDS.get(key)
     if not fields:
         return []
@@ -144,7 +360,7 @@ def answer_fields(key: str, language: str) -> list[str]:
     lane = LANGUAGES.index(language)
     rows = [[f"{chr(96)}{name}{chr(96)}", meaning[lane]] for name, meaning in fields.items()]
     return [
-        heading(words["fields"], "answer-fields"),
+        heading(words["fields"], "answer-fields", subsection=subsection),
         grid([words["name"], words["meaning"]], rows),
     ]
 
@@ -164,9 +380,33 @@ def reference_label(source: dict[str, str]) -> str:
     return label if source["title"] in label else f"{label} {source['title']}"
 
 
+def powers(words: str) -> str:
+    """A number the code writes as 1e-09, as a reader writes it."""
+    return re.sub(r"\b1e-0*(\d+)\b", r"$10^{-\1}$", words)
+
+
 def section(parts: list[str], title: str, anchor: str, *content: str) -> None:
     if present := [each for each in content if each.strip()]:
         parts.extend((heading(title, anchor), *present))
+
+
+def formulas(item: dict[str, Any], language: str) -> list[str]:
+    """Each calculation a method declares, numbered: what it gives, its symbols, then the formula,
+    with the paper it follows."""
+    said = []
+    for number, one in enumerate(item["formulas"], start=1):
+        where = powers(one["where"])
+        if one.get("source"):
+            paper = known_sources()[one["source"]]
+            cited = re.split(r"(?<=\(\d{4}\))", paper.cited)[0]
+            where += TITLES[language]["follows"].format(f"[{cited}]({paper.address})")
+        tag = f" \\tag{{{number}}}" if len(item["formulas"]) > 1 else ""
+        said.extend((f"**{one['gives']}**", where, f"$$\n{one['tex']}{tag}\n$$"))
+    return said
+
+
+def joined(sentences: Iterable[str], language: str) -> str:
+    return ("" if language == "zh" else " ").join(sentences)
 
 
 def method(
@@ -177,50 +417,68 @@ def method(
     title = item["name"]
     route = records[key]
     sections = [f"# {title}"]
-    uses = method_uses().get(key, ())
+    case = CASES.get(key)
+    example = item.get("example")
+    if case:
+        told = told_by_a_case(case, language)
+        order = ("says", "case", "picture", "where", "formula", "then")
+        sections.extend(told[part] for part in order if part in told)
+    asked = item.get("tests")
+    if case or asked:
+        sections.append(heading(words["verdicts"], "verdicts"))
+    if case:
+        sections.append(told["reads"])
+    if asked:
+        verdicts = [[f"**{one['says']}**", one["when"]] for one in asked["verdicts"]]
+        sections.append(grid([words["says"], words["met"]], verdicts))
+    if case and "real" in told:
+        section(sections, words["real"], "examples", told["real"])
+    section(sections, words["calculation"], "calculation", item["how"])
+    sections.extend(formulas(item, language))
+    if example and not case:
+        worked = (example["given"], example["means"])
+        sections.extend((heading(words["examples"], "examples", subsection=True), *worked))
+    if parts := [method_told(part["id"], language) for part in item["parts"]]:
+        led = [
+            f"- {link(part['name'], route, records[part['id']])}{words['colon']}{part['question']}"
+            for part in parts
+        ]
+        at = "uses" if item["library"] or item.get("guide") else "see-also"
+        sections.extend((heading(words["uses"], at, subsection=True), "\n".join(led)))
+    limits = (item["assumes"], item["needs"], joined(item["fails"].values(), language))
+    section(sections, words["notes"], "notes", *limits, item.get("ours", ""))
     applications = []
-    for use in uses:
+    for use in method_uses().get(key, ()):
         command = commands.get(use.command)
         shown = link(use.command, route, command) if command else f"`{use.command}`"
         fields = ", ".join(f"`{name}`" for name in use.fields)
         when = words["when"].format(getattr(use.when, language).rstrip("。")) if use.when else ""
         applications.append(f"- {shown} — {fields}{when}")
     section(sections, words["use"], "in-alphalattice", "\n".join(applications))
+    sections.extend((heading(words["returns"], "returns", subsection=True), item["gives"]))
     if key == "strategy-lead" and "strategy judge" in commands:
-        sections.extend(answer_fields("strategy judge", language))
-    section(sections, words["calculation"], "calculation", item["how"])
+        sections.extend(answer_fields("strategy judge", language, subsection=True))
     signatures = []
     for reference in named.code:
         call = in_code(reference)
-        if callable(call):
+        if callable(call) and not call.__name__.startswith("_"):
             try:
                 signature = inspect.signature(call, eval_str=False)
             except (TypeError, ValueError):
                 continue  # an object whose library does not publish a Python signature
-            signatures.append(f"{call.__name__}{signature}")
-    if signatures:
-        sections.append(fenced("python", "\n".join(signatures)))
-    section(sections, words["returns"], "returns", item["gives"])
-    section(sections, words["notes"], "notes", item["assumes"], item["needs"])
-    parts = [method_told(part["id"], language) for part in item["parts"]]
-    for record in (item, *parts):
-        for formula in record["formulas"]:
-            sections.extend(
-                (f"**{formula['gives']}**", f"$$\n{formula['tex']}\n$$", formula["where"])
-            )
-    sections.extend(item["fails"].values())
-    if item.get("ours"):
-        sections.append(item["ours"])
-    for source in item["sources"]:
-        sections.append(f"[{reference_label(source)}]({source['address']})")
-    related = [link(part["name"], route, records[part["id"]]) for part in item["parts"]]
-    related.extend(f"[{part['name']}]({part['address']})" for part in item["library"])
+            # A module that defers its annotations gives each as text; the page shows the type.
+            typed = re.sub(r"(:|->) '([^']+)'", r"\1 \2", str(signature))
+            signatures.append(f"{call.__name__}{typed}")
+    related = [f"[{part['name']}]({part['address']})" for part in item["library"]]
     if guide := item.get("guide"):
         related.append(f"[{guide['name']}]({guide['address']})")
     if related:
         sections.extend((heading(words["see"], "see-also"), " · ".join(related)))
-    if example := item.get("example"):
-        sections.extend(examples(example, words))
+    if shown := in_python(example, signatures):
+        given = [example["given"], example["means"]] if example and case else []
+        sections.extend((heading(words["python"], "python"), *given[:1], *shown, *given[1:]))
+    cited = [f"- [{reference_label(source)}]({source['address']})" for source in item["sources"]]
+    section(sections, words["sources"], "sources", "\n".join(cited))
     meta = {"title": title, "description": item["question"], "asks": getattr(named.asks, language)}
     return meta, "\n\n".join(sections)
 
@@ -266,7 +524,7 @@ def command(
         words["notes"],
         "notes",
         reference["instead"][language],
-        reference["next"][language],
+        reference.get("next", {}).get(language, ""),
     )
     links = [
         link(
@@ -288,6 +546,10 @@ def command(
         (
             heading(words["examples"], "examples"),
             fenced("console", case["line"]),
+            *(
+                f"`{file}`:\n\n{fenced('json', json.dumps(held, indent=2, ensure_ascii=False))}"
+                for file, held in case.get("files", {}).items()
+            ),
             fenced("json", json.dumps(shown, indent=2, ensure_ascii=False)),
         )
     )
@@ -361,12 +623,98 @@ def data_sources(language: Language) -> tuple[dict[str, str], str]:
     )
 
 
+def agent_app_status(language: Language) -> str:
+    """Build the developer installation table from the dated verification declarations."""
+    rows = json.loads((SITE / "agent-apps.json").read_bytes())
+    if language == "en":
+        header = "| App | Setup host | Verified use | Date |"
+        levels = {
+            "installed": "Setup files installed",
+            "scripted_walk": "Walked with a scripted model",
+            "scripted_first_use": "First use with a scripted model",
+            "real_first_use": "First use with a real model",
+            "resume_after_close": "Resumed after the app closed",
+            "host_survived_close": "Host continued after the app closed",
+            "overnight": "Continued overnight with the app closed",
+        }
+        unchecked, plugin = "No recorded verification", "Plugin"
+    else:
+        header = "| 应用 | 接入标识 | 验证范围 | 日期 |"
+        levels = {
+            "installed": "已安装",
+            "scripted_walk": "以测试脚本验证启动和调用",
+            "scripted_first_use": "以测试脚本代替模型完成首次使用",
+            "real_first_use": "使用真实模型完成首次使用",
+            "resume_after_close": "关闭应用后可恢复",
+            "host_survived_close": "关闭应用后 Host 继续运行",
+            "overnight": "应用关闭后持续运行一夜",
+        }
+        unchecked, plugin = "暂无验证记录", "插件"
+    table = [header, "| --- | --- | --- | --- |"]
+    for key, app in rows.items():
+        host = f"`{key}`" if app["target"] else plugin
+        verified = app.get("verified")
+        result = ", ".join(levels[level] for level in verified["levels"]) if verified else unchecked
+        date = verified["date"] if verified else "—"
+        table.append(f"| {app['title']} | {host} | {result} | {date} |")
+    return "\n".join(table)
+
+
+def agent_app_first_request(language: Language) -> str:
+    """Show what the measured apps gave the model on the first request."""
+    rows = json.loads((SITE / "agent-apps.json").read_bytes())
+    profiles = ROOT / "src/alphalattice/control/product_host/plugins/agent_apps"
+    apps = [
+        (app["title"], json.loads((profiles / f"{key}.json").read_bytes())["first_request"])
+        for key, app in rows.items()
+        if (profiles / f"{key}.json").is_file()
+    ]
+    apps.extend(
+        (app["title"], app["first_request"]) for app in rows.values() if "first_request" in app
+    )
+    if language == "en":
+        columns = ["App", "First request"]
+        guide_label, tools_label = "Where to ask", "MCP tools"
+        routes = {
+            "automatic": "In the first request",
+            "absent": "Absent from the recorded request",
+            "explicit": "After the optional connection",
+            "release_boot": "Available on startup",
+            "project": "From the project guide",
+            "underlying": "From the app Orca launches",
+            "unmeasured": "Unmeasured",
+        }
+    else:
+        columns = ["应用", "首个请求"]
+        guide_label, tools_label = "查询指引", "MCP 工具"
+        routes = {
+            "automatic": "随首个请求提供",
+            "absent": "录制的请求未包含",
+            "explicit": "完成可选连接后可用",
+            "release_boot": "启动时可用",
+            "project": "从项目指南载入",
+            "underlying": "由 Orca 启动的应用提供",
+            "unmeasured": "未测量",
+        }
+    return grid(
+        columns,
+        [
+            [
+                f"{title}<br>{request.get('version', '—')}",
+                f"**{guide_label}** {routes[request['guidance']]}<br>"
+                f"**{tools_label}** {routes[request['tools']]}",
+            ]
+            for title, request in apps
+        ],
+    )
+
+
 def reference_pages(layout: dict[str, Any], kind: str, known: set[str]) -> dict[str, str]:
     """Give every record one group and one route, refusing incomplete or ambiguous navigation."""
     memberships: dict[str, list[str]] = {}
     index_group = kind + "s"
     for group, entry in layout["groups"].items():
-        if entry["tab"] == kind and group != index_group:
+        if entry["tab"] == kind and "ids" in entry:
             for key in entry["ids"]:
                 memberships.setdefault(key, []).append(group)
     missing = sorted(known - memberships.keys())
@@ -409,7 +757,7 @@ def reference_index(
     behind: dict[str, tuple[str, ...]],
 ) -> tuple[dict[str, Any], str]:
     group_name = kind + "s"
-    title = layout["groups"][group_name][language]
+    title = layout["groups"][group_name]["index"][language]
     route = f"reference/{group_name}/index.md"
     words = TITLES[language]
     columns = [words["question"], words["name"], words["library"]]
@@ -417,7 +765,7 @@ def reference_index(
         columns.append(words["command"])
     sections = [f"# {title}"]
     for group, entry in layout["groups"].items():
-        if entry["tab"] != kind or group == group_name:
+        if entry["tab"] != kind or "ids" not in entry:
             continue
         rows = []
         for key in entry["ids"]:
@@ -498,6 +846,7 @@ def manuscript(
     # A repository page's own first lines: the stamp for who keeps it, and the way to its English.
     kept = r"Last checked: .*" if language == "en" else r"Last checked: .*|\[English]\(.*\)"
     text = re.sub(rf"^(?:{kept})\n\n?", "", text, flags=re.M)
+    text = with_example_intro(text, path, language)
     if old:
         return front, legacy_links(text, old, path, routes)
     prefix = re.escape(PUBLIC_SITE + PREFIXES[language])
@@ -509,10 +858,22 @@ def manuscript(
     return front, rebased
 
 
+def functions_told(
+    content: str, route: str, works: dict[str, dict[str, str]], language: str
+) -> str:
+    """The page of a function ends on the version it is from."""
+    since = [row["since"] for row in works.values() if row["page"] == route]
+    return (
+        content.rstrip() + f"\n\n{TITLES[language]['since'].format(since[0])}\n"
+        if since
+        else content
+    )
+
+
 def markdown_download(content: str, description: str) -> str:
     """Keep next-page links, formulas, examples and tables in their plain-text form."""
     content = re.sub(r"!\[\]\(icon:\w+\) ?", "", content)
-    content = re.sub(r"\n\{: [^\n]+}|(?<=\))\{ [^}\n]*\}", "", content)
+    content = re.sub(r"\n\{: [^\n]+}|(?<=\))\{[ #][^}\n]*\}", "", content)
     content = re.sub(r" \{#[^}\n]*}$", "", content, flags=re.M)
     content = re.sub(r"^(\x60{3}python) docs-example.*$", r"\1", content, flags=re.M)
     content = re.sub(r"</?(?:div|figure|details)[^>]*>\n?", "", content)
@@ -581,11 +942,17 @@ def prepare(
         for name in ("requests", "operations", "command-examples")
     }
     records = reference_pages(layout, "method", set(methods()))
+    explained(methods(), read_yaml(NOTATION))
     commands = reference_pages(layout, "command", set(declarations["command-examples"]))
     behind = command_methods(commands)
-    # Put each tab's index before its legacy guide or generated page.
+    works = functions(ROOT)
+    # One tab's pages after another's, each with its index first.
+    tabs = list(layout["tabs"])
     layout["pages"].sort(
-        key=lambda page: 0 if page["path"] == "index.md" else 1 if page["kind"] == "index" else 2
+        key=lambda page: (
+            tabs.index(layout["groups"][page["group"]]["tab"]),
+            page["path"] != "index.md" and page["kind"] != "index",
+        )
     )
     index = ["# AlphaLattice documentation"]
     for language in LANGUAGES:
@@ -632,6 +999,14 @@ def prepare(
                 metadata, content = data_sources(language)
             else:
                 metadata, content = manuscript(page, language, routes)
+            if metadata["title"] == layout["groups"][page["group"]][language]:
+                raise ValueError(f"documents.title_repeats_its_group: {route}: {metadata['title']}")
+            if "<!-- agent-app-status -->" in content:
+                content = content.replace("<!-- agent-app-status -->", agent_app_status(language))
+            if "<!-- agent-first-request -->" in content:
+                content = content.replace(
+                    "<!-- agent-first-request -->", agent_app_first_request(language)
+                )
             if "<!-- script-libraries -->" in content:
                 catalog = ROOT / "src/alphalattice/foundation/resources/script-libraries.json"
                 libraries = json.loads(catalog.read_bytes())
@@ -647,6 +1022,17 @@ def prepare(
                     *(f"| `{row['module']}` | {told[name]} |" for name, row in libraries.items()),
                 ]
                 content = content.replace("<!-- script-libraries -->", "\n".join(table))
+            content = content.replace("<!-- notation -->", notation(language))
+            content = content.replace("<!-- exit-codes -->", exit_codes(language))
+            if "<!-- glossary -->" in content:
+                told = words_told(language, route, records)
+                content = content.replace("<!-- glossary -->", told)
+            content = functions_told(content, route, works, language)
+            plain = content
+            if "<!-- tasks -->" in content:
+                told = Page(language, works, *releases(ROOT))
+                content = content.replace("<!-- tasks -->", told.html(records.__getitem__))
+                plain = plain.replace("<!-- tasks -->", told.plain())
             title, description = metadata["title"], metadata.get("description", "")
             if route in titles:
                 raise ValueError(f"{route}: repeated navigation entry")
@@ -656,7 +1042,7 @@ def prepare(
             write(stage / "input" / language / route, f"---\n{front}---\n\n{content}")
             write(
                 stage / "markdown" / PREFIXES[language] / route,
-                markdown_download(content, description),
+                markdown_download(plain, description),
             )
             index.append(f"- [{title}]({site}{PREFIXES[language]}{route})")
         assets = SITE / "prose" / language / "assets"

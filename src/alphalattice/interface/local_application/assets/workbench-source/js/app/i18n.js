@@ -133,7 +133,7 @@ const I18N = (() => {
     [/^Response · (.+)$/, (m) => '退回回应 · ' + m[1]],
     [/^(\w+) \/ Northstar Asia-Pacific multi-source (Portfolio evidence comparison|cross-sectional factor development) — observation window and retained input (\d+)$/, (m) => `${m[1]} / Northstar 亚太多源${m[2] === 'Portfolio evidence comparison' ? '组合证据对照' : '截面因子开发'} · 观测区间与保留输入 ${m[3]}`],
   ];
-  let subjects = null, subjectsOf = 0, countedTemplates;
+  let subjects = null, subjectsOf = 0, registeredTemplates;
   function subjectTemplates() {
     const keys = Object.keys(catalog);
     if (subjects && subjectsOf === keys.length) return subjects;
@@ -222,8 +222,8 @@ const I18N = (() => {
   }
 
   return {
-    t: (key, vars) => validCatalog() ? composed(vars, (v) => message(key, v, t, vars)) : '',
-    said: (text) => validCatalog() ? message(text, null, said) : '',
+    t: (key, vars, code) => validCatalog() ? composed(vars, (v) => code && !vars ? explained(key, code, t) : message(key, v, t, vars)) : '',
+    said: (text, code) => validCatalog() ? explained(text, code) : '',
     // Both readers above share this locale and the legacy table's integrity check.
     set,
     ensure, waits,
@@ -247,9 +247,17 @@ const I18N = (() => {
   function message(text, vars, legacy, counts) {
     const words = typeof MESSAGE_WORDS === 'undefined' ? {} : MESSAGE_WORDS;
     const raw = String(text ?? ''), key = raw.trim().replace(CONTEXT, '');
-    if (!Object.hasOwn(words, key)) return legacy(text, vars);
+    if (!Object.hasOwn(words, key)) {
+      if (locale === 'zh-CN' && !vars && raw !== raw.trim()) {
+        const exact = registeredSubjectSentence(raw);
+        if (exact !== null) return exact;
+      }
+      return legacy(text, vars);
+    }
     const one = typeof MESSAGE_ONE === 'undefined' ? undefined : MESSAGE_ONE[key];
-    const line = (one && isOne(counts?.[one.by]) && one[locale]) || words[key][locale];
+    const keyedOne = locale === 'zh-CN' && !counts && one?.en === key && words[key].en !== key && !key.includes('{');
+    const line = (one && (keyedOne || isOne(counts?.[one.by])) && one[locale]) || words[key][locale];
+    if (keyedOne) vars = {[one.by]: 1};
     return raw.match(/^\s*/)[0] +
       interpolate(line, vars) + raw.match(/\s*$/)[0];
   }
@@ -271,43 +279,15 @@ const I18N = (() => {
   }
   function registeredSubjectSentence(s) {
     if (typeof MESSAGE_WORDS === 'undefined') return null;
-    const counted = countedSentence(s);
-    if (counted !== null) return counted;
-    for (const id of ['evidence.oversize.known', 'retrieval.legacy_canary_rebuild', 'research_update.stage_missing',
-      'research_update.list_not_published',
-      'goal.experience.optional_recording', 'local_application.wait_seconds_invalid.detail',
-      'goal.page_token_invalid.detail', 'goal.page_token_scope_mismatch.detail',
-      'goal.page_token_stale.detail',
-      'goal.reference_operation_not_admitted.detail', 'goal.goal_id_required.detail',
-      'research_workspace.data_root_conflict.detail',
-      'host.start.breakaway_denied', 'host.start.breakaway_denied.panel', 'committee.agenda.detail',
-      'committee.agenda_key.detail', 'committee.lines.detail', 'committee.lines_alias.detail',
-      'upgrade.in_progress', 'local_application.request_refused',
-      'portfolio_update.revised_split_basis_requires_review', 'research_experiment.refused',
-      'research_workspace.manifest_refused', 'storage.input_binding_missing',
-      'task_control.wake_task_stopped', 'research_history.saved_result_unreadable',
-      'strategy_deploy.not_judged', 'strategy_deploy.file_did_not_run',
-      'strategy_activation.another_runs', 'strategy_activation.book_too_short', 'strategy_activation.update_unfinished',
-      'strategy_activation.still_settling', 'portfolio_results.saved_risk_link_missing', 'portfolio_results.saved_risk_link_unverified',
-      'data.issues.decided_by_rule', 'data_layer.array_collected']) {
-      const words = MESSAGE_WORDS[id];
-      if (!words) continue;
-      // Every slot the sentence names is captured, and each Chinese slot takes its own value, one named twice in its turn.
-      const pieces = words.en.split(/(\{\w+\})/), slots = pieces.filter((_, i) => i % 2);
-      const parts = pieces.filter((_, i) => !(i % 2));
-      if (slots.length === 1 && !parts[1] && s === parts[0].trimEnd()) {
-        return words['zh-CN'].replace(slots[0], '').trim();
+    for (const form of registeredForms()) {
+      if (!s.startsWith(form.prefix) || !s.endsWith(form.suffix)) continue;
+      const parts = sentenceSlots(s, form);
+      if (parts) {
+        return fillRegistered(form, parts.map(slotWords));
       }
-      if (!s.startsWith(parts[0])) continue;
-      const pattern = '^' + parts.map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('(.*?)') + '$';
-      const match = s.match(new RegExp(pattern));
-      if (match) {
-        const next = {};
-        return words['zh-CN'].replace(/\{\w+\}/g, (slot) => {
-          const turn = slots.indexOf(slot, next[slot]), at = turn < 0 ? slots.lastIndexOf(slot) : turn;
-          next[slot] = at + 1;
-          return at < 0 ? slot : lookup(match[at + 1]);
-        });
+      // Older responses can have an empty final subject with its preceding space trimmed.
+      if (form.slots.length === 1 && !form.suffix && s === form.prefix.trimEnd()) {
+        return form.chinese.replace('{' + form.slots[0] + '}', '').trim();
       }
     }
     // The unit's recorded cause and way on follow this registered sentence.
@@ -320,34 +300,92 @@ const I18N = (() => {
       ? unitStop['zh-CN'].replace('{subject}', s.slice(before.length, end)) + tail : null;
   }
 
-  function countedSentence(s) {
-    if (typeof MESSAGE_ONE === 'undefined') return null;
-    if (!countedTemplates) {
-      const templates = new Map();
-      for (const [id, one] of Object.entries(MESSAGE_ONE)) {
-        const words = MESSAGE_WORDS[id];
-        for (const [text, single] of [[one.en, true], [words.en, false]]) {
-          if (templates.has(text)) continue;
-          const parts = text.split(/(\{\w+\})/);
-          const slots = parts.filter((_, i) => i % 2).map((slot) => slot.slice(1, -1));
-          const pattern = parts.map((p, i) => i % 2
-            ? (p === '{' + one.by + '}' ? '([0-9][0-9,.]*|[Oo][Nn][Ee])' : '(.*?)')
-            : p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('');
-          templates.set(text, [parts[0], new RegExp('^' + pattern + '$'), slots, one, single, words['zh-CN']]);
-        }
-      }
-      countedTemplates = [...templates.values()];
-    }
-    for (const [prefix, pattern, slots, one, single, chinese] of countedTemplates) {
-      if (!s.startsWith(prefix)) continue;
-      const match = s.match(pattern);
-      if (!match) continue;
-      const vars = Object.fromEntries(slots.map((slot, i) => [slot, lookup(match[i + 1])]));
-      if (single && !Object.hasOwn(vars, one.by)) vars[one.by] = '1';
-      return interpolate(isOne(vars[one.by]) && one['zh-CN'] || chinese, vars);
-    }
-    return null;
+  function fillRegistered(form, values) {
+    const next = new Map();
+    const count = values[form.slots.indexOf(form.by)] ?? (form.single ? '1' : '');
+    const chinese = isOne(count) && form.one || form.chinese;
+    return joined(chinese.replace(/\{(\w+)\}/g, (slot, name) => {
+      const turn = form.slots.indexOf(name, next.get(name));
+      const at = turn < 0 ? form.slots.lastIndexOf(name) : turn;
+      next.set(name, at + 1);
+      const value = at < 0 && name === form.by && form.single ? '1' : values[at];
+      return value === undefined ? slot : '\u0000' + value + '\u0000';
+    }));
   }
+
+  function sentenceForm(english, row, one, single) {
+    const pieces = english.split(/(\{\w+\})/);
+    const fixed = pieces.filter((_, i) => i % 2 === 0), slots = pieces.flatMap((p, i) => i % 2 ? [p.slice(1, -1)] : []);
+    return {prefix: fixed[0], suffix: fixed.at(-1), middle: fixed.slice(1, -1), slots,
+      chinese: row['zh-CN'], by: one?.by, one: one?.['zh-CN'], single, fixed,
+      size: fixed.reduce((total, part) => total + part.length, 0)};
+  }
+
+  function explained(detail, code, legacy = said) {
+    if (locale !== 'zh-CN' || !code || typeof MESSAGE_WORDS !== 'object')
+      return message(detail, null, legacy);
+    const source = String(detail ?? '');
+    const [base] = String(code).split(':', 1);
+    for (const key of new Set([code, base, base + '.detail'])) {
+      const row = MESSAGE_WORDS[key];
+      if (!row?.by_id) continue;
+      const one = typeof MESSAGE_ONE === 'undefined' ? undefined : MESSAGE_ONE[key];
+      // Only the answer's own id admits these templates, even when the fixed text is short.
+      for (const [english, single] of [[one?.en, true], [row.en, false]]) {
+        if (!english) continue;
+        const form = sentenceForm(english, row, one, single);
+        const parts = source.startsWith(form.prefix) && source.endsWith(form.suffix)
+          ? sentenceSlots(source, form, false) : null;
+        if (parts) return fillRegistered(form, parts);
+        if (form.slots.length === 1 && !form.suffix && source === form.prefix.trimEnd())
+          return fillRegistered(form, ['']).trim();
+      }
+    }
+    return message(source, null, legacy);
+  }
+
+  function sentenceSlots(s, form, singleLine = true) {
+    if (!form.slots.length) return s === form.prefix ? [] : null;
+    let left = form.prefix.length;
+    const end = s.length - form.suffix.length, values = [];
+    if (left > end) return null;
+    for (const fixed of form.middle) {
+      const right = s.indexOf(fixed, left);
+      if (right < 0 || right + fixed.length > end) return null;
+      values.push(s.slice(left, right));
+      left = right + fixed.length;
+    }
+    values.push(s.slice(left, end));
+    return singleLine && values.some((part) => /[\r\n]/.test(part)) ? null : values;
+  }
+
+  function slotWords(value) {
+    return MESSAGE_WORDS[value]?.['zh-CN'] ?? lookup(value);
+  }
+
+  function registeredForms() {
+    if (registeredTemplates) return registeredTemplates;
+    const forms = new Map();
+    const ones = typeof MESSAGE_ONE === 'undefined' ? {} : MESSAGE_ONE;
+    for (const key in MESSAGE_WORDS) {
+      if (key.includes(' ') || key.includes('{')) continue;
+      const row = MESSAGE_WORDS[key];
+      if (row.by_id) continue;
+      const one = ones[key];
+      if (!row.en.includes('{') && !one) continue;
+      for (const [english, single] of [[one?.en, true], [row.en, false]]) {
+        if (!english || forms.has(english) || (!english.includes('{') && !single)) continue;
+        const form = sentenceForm(english, row, one, single);
+        const text = form.fixed.join(' ');
+        const anchored = (text.match(/\b[A-Za-z]+\b/g) || []).length >= 3 || (text.match(/[A-Za-z]/g) || []).length >= 16;
+        if (form.slots.length && !anchored) continue;
+        forms.set(english, form);
+      }
+    }
+    registeredTemplates = [...forms.values()].sort((a, b) => b.size - a.size);
+    return registeredTemplates;
+  }
+
 })();
 const t = I18N.t;
 const said = I18N.said;

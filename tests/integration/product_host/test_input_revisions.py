@@ -29,7 +29,7 @@ from alphalattice.control.product_host.research_authoring.input_revisions import
     ResearchInputRevisions,
 )
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
-from alphalattice.foundation.data_layer.history import research_input_kept
+from alphalattice.foundation.data_layer.history import hold_research_input, research_input_kept
 from alphalattice.foundation.feature_engine.panels.reader import (
     FeaturePanelReader,
     FeaturePanelReadRequest,
@@ -79,6 +79,8 @@ def _build_revision_journey(root: Path, original_root: Path) -> dict:
         assert live.operations is not None, (
             live.first_start.view() if live.first_start is not None else "Host did not compose"
         )
+        # The seed's input was bound with no Host open; a bind in one holds it for its workspace.
+        hold_research_input(anchor.binding_hash)
         # The journey still runs every stage and session; only its CPU width is bounded.
         budget = live.operations.set_cpu_budget("2", chosen_by="EXTERNAL_AUTOMATION")
         assert budget["status"] == "CPU_BUDGET" and budget["cpu_budget"] == 2

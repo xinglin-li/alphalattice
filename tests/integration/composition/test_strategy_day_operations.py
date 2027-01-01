@@ -31,3 +31,9 @@ def test_a_refused_export_says_what_is_in_its_way(tmp_path: Path, first: str, co
 
     assert (answer["status"], answer["failure_code"]) == ("REFUSED", code)
     assert list(tmp_path.iterdir()) == []
+    if code == "strategy_days.workspace_not_prepared":  # what brings a list, and the way without
+        ways = answer["next_commands"]
+        assert "first-use prepare" in ways["bring_a_list"]
+        assert "strategy check returns.csv" in ways["or_test_your_own_returns"]
+        assert "--tries 1" not in ways["or_test_your_own_returns"], "the count is the person's"
+        assert all(f"next_commands.{way}" in answer["detail"] for way in ways)

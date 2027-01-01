@@ -6,6 +6,7 @@ import tempfile
 import tomllib
 import urllib.request
 import zipfile
+from collections.abc import Sequence
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -90,14 +91,34 @@ def test_agent_guides_are_checked_against_the_current_release() -> None:
     )
 
 
+@pytest.mark.proves("pipeline.a_cut_keeps_the_texts_of_the_release_before_it")
+def test_every_release_before_this_one_has_its_texts_on_record() -> None:
+    """Setup renews an untouched text of a release only where its digest is kept, so a release
+    that is missing here leaves every project it set up on its old texts. Each on record shipped
+    a text of its own, by which a project of it is told."""
+    kept = "src/alphalattice/interface/local_application/released-texts.json"
+    record = json.loads((ROOT / kept).read_text(encoding="utf-8"))
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    current = tuple(map(int, project["project"]["version"].split(".")))
+    notes = (ROOT / "docs/public-source/release-notes.md").read_text(encoding="utf-8")
+    named = re.findall(r"(?m)^## (\d+(?:\.\d+){2,3})$", notes)
+    older = {one for one in named if (0, 3) <= tuple(map(int, one.split("."))) < current}
+    missing = sorted(older - set(record["releases"]))
+    assert not missing, (
+        f"python scripts/release/project_upgrades.py --work <folder> record {' '.join(missing)}"
+    )
+    told = {release for texts in record["texts"].values() for release in texts.values()}
+    assert told == set(record["releases"]) and older
+
+
 def _launch_mismatches(
-    root: Path, version: str, series: str, runtime: list[bytes], script: str | None = None
+    root: Path, version: str, series: str, runtime: Sequence[bytes] = (), script: str | None = None
 ) -> dict[str, object]:
     """Each field of the native launchers and both READMEs under `root` that does not name the
-    published release `version`: its PyPI selector, its tag's runtime files and their pins from
-    `runtime`, the rendered boot with the wheel's Python `series` and PyPI's index, which is
-    `script` where a cut has just written it. Between two cuts it stays the published release's:
-    it says that release's tools, which a changed tree's list would not be."""
+    published release `version`: its PyPI selector, its tag's runtime files and their pins, the
+    rendered boot with the wheel's Python `series` and PyPI's index. Where a cut has just written
+    them, the pins are those of `runtime` and the boot is `script`. Between two cuts both stay the
+    published release's: this tree's lock and tools may have moved on from its files."""
     from scripts.release import install_smoke
 
     plugin = json.loads((root / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))
@@ -108,6 +129,7 @@ def _launch_mismatches(
     args = server["args"]
     boot = args.index("-c") + 1
     rendered = args[boot]
+    pinned = args[boot + 3 :: 2]
     assets = [
         install_smoke.RELEASE_ASSET.format(version=version, name=name)
         for name in install_smoke.SIDECARS
@@ -123,7 +145,8 @@ def _launch_mismatches(
         "config.toml boot rendered": True,
         "config.toml wheel": f"alphalattice=={version}",
         "config.toml runtime files": assets,
-        "config.toml runtime pins": [install_smoke.sha256(data) for data in runtime],
+        "config.toml runtime pins": [install_smoke.sha256(data) for data in runtime] or pinned,
+        "config.toml runtime digests": (len(install_smoke.SIDECARS), True),
         "config.toml shape": (boot + 6, True),
     }
     named: dict[str, object] = {
@@ -136,7 +159,11 @@ def _launch_mismatches(
         "config.toml boot rendered": f"main({series!r}, {install_smoke.PYPI!r}, " in rendered,
         "config.toml wheel": args[boot + 1],
         "config.toml runtime files": args[boot + 2 :: 2],
-        "config.toml runtime pins": args[boot + 3 :: 2],
+        "config.toml runtime pins": pinned,
+        "config.toml runtime digests": (
+            len(set(pinned)),
+            all(re.fullmatch(r"[0-9a-f]{64}", pin) for pin in pinned),
+        ),
         "config.toml shape": (len(args), server["startup_timeout_sec"] <= 600),
     }
     # The people's pages name the short installers, and the scripts hold this release's version
@@ -195,13 +222,7 @@ def test_native_launchers_and_readmes_name_one_release() -> None:
             ("alphalattice-mcp", "alphalattice-mcp"),
         )
         return
-    # The pins are those of the runtime files the wheel build writes from this tree's lock.
-    from scripts.release import wheel_build
-
-    built = [wheel_build.runtime_requirements(ROOT), wheel_build.runtime_overrides(ROOT)]
-    mismatched = _launch_mismatches(
-        ROOT, version, found.group(1), [text.encode() for text in built]
-    )
+    mismatched = _launch_mismatches(ROOT, version, found.group(1))
     assert not mismatched, f"rerun install_smoke --pin-checkout at the cut: {sorted(mismatched)}"
 
 

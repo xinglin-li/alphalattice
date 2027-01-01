@@ -15,7 +15,7 @@ import pytest
 
 from alphalattice.control.product_host.composition import agent_tables
 from alphalattice.foundation.data_layer import history, sql_read, table_rows, tables
-from alphalattice.foundation.data_layer.log import HostLog, hold
+from alphalattice.foundation.data_layer.log import HostLog
 from alphalattice.foundation.data_layer.root import create_data_root
 from alphalattice.foundation.market_data_ops.storage.duckdb import RawMarket
 from alphalattice.interface.local_application.cli_contract import (
@@ -23,7 +23,13 @@ from alphalattice.interface.local_application.cli_contract import (
     RequestProvenance,
 )
 from alphalattice.kernel import storage
-from alphalattice.protocols.plugin_contract.readers import ModelOrigin, NotHeld, TableColumn
+from alphalattice.kernel.storage import hold
+from alphalattice.protocols.plugin_contract.readers import (
+    ModelOrigin,
+    NotHeld,
+    TableBars,
+    TableColumn,
+)
 
 TEST_SOURCE = "src/alphalattice/control/product_host/composition/agent_tables.py"
 DAYS = [date(2026, 11, 25), date(2026, 11, 27), date(2026, 11, 30)]
@@ -81,7 +87,7 @@ def _where() -> tuple[HostLog, Any, str]:
 def test_a_kept_table_comes_back_as_it_was_made(host, monkeypatch):
     rows = agent_tables.rows_of(host, "SELECT * FROM price")
     assert (rows.through, rows.notes) == ("2026-11-30", ("a note",))
-    assert [one.item() for one in rows.sessions[:3]] == DAYS
+    assert {*DAYS} <= {*rows.sessions.tolist()}, "each of its days is a session"
     assert [rows.columns[one].known for one in ("total_return", "traded")] == [0, None]
     made = dict(rows.columns) | {
         "after_5": TableColumn(np.r_[np.nan, np.arange(8.0)], 5, 5, ("shares_today",)),
@@ -110,6 +116,25 @@ def test_a_kept_table_comes_back_as_it_was_made(host, monkeypatch):
     assert agent_tables.keep_table(host, "mine", other, rows.steps, rows.through).moved is True
     assert not list((host.root / "staging").iterdir())
 
+    # What a person's own returns were said to be the best of stays with those very rows.
+    again = {name: replace(one, values=one.values.copy()) for name, one in rows.columns.items()}
+    told = [agent_tables.tries_told(host, of, n) for of, n in ((rows.columns, 6), (again, 2))]
+    assert [*told, agent_tables.tries_told(host, again, None)] == [6, 6, 6]
+    assert agent_tables.tries_told(host, {"day": rows.columns["day"]}, None) == 1
+
+
+@pytest.mark.proves("product_host.a_table_goes_through_the_host_and_comes_back")
+def test_prices_stop_where_none_came_for_five_sessions_to_the_end():
+    """Four sessions without one are no stop, nor is a gap that ends, nor a name never held; and
+    days the market has no price on are no sessions without one."""
+    returns = np.zeros((17, 5))
+    returns[8:, 0] = returns[11:, 1] = returns[4:12, 2] = returns[:, 3] = returns[15:] = np.nan
+    market = np.r_[np.zeros(15), np.nan, np.nan]
+    bars = TableBars(returns, returns, market, 0)
+    assert agent_tables._ends(bars).tolist() == [7, -1, -1, -1, -1, 14]
+    assert agent_tables._ends(replace(bars, returns=returns[:, 4:], traded=returns[:, 4:])) is None
+    assert agent_tables._ends(replace(bars, market=np.full(17, np.nan))) is None
+
 
 @pytest.mark.proves("product_host.a_table_goes_through_the_host_and_comes_back")
 def test_a_whole_number_beyond_double_precision_stays_whole(host, monkeypatch):
@@ -118,7 +143,7 @@ def test_a_whole_number_beyond_double_precision_stays_whole(host, monkeypatch):
         " FROM (VALUES (9007199254740992::BIGINT), (1::BIGINT)) AS x(n)"
     )
 
-    def sql(*, statement, to, at_most, cutoff_us=None, **options):
+    def sql(*, statement, to, at_most, factors, cutoff_us=None, **options):
         assert cutoff_us is None
         with storage.memory() as connection:
             return sql_read.table(
@@ -209,6 +234,13 @@ def test_a_table_that_cannot_be_read_or_kept_says_why(host, monkeypatch, tmp_pat
     assert set(own.columns) == {"symbol", "day", "surprise"}
     assert (own.columns["surprise"].known, own.through) == (None, None)
     np.testing.assert_array_equal(own.columns["surprise"].values, [0.5, np.nan])
+    assert own.sessions[0] <= np.datetime64("2026-10-27"), "where a month's return began"
+    path.write_text("Date,ret\n1993-01-29,0.5\n1993-02-26,0.1\n", encoding="utf-8")
+    assert str(agent_tables.rows_of(host, str(path)).sessions[0]) == "1993-01-04"
+    path.write_text("Date,ret\n1992-12-31,0.5\n1993-01-29,0.1\n", encoding="utf-8")
+    with pytest.raises(NotHeld, match=r"table\.before_calendar") as refused:
+        agent_tables.rows_of(host, str(path))
+    assert refused.value.said == {"asked": "1992-12-31", "first": "1993-01-04"}
     monkeypatch.setattr(agent_tables, "free_floor_shortfall", lambda _root: 1)
     assert agent_tables.keep_table(host, "full", rows.columns, rows.steps, None).kept == "NOT_KEPT"
     monkeypatch.setattr(agent_tables, "AT_MOST", 10)

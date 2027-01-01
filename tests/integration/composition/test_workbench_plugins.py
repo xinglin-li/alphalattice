@@ -32,6 +32,7 @@ from alphalattice.control.product_host.research_authoring.feature_extensions imp
 )
 from alphalattice.control.product_host.research_authoring.model_extensions import ModelExtensions
 from alphalattice.foundation.data_layer import history
+from alphalattice.interface.local_application.native_setup import Older, declare_project
 from alphalattice.interface.local_application.web import LocalWebError
 from alphalattice.investment.portfolio_strategy_lab.policies.installed_strategies import (
     REBOUND_RETURN_STRATEGY_ID,
@@ -86,7 +87,15 @@ def host(bench: Bench, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Simpl
         "strategy_page",
         lambda some, _language: {
             "strategies": [
-                {"name": one.key, "said": "It.", "judged": {"kind": "none", "to": None}}
+                {
+                    "name": one.key,
+                    "said": "It.",
+                    "judged": (
+                        {"word": "failed", "to": "2026-08-18"}
+                        if one.state == "saved"
+                        else {"kind": "none", "to": None}
+                    ),
+                }
                 for one in some
             ]
         },
@@ -189,6 +198,31 @@ def test_no_part_stands_without_a_name_and_a_sentence(host: SimpleNamespace, lan
     assert str(host.workspace_session.workspace) not in said
 
 
+@pytest.mark.proves("composition.an_app_says_when_its_project_has_older_texts")
+def test_an_app_is_connected_only_by_the_current_texts(
+    host: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A project an earlier release set up works on under that one's guides, so its app says which
+    they are and what to ask for; the other apps of the project stand as they did."""
+    project = Path(host.workspace_session.workspace)
+    for app in ("codex", "claude-code"):
+        declare_project(project, app)
+    older = {"codex": Older("0.3.1"), "opencode": Older("0.3.0", ".opencode/opencode.json")}
+    declare_project(project, "opencode")
+    monkeypatch.setattr(workbench_plugins, "older_texts", lambda _project, app: older.get(app))
+    apps = _read(host)["app"]
+    assert (apps["codex"]["state"], apps["codex"]["on"]) == ("older", True)
+    assert "AlphaLattice 0.3.1" in apps["codex"]["says"]
+    assert apps["codex"]["asks"] == ["Renew AlphaLattice's texts in this project for Codex."]
+    assert (apps["claude-code"]["state"], apps["claude-code"]["asks"]) == ("connected", [])
+    assert apps["cursor"]["state"] == "apart"
+    # An entry that setup leaves to the person says what to write there, never to renew it.
+    assert apps["opencode"]["state"] == "older_server"
+    assert "starts AlphaLattice 0.3.0" in apps["opencode"]["says"]
+    (ask,) = apps["opencode"]["asks"]
+    assert ".opencode/opencode.json" in ask and "`alphalattice==0.3.0`" in ask
+
+
 @pytest.mark.proves("composition.a_switch_stands_where_the_host_turns_a_part")
 def test_a_switch_is_the_hosts_own_request(host: SimpleNamespace) -> None:
     """A strategy is turned by its package; a formula by the request its owner offers, and one it
@@ -216,6 +250,7 @@ def test_a_saved_strategy_has_a_switch_only_where_the_host_offers_its_start(
     host.activations.starts = lambda package: starts and package == HALTED
     saved = _read(host)["strategy"]["book-9"]
     assert (saved["on"], "package" in saved) == (False, starts)
+    assert (saved["judged"], saved["at"]) == ("failed", "2026-08-18")
 
 
 @pytest.mark.proves("composition.a_part_that_cannot_be_read_is_named")

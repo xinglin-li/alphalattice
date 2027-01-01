@@ -11,7 +11,7 @@ from typing import Any, Literal, Protocol
 
 from alphalattice.kernel.config import Change, declare
 from alphalattice.kernel.config import current as process_config
-from alphalattice.kernel.files import replace_with_retry
+from alphalattice.kernel.files import read_replaced, replace_with_retry
 
 EXECUTION_DIRECTORY = "execution"
 CPU_BUDGET_FILE = "cpu-budget.json"
@@ -81,7 +81,7 @@ def read_cpu_budget[T](
     if not path.is_file():
         return default()
     try:
-        return decode(path.read_bytes())
+        return decode(read_replaced(path).encode("utf-8"))
     except (OSError, ValueError) as error:
         raise ValueError("execution.cpu_budget_unreadable") from error
 

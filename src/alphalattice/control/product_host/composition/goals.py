@@ -17,7 +17,7 @@ from pathlib import Path
 from secrets import token_hex
 from time import monotonic
 from typing import TYPE_CHECKING, Any, Protocol, Self
-from uuid import UUID, uuid5
+from uuid import UUID
 
 import yaml  # type: ignore[import-untyped]
 from pydantic import ValidationError
@@ -55,7 +55,6 @@ from alphalattice.control.product_host.composition.goal_check import (
     end_asks,
     end_owes,
     evidence_words,
-    goal_schema,
     journey_for,
     missing_items,
     offer_completion,
@@ -71,6 +70,8 @@ from alphalattice.control.product_host.composition.strategy_scorecards import go
 from alphalattice.control.product_host.composition.task_kinds import STRATEGY_ACTIVATION_TASK_KIND
 from alphalattice.control.product_host.goals import taking
 from alphalattice.control.product_host.publication.goals import (
+    AUTHORED,
+    HOST_OPENED,
     SCHEDULE,
     GoalRefusal,
     GoalStore,
@@ -100,6 +101,7 @@ from alphalattice.interface.local_application.failure_codes import (
 )
 from alphalattice.interface.local_application.goals import (
     DAILY_NETWORK_ASK,
+    REFERENCE_OPERATIONS,
     Goal,
     GoalAcceptedAnswerContext,
     GoalAcceptedAnswerReceipt,
@@ -114,6 +116,7 @@ from alphalattice.interface.local_application.goals import (
     GoalSubmission,
     GoalTaskFact,
     declaration_hash,
+    goal_schema,
     is_first_use,
     one_answer_requests,
     page_answers,
@@ -152,17 +155,6 @@ from alphalattice.protocols.actor_execution.bundles import (
     bundle_slot,
 )
 
-GOAL_NAMESPACE = UUID("8f1d6c63-3c3e-4f5f-9f0e-5c4b2a7e8d10")
-"""The namespace of a goal id opened before the declaration index: uuid5 over the declaration
-and its opener. Only the index's upgrade step (`_opened_id`) makes one now."""
-
-
-def _opened_id(declaration: GoalDeclaration, opener: object) -> UUID:
-    """The id a goal opened before the declaration index took: its declaration's and opener's."""
-    opened = {"declaration": declaration.model_dump(mode="json"), "opened_by": opener}
-    return uuid5(GOAL_NAMESPACE, canonical_hash(opened))
-
-
 _SOURCE_DATE_REFUSALS = (
     "workspace_preparation.local_inputs_after_requested_date",
     "data.current_universe_no_feature_ready_listings",
@@ -173,28 +165,6 @@ TaskFacts = Callable[[UUID], tuple[Any, ...] | None]
 _RUN_BY = {**RULED_RUNS, "workspace_preparation": "WORKSPACE_PREPARE_CONFIRM"}
 """The operation that sends each run a data case can stop, by the run's Task kind."""
 
-# Only exact read selections can be evidence. Plans, lists, newest-result defaults,
-# actor requests and current activation are deliberately not evidence references.
-REFERENCE_OPERATIONS = {
-    "EXPERIMENT_CONTROLS": ("DATA_FEATURES",),
-    "DATA_UPDATE_READBACK": ("DATA_FEATURES",),
-    "EXPERIMENT_READBACK": ("FACTOR_FOUNDATION", "ALPHA", "RISK", "PORTFOLIO"),
-    "EXPERIMENT_ALPHA_COMPARE": ("ALPHA",),
-    "EXPERIMENT_CURATION": ("FACTOR_FOUNDATION",),
-    "EXPERIMENT_FOUNDATION_READBACK": ("FACTOR_FOUNDATION",),
-    "EXPERIMENT_COMPARE": ("PORTFOLIO",),
-    "EXPERIMENT_RISK_EXPORT": ("RISK",),
-    "REPORT": ("PORTFOLIO",),
-    "COMPARE": ("PORTFOLIO",),
-    "EVIDENCE_CRO_EXPORT": ("EVIDENCE_CRO",),
-    "COMMITTEE_READ": ("EVIDENCE_CRO",),
-    "RESEARCH_UPDATE_READBACK": ("PORTFOLIO",),
-    # A formula factor's trial and its review packet, each read exactly.
-    "FEATURE_TRIAL_READBACK": ("DATA_FEATURES",),
-    "FEATURE_REVIEW": ("DATA_FEATURES",),
-    # What the goal's own research tried: its judged files and its studies.
-    "EXPERIENCE_RESEARCH": ("ALPHA", "PORTFOLIO"),
-}
 COMPARISON_REFUSALS = frozenset(
     {
         "portfolio_research.comparison_completed_books_required",
@@ -215,22 +185,6 @@ CONVERSATION_SHOWN = 50
 """A shown record keeps the newest entries; the narrative used by waiters keeps them all."""
 ANSWERED = frozenset({"ACCEPTED", "DONE"})
 """An answer submission that closes its bundle: the product accepted it."""
-
-_DECLARATION_TEMPLATE: dict[str, object] = {
-    "title": "What the goal is called",
-    "objective": "What is to be achieved, in one sentence.",
-    "kind": "RESEARCH",
-    "criteria": [{"criterion_id": "done", "text": "What completes it, in one sentence."}],
-    "deliverables": [
-        {
-            "deliverable_id": "result",
-            "kind": "RESULT",
-            "description": "The exact result it delivers.",
-        }
-    ],
-}
-"""The shortest goal declaration, valid as it stands, its words for the author to replace
-; `goal schema` prints every field."""
 
 MESSAGE_EVENT = "NATIVE_COORDINATION_MESSAGE"
 _EVENT_FIELDS = (
@@ -343,10 +297,7 @@ def assignment_records(entries: Sequence[Mapping[str, Any]], goal: Goal) -> list
         elif goal.state != "OPEN":
             row["receipt"] = {"goal_id": str(goal.goal_id), "goal_hash": goal.goal_hash}
         else:
-            row.update(
-                reason="No accepted answer is recorded.",
-                next_action="Ask the assigned specialist to submit the prepared answer.",
-            )
+            row["reason"] = "No accepted answer is recorded."
     return list(prepared.values())
 
 
@@ -731,6 +682,17 @@ class GoalApplication:
             return False
         return goal is not None and (goal_id is None or str(goal.goal_id) == goal_id)
 
+    def own_session(self, provenance: RequestProvenance | None, goal_id: str) -> bool:
+        """Whether a request comes from a session of a goal's own work: one bound to the goal, or
+        one its record names. A request that gives no session is none of them: nothing says whose
+        it is."""
+        session = self._session(provenance)
+        if provenance is None or session is None:
+            return False
+        named = sessions_of(self.store.attributed(UUID(goal_id)))
+        own = {"vendor": session.vendor, "session_id": session.session_id}
+        return own in named or self.workbench_session(provenance, goal_id)
+
     def attributed_goal(
         self,
         provenance: RequestProvenance | Goal | None,
@@ -811,7 +773,11 @@ class GoalApplication:
             answer = plan(
                 network_delegation=self.network_delegation(REQUEST_PROVENANCE.get(), caller),
                 recovery_task_id=request.recovery_task_id,
-                **self.preparation_scope(goal),
+                **(
+                    {"list_names": request.table_names}
+                    if request.table_names
+                    else self.preparation_scope(goal)
+                ),
             )
         except ValueError as error:
             if str(error) not in _SOURCE_DATE_REFUSALS:
@@ -1046,7 +1012,7 @@ class GoalApplication:
 
             @contextmanager
             def deciding() -> Iterator[dict[str, str] | None]:
-                with self.store.lock:  # a Goal is closed under it too
+                with self.store.deciding():  # a Goal is closed in such a unit too
                     head = self.store.head(goal.goal_id)
                     stands = head is not None and (
                         self.first_use_open(head)
@@ -1557,6 +1523,15 @@ class GoalApplication:
         )
         if not workspace_daily:
             held = self.store.bound(session)
+            if (
+                request.operation == "GOAL_NOTE"
+                and (request.goal_statement or {}).get("kind") == "PM_RESPONSE"
+            ):
+                goal = (
+                    self._selected(request)
+                    if request.goal_id or request.goal_hash
+                    else self.attributed_goal(provenance)
+                )
             if goal is None or held is None or held.goal_id != goal.goal_id:
                 raise _relay_session_required(missing_goal=True)
         found = (
@@ -2307,10 +2282,13 @@ class GoalApplication:
         request: PortfolioResearchOperationRequest,
         caller: str,
         provenance: RequestProvenance | None = None,
+        *,
+        by_host: bool = False,
     ) -> dict[str, Any]:
-        """Run one goal operation for its caller and the provenance its request carried."""
+        """Run one goal operation for its caller and the provenance its request carried; a goal
+        opened `by_host` is the Host's own, for a session's first request."""
         if request.operation == "GOAL_SCHEMA":
-            return goal_schema(REFERENCE_OPERATIONS, _DECLARATION_TEMPLATE)
+            return goal_schema()
         if request.operation == "GOAL_LIST":
             return self.store.listing(
                 limit=request.history_limit or 25,
@@ -2321,7 +2299,7 @@ class GoalApplication:
                 page_token=request.page_token,
             )
         if request.operation == "GOAL_OPEN":
-            return self._open(request, caller, provenance)
+            return self._open(request, caller, provenance, by_host=by_host)
         if (
             request.operation in _SESSION_GOAL_OPERATIONS
             and request.goal_id is None
@@ -2433,13 +2411,31 @@ class GoalApplication:
                 ref, _ = self._sealed_reference(goal, draft_ref, caller, scope=scope)
             return self._save(request, caller, goal, references=(*goal.references, ref))
         if request.operation == "GOAL_NOTE":
-            return self._note(request, caller, goal)
+            return self._note(request, caller, goal, provenance)
         raise ValueError("goal.operation_not_supported")
 
     def _note(
-        self, request: PortfolioResearchOperationRequest, caller: str, goal: Goal
+        self,
+        request: PortfolioResearchOperationRequest,
+        caller: str,
+        goal: Goal,
+        provenance: RequestProvenance | None,
     ) -> dict[str, Any]:
         """Record one attributed statement against its verified references."""
+        relay = None
+        proposal = request.goal_statement or {}
+        if proposal.get("kind") == "PM_RESPONSE" and caller != "HUMAN":
+            confirmation = request.person_confirmation
+            session = self._session(provenance)
+            if (
+                provenance is None
+                or not provenance.relayed
+                or session is None
+                or confirmation is None
+                or confirmation.words != proposal.get("text")
+            ):
+                raise ValueError("person_confirmation.not_the_persons_words")
+            relay = goal_history.RelayedNote(f"{session.vendor}:{session.session_id}")
         goal, document = goal_history.replay_note(
             request.goal_statement, goal, self.store, caller, request.change_reason
         )
@@ -2457,13 +2453,18 @@ class GoalApplication:
             for ref in goal.references:
                 if ref.reference_id in statement.evidence:
                     self._verified(ref, caller, scope=scope)
-        return self._save(request, caller, goal, statements=(*goal.statements, statement))
+        return self._save(
+            request, caller, goal, beside=relay, statements=(*goal.statements, statement)
+        )
 
     def _open(
         self,
         request: PortfolioResearchOperationRequest,
         caller: str,
         provenance: RequestProvenance | None,
+        *,
+        by_host: bool,
+        meanwhile: bool = False,
     ) -> dict[str, Any]:
         assert request.goal_declaration is not None
         declaration = GoalDeclaration.model_validate(request.goal_declaration)
@@ -2475,7 +2476,7 @@ class GoalApplication:
             raise ValueError("goal.continuation_requires_parent_goal")
         if (road := journey.route(declaration)) is not None:
             return road
-        asks = end_owes(declaration, caller)
+        asks = end_owes(declaration, caller, by_host=by_host)
         session = self._session(provenance)
         opener = session.model_dump(mode="json") if session else caller
         near, found = None, goal_opening.Directed()
@@ -2485,64 +2486,79 @@ class GoalApplication:
         if request.goal_id is not None and self.store.head(request.goal_id) is None:
             raise ValueError("goal.id_is_the_hosts")  # a new goal's id is the Host's to mint
         prefix = command_prefix()
-        # One open at a time per store, from its id through its first revision: two threads
-        # opening one declaration both find no index otherwise, and publish two goals.
-        with self.store.lock:
-            self.store.declare_opened(_opened_id)
-            named = request.goal_id is not None  # an existing goal's id is that goal, not another
-            first = None if named else journey.existing()
-            ended = None
-            if first is not None:
-                reason = journey.resume_reason(first, declaration, session)
-                if reason is not None:
-                    # Indexed by the goal it resumes, so every retry finds the same successor.
-                    ended, opener = (first, reason), f"resumes:{first.goal_id}"
-            key = declaration_hash(declaration, opener)
-            goal_id = request.goal_id or self.store.declared(key) or UUID(uuid7())
-            prior = self.store.head(goal_id)
-            again = prior if named else first
-            if again is not None and ended is None and journey.reopens(again):
-                return {
-                    "status": "REUSED_EXACT",
-                    **self._identity_of(again),
-                    **self._bind(again, session),
-                    **journey.opened(again, caller),
-                }
-            if first is not None and ended is None:
-                prior = first
-                if prior.declaration != declaration:
-                    return journey.conflict(prior, declaration)
-            if prior is not None:
-                if prior.revision == 1 and prior.declaration == declaration:
-                    self._opened(request, caller, prior.goal_id, ended, journey)
-                    answer = {"status": "REUSED_EXACT", **self._identity_of(prior)}
-                    bound = {**answer, **self._bind(prior, session), **end_asks(prior)}
-                    if asks:
-                        before = goal_opening.again(goal_history.handed(prior))
-                        held, before = goal_opening.directed_again(prior, caller, before)
-                        bound |= goal_opening.handed(self.store, before, prior.goal_id, held)
-                    return journey.questions(bound, request.goal_declaration)
-                raise ValueError("goal.already_open_revise_it")
-            if (refused := journey.admit(declaration, first)) is not None:
-                return refused
-            if (
-                declaration.parent_goal_id is not None
-                and self.store.head(declaration.parent_goal_id) is None
-            ):
-                raise ValueError("goal.parent_absent")
-            self._require_step(request.from_step)
-            goal_id = self.store.declare(key, opener, goal_id)  # first: a crash's retry opens it
-            opening = goal_history.Opening(
-                sentence=request.person_sentence,
-                host=None if session is None else session.vendor,
-                step=request.from_step,
-                asks=asks,
-                handed=None if near is None else tuple(one.work for one in near.works),
-            )
-            answer = self._save(
-                request, caller, None, declaration=declaration, goal_id=goal_id, beside=opening
-            )
-            self._opened(request, caller, goal_id, ended, journey)
+        named = request.goal_id is not None  # an existing goal's id is that goal, not another
+        first = None if named else journey.existing()
+        ended = None
+        if first is not None:
+            reason = journey.resume_reason(first, declaration, session)
+            if reason is not None:
+                # Found by the goal it resumes, so every retry finds the same successor.
+                ended, opener = (first, reason), f"resumes:{first.goal_id}"
+        key = declaration_hash(declaration, opener)
+        held_id = request.goal_id or self.store.declared(key)
+        prior = None if held_id is None else self.store.head(held_id)
+        again = prior if named else first
+        if again is not None and ended is None and journey.reopens(again):
+            return {
+                "status": "REUSED_EXACT",
+                **self._identity_of(again),
+                **self._bind(again, session),
+                **journey.opened(again, caller),
+            }
+        if first is not None and ended is None:
+            prior = first
+            if prior.declaration != declaration:
+                return journey.conflict(prior, declaration)
+        if prior is not None:
+            if prior.revision == 1 and prior.declaration == declaration:
+                self._resumes(request, caller, prior.goal_id, ended)
+                if journey.names_project_workspace:
+                    record_open_first_use(self.workspace)
+                answer = {"status": "REUSED_EXACT", **self._identity_of(prior)}
+                bound = {**answer, **self._bind(prior, session), **end_asks(prior)}
+                if asks:
+                    before = goal_opening.again(goal_history.handed(prior))
+                    held, before = goal_opening.directed_again(prior, caller, before)
+                    bound |= goal_opening.handed(self.store, before, prior.goal_id, held)
+                return journey.questions(bound, request.goal_declaration)
+            raise ValueError("goal.already_open_revise_it")
+        if (refused := journey.admit(declaration, first)) is not None:
+            return refused
+        parent = declaration.parent_goal_id
+        if parent is not None and self.store.head(parent) is None:
+            raise ValueError("goal.parent_absent")
+        self._require_step(request.from_step)
+        opening = goal_history.Opening(
+            sentence=request.person_sentence,
+            host=None if session is None else session.vendor,
+            step=request.from_step,
+            asks=asks,
+            handed=None if near is None else tuple(one.work for one in near.works),
+        )
+        with self.store.deciding():
+            stands = None if named else journey.existing()
+            if self.store.declared(key) is None and stands == first:
+                goal_id = UUID(uuid7())
+                answer = self._save(
+                    *(request, caller, None),
+                    declaration=declaration,
+                    goal_id=goal_id,
+                    beside=opening,
+                    declared=key,
+                )
+                if by_host:
+                    self.store.attribute(goal_id, HOST_OPENED)
+                elif session_work_operation(declaration) is not None:
+                    self.store.attribute(goal_id, AUTHORED)
+                self._resumes(request, caller, goal_id, ended)
+            else:
+                goal_id = None
+        if goal_id is None:  # another request opened it meanwhile: this one is answered by it
+            if meanwhile:  # the record says it stands, and no read finds it
+                raise ValueError("goal.opened_not_read_back")
+            return self._open(request, caller, provenance, by_host=by_host, meanwhile=True)
+        if journey.names_project_workspace:
+            record_open_first_use(self.workspace)
         look_behind(self.workspace, Work("goal", str(goal_id)))
         saved = self.store.load(str(answer["goal_hash"]))
         goal_history.direct(saved, found.handed, caller)
@@ -2573,22 +2589,20 @@ class GoalApplication:
         held = request.goal_id or self.store.declared(key)
         return held is not None and self.store.head(held) is not None
 
-    def _opened(
+    def _resumes(
         self,
         request: PortfolioResearchOperationRequest,
         caller: str,
         goal_id: UUID,
         ended: tuple[Goal, str] | None,
-        journey: GoalJourney,
     ) -> None:
-        """Close the goal this one resumes, once it is saved and its record names that goal, and
-        record the project's workspace."""
-        if ended is not None:
-            prior, reason = ended
+        """Close the goal this one resumes, in the unit its record names that goal in."""
+        if ended is None:
+            return
+        prior, reason = ended
+        with self.store.deciding():
             self.store.resume(goal_id, prior.goal_id)
             self._save(request, caller, prior, state="ABANDONED", reason=reason)
-        if journey.names_project_workspace:
-            record_open_first_use(self.workspace)
 
     def first_use_analyst_reading(
         self, goal_id: UUID, road_id: str, question: dict[str, Any]
@@ -2705,7 +2719,7 @@ class GoalApplication:
                     read = partial(self._resolve, caller=caller, scope=scope)
                     offer_completion(goal, body, self._proving(body["record"]["tasks"]), read)
                 else:
-                    body.update(detail=hold["detail"], next_action=hold["next_action"])
+                    body.update(detail=hold["detail"], next_action="CONTINUE_FIRST_USE")
                     body["next_requests"].update(hold.get("next_requests", {}))
             body["verification_counts"] = scope.counts()
             return body
@@ -2972,7 +2986,8 @@ class GoalApplication:
         *,
         goal_id: UUID | None = None,
         reason: str | None = None,
-        beside: goal_history.Opening | goal_history.Ending | None = None,
+        beside: goal_history.Opening | goal_history.Ending | goal_history.RelayedNote | None = None,
+        declared: str | None = None,
         **changes: Any,
     ) -> dict[str, Any]:
         now = self.clock()
@@ -3007,20 +3022,27 @@ class GoalApplication:
             declaration=declaration,
         )
         value = Goal.seal(**fields)
-        before_head = (
-            partial(
-                goal_history.prepare_end,
-                value,
-                beside if isinstance(beside, goal_history.Ending) else goal_history.Ending(),
-                prior=prior,
-            )
-            if prior is not None and prior.state == "OPEN" and value.state != "OPEN"
-            else None
-        )
-        saved = self.store.publish(
-            value, prior.goal_hash if prior else None, before_head=before_head
-        )
-        hypothesis_id = goal_history.saved(prior, saved, caller, beside)
+        with self.store.deciding():  # a revision and all it says beside itself, whole or not at all
+            if prior is None:
+                known = beside if isinstance(beside, goal_history.Opening) else None
+                saved = self.store.publish(
+                    value,
+                    None,
+                    opening=goal_history.opening(value, known),
+                    declared=declared,
+                    actor=goal_history.actor_of(caller),
+                )
+                hypothesis_id = None
+            else:
+                saved = self.store.publish(
+                    value, prior.goal_hash, actor=goal_history.actor_of(caller)
+                )
+                event = (
+                    beside
+                    if isinstance(beside, (goal_history.Ending, goal_history.RelayedNote))
+                    else None
+                )
+                hypothesis_id = goal_history.saved(prior, saved, caller, event)
         answer: dict[str, Any] = {
             "status": "GOAL_SAVED",
             **self._identity_of(saved),
@@ -3373,7 +3395,7 @@ class GoalApplication:
             "goal_hash": goal.goal_hash,
             "goal": {
                 **goal.model_dump(mode="json"),
-                "session_work": session_work_operation(goal.declaration),
+                "session_work": self.store.session_work(goal),
             },
             "statement_context": statement_context,
             "head_hash": head.goal_hash if head else None,
@@ -3729,7 +3751,12 @@ class GoalApplication:
             "verification_counts": scope.counts(),
         }
         snapshot["entry"] = (
-            goal_entry(goal, self.workspace, goal_search(self.store, goal))
+            goal_entry(
+                goal,
+                self.workspace,
+                goal_search(self.store, goal),
+                self.store.session_work(goal),
+            )
             if entry is None
             else entry
         )

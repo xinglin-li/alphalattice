@@ -33,7 +33,7 @@ from alphalattice.investment.portfolio_strategy_lab.policies.buffered_equal_weig
 )
 
 TEST_SOURCE = "src/alphalattice/control/task_control/strategy_authoring.py"
-GUIDE = "docs/public-source/extending.md"
+GUIDE = "docs/public-source/verification/extending-workspace.md"
 FACTORS = {each.factor_id: each.formula for each in FeatureCatalog.load().factors}
 
 
@@ -95,11 +95,9 @@ def test_each_file_to_start_from_passes_its_check(
         "days_cut": 0,
     }
     assert ("fit" in answer) == (start == "slow-ridge")
-    # An agent that follows each answer to the letter goes on from the file to its scorecard.
-    assert written["next_action"] == "WRITE_POSITIONS_THEN_STRATEGY_CHECK"
-    assert answer["next_action"] == "JUDGE_IT_ON_ITS_PAST"
-    assert "`strategy check mine`" in written["next"]
-    assert "`strategy judge mine`" in answer["next"]
+    # Neither orders the next command: each says what is so, and its caller offers what may follow.
+    assert not {"next_action", "next"} & {*written, *answer}
+    assert written["detail"] and answer["detail"]
     source = (tmp_path / written["file"]).read_bytes()
     assert kept(tmp_path / STRATEGY.checked, answer["hash"], STRATEGY).source == source
     with pytest.raises(ValueError, match=r"strategy_new\.exists:mine"):
@@ -109,14 +107,26 @@ def test_each_file_to_start_from_passes_its_check(
 @pytest.mark.proves("task_control.a_new_strategy_passes_its_check_as_it_stands")
 def test_the_guides_own_example_passes_its_check(tmp_path: Path) -> None:
     """The strategy the public guide shows runs as printed."""
-    guide = (Path(__file__).parents[3] / GUIDE).read_text(encoding="utf-8")
-    example = guide.partition("## A strategy of your own")[2].partition("```python\n")[2]
+    root = Path(__file__).parents[3]
+    chinese_guide = "docs/site/prose/zh/reference/extending-workspace.md"
+    examples = [
+        (root / path)
+        .read_text(encoding="utf-8")
+        .partition(section)[2]
+        .partition("```python\n")[2]
+        .partition("```")[0]
+        for path, section in (
+            (GUIDE, "## A strategy of your own"),
+            (chinese_guide, "## 编写策略"),
+        )
+    ]
+    assert examples[0] and examples[0] == examples[1]
     (tmp_path / "strategies").mkdir()
-    (tmp_path / "strategies" / "calm.py").write_text(example.partition("```")[0], "utf-8")
+    (tmp_path / "strategies" / "quarterly.py").write_text(examples[0], "utf-8")
 
-    answer = _check(tmp_path, "calm")
+    answer = _check(tmp_path, "quarterly")
 
-    assert (answer["status"], answer["sample"]["names_held"]) == ("PASSED", 30), answer
+    assert (answer["status"], answer["sample"]["names_held"]) == ("PASSED", 8), answer
 
 
 @pytest.mark.proves("task_control.a_part_may_be_left_alone_when_a_name_leaves_the_list")
@@ -177,6 +187,27 @@ def test_a_name_the_other_parts_already_fill_is_cut_in_the_sample(
     sample = _check(tmp_path, "mine")["sample"]
 
     assert (sample["days"], sample["days_cut"]) == (days, cut)
+
+
+@pytest.mark.proves("task_control.a_new_strategy_passes_its_check_as_it_stands")
+@pytest.mark.parametrize("names", [("SPY",), ("BRK-B", "GLD", "SPY")], ids=["one", "three"])
+def test_a_list_written_by_hand_is_on_every_made_up_day(
+    tmp_path: Path, names: tuple[str, ...]
+) -> None:
+    """The file asks for each name it wrote, by that name, on every day it is asked."""
+    path = tmp_path / "strategies" / "mine.py"
+    path.parent.mkdir()
+    path.write_text(
+        f'name = "Mine"\nuniverse = "names: {", ".join(names)}"\n'
+        "parts = 1\nlargest_name = 1.0\n\n\n"
+        "def positions(day):\n"
+        f"    return {{name: 1 / {len(names)} for name in {names!r} if day.returns[name].size}}\n",
+        encoding="utf-8",
+    )
+
+    answer = _check(tmp_path, "mine")
+
+    assert (answer["status"], answer["sample"]["names_held"]) == ("PASSED", len(names)), answer
 
 
 @pytest.mark.proves("task_control.a_new_strategy_passes_its_check_as_it_stands")

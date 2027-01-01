@@ -17,6 +17,7 @@ from typing import Any
 
 import pytest
 
+from alphalattice.control.product_host.composition import evidence_source_ways
 from alphalattice.control.product_host.composition.evidence_review_workspace import (
     EvidenceReviewArtifactBinding,
     EvidenceReviewWorkspaceManifest,
@@ -42,7 +43,7 @@ from alphalattice.evidence.alternative_evidence.runtime.policy import (
     REINSTALL_INTEGRATED_SELECTION,
     AdmittedEvidencePolicy,
 )
-from alphalattice.interface.local_application.cli_contract import join, shell
+from alphalattice.interface.local_application.cli_contract import join
 from tests._support.identity_fixtures import fixture_digest
 from tests.alternative_evidence_desk.matter_selection_support import (
     _filings,
@@ -217,12 +218,21 @@ def test_the_policy_is_a_contract_of_the_request_and_the_authority() -> None:
     assert "region-scoped" not in str(routing["residual_search"])
 
 
-@pytest.mark.parametrize("retired", (None, CANDIDATE), ids=("production-plan", "candidate"))
+@pytest.mark.parametrize(
+    ("retired", "quoting"),
+    ((None, "posix"), (CANDIDATE, "powershell")),
+    ids=("production-plan", "candidate"),
+)
 def test_a_workspace_under_a_retired_selection_is_refused_by_name(
-    tmp_path: Path, retired: MatterSelectionPolicy | None
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    retired: MatterSelectionPolicy | None,
+    quoting: str,
 ) -> None:
     """A workspace under a retired selection is refused by name."""
 
+    monkeypatch.setattr(evidence_source_ways, "shell", lambda: quoting)
+    monkeypatch.setattr(evidence_source_ways, "command_prefix", lambda: ("alphalattice",))
     workspace, report = build_workspace(tmp_path)
     service = start_service(workspace, _authority(tmp_path, report, retired), tmp_path)
     try:
@@ -235,18 +245,17 @@ def test_a_workspace_under_a_retired_selection_is_refused_by_name(
         assert preview["next_action"] == "REINSTALL_THE_AUTHORITY_UNDER_THE_INTEGRATED_SELECTION"
         assert "setup_help" not in preview
         # The rebind as it is typed, its workspace filled in.
-        rebind = preview["setup"]["authority"]["install"]
-        assert rebind.endswith(
-            " evidence install "
-            + join(
-                [
-                    "--setup=--rebind-installed --matter-selection "
-                    "INTEGRATED_TOPIC_ROUTING --install"
-                ],
-                shell(),
-            )
+        assert preview["setup"]["authority"]["install"] == join(
+            [
+                "alphalattice",
+                "--workspace",
+                str(workspace),
+                "evidence",
+                "install",
+                "--setup=--rebind-installed --matter-selection INTEGRATED_TOPIC_ROUTING --install",
+            ],
+            quoting,
         )
-        assert "--workspace " in rebind
         assert preview["matter_selection"]["retired"] is True
         # Its one offered request reads the workspace where the rebind is set up; nothing is
         # prepared or run under the retired selection (f72430809, verified recovery routes).

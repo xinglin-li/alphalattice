@@ -489,7 +489,7 @@ def _unhashed(request: dict[str, Any]) -> dict[str, Any]:
 
 def offers(answer: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
     """The request documents an answer offers, each once, by the name it gives them, as the
-    product's own `--action` finds them."""
+    product reports them."""
     found: dict[str, tuple[str, dict[str, Any]]] = {}
     for name, _, _, request in found_offers(answer):
         if "operation" in request:
@@ -656,6 +656,7 @@ class Explorer:
     shell: Shell
     scenario: Scenario
     work: Path
+    line_of: Callable[[dict[str, Any], Path], list[str]] = field(kw_only=True)
     time_box: float = 120.0
     heal: Callable[[], object] | None = None
     """An injected fault's end, applied once at its first stop: the person's fix, after which
@@ -724,9 +725,16 @@ class Explorer:
             if len(self.mutation_checks) >= limit:
                 break
             document = self.work / f"mistake-{len(self.events)}.json"
-            document.write_text(json.dumps(changed), encoding="utf-8")
-            flag = "--flie" if kind == "misspell-flag" else "--file"
-            answer = self._send(["request", flag, str(document)], where + " > " + kind)
+            argv = self.line_of(changed, document)
+            if kind == "misspell-flag":
+                if "--file" in argv:
+                    argv[argv.index("--file")] = rule
+                else:
+                    # Without a file input, probe the named command's answer-format option.
+                    rule = "--fomrat"
+                    end = argv.index("--") if "--" in argv else len(argv)
+                    argv.insert(end, f"{rule}=json")
+            answer = self._send(argv, where + " > " + kind)
             self.events[-1].attributes["alphalattice.mutation"] = kind
             row, corrected = self._mistake_answer(
                 request, answer, kind, rule, where, baseline, changed
@@ -809,8 +817,7 @@ class Explorer:
         if not original or not successor or original == successor:
             return False
         document = self.work / f"successor-{len(self.events)}.json"
-        document.write_text(json.dumps({"operation": "TASKS"}), encoding="utf-8")
-        listed = self._send(["request", "--file", str(document)], where + " > successor")
+        listed = self._send(self.line_of({"operation": "TASKS"}, document), where + " > successor")
         self.events[-1].attributes["alphalattice.mutation"] = "duplicate"
         return any(
             task.get("task_id") == original
@@ -881,7 +888,7 @@ class Explorer:
     ) -> bool:
         """A recovery read exposes the same owner's original selector context."""
         if request["operation"] == "OPERATION_LIST":
-            schema = _data(sent).get("operation_schema") or {}
+            schema = _data(sent).get("operation_schema") or _data(sent)
             return all(
                 (
                     baseline is None,
@@ -1017,8 +1024,7 @@ class Explorer:
             seen.add(key)
             correct = request == original
             document = self.work / f"correction-{len(self.events)}.json"
-            document.write_text(json.dumps(request), encoding="utf-8")
-            sent = self._send(["request", "--file", str(document)], where + " > correct:" + name)
+            sent = self._send(self.line_of(request, document), where + " > correct:" + name)
             if request["operation"] == "TASK_RECOVERY" and original.get("recovery_task_id"):
                 sent = self._settled(sent, where + " > source") or sent
             self.events[-1].attributes["alphalattice.mutation"] = "correction"
@@ -1275,7 +1281,6 @@ class Explorer:
         if isinstance(step, str):
             return self._send([step], where + f" > {name}", run=lambda argv: self.shell(argv[0]))
         document = self.work / f"offer-{len(self.events)}.json"
-        document.write_text(json.dumps(step), encoding="utf-8")
         corrected = None
         path = where + " > " + name
         if self.mutation_limit != 0 and json.dumps(step, sort_keys=True) not in self.mutated:
@@ -1285,7 +1290,7 @@ class Explorer:
             self.events[-1].attributes.pop("alphalattice.mutation", None)
             if not self.events[-1].attributes.get("alphalattice.retired_offer"):
                 self.events[-1].attributes["alphalattice.corrected_original"] = True
-        sent = corrected or self._send(["request", "--file", str(document)], path)
+        sent = corrected or self._send(self.line_of(step, document), path)
         if (
             self.mutation_limit != 0
             and sent.get("outcome") not in {"REFUSED", "FAILED"}

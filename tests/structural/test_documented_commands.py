@@ -11,6 +11,7 @@ import pytest
 import yaml
 from packaging.version import Version
 
+from devtools.architecture import operation_registry
 from devtools.architecture.operation_registry import (
     agent_surface,
     correction_told,
@@ -278,8 +279,10 @@ def test_a_request_digest_transition_accepts_only_its_recorded_schema(
     ] == (expected.split("|") if expected else [])
 
 
-def test_retirement_is_announced_before_removal_and_cannot_be_erased() -> None:
-    """A deprecated interface works until its declared removal release."""
+def test_retirement_is_announced_before_removal_and_cannot_be_erased(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A retirement retains its history and a command's replacement must be usable."""
     row = {
         "status": "Deprecated",
         "reason": "Use the typed read",
@@ -301,6 +304,47 @@ def test_retirement_is_announced_before_removal_and_cannot_be_erased() -> None:
     previous = json.loads(json.dumps(frozen))
     frozen["retirements"].clear()
     assert any("retirement erased" in p for p in surface_problems(frozen, live, previous=previous))
+
+    retired = {"old": "next"}
+    monkeypatch.setattr(operation_registry, "RETIRED_COMMANDS", retired)
+    old, option, target, refusal = (
+        "command:old",
+        "option:old/--source",
+        "command:next",
+        "refusal:old",
+    )
+    entries = {key: {} for key in (old, option, target, refusal)}
+    previous = {"release": "0.3.3", "entries": entries}
+    row = dict(status="Removed", reason="Use next.", removed_in="0.3.4", replacement=target)
+    live = {target: {}, refusal: {}}
+    frozen = {**previous, "retirements": {old: row}}
+    building = Version("0.3.4")
+    assert surface_problems(frozen, live, previous=previous, unreleased=building) == []
+    for changes in (
+        {"replacement": None},
+        {"replacement": "command:unlisted"},
+        {"removed_in": "0.3.3"},
+        {"removed_in": "0.3.5"},
+    ):
+        wrong = {**frozen, "retirements": {old: {**row, **changes}}}
+        assert surface_problems(wrong, live, previous=previous, unreleased=building)
+    for key in (refusal, option):
+        wrong = {**frozen, "retirements": {key: row}}
+        problems = surface_problems(
+            wrong, {target: {}, old: {}}, previous=previous, unreleased=building
+        )
+        assert any(f" {key}: invalid retirement" in problem for problem in problems)
+    assert surface_problems(frozen, {refusal: {}}, previous=previous, unreleased=building)
+    retired["old"] = "tool:run"
+    tool_row = {**frozen, "retirements": {old: {**row, "replacement": "tool:run"}}}
+    assert surface_problems(tool_row, live, previous=previous, unreleased=building)
+    assert (
+        surface_problems(tool_row, live | {"tool:run": {}}, previous=previous, unreleased=building)
+        == []
+    )
+    retired.clear()
+    assert surface_problems(frozen, live, previous=previous, unreleased=building)
+    assert surface_problems(frozen, live, previous=frozen, unreleased=Version("0.3.6")) == []
 
 
 def test_the_frozen_surface_and_release_retirements_match_the_owners() -> None:
@@ -356,13 +400,26 @@ def test_generated_interfaces_read_their_owners_and_refuse_an_edit(
             return published.split(f"\n### {command}\n", 1)[1].split("\n### ", 1)[0]
 
         cancel = entry("task cancel")
-        assert "- Required `<task>`." in cancel and "`--task`" not in cancel
+        assert "- Required `<id>`." in cancel and "`--task`" not in cancel
         judge = entry("strategy judge")
+        assert "- Required `<name>`." in judge
+        assert all(part in judge for part in ("its name", "strategies/", "models/"))
         option_line = next(line for line in judge.splitlines() if line.startswith("- Optional "))
         assert all(flag not in option_line for flag in ("--idea", "--label", "--chance"))
         assert "Supply all three to enter a new judgement" in judge
         assert "alphalattice strategy new example --like hold-the-list" in entry("strategy new")
         assert "alphalattice strategy check example" in entry("strategy check")
+
+        from alphalattice.interface.local_application import cli
+
+        parser = cli.command_parser()
+        assert set(re.findall(r"^### (.+)$", published, re.M)) == {
+            child.prog.removeprefix(parser.prog + " ") for child in cli.command_parsers(parser)
+        }
+        assert "`--dir`" in entry("first-use prepare")
+        assert "`--sentence`" in entry("tryout run")
+        for flag in ("--save-declaration", "--asked", "--question-code", "--notify"):
+            assert f"`{flag}`" in published
         for command in ("declaration convert", "study plan", "handoff preview"):
             assert entry(command).count("`--file`") == 1
         page.write_text(published + "\nStale.\n", encoding="utf-8", newline="\n")
@@ -526,7 +583,7 @@ def test_a_command_a_text_names_is_one_the_cli_has(
     text = tmp_path / "case-study" / "README.md"
     text.parent.mkdir()
     text.write_text(
-        "Run `schema show STATUS`, `study controls` and `request --from x`; not "
+        "Run `schema show STATUS` and `study controls`; not `request --from x`, "
         "`capabilities --operation STATUS`, `study frobnicate` or `study show --sectoin run`. "
         "Prose such as `uv sync --locked` or an outside tool's `uv --version` is no command.\n",
         encoding="utf-8",
@@ -541,6 +598,7 @@ def test_a_command_a_text_names_is_one_the_cli_has(
     (tmp_path / "src" / "names.py").write_text('PLAN = "WORKSPACE_PREPARE_PLAN"\n', "utf-8")
     found = named_commands(tmp_path)
     assert [line.split(" names ")[1] for line in found if line.startswith("case-study")] == [
+        "`request`, a command the CLI does not have",
         "`capabilities`, a command the CLI does not have",
         "`study frobnicate`, a command the CLI does not have",
         "`study show --sectoin`, a flag the CLI does not have",
@@ -556,7 +614,7 @@ def test_a_command_a_text_names_is_one_the_cli_has(
     from alphalattice.interface.local_application import operations
     from devtools.architecture import operation_registry as registry
 
-    monkeypatch.setattr(operations, "COMMANDS", {})
+    monkeypatch.setattr(operations, "COMMANDS", {("task", "list"): ("TASKS",)})
     leak = False
 
     def answer(arguments: list[str], **_: object) -> int:
@@ -578,7 +636,7 @@ def test_a_command_a_text_names_is_one_the_cli_has(
     assert registry._walk(tmp_path, client) == []
     leak = True
     assert registry._walk(tmp_path, client) == [
-        "request  (no Host): the answer carries a traceback or a path"
+        "task list (no Host): the answer carries a traceback or a path"
     ]
 
 
@@ -590,13 +648,17 @@ def test_every_documented_command_line_parses(
 
     assert "alphalattice --version or -V" in command_parser(frozenset()).format_help()
     repository = SCRIPT.parents[1]
-    guide = (repository / "AGENTS.md").read_text(encoding="utf-8")
+    rules = repository / "docs/agents/what-the-person-decides.md"  # which the guide names
+    guide = " ".join(rules.read_text(encoding="utf-8").split())
     references = [
         repository / layer / "skills/alphalattice-research/references" / name
         for layer in (".agents", ".claude")
         for name in ("committee.md", "intents.md")
     ]
-    for path in [repository / "CLAUDE.md", repository / "docs/public-source/cli.md", *references]:
+    for path in [
+        repository / "CLAUDE.md",
+        *references,
+    ]:  # the agents' files; a guide speaks to a person
         words = " ".join(path.read_text(encoding="utf-8").lower().split())
         assert "relay only the person's words that answer that question" in words, path
         assert (
@@ -604,8 +666,12 @@ def test_every_documented_command_line_parses(
         ), path
     assert "Relay only the person's words that answer that question." in guide
     assert "leave it open and ask it again." in guide
-    for path in (references[0], references[2], repository / "docs/public-source/cli.md"):
+    for path in (references[0], references[2]):
         assert "`alphalattice committee ask-daily`" in path.read_text(encoding="utf-8"), path
+    pages = "".join(  # what the guide names for the start of a Host and of a specialist
+        (repository / f"docs/agents/{page}.md").read_text(encoding="utf-8")
+        for page in ("on-codex", "on-claude-code", "open-the-workspace")
+    )
     handoff = (
         repository / ".agents/skills/alphalattice-research/references/specialist-handoff.md"
     ).read_text(encoding="utf-8")
@@ -624,7 +690,7 @@ def test_every_documented_command_line_parses(
     assert "子代理工具自己的角色列表里没有该角色" in chinese
     assert "`ALL_TOOLS` 只列出 exec 工具" in chinese
     assert "新会话" in chinese and "如果工具列出了该角色" not in chinese
-    for text in (guide, handoff, claude_handoff, route["en"]):
+    for text in (pages, handoff, claude_handoff, route["en"]):
         words = " ".join(text.split()).lower()
         assert "`agent_type` to codex `spawn_agent`" in words
         assert "`subagent_type` to claude code `agent`" in words
@@ -636,7 +702,7 @@ def test_every_documented_command_line_parses(
         assert "open a fresh session" in words
         assert "general subagent" not in words
     codex_start = 'On Codex, pass `fork_turns="none"` to `spawn_agent`.'
-    assert codex_start in guide and codex_start in handoff
+    assert codex_start in " ".join(pages.split()) and codex_start in handoff
     assert claude_handoff == handoff
     analyst = (
         repository / ".agents/skills/alphalattice-research/references/evidence-analysis-handoff.md"
@@ -648,7 +714,7 @@ def test_every_documented_command_line_parses(
     operating = (
         repository / ".agents/skills/alphalattice-research/references/operating.md"
     ).read_text(encoding="utf-8")
-    for text in (guide, operating):
+    for text in (pages, operating):
         words = " ".join(text.split())
         assert "On Windows Codex, if `serve_workspace` is absent, end your turn" in words
         assert "Skip `uv tool install`, `uv tool dir` and doctor there." in words
@@ -686,6 +752,7 @@ def test_every_documented_command_line_parses(
             ".claude/skills/alphalattice-research",
             ".codex/agents",
             ".claude/agents",
+            "docs/agents",
             "docs/public-source",
             "docs/site/prose/zh/guide",
         )
@@ -786,10 +853,12 @@ def test_every_documented_command_line_parses(
             "reason": "Documentation example",
             "sentence": "Prepare the research workspace",
             "their own words": "Prepare the research workspace",
+            "their words": "Prepare the research workspace",
             "your own words": "Prepare the research workspace",
             "date": "2026-10-12",
             "verdict": "success",
             "hash": "1" * 64,
+            "goal-hash": "1" * 64,
             "ROLE": "ALPHA",
             "alpha-kind": "alpha.model-development",
             "feature_plan_hash": "1" * 64,
@@ -807,27 +876,32 @@ def test_every_documented_command_line_parses(
             "n": "1",
         }
     )
+    # What stands in a declared example where somebody speaks: a choice is filled by its first word.
+    declared = Path("src/alphalattice/interface/local_application/requests.json")
+    for place in re.findall(r'"<([^<>"]+)>"', declared.read_text(encoding="utf-8")):
+        chosen, _, others = place.partition(" or ")
+        values.setdefault(place, chosen if others else "Documentation example")
     variables = {
         "ws": "documentation-workspace",
         "baselineTask": dummy_id,
         "factor": "formula_factor",
         "featurePlan": "1" * 64,
         "inputBinding": "1" * 64,
+        "rows": "price",
     }
     first_use_commands = {
         'alphalattice --workspace "<workspace>" session bind',
         'alphalattice --workspace "<workspace>" experience record --reviews "goal:<goal-id>" '
         '--verdict "<verdict>" --file "<workspace>/output/<session>/experience.json"',
     }
-    lead_skills = {root / "SKILL.md" for root in roots if root.name == "alphalattice-research"}
-    commands, covered = ([], set())
+    binding = {
+        repository / f"docs/agents/{one}.md" for one in ("the-first-use", "earlier-research")
+    }
+    commands, covered, first_use = ([], set(), set())
     for path in paths:
         text = path.read_text(encoding="utf-8")
-        if path in lead_skills:
-            first_use = text.partition("\n## First-use binding and close\n")[2]
-            documented = {command for _, command in examples(first_use.partition("\n## ")[0])}
-            assert first_use_commands <= documented, (path, first_use_commands - documented)
-        if path.name in {"AGENTS.md", "operating.md", "SKILL.md"}:
+        first_use |= {command for _, command in examples(text)} if path in binding else set()
+        if path.name in {"on-claude-code.md", "operating.md"}:
             assert re.search(r"run_in_terminal.*terminal_routes.*Only without", text, re.S), path
         # Every OS's command: `uv run python` for the checkout, `bin/python` beside `Scripts`.
         assert ".venv/Scripts" not in text, path
@@ -846,6 +920,7 @@ def test_every_documented_command_line_parses(
             normalized = re.sub("\\$([A-Za-z_]\\w*)", lambda match: variables[match[1]], normalized)
             normalized = normalized.removeprefix("uv run ").removeprefix("alphalattice ")
             commands.append((location, normalized))
+    assert first_use_commands <= first_use, first_use_commands - first_use
     assert all(any(root == path or root in path.parents for path in covered) for root in roots)
     _assert_commands_parse(commands, monkeypatch, capsys)
 
@@ -853,10 +928,8 @@ def test_every_documented_command_line_parses(
 @pytest.mark.proves("local_application.the_codex_opening_claim_requires_the_workspace_tool")
 def test_the_first_reply_only_reports_a_server_when_serve_workspace_is_listed() -> None:
     """A missing MCP server follows its recovery instructions without a launch claim."""
-    guide = Path(__file__).resolve().parents[2] / "AGENTS.md"
-    source = guide.read_bytes()
-    assert len(source) <= 30_720
-    opening = source.decode("utf-8").split("## Open the workspace", 1)[1]
+    page = Path(__file__).resolve().parents[2] / "docs/agents/on-codex.md"
+    opening = page.read_text(encoding="utf-8")
     sentence = next(line for line in opening.splitlines() if "first reply says" in line)
     condition = sentence.partition("first reply says")[0]
     assert "serve_workspace" in condition and "listed" in condition
@@ -967,7 +1040,6 @@ def test_kept_facts_follow_the_bytes_read_and_serve_only_sealed_rows(
     """A kept fact answers only for the bytes it came from, its seal and shape detecting a
     damaged row; a raised scan keeps nothing, a damaged store is rebuilt, and the store is one
     file that a write never takes past its byte cap."""
-    import hashlib
     import sqlite3
 
     from devtools.architecture import operation_registry as registry
@@ -992,7 +1064,7 @@ def test_kept_facts_follow_the_bytes_read_and_serve_only_sealed_rows(
     db = sqlite3.connect(kept)
     for value, seal in (("[]", "old"), (None, "old"), ('"x"', "new")):
         with db:
-            key = hashlib.sha256(owner.read_bytes()).hexdigest()
+            key = facts._key(owner.read_bytes())
             (old,) = db.execute("SELECT seal FROM facts WHERE key = ?", (key,)).fetchone()
             new = facts._seal("offers", key, str(value))
             db.execute(
@@ -1053,10 +1125,23 @@ def test_kept_facts_follow_the_bytes_read_and_serve_only_sealed_rows(
     assert whole.hits == 10 and whole.close(returned=True)
     rows = sqlite3.connect(store / "tree.sqlite")
     assert rows.execute("SELECT count(*) FROM facts").fetchone() == (12,)  # every version's row
+    # a file keeps the size it once had: its freed pages count for nothing against the cap, and
+    # two lines on different code keep the same bytes' facts side by side
+    rows.execute("INSERT INTO facts VALUES ('gone', 'k', zeroblob(1000000), '')")
+    rows.execute("DELETE FROM facts WHERE part = 'gone'")
+    rows.commit()
     rows.close()
+    assert (store / "tree.sqlite").stat().st_size > 1_000_000
+    for version in ("v1", "v2", "v1", "v2"):
+        beside = structural.FileFacts(tmp_path, "tree", version)
+        beside.of("p", b"shared", lambda data: [1], shape)
+        if version == "v2":
+            beside.of("p", b"0", lambda data: [1], shape)
+        assert beside.close(returned=True).endswith("persistent")
+    assert (beside.hits, beside.misses) == (2, 0)
     # a source-defined pattern is identity, though its class says "re": a pattern-only change,
     # reloaded in place, is a new version, while a value the module rebinds at run time is state
-    import importlib
+    import importlib.util
     import sys
 
     monkeypatch.setattr(sys, "dont_write_bytecode", True)  # a same-size rewrite must recompile
@@ -1074,6 +1159,28 @@ def test_kept_facts_follow_the_bytes_read_and_serve_only_sealed_rows(
     assert structural.loaded_identity(module) == before
     patterned.write_text(patterned.read_text("utf-8").replace('"a"', '"b"'), encoding="utf-8")
     assert structural.loaded_identity(importlib.reload(module)) != before
+    # what a rule reads is its code too: a table, a class it names, a borrowed checker's table
+    rule = (
+        "import ast\nimport threading\nBLOCKING = {{{table}}}\nSPIN = (ast.{node},)\n"
+        "WHY = {{'a': [{why}]}}\n\n\ndef hits(name):\n    return name in BLOCKING\n{more}"
+    )
+    first = dict(table="'join', 'wait'", node="Pass", why="1", more="")
+    seen = set()
+    for change in ({}, {"table": "'join'"}, {"node": "Break"}, {"why": "2"}):
+        patterned.write_text(rule.format(**first | change), encoding="utf-8")
+        seen.add(structural.loaded_identity(importlib.reload(module)))
+        assert structural.loaded_identity(importlib.reload(module)) in seen  # and it holds still
+    assert len(seen) == 4
+    # a value nobody can read as text is served to no other process, which this second load is
+    spec = importlib.util.spec_from_file_location("structural_again", structural.__file__)
+    assert spec is not None and spec.loader is not None
+    again = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, "structural_again", again)
+    spec.loader.exec_module(again)
+    assert structural.loaded_identity(module) == again.loaded_identity(module)
+    patterned.write_text(rule.format(**first | {"more": "ODD = threading.Event()\n"}), "utf-8")
+    odd = importlib.reload(module)
+    assert structural.loaded_identity(odd) != again.loaded_identity(odd)
     # a running scan's store serves a per-file fact only when its version covers the code that
     # computes it: that code changed misses, and an uncovered module always computes.
     import types
@@ -1141,7 +1248,7 @@ def test_the_telemetry_page_says_what_its_source_says() -> None:
     one side alone is told here. Upstream's spans are no sentence of ours."""
     root = SCRIPT.parents[1]
     source = yaml.safe_load((root / "config/telemetry/signals.yaml").read_text(encoding="utf-8"))
-    page = (root / "docs/public-source/telemetry.md").read_text(encoding="utf-8")
+    page = (root / "docs/public-source/verification/telemetry.md").read_text(encoding="utf-8")
     said = re.findall(r"^\| `([^`]+)` \| [^|]+ \| (.+) \|$", page, re.MULTILINE)
 
     ours = {one["key"]: one["brief"] for one in source["attributes"]}

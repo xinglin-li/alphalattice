@@ -42,19 +42,14 @@ from alphalattice.foundation.causal_outcomes.execution.contracts import (
 from alphalattice.foundation.causal_outcomes.execution.readers import (
     CausalExecutionOutcomeDevelopmentReader,
 )
+from alphalattice.foundation.data_layer.history import research_input_source
 from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
     PanelClosureArtifactStore,
 )
 from alphalattice.foundation.feature_engine.panels.closure_contracts import (
     SectorRevisionMap,
 )
-from alphalattice.foundation.feature_engine.panels.feature_closure_ledger import (
-    sector_history_as_of,
-)
-from alphalattice.foundation.feature_engine.panels.sector_classification import (
-    classified,
-    named,
-)
+from alphalattice.foundation.feature_engine.panels.sector_maps import named_map, sector_history
 from alphalattice.investment.portfolio_strategy_lab.application.contracts import (
     WORKSPACE_DEFAULT_STRATEGY_PACKAGE_ID,
     OwnerCoverage,
@@ -94,6 +89,7 @@ from alphalattice.investment.risk_research.surfaces.returns import (
     RiskReturnArtifactStore,
     RiskReturnSurfaceError,
 )
+from alphalattice.kernel.files import path_spelling, resolved_path
 from alphalattice.kernel.identity import blake3_from_filename, is_blake3
 
 type FloatArray = npt.NDArray[np.float64]
@@ -555,20 +551,18 @@ def _sector_map(artifact_root: Path, *, manifest_revision: str) -> SectorRevisio
 
 
 def _sector_history(
-    artifact_root: Path, classification: SectorRevisionMap, listings: tuple[str, ...]
+    workspace: Path, classification: SectorRevisionMap, listings: tuple[str, ...]
 ) -> SectorHistory:
     """The Sector each formation reads over the book's listings, as of its revision."""
 
     try:
-        history = sector_history_as_of(
-            PanelClosureArtifactStore(ArtifactResolver(artifact_root)),
-            classification.sector_revision,
-        )
+        history: SectorHistory = sector_history(workspace, classification.sector_revision)
     except ValueError as error:
         raise PortfolioResearchCompositionError(
             "portfolio_application.sector_history_unavailable"
         ) from error
-    return history.subset(listings)
+    held: SectorHistory = history.subset(listings)
+    return held
 
 
 def _sector_history_hash(history: SectorHistory) -> str | None:
@@ -583,15 +577,11 @@ def _execution_authority(
 ) -> tuple[CausalExecutionOutcomeDevelopmentReader, str, CausalExecutionOutcomeManifest]:
 
     reader = CausalExecutionOutcomeDevelopmentReader(artifact_root)
-    manifests: list[CausalExecutionOutcomeManifest] = []
-    root = artifact_root / "data-operations" / "execution-outcomes" / "manifests"
-    for path in sorted(root.glob("*.json")):
-        digest = blake3_from_filename(path.stem)
-        if digest is None:
-            raise ValueError("identity.blake3_digest_invalid")
-        value = reader.load_manifest(digest)
-        if set(listings).issubset(value.listing_ids):
-            manifests.append(value)
+    manifests = [
+        value
+        for value in reader.artifacts.documents("manifests", CausalExecutionOutcomeManifest)
+        if set(listings).issubset(value.listing_ids)
+    ]
     if not manifests:
         raise PortfolioResearchCompositionError(
             "portfolio_application.execution_outcome_authority_absent"
@@ -617,7 +607,7 @@ def _sector_lanes(
 
     if history.reclassifications:
         return sector_exposure_lanes(history, listings=listings, sessions=sessions)
-    entries = {value.listing_id: value for value in classified(classification)}
+    entries = {value.listing_id: value for value in classification.entries}
     return sector_exposure_lanes(
         {value: entries[value].sector_key or entries[value].sector_name for value in listings},
         listings=listings,
@@ -758,7 +748,7 @@ class SharedPortfolioInputResolver:
         artifact_root = (
             self._artifact_root(workspace) if binding is None else binding.artifact_root.resolve()
         )
-        if not artifact_root.is_relative_to(workspace.resolve()):
+        if not path_spelling(artifact_root).is_relative_to(resolved_path(workspace)):
             raise PortfolioResearchCompositionError(
                 "portfolio_application.shared_artifact_root_escape"
             )
@@ -770,16 +760,17 @@ class SharedPortfolioInputResolver:
             )
         )
         risk_sessions = CausalRiskReturnReader(artifact_root).available_sessions(risk_surface)
-        classification = named(  # the risk producer's Sectors, through world
+        sector_source = (
+            workspace
+            if binding is None
+            else research_input_source(binding.input_binding_hash, workspace)
+        )
+        classification = (
             _sector_map(
                 artifact_root, manifest_revision=risk_surface.epoch.universe_manifest_revision
             )
             if binding is None
-            else PanelClosureArtifactStore(ArtifactResolver(artifact_root)).load_model(
-                category="sector-maps",
-                content_hash=binding.sector_map_hash,
-                model=SectorRevisionMap,
-            )
+            else named_map(sector_source, binding.sector_map_hash, root=artifact_root)
         )
         if classification.manifest_revision != risk_surface.epoch.universe_manifest_revision:
             raise PortfolioResearchCompositionError(
@@ -825,7 +816,7 @@ class SharedPortfolioInputResolver:
                 risk_surface=risk_surface,
                 risk_sessions=tuple(risk_sessions),
                 classification=classification,
-                sectors=_sector_history(artifact_root, classification, listings),
+                sectors=_sector_history(sector_source, classification, listings),
                 tradability=None,
                 listings=listings,
                 common_sessions=common_sessions,
@@ -860,7 +851,7 @@ class SharedPortfolioInputResolver:
             risk_surface=risk_surface,
             risk_sessions=tuple(risk_sessions),
             classification=classification,
-            sectors=_sector_history(artifact_root, classification, listings),
+            sectors=_sector_history(sector_source, classification, listings),
             tradability=tradability,
             listings=listings,
             common_sessions=common_sessions,

@@ -73,6 +73,21 @@ _ABSOLUTE_PATH = re.compile(r"^(?:[A-Za-z]:[\\/]|/|\\\\)")
 MAXIMUM_DEPTH = 12
 
 
+def _each_key_once(loader: Any, node: yaml.MappingNode, deep: bool = False) -> dict[Any, Any]:
+    seen: set[Any] = set()
+    for key_node, _value in node.value:
+        key = loader.construct_object(key_node, deep=deep)
+        if key in seen:
+            raise yaml.constructor.ConstructorError(
+                "while reading a mapping",
+                node.start_mark,
+                f"found the key {key!r} twice",
+                key_node.start_mark,
+            )
+        seen.add(key)
+    return dict(yaml.constructor.SafeConstructor.construct_mapping(loader, node, deep=deep))
+
+
 class _DeclarationLoader(yaml.SafeLoader):  # type: ignore[misc]
     """Safe YAML in the declaration dialect: YAML 1.2's core booleans, numbers and null, and
     YAML 1.1's dates.
@@ -84,19 +99,16 @@ class _DeclarationLoader(yaml.SafeLoader):  # type: ignore[misc]
     and column, where PyYAML keeps the last value silently.
     """
 
-    def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict[Any, Any]:
-        seen: set[Any] = set()
-        for key_node, _value in node.value:
-            key = self.construct_object(key_node, deep=deep)
-            if key in seen:
-                raise yaml.constructor.ConstructorError(
-                    "while reading a mapping",
-                    node.start_mark,
-                    f"found the key {key!r} twice",
-                    key_node.start_mark,
-                )
-            seen.add(key)
-        return dict(super().construct_mapping(node, deep=deep))
+    construct_mapping = _each_key_once
+
+
+_ShippedLoader: Any = type(
+    "_ShippedLoader",
+    (getattr(yaml, "CSafeLoader", yaml.SafeLoader),),
+    {"construct_mapping": _each_key_once},
+)
+"""The same dialect for what this release ships, by libyaml where PyYAML has it: a tenth of the
+time. What a person wrote keeps PyYAML's own reader, whose errors say what is wrong."""
 
 
 class _DeclarationDumper(yaml.SafeDumper):  # type: ignore[misc]
@@ -141,6 +153,7 @@ def _core_int(loader: yaml.SafeLoader, node: yaml.ScalarNode) -> int:
 # the Host writes reads back as it was.
 for _dialect, _base in (
     (_DeclarationLoader, yaml.SafeLoader),
+    (_ShippedLoader, yaml.SafeLoader),
     (_DeclarationDumper, yaml.SafeDumper),
 ):
     replaced = {tag for tag, _pattern, _first in _CORE_SCALARS}
@@ -150,7 +163,8 @@ for _dialect, _base in (
     }
     for _tag, _pattern, _first in _CORE_SCALARS:
         _dialect.add_implicit_resolver(_tag, _pattern, _first)
-_DeclarationLoader.add_constructor("tag:yaml.org,2002:int", _core_int)
+for _loader in (_DeclarationLoader, _ShippedLoader):
+    _loader.add_constructor("tag:yaml.org,2002:int", _core_int)
 
 
 def dump_declaration(value: Any) -> str:
@@ -196,6 +210,11 @@ DOCUMENT_ERROR: type[Exception] = yaml.YAMLError
 def load_safe_yaml_document(text: str) -> Any:
     """Interpret a declaration with safe constructors and consistent number types."""
     return yaml.load(text, Loader=_DeclarationLoader)
+
+
+def load_shipped_document(text: str) -> Any:
+    """Read a declaration this release ships: the same values, sooner."""
+    return yaml.load(text, Loader=_ShippedLoader)
 
 
 class UnparsableDocument(AuthoringError):

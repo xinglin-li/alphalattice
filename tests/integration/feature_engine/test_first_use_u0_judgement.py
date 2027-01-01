@@ -3,7 +3,6 @@ through real numerical owners with recorded source adapters."""
 
 from __future__ import annotations
 
-import json
 from contextvars import copy_context
 from datetime import date, timedelta
 from pathlib import Path
@@ -26,6 +25,7 @@ from tests.researcher_methodology_surface.real_workspace import (
 )
 from tests.workspace_maintenance.audit_workspace import audit_one
 from tests.workspace_maintenance.local_data_provider import RecordingProvider, recording_provider
+from tests.workspace_maintenance.registries import passes
 
 
 class LaggingProvider(RecordingProvider):
@@ -201,20 +201,13 @@ def test_first_use_judges_u0_from_rows_the_current_source_still_explains(
         # judgement derived was built once more and published as the one Panel. Since W10
         # the build is its maintenance cycle's step, so the passes are the cycle's
         # records.
-        connection = market.database.connect(read_only=True)
-        try:
-            cycles = connection.execute(
-                "SELECT phase, status, failure_code, effect_receipts_json "
-                "FROM workspace_maintenance_cycle ORDER BY created_at"
-            ).fetchall()
-        finally:
-            connection.close()
-        assert [row[:3] for row in cycles] == [
+        cycles = passes(market.path)
+        assert [(one.phase, one.status, one.failure_code) for one in cycles] == [
             ("feature", "running", "sector.recoverable_exclusion_applied"),
             ("quality", "running", "feature.baseline_qualification_applied"),
             ("completed", "completed", None),
         ], cycles
-        published = [json.loads(row[3]) for row in cycles if json.loads(row[3])]
+        published = [one.effect_receipts for one in cycles if one.effect_receipts]
         assert len(published) == 1 and published[0][-1] == str(snapshot["snapshot_hash"])
         readiness_before_final(market, parent_revision, final)
 

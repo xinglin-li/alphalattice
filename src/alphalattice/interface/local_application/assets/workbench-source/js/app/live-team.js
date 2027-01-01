@@ -218,7 +218,7 @@ const LiveTeam = (() => {
     if (direct) return direct;
     const candidates = [...s.participants.values()].map((pt) => {
       const paths = new Set(pt.hooks.filter((h) => h.hookEvent === 'SubagentStart'
-        && h.subject.native_host === 'codex' && h.subject.native_session_id === s.id
+        && AGENT_APPS[h.subject.native_host]?.helperSessions && h.subject.native_session_id === s.id
         && h.subject.native_agent_path_basis === 'CODEX_SESSION_META'
         && (!Object.hasOwn(h.subject, 'native_spawn_role') || h.subject.native_spawn_role === h.role))
         .map((h) => h.subject.native_agent_path).filter(Boolean));
@@ -329,10 +329,10 @@ const LiveTeam = (() => {
   const LEVELS = {declaration: ['metadata', 'declaration only'], discovered: ['metadata', 'discovered by {owner} · not verified'], verified: ['verified', 'verified by {owner}'], preview: ['planned', 'preview readback · {owner}'], unresolved: ['metadata', 'unresolved']};
   /* The target is shown beside the reference whenever it is a different object from what was written. */
   const sameObject = (ref, target) => (['result','case','review_thread'].includes(target.kind) ? ref === (target.kind === 'review_thread' ? 'review-thread' : target.kind) + ':' + target.ref : target.ref === ref);
-  const targetLabel = (target) => target.kind === 'review_thread' ? t('Review thread') + ' ' + short(target.ref) : target.kind === 'result' ? 'result:' + shortHash(target.ref) + '…' : target.kind === 'case' ? t('Research question')+' '+shortHash(target.ref)+'…' : target.kind === 'plan' ? 'PLAN ' + shortHash(target.ref) + '…' : t('Task') + ' ' + short(target.ref);
-  // a qualified reference reads as the product's do: its kind, 8 hex, the copy glyph
+  const targetLabel = (target) => t(({review_thread: 'Review thread', result: 'Result', case: 'Research question', plan: 'Plan'})[target.kind] || 'Task');
+  // A qualified reference has its kind beside the control that copies it.
   const referenceKind = q => q.kind === 'review_thread' ? t('Review thread') : q.kind === 'case' ? t('Goal') : q.kind === 'task' ? t('Task') : q.kind === 'history' ? codeWords(String(q.ref).split(':')[0]) : t('Reference');
-  const refChip = (q, ref) => { const kind = referenceKind(q); const id = String(q.ref).split(':').at(-1); return html`<span class="run-ref"><span class="run-ref-kind">${kind}</span><span class="mono">${short(id, SHORT.id)}</span>${btnAttrs(icon('copy'), 'copy-text', ref, 'icon-btn compact', html`aria-label="${t('Copy the reference')}" data-tip="${t('Copy the reference')}"`)}</span>`; };
+  const refChip = (q, ref) => html`<span class="run-ref"><span class="run-ref-kind">${referenceKind(q)}</span>${btnAttrs(icon('copy'), 'copy-text', ref, 'icon-btn compact', html`aria-label="${t('Copy the reference')}" data-tip="${t('Copy the reference')}"`)}</span>`;
   function referenceLine(ref) {
     const done = S.resolved.get(ref), busy = S.busy.has(ref), q = qualify(ref);
     const label = q ? refChip(q, ref) : html`${ref} <span class="muted">· ${t('not a qualified product reference')}</span>`;
@@ -347,12 +347,12 @@ const LiveTeam = (() => {
   const acceptedAnswer = (e) => e.kind === 'message' && e.messageKind === 'answer' && e.channel === 'PRODUCT_ACCEPTED_ANSWER';
   const acceptedArtifact = (s, e) => acceptedAnswer(e) && e.availability === 'AVAILABLE' && e.actor && e.subject.authorship_basis === 'HOOK' && e.subject.submitted_by === s.id && HASH.test(e.subject.answer_reference || '') && HASH.test(e.subject.bundle_reference || '') && ['TASK_ADMISSION', 'PRODUCT_ACCEPTED_AT'].includes(e.timeKind);
   // A default relay is a candidate; its correlated product receipt verifies it.
-  const acceptedRelay = (s, e) => acceptedAnswer(e) && e.availability === 'AVAILABLE' && e.subject.authorship_basis === 'NOT_OBSERVED' && e.actor === s.id && e.role === 'research_lead' && e.subject.submitted_by === s.id && ['codex', 'claude-code'].includes(e.subject.native_host) && ['ALPHA', 'ANALYST', 'CRO', 'DATA', 'FACTOR', 'PORTFOLIO', 'RISK'].includes(e.subject.bundle_role) && HASH.test(e.subject.answer_reference || '') && HASH.test(e.subject.bundle_reference || '') && UUID.test(e.reference || '') && ['TASK_ADMISSION', 'PRODUCT_ACCEPTED_AT'].includes(e.timeKind);
+  const acceptedRelay = (s, e) => acceptedAnswer(e) && e.availability === 'AVAILABLE' && e.subject.authorship_basis === 'NOT_OBSERVED' && e.actor === s.id && e.role === 'research_lead' && e.subject.submitted_by === s.id && AGENT_APPS[e.subject.native_host]?.nativeAnswers && ['ALPHA', 'ANALYST', 'CRO', 'DATA', 'FACTOR', 'PORTFOLIO', 'RISK'].includes(e.subject.bundle_role) && HASH.test(e.subject.answer_reference || '') && HASH.test(e.subject.bundle_reference || '') && UUID.test(e.reference || '') && ['TASK_ADMISSION', 'PRODUCT_ACCEPTED_AT'].includes(e.timeKind);
   /* Sealed contributions open independently of native credit; manufacture no author, statement or lifecycle. */
   function productAcceptedAnswer(s, f) {
     const item = f?.item, p = item?.payload, sub = p?.subject;
     // ActivityItem has no stored envelope version; the selected owner checks it before content.
-    return Boolean(s && item?.schema_kind === 'ProductOperationObserved' && (item.schema_version == null || item.schema_version === 1) && item.source_kind === 'PRODUCT_OPERATION' && /^local-web:[0-9a-f]{32}$/.test(item.source_id || '') && item.authority === 'OPERATIONAL_ASSERTION' && item.availability === 'AVAILABLE' && p?.operation === 'AGENT_ANSWER_SUBMIT' && p.phase === 'RETURNED' && ['ACCEPTED', 'DONE'].includes(p.status) && sub?.agent_session === s.id && ['codex', 'claude-code'].includes(sub.agent_vendor) && UUID.test(sub.task_id || '') && item.task_id === p.task_id && p.task_id === sub.task_id && HASH.test(sub.answer_reference || '') && HASH.test(sub.bundle_reference || ''));
+    return Boolean(s && item?.schema_kind === 'ProductOperationObserved' && (item.schema_version == null || item.schema_version === 1) && item.source_kind === 'PRODUCT_OPERATION' && /^local-web:[0-9a-f]{32}$/.test(item.source_id || '') && item.authority === 'OPERATIONAL_ASSERTION' && item.availability === 'AVAILABLE' && p?.operation === 'AGENT_ANSWER_SUBMIT' && p.phase === 'RETURNED' && ['ACCEPTED', 'DONE'].includes(p.status) && sub?.agent_session === s.id && AGENT_APPS[sub.agent_vendor]?.nativeAnswers && UUID.test(sub.task_id || '') && item.task_id === p.task_id && p.task_id === sub.task_id && HASH.test(sub.answer_reference || '') && HASH.test(sub.bundle_reference || ''));
   }
   const readableAnswer = (s, m) => m?.item ? productAcceptedAnswer(s, m) : m && (acceptedArtifact(s, m) || acceptedRelay(s, m));
   const answerObservation = (m) => m?.item?.observation_id || m?.id;
@@ -552,7 +552,7 @@ const LiveTeam = (() => {
     if (candidate) {
       const outcome = S.resolved.get(candidate.reference) || null;
       if (outcome?.level === 'verified') return {...base, kind: 'case-verified', text: goalSaid(outcome).objective || '', title: goalSaid(outcome).title || '', ref: candidate.reference, goalId: outcome.goalId, choice: groups.length > 1};
-      return {...base, kind: 'case-declared', text: assignments.length ? assignments[0].text : t('Goal {ref}', {ref: shortHash(candidate.reference.slice(5))}), ref: candidate.reference, resolved: Boolean(outcome), choice: groups.length > 1};
+      return {...base, kind: 'case-declared', text: assignments.length ? assignments[0].text : t('Goal'), ref: candidate.reference, resolved: Boolean(outcome), choice: groups.length > 1};
     }
     const heldGoal = scope && [...S.resolved].find(([ref, outcome]) => ref.startsWith('case:') && outcome.level === 'verified' && outcome.goalId === scope);
     if (heldGoal) {
@@ -566,7 +566,7 @@ const LiveTeam = (() => {
   /* The source line under a question, the same words on the Team page and the Overview. */
   function questionSource(q) {
     if (q.kind === 'case-verified') return html`${stateLine('verified', {word: t('Goal revision verified by its owner')})} <span class="muted">${t(q.viaDelivery ? 'Question supplied for this delivery' : 'association declared by Main PM · not verified')}</span>`;
-    if (q.kind === 'case-declared') return html`<span class="muted">${t(q.resolved ? 'declared by Main PM · Goal discovered, not yet verified' : 'declared by Main PM · Goal not yet resolved')} · <span class="mono">${shortHash(q.ref.slice(5))}</span></span>`;
+    if (q.kind === 'case-declared') return html`<span class="muted">${t(q.resolved ? 'declared by Main PM · Goal discovered, not yet verified' : 'declared by Main PM · Goal not yet resolved')}</span>`;
     if (q.kind === 'choice') return html`<span class="muted">${t('explicit choice required · none chosen by order or recency')}</span>`;
     if (q.kind === 'assignment') return html`<span class="muted">${t(q.count > 1 ? 'first of {n} assignments declared by Main PM · not a bound goal' : 'declared by Main PM · not a bound goal', {n: q.count})}</span>`;
     return '';
@@ -716,9 +716,9 @@ const LiveTeam = (() => {
       const objected = stated.some((x) => x.messageKind === 'objection' && x.qualified?.ref === ref), verified = S.resolved.get(e.reference)?.level === 'verified';
       const word = [objected ? t('objected') : '', verified ? t('verified by its owner') : ''].filter(Boolean).join(' · ');
       const named = owner?.goal ? goalSaid(owner).title : '';
-      return btn(html`${named ? html`<span class="owner-text">${named}</span>` : referenceKind(e.qualified)} <span class="mono">${short(String(ref).split(':').at(-1), SHORT.id)}</span>${owner?.revision ? html` · ${t('revision {n}', {n: owner.revision})}` : ''}${word ? html` <span class="muted">· ${word}</span>` : ''}`, 'team-reveal', e.id, 'text-btn team-reference');
+      return btn(html`${named ? html`<span class="owner-text">${named}</span>` : referenceKind(e.qualified)}${owner?.revision ? html` · ${t('revision {n}', {n: owner.revision})}` : ''}${word ? html` <span class="muted">· ${word}</span>` : ''}`, 'team-reveal', e.id, 'text-btn team-reference');
     }));
-    const goals = [...s.goals].map((id) => link(html`<span class="mono">${short(id, SHORT.id)}</span>`, 'goal', 'text-btn', {goal: id}));
+    const goals = [...s.goals].map((id, at) => link(html`${t('Goal')} ${count(at + 1)}`, 'goal', 'text-btn', {goal: id}));
     // the models and tokens are the Participants folder's, by member and model, the session's totals at its foot
     return [[t('Lead'), lead ? actorName(s, lead.id) : html`<span class="muted">${t('no main PM declared')}</span>`], ...(span ? [[t('Span'), span]] : []), ...(goals.length ? [[t('Goals'), html`${goals}`]] : []), ...(s.goalScope ? [[t('Participants'), hint(participantCount(s), t('Only contributions attributed to this Goal count as participation; session-wide usage alone does not.'))]] : []), ...(q.kind !== 'none' ? [[t('Question'), questionSource(q)]] : []), ...(references.length ? [[t('Declared references'), html`${references}`]] : [])];
   }
@@ -960,7 +960,7 @@ const LiveTeam = (() => {
     const stated = chosen ? entriesOf(chosen).filter((e) => !e.replayOf) : [];
     const conversation = view !== 'team-sessions' && chosen ? questionOf(chosen, stated) : null;
     const floor = chosen && S.committee?.session === chosen.id && S.committee?.task === committeeTask(chosen) ? S.committee?.body : null;
-    const floorFacts = floor ? [[t(floor.verdict ? 'Verdict' : 'Committee'), html`<span data-committee-stage="${floor.stage}"${floor.verdict ? html` data-verdict="${floor.verdict.outcome}"` : ''}>${codeWords(floor.verdict?.outcome || floor.stage)}</span>`], ...(labelWords(floor.labels) ? [[t('Strategy'), html`<span class="owner-text">${labelWords(floor.labels)}</span>`]] : []), ...(floor.schedule?.entry_session ? [[t('Positions for'), floor.schedule.entry_session]] : []), [t('Holdings'), floor.holdings_count], [t('Task'), btnAttrs(mono(floor.update_task_id,SHORT.id),'task',floor.update_task_id,'text-btn',html`data-tip="${floor.update_task_id}"`)], [t(floor.stage === 'STANCES' ? 'Stances close' : 'Floor closes'), when(floor.stage === 'STANCES' ? floor.stances_close_at : floor.closes_at)]] : [];
+    const floorFacts = floor ? [[t(floor.verdict ? 'Verdict' : 'Committee'), html`<span data-committee-stage="${floor.stage}"${floor.verdict ? html` data-verdict="${floor.verdict.outcome}"` : ''}>${codeWords(floor.verdict?.outcome || floor.stage)}</span>`], ...(labelWords(floor.labels) ? [[t('Strategy'), html`<span class="owner-text">${labelWords(floor.labels)}</span>`]] : []), ...(floor.schedule?.entry_session ? [[t('Positions for'), floor.schedule.entry_session]] : []), [t('Holdings'), floor.holdings_count], [t('Task'), btn(t('Inspect task'),'task',floor.update_task_id,'text-btn')], [t(floor.stage === 'STANCES' ? 'Stances close' : 'Floor closes'), when(floor.stage === 'STANCES' ? floor.stances_close_at : floor.closes_at)]] : [];
     const floorActions = floor?.stage === 'CLOSED' ? link(t('Read the report'), 'report', 'text-btn', {review_selector: JSON.stringify(floor.review_selector)}) : '';
     const pending = stated.filter((e) => e.messageKind === 'objection' && !e.pmResponses.length), awaiting = pending.length;
     // T2: the awaiting objection is the head's way to it -- the Conversation, the first one read in place

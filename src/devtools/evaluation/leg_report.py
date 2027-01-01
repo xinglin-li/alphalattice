@@ -1,7 +1,7 @@
 """What a native leg's own files say: its Host and model time, its grade's findings, and each
 native release gate's verdict.
 
-Read by the native leg's report and the release gates' Inspect task; nothing here runs.
+Read by the native leg's report and the release gates; nothing here runs.
 """
 
 from __future__ import annotations
@@ -129,8 +129,9 @@ def timing(out: Path) -> dict[str, Any] | None:
 
 def day_table(real_use: Path, days: Iterable[str], close: str) -> list[str]:
     """A real use's own measures, a day a row, each from that day's report, with its close as one
-    row beside them: a close that could not be proved hides no day's numbers. Under it stands
-    what the leg left on the disk, read once its Hosts were stopped."""
+    row beside them: a close that could not be proved hides no day's numbers. Under it stand
+    what the leg left on the disk, read once its Hosts were stopped, and the hours of what another
+    process wrote in the person's folders between the days."""
     lines = [
         "| Day | Minutes to report | Wall | Product | Agent alone | Dollars | Turns | Journey |",
         "|---|---:|---:|---:|---:|---:|---:|---|",
@@ -151,7 +152,12 @@ def day_table(real_use: Path, days: Iterable[str], close: str) -> list[str]:
         lines.append(f"| {day} | {' | '.join(cells)} |")
     stood = real_use / "storage.json"
     storage = storage_lines(json.loads(stood.read_bytes()) if stood.is_file() else None)
-    return [*lines, f"| close | {close} | | | | | | |", *storage]
+    lines += [f"| close | {close} | | | | | | |", *storage]
+    named = real_use / "person-image-between-days.json"
+    if named.is_file() and (hours := sorted(json.loads(named.read_bytes()).values())):
+        lines += ["", f"{len(hours)} files of the person's folders were written while no day ran, "]
+        lines[-1] += f"{hours[0]} to {hours[-1]}, by another process: {named}"
+    return lines
 
 
 def graded(out: Path) -> str:

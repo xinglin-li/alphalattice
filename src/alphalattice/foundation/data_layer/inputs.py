@@ -28,12 +28,14 @@ import os
 import shutil
 from collections.abc import Callable, Collection, Iterable, Mapping
 from contextlib import closing
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import TYPE_CHECKING, Any, Final
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digest
+from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo, stage_digest
 from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceSecurityError
 from alphalattice.capabilities.domain_contracts.persistence import (
     DURABLE_REPLACE_DELAYS,
@@ -46,6 +48,8 @@ from alphalattice.control.workspace_runtime.verified_facts import (
     sealed_file_holds,
     verified_file_digest,
 )
+from alphalattice.foundation.data_layer import arrays
+from alphalattice.foundation.data_layer.array_uses import DOCUMENT
 from alphalattice.foundation.data_layer.arrays import (
     STAGED,
     _making,
@@ -56,8 +60,6 @@ from alphalattice.foundation.data_layer.arrays import (
 )
 from alphalattice.foundation.data_layer.chain import canonical
 from alphalattice.foundation.data_layer.governance import SCRIPT, TABLE
-from alphalattice.foundation.data_layer.log import drop as drop_lock
-from alphalattice.foundation.data_layer.log import hold as hold_lock
 from alphalattice.foundation.data_layer.panel_catalog import PART_KIND, panel_reconciliation
 from alphalattice.foundation.data_layer.project import UNIVERSE_TEXT, uuid7
 from alphalattice.foundation.data_layer.root import (
@@ -150,15 +152,27 @@ def keep_binding(
     durable: bool = True,
     legacy_panel_path: _LegacyPanelPath | None = None,
     sealed_files: Mapping[Path, Sealed] | None = None,
+    documents: Collection[str] = (),
 ) -> None:
     """Keep each file at its relative path with the binding's manifest and relation; the
     workspace named (its id on the log) holds them all (`hold`), so a copy of it carries the
     binding. Kept with no workspace, nothing holds them: they go by the age rule unless a
     workspace that binds them holds them first.
 
+    The files `documents` names are kept as the log keeps a document, one body under its digest,
+    and the binding has no file of them: its relation names them by the digests its own document
+    lists. A binding first kept with files of them keeps those, and so does one kept with no
+    workspace, since a document is kept for the workspace that holds it.
+
     A binding kept again keeps what it kept and records nothing twice, so a repeated call (a
     resumed upgrade step) finishes its own incomplete writes and changes nothing it finished."""
     laid_out = sorted((_confined(relative), path) for relative, path in files)
+    first = _manifest_digest(log.read, binding_hash) is None
+    if documents and workspace is not None and (first or _cited(log.read, binding_hash)):
+        for path in (path for relative, path in laid_out if relative in documents):
+            body = path.read_bytes()
+            arrays.keep_packed(root, log, body, use=DOCUMENT, workspace=workspace, durable=False)
+        laid_out = [one for one in laid_out if one[0] not in documents]
     place = _keeping_place(root, log.read, workspace)
     door = _door(log.read, place) if place is not None else None
     if door is not None:
@@ -198,8 +212,11 @@ def keep_binding(
     finally:
         staged.unlink(missing_ok=True)
     binding_document = next((path for relative, path in laid_out if relative == document), None)
-    panel_refs = _panel_refs(binding_document) if binding_document is not None else {}
-    _relate(log, binding_hash, sealed, panel_refs)
+    refs = {}
+    if binding_document is not None:
+        own = {relative for relative, _path in laid_out}
+        refs = _refs(log.read, binding_hash, binding_document, own)
+    _relate(log, binding_hash, sealed, refs)
     if workspace is not None:
         hold(root, log, binding_hash, workspace, legacy_panel_path=legacy_panel_path)
     if durable:
@@ -317,13 +334,15 @@ def market_selection_window(
     }
 
 
-def _sealed_selection(binding_hash: str, files: list[tuple[str, Path]]) -> dict[str, Any] | None:
+def _sealed_selection(
+    root: Path, read: Any, binding_hash: str, files: list[tuple[str, Path]]
+) -> dict[str, Any] | None:
     """The market selection a carried binding names, its id and window derived from the binding's
     own verified files and never from anything carried beside them: its document names the id,
     snapshot, sessions and recipes; its sealed index's anchor the cutoff, under the same snapshot;
-    its panel's manifest the universe. None for a binding naming none; a document of another
-    binding, an index of another snapshot, or a selection its files do not hold is refused by
-    name."""
+    its panel's manifest, a file of it or the document it names, the universe. None for a binding
+    naming none; a document of another binding, an index of another snapshot, or a selection its
+    files do not hold is refused by name."""
     found = dict(files)
     binding_name = blake3_filename(binding_hash)
     document = found.get(f"{binding_name}/manifest.json")
@@ -342,16 +361,20 @@ def _sealed_selection(binding_hash: str, files: list[tuple[str, Path]]) -> dict[
     try:
         index = found[f"{binding_name}/source/market-data.duckdb"]
         panel_name = blake3_filename(bundle["panel_snapshot_hash"])
-        panel = found[f"{binding_name}/{_PANEL_MANIFESTS}/{panel_name}.json"]
-        universe = str(
-            json.loads(panel.read_bytes())["safe_summary"]["lineage"]["manifest_revision"]
-        )
+        name = f"{_PANEL_MANIFESTS}/{panel_name}.json"
+        panel = found.get(f"{binding_name}/{name}")
+        if panel is not None:
+            manifest = panel.read_bytes()
+        else:
+            cited = dict(bundle["files"])[name.removeprefix("source/")]
+            manifest = arrays.read_packed(root, read, cited, packed_only=True).tobytes()
+        universe = str(json.loads(manifest)["safe_summary"]["lineage"]["manifest_revision"])
         sessions = [str(session) for session in bundle["sessions"]]
         recipes = {
             "feature_panel": str(bundle["panel_snapshot_hash"]),
             "execution_outcome": str(bundle["outcome_snapshot_hash"]),
         }
-    except (KeyError, TypeError, ValueError) as error:
+    except (KeyError, TypeError, ValueError, DataError) as error:
         raise refuse(unheld) from error
     import duckdb  # lazy: a copy's open reads an index only for a binding naming a selection
 
@@ -383,7 +406,7 @@ def _carry_manifest(target: Path, manifest: bytes, binding_hash: str) -> None:
         try:
             sealed = seal_bytes(staged, manifest)
             held = wait_until(
-                lambda _: hold_lock(lock),
+                lambda _: storage.hold(lock),
                 timeout=5.0,
                 what=f"carry publisher for {target}",
                 max_interval=PROMPT_WAIT_SECONDS,  # taken within a quarter second of its release
@@ -393,7 +416,7 @@ def _carry_manifest(target: Path, manifest: bytes, binding_hash: str) -> None:
                     publish_body(staged, target, sealed=sealed)
                     return
             finally:
-                drop_lock(held, lock)
+                storage.drop(held, lock)
         finally:
             staged.unlink(missing_ok=True)
     if target.read_bytes() != manifest:
@@ -463,7 +486,11 @@ def import_carried(
             legacy_bodies[digest] = body
     # Every selection is read before the first check: bindings share an index's body, and a check
     # leaves the index open where a Host of this process keeps what it opens.
-    named = [(*one, window) for one in kept if (window := _sealed_selection(*one)) is not None]
+    named = [
+        (*one, window)
+        for one in kept
+        if (window := _sealed_selection(root, log.read, *one)) is not None
+    ]
     for binding_hash, files, _window in named:
         if check is None:
             raise DataError(
@@ -539,6 +566,215 @@ def members(
     return [(relative, body) for relative, _digest, body in listed]
 
 
+@dataclass(frozen=True, slots=True)
+class FrozenInput:
+    """A research input as its own kept documents say it is, resolved once as its view is made and
+    carried by the view's paths (`InputPath`)."""
+
+    binding_hash: str
+    known_us: int | None
+    """The last moment it knows of, in microseconds: the earlier of its Panel's hour and the
+    cutoff of its market selection; None where neither is said."""
+    held_us: int | None
+    """The cutoff of its market selection: what was in the workspace by then is in the input, also
+    what came after its Panel. None where it was given no selection: its copy says what it holds."""
+    copy_us: int | None
+    """That cutoff where the selection was made of its copy, whose market values world then holds
+    exactly; None where the input reads its own index or its own tables."""
+    panel: Mapping[str, Any]
+    """The document of the Panel it is sealed with; empty where that is gone."""
+    workspace: str | None
+    """The active workspace that holds it."""
+    home: Path | None
+    """That workspace's folder, as the log records it."""
+    store: str | None
+    """The digest its member list names its copy of the store by; None where it lists none."""
+
+    @property
+    def moment_us(self) -> int:
+        """When its dated reads, and the clean-up of what they read, are as of.
+
+        Raises:
+            DataError: `world_reads.input_moment_unknown` where none is known: a copy is never
+                read as of now.
+        """
+        if self.known_us is None:
+            raise DataError(
+                f"nothing here says when the research input {self.binding_hash} was frozen, so what"
+                " was known then cannot be told from what came later: bring the input up to date"
+                " and use its new version",
+                code=MOMENT_UNKNOWN,
+            )
+        return self.known_us
+
+
+class InputPath(Path):
+    """A place in a research input's view, and every path made from it, with the input it is of.
+    Sent to another process it is its name alone, and is resolved there."""
+
+    frozen: FrozenInput
+
+    @classmethod
+    def of(cls, path: Path, frozen: FrozenInput) -> InputPath:
+        """The path, carrying the input."""
+        made = cls(path)
+        made.frozen = frozen
+        return made
+
+    def with_segments(self, *segments: str | os.PathLike[str]) -> InputPath:
+        """Each path made from this one carries the same input."""
+        return InputPath.of(Path(*segments), self.frozen)
+
+    def __reduce__(self) -> tuple[type[Path], tuple[str]]:
+        """Its name."""
+        return Path, (str(self),)
+
+
+def frozen(
+    root: Path, read: Any, binding_hash: str, holder: str | None, *, door: Path | None = None
+) -> FrozenInput:
+    """The research input `holder` reads as a binding, from the documents kept of it.
+
+    Raises:
+        DataError: `data_layer.input_missing` for a binding that is not kept here.
+    """
+    place = _reading_place(read, binding_hash, holder, door)
+    manifest = _manifest_digest(read, binding_hash)
+    if manifest is None:
+        raise _not_kept(binding_hash)
+    key = (str(root), manifest)
+    if (sealed := _SEALED.get(key)) is None:
+        copied = door if place not in (None, holder) else None
+        sealed = _SEALED[key] = _sealed(root, read, binding_hash, manifest, place, copied)
+    chosen, panel, store = sealed
+    cutoffs = read(_CHOSEN, (chosen, holder, binding_hash))
+    held = min((int(at) for at, _ in cutoffs), default=None)
+    hours = [] if held is None else [held]
+    if (hour := panel.get("knowledge_cutoff_at")) is not None:
+        known = datetime.fromisoformat(hour)  # one without a zone is in UTC
+        known = known if known.tzinfo is not None else known.replace(tzinfo=UTC)
+        hours.append((known - _EPOCH) // timedelta(microseconds=1))
+    owner = read("SELECT folder, status FROM workspace WHERE workspace_id = ?", (holder,))
+    folder, status = owner[0] if owner else (None, None)
+    return FrozenInput(
+        binding_hash=binding_hash,
+        known_us=min(hours, default=None),
+        held_us=held,
+        copy_us=next((int(at) for at, of_copy in cutoffs if of_copy), None),
+        panel=panel,
+        workspace=holder if status == "active" else None,
+        home=Path(folder) if folder else None,
+        store=store,
+    )
+
+
+def _not_kept(binding_hash: str) -> DataError:
+    return DataError(
+        f"the research input {binding_hash} is not kept", code="data_layer.input_missing"
+    )
+
+
+def _sealed(
+    root: Path, read: Any, binding_hash: str, manifest: str, place: str | None, door: Path | None
+) -> tuple[str | None, Mapping[str, Any], str | None]:
+    """The market selection an input's own document names, the document of its Panel, and the
+    digest of its copy of the store. Each document is proved in the stage under the slot its other
+    readers prove it by, so none is hashed twice."""
+    name = blake3_filename(binding_hash)
+
+    def document(digest: str | None, slot: str, of: str | None) -> Any:
+        body = _body(root, read, INPUT, digest, place, door=door) if digest else None
+        if body is None:
+            return None
+        payload = _use_body(binding_hash, body, Path.read_bytes)
+        if stage_digest((slot, of), payload, blake3_digest) != digest:
+            raise DataError(
+                f"a document of the research input {binding_hash} is not its kept bytes",
+                code="data_layer.input_invalid",
+            )
+        return json.loads(payload)
+
+    listed = document(manifest, "input-members", manifest)
+    if listed is None:
+        raise _not_kept(binding_hash)
+    members = dict(listed)
+    own = members.get(f"{name}/manifest.json")
+    bundle = document(own, "input-binding", binding_hash) or {}
+    panel: Any = None
+    if (snapshot := bundle.get("panel_snapshot_hash")) is not None:
+        relative = f"{_PANEL_MANIFESTS}/{blake3_filename(snapshot)}.json"
+        kept = members.get(f"{name}/{relative}")
+        panel = document(kept, "input-document", kept)
+        cited = dict(bundle.get("files", ())).get(relative.removeprefix("source/"))
+        if panel is None and cited is not None and _document(read, cited) is not None:
+            panel = json.loads(arrays.read_packed(root, read, cited, packed_only=True).tobytes())
+    store = members.get(f"{name}/source/market-data.duckdb")
+    return bundle.get("market_selection_id"), panel or {}, store
+
+
+_SEALED: BoundedMemo[tuple[str, str], tuple[str | None, Mapping[str, Any], str | None]] = (
+    BoundedMemo(capacity=8, cache_id="data_layer.input_documents")
+)
+"""What the documents of the inputs last read say, by the data root and the digest of the
+binding's member list, which names each document by its own digest: they never change."""
+
+
+def moments(
+    root: Path, read: Any, workspace: str | None = None
+) -> list[tuple[str, str, int | None]]:
+    """Each research input a workspace holds, or each of one workspace's: the workspace, the
+    binding and its moment (`FrozenInput.known_us`); None where nothing kept of it says one."""
+    found: list[tuple[str, str, int | None]] = []
+    for holder, binding in read(_HELD, (workspace,)):
+        try:
+            at = frozen(root, read, str(binding), str(holder)).known_us
+        except DataError:
+            at = None
+        found.append((str(holder), str(binding), at))
+    return found
+
+
+FACTORS_BUILT: Final = "feature.built"
+FACTOR_PARTS_ENDED: Final = "feature.parts_ended"
+
+
+def factors_unread(read: Any, moment_us: int, asked_us: int | None = None) -> tuple[str, ...]:
+    """The builds of factor rows a research input of this moment does not read, and the ends of
+    parts: those begun after it, or after an earlier one that is asked for. The builds of the run
+    that made its Panel began at the Panel's hour and were told of when they were done, so an input
+    takes a build by its beginning."""
+    rows = read(
+        "SELECT event_id FROM event WHERE type IN (?, ?)"
+        " AND coalesce(attrs ->> 'began_us', occurred_us) > ?",
+        (
+            FACTORS_BUILT,
+            FACTOR_PARTS_ENDED,
+            moment_us if asked_us is None else min(asked_us, moment_us),
+        ),
+    )
+    return tuple(str(event) for (event,) in rows)
+
+
+_HELD: Final = """
+SELECT DISTINCT r.root_id, a.content_digest FROM live_ref r JOIN artifact a USING (artifact_id)
+WHERE r.root_kind = 'workspace' AND (?1 IS NULL OR r.root_id = ?1) AND a.type_id =
+  (SELECT definition_id FROM definition_name
+   WHERE family = 'artifact_type' AND name = 'research_input_binding')
+ORDER BY 1, 2
+"""
+
+
+_CHOSEN: Final = (
+    "SELECT cutoff_us, json_extract(spec, '$.binding_hash') IS NOT NULL FROM selection"
+    " WHERE selection_id = ?1 OR workspace_id = ?2 AND json_extract(spec, '$.binding_hash') = ?3"
+    " ORDER BY made_seq"
+)
+"""The cutoffs of the market selections an input was given: the one its document names, and the one
+its workspace made of its copy."""
+_EPOCH: Final = datetime.fromtimestamp(0, UTC)
+MOMENT_UNKNOWN: Final = "world_reads.input_moment_unknown"
+
+
 def _binding_document_digest(path: Path, binding_hash: str) -> str:
     """The binding document's digest through the trust record, read off one open file: the
     bytes it names are held in the stage under the slot `manifest_held` proves them by, so the
@@ -601,6 +837,7 @@ def _listed(
         raise DataError(
             f"the research input {binding_hash} is not kept", code="data_layer.input_missing"
         )
+    _cited_bodies(read, binding_hash, generation)
     payload = _use_body(binding_hash, manifest, Path.read_bytes)
     if place is not None and stage_digest(("input-members", digest), payload, blake3_digest) != (
         digest
@@ -629,20 +866,22 @@ def _listed(
 
 def view(
     root: Path, read: Any, binding_hash: str, holder: str, *, door: Path | None = None
-) -> Path:
+) -> InputPath:
     """The `research-inputs/` folder of the workspace `holder` names (its id on the log), where
     the binding reads as it was bound: each member linked at its relative path, its binding's
     folder made whole beside its place and renamed in, so a reader never sees a part of one. A
     copy's identities (its binding, its workspace) are read from this place, as from the old. A
     reader the log does not know reads a door's binding through the door its own folder carries
-    (`door`), and its view is made there, never in another workspace's folder."""
+    (`door`), and its view is made there, never in another workspace's folder. The folder carries
+    the input itself (`frozen`): its readers ask nothing of its documents again."""
+    of = partial(InputPath.of, frozen=frozen(root, read, binding_hash, holder, door=door))
     place = _reading_place(read, binding_hash, holder, door)
     copied = door if place not in (None, holder) else None  # a reader's folder's door, verified
     door = (copied or _door(read, place)) if place is not None else None
     folder = (door or root) / VIEWS.parent / holder / VIEWS.name  # a door mirrors the root
     binding_name = blake3_filename(binding_hash)
     if copied is None and (folder / binding_name).is_dir():
-        return folder
+        return of(folder)
     found = _listed(root, read, binding_hash, place, door=copied)
     if copied is not None:  # every path of the view inside the reader's folder, before any use
         for path in (folder / binding_name, *(folder / r for r, _d, _b in found)):
@@ -650,7 +889,7 @@ def view(
         # A copied view is the binding only once each verified member is held there.
         if (folder / binding_name).is_dir():
             if _established(folder, binding_hash, found):
-                return folder
+                return of(folder)
             shutil.rmtree(folder / binding_name)
     digests = {relative: digest for relative, digest, _held in found}
     folder.mkdir(parents=True, exist_ok=True)
@@ -692,7 +931,7 @@ def view(
         except OSError:
             if not (folder / binding_name).is_dir():
                 raise
-    return folder
+    return of(folder)
 
 
 def _established(folder: Path, binding_hash: str, found: list[tuple[str, str, Path]]) -> bool:
@@ -1107,10 +1346,57 @@ def _move_private_input(source: Path, staged: Path, seal: Sealed) -> Sealed:
     return Sealed(seal.digest, stamp)
 
 
-def _panel_refs(document: Path) -> dict[str, Any]:
-    """Project the admitted Panel dependencies from the kept binding document."""
+def _refs(
+    read: Any, binding_hash: str, document: Path, laid_out: Collection[str]
+) -> dict[str, Any]:
+    """What the kept binding document says the binding needs beside its own files: the documents
+    it names and has no file of, which the log keeps, and the Panel parts it was bound to."""
     payload = json.loads(document.read_bytes())
-    if not isinstance(payload, dict) or "panel_parts" not in payload:
+    if not isinstance(payload, dict):
+        return {}
+    source = f"{blake3_filename(binding_hash)}/source/"
+    named = [d for name, d in payload.get("files", ()) if f"{source}{name}" not in laid_out]
+    cited = [digest for digest in dict.fromkeys(named) if _document(read, digest) is not None]
+    return ({"documents": cited} if cited else {}) | _panel_refs(payload)
+
+
+def _document(read: Any, digest: str) -> str | None:
+    """The artifact of the document a digest names, while the log keeps its body."""
+    known = arrays.profile(read, digest)
+    held = known is not None and known["body_state"] == "present"
+    return str(known["artifact_id"]) if known is not None and held else None
+
+
+def _cited(read: Any, binding_hash: str) -> list[str]:
+    """The digests of the documents a binding's relation names (`_refs`)."""
+    rows = read(
+        "SELECT json_extract(shape, '$.documents') FROM artifact WHERE content_digest = ?"
+        " AND body_state <> 'collected' AND type_id = (SELECT definition_id FROM definition_name"
+        " WHERE family = 'artifact_type' AND name = ?) ORDER BY produced_seq DESC LIMIT 1",
+        (binding_hash, BINDING),
+    )
+    return [str(one) for one in json.loads(rows[0][0])] if rows and rows[0][0] else []
+
+
+def _cited_bodies(
+    read: Any, binding_hash: str, generation: Collection[str] | None = None
+) -> list[str]:
+    """The artifacts of the documents a binding names, each still kept, and in the verified
+    `generation` where one is named; a document gone refuses the binding by name."""
+    found = [_document(read, digest) for digest in _cited(read, binding_hash)]
+    if None in found or (
+        generation is not None and any(f"blobs/{one}" not in generation for one in found)
+    ):
+        raise DataError(
+            f"a document of the research input {binding_hash} is gone",
+            code="data_layer.input_missing",
+        )
+    return [one for one in found if one is not None]
+
+
+def _panel_refs(payload: Mapping[str, Any]) -> dict[str, Any]:
+    """Project the admitted Panel dependencies from the kept binding document."""
+    if "panel_parts" not in payload:
         return {}
     artifacts = []
     legacy = []
@@ -1200,7 +1486,8 @@ def hold(
     legacy_panel_path: _LegacyPanelPath | None = None,
 ) -> None:
     """The workspace's hold on a kept binding, each once (`artifact.held`): its relation, its
-    manifest and every member, so no body of a binding a workspace names is collected."""
+    manifest, every member and every document it names, so no body of a binding a workspace names
+    is collected."""
     relation = _known(log.read, BINDING, binding_hash)
     if relation is None:
         raise DataError("a kept binding has no relation", code="data_layer.input_missing")
@@ -1209,6 +1496,7 @@ def hold(
     digests = [_manifest_digest(log.read, binding_hash), *(digest for _r, digest, _b in listed)]
     artifacts = [relation[0]]
     artifacts += [found[0] for d in digests if d and (found := _known(log.read, INPUT, d, place))]
+    artifacts += _cited_bodies(log.read, binding_hash)
     for source, proof in _legacy_panel_proofs(
         binding_hash, [(name, path) for name, _, path in listed]
     ):

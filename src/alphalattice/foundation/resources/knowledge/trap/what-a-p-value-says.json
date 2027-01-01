@@ -1,0 +1,109 @@
+{
+ "title": {
+  "en": "What a p-value does not say",
+  "zh": "p 值没有说明什么"
+ },
+ "names": {
+  "en": [
+   "meaning of a p-value",
+   "statistical significance",
+   "significant result",
+   "false positive",
+   "p-value interpretation",
+   "significance test"
+  ],
+  "zh": [
+   "p 值的含义",
+   "统计显著性",
+   "假阳性",
+   "显著性检验"
+  ]
+ },
+ "asks": {
+  "en": [
+   "It is significant at 5%, so I can be 95% sure it is true.",
+   "How likely is it that the effect is real, given the p-value?",
+   "The test came out significant, is the strategy proven?",
+   "What does a p-value of 0.03 mean?",
+   "The test says not significant, so nothing is there.",
+   "What is the chance that my edge is real if p is 0.01?",
+   "The p-value is below 0.05, is that proof?",
+   "Is a significant result the same as a true one?",
+   "It was not significant, can I say it does not work?",
+   "Does a small p mean the effect is large?",
+   "The software says statistically significant, how sure am I now?"
+  ],
+  "zh": [
+   "p 值 0.03，是不是说明有 97% 的把握？",
+   "检验显著了，策略就成立了吗？",
+   "不显著就是没有效果吗？",
+   "p 小于 0.05 就算证明了吗？",
+   "不显著能不能说没用？",
+   "显著是不是等于一定赚钱？"
+  ]
+ },
+ "lookups": {
+  "en": [
+   "What is the p-value of this factor?",
+   "Compute the t-value of the difference.",
+   "Test whether the two averages differ.",
+   "Show the confidence interval.",
+   "Run a significance test on these returns."
+  ],
+  "zh": [
+   "这个因子的 p 值是多少？",
+   "算一下差值的 t 值。",
+   "给出置信区间。",
+   "对这些收益做一次显著性检验。"
+  ]
+ },
+ "claim": {
+  "en": "A p-value is how often a result at least this strong comes where there is nothing, as the test supposes it. It is not the chance that the idea is wrong, nor one minus it the chance that it is right.",
+  "zh": "p 值是在检验所假定的“毫无效应”情形下，得到至少这么强结果的概率；它不是想法错误的概率，1 减去它也不是想法正确的概率。",
+  "by": [
+   "measured"
+  ]
+ },
+ "ignored": {
+  "en": "A p of 0.04 is told as 96% sure, though ideas of this kind are mostly wrong before the test.",
+  "zh": "把 0.04 说成有 96% 的把握，而这类想法在检验之前大多就是错的。"
+ },
+ "instead": {
+  "en": "Give the effect with its error and the number of ideas tried. Say how often such ideas hold. For a surprising one ask for a p far below 0.05, or for new days.",
+  "zh": "给出效应及其误差、一共试过多少个想法，并说明这类想法通常有多少成立。对出人意料的结论，应要求 p 值远低于 0.05，或用新数据验证。"
+ },
+ "fails": {
+  "en": "One idea, fixed beforehand, with a strong reason: there the usual bar says more.",
+  "zh": "事先确定且理由充分的单个想法，常用门槛更有参考价值。"
+ },
+ "against": {
+  "en": "A large p does not prove that nothing is there either: the span may be too short to see it.",
+  "zh": "p 值大也不能证明没有效果，可能只是区间太短。",
+  "see": [
+   "trap/too-short-a-span"
+  ]
+ },
+ "enough": {
+  "en": "A p-value below 5%, for the one test stated beforehand or after correction for every test made, is evidence against no effect. Tell it with the size of the effect and its range: ±1.96 standard errors where the test was fixed beforehand, and the wider bar for N tests where it was picked from N. A p-value above that is undecided, and no evidence that there is no effect. How often a pass is false depends on how likely such ideas are to hold: if one idea in ten holds and the test finds 80% of those, 36% of the passes at 5% are false; if every second does, 6%.",
+  "zh": "事先确定的单个检验 p 值低于 5%，或对全部检验校正后仍低于 5%，就是反对“没有效应”的证据。应同时给出效应大小及其范围：检验事先确定时为 ±1.96 个标准误；从 N 个检验中挑出时，要用 N 次检验的更宽界限。p 值高于该水平属尚无定论，并不能证明没有效应。通过的结果中有多少是假的，取决于这类想法成立的比例：若十个中有一个成立、检验能查出其中 80%，则 5% 水平下通过的结果有 36% 是假的；若一半成立，则为 6%。"
+ },
+ "measured": {
+  "en": "Of 400,000 simulated ideas one in ten was real, and a real one was found half of the time. Of all with a p below 0.05, 47% had nothing behind them; of those between 0.03 and 0.05, 68%.",
+  "zh": "在 400,000 个模拟想法中，十个里有一个成立，成立者有一半能被检出。p 值低于 0.05 的，47% 并无真实效应；介于 0.03 与 0.05 之间的，这一比例为 68%。",
+  "when": "2026-12-31"
+ },
+ "use": [
+  "analyze compare",
+  "strategy check"
+ ],
+ "call": {
+  "command": "analyze compare",
+  "fields": {
+   "names": [
+    "XOM",
+    "SPY"
+   ]
+  }
+ },
+ "checked": "2026-12-31"
+}

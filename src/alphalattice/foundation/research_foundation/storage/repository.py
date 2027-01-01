@@ -1,21 +1,55 @@
-"""Repository for post-membership research-foundation rebuild authority."""
+"""What a change of a list's companies asks of the research that stands on it, told by events."""
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
-
-import duckdb
+from datetime import UTC, datetime, timedelta
+from typing import Any, Final
 
 from alphalattice.control.workspace_runtime.database import WorkspaceRepository
-from alphalattice.kernel import storage
+from alphalattice.foundation.data_layer.list_updates import Forms, log_rows, tell, workspace_unit
+from alphalattice.foundation.market_data_ops.storage import world_reads
 from alphalattice.kernel.identity import is_blake3
 
+_SUBJECT: Final = "foundation_rebuild"
+_BUILT: Final = (
+    "panel_hash",
+    "factor_result_hash",
+    "factor_slate_hash",
+    "outcome_hash",
+    "foundation_hash",
+    "marker_hash",
+)
+EVENTS: Final[Forms] = {
+    "foundation_rebuild.required": (
+        "A change of a stock list's companies asks for the research on it to be built again.",
+        {"subject": _SUBJECT, "required": ["manifest_revision"]},
+    ),
+    "foundation_rebuild.began": (
+        "The research on a changed list is being built again.",
+        {"subject": _SUBJECT, "required": []},
+    ),
+    "foundation_rebuild.fulfilled": (
+        "The research on a changed list stands again, whole; its parts are named by their hashes.",
+        {"subject": _SUBJECT, "required": list(_BUILT), "durable": True},
+    ),
+    "foundation_rebuild.blocked": (
+        "The research on a changed list could not be built again.",
+        {"subject": _SUBJECT, "required": ["failure_code"]},
+    ),
+}
+"""Each event of such a rebuild: what it says, and its form."""
 
-def _utc_naive(value: datetime) -> datetime:
-    if value.tzinfo is None:
-        return value
-    return value.astimezone(UTC).replace(tzinfo=None)
+
+def _us(value: datetime) -> int:
+    """An hour in microseconds; one without a zone is in UTC."""
+    aware = value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+    return (aware - datetime.fromtimestamp(0, UTC)) // timedelta(microseconds=1)
+
+
+def _hour(us: int) -> datetime:
+    return datetime.fromtimestamp(0, UTC).replace(tzinfo=None) + timedelta(microseconds=us)
 
 
 @dataclass(frozen=True)
@@ -37,46 +71,78 @@ class FeatureUniverseRebuildRequirement:
     failure_code: str | None
 
 
+_READ: Final = (
+    "SELECT change_id, prior_revision, next_revision, lifecycle, created_us, updated_us,"
+    f" {', '.join(_BUILT)}, failure_code FROM foundation_rebuild WHERE workspace_id = ?1"
+)
+
+
 class ResearchFoundationStateRepository(WorkspaceRepository):
     """Own the active lifecycle after a Market membership transition is activated."""
 
     @staticmethod
     def require_rebuild(
-        connection: duckdb.DuckDBPyConnection,
+        workspace_id: str | None,
         *,
         transition_id: str,
         prior_manifest_revision: str | None,
         next_manifest_revision: str,
         at: datetime,
     ) -> None:
-        """Record that an activated membership transition needs its Foundation rebuilt.
+        """Say that a membership transition needs its Foundation rebuilt.
 
-        This owner defines the transition; Market Data's activation runs it inside its own
-        transaction, as the data platform composes it, so activation stays atomic.
+        This owner defines the event; Market Data's activation tells it inside its own unit of the
+        log, as the data platform composes it, so activation stays atomic.
 
         Args:
-            connection: The activation's connection, inside its transaction.
-            transition_id: The activated transition.
-            prior_manifest_revision: The manifest it replaced, if any.
-            next_manifest_revision: The manifest it activated.
-            at: When it was activated.
+            workspace_id: The workspace, as the log knows it.
+            transition_id: The transition that goes into force.
+            prior_manifest_revision: The manifest it replaces, if any.
+            next_manifest_revision: The manifest it activates.
+            at: When it is activated.
         """
-        connection.execute(
-            """
-            INSERT INTO feature_universe_rebuild_requirement (
-                transition_id, prior_manifest_revision, next_manifest_revision,
-                lifecycle, created_at, updated_at
-            ) VALUES (?, ?, ?, 'REQUIRED', ?, ?)
-            ON CONFLICT (transition_id) DO NOTHING
-            """,
-            [
-                transition_id,
-                prior_manifest_revision,
-                next_manifest_revision,
-                _utc_naive(at),
-                _utc_naive(at),
-            ],
+        with workspace_unit(workspace_id) as (log, connection, workspace):
+            if log_rows(f"{_READ} AND change_id = ?2", (workspace, transition_id)):
+                return
+            attrs = {"manifest_revision": next_manifest_revision}
+            if prior_manifest_revision is not None:
+                attrs["prior_manifest_revision"] = prior_manifest_revision
+            tell(
+                *(log, connection, EVENTS, workspace),
+                *("foundation_rebuild.required", transition_id, attrs),
+                occurred_us=_us(at),
+            )
+
+    def _read(self, sql: str, *given: object) -> FeatureUniverseRebuildRequirement | None:
+        whose = world_reads.decisions(self.path).workspace_id
+        rows: Sequence[Sequence[Any]] = log_rows(f"{_READ} {sql}", (whose, *given))
+        if not rows:
+            return None
+        change, prior, following, lifecycle, created, updated, *built = rows[0]
+        return FeatureUniverseRebuildRequirement(
+            *(change, prior, following, lifecycle, _hour(created), _hour(updated), *built)
         )
+
+    def _go(
+        self,
+        kind: str,
+        transition_id: str,
+        lifecycles: set[str],
+        attrs: Mapping[str, object],
+        refusal: str,
+        at: datetime,
+    ) -> FeatureUniverseRebuildRequirement:
+        """Tell how a rebuild goes on, where it stands at one of these lifecycles."""
+        whose = world_reads.decisions(self.path).workspace_id
+        with workspace_unit(whose) as (log, connection, workspace):
+            if self.feature_universe_rebuild_requirement(transition_id).lifecycle not in lifecycles:
+                raise ValueError(refusal)
+            tell(
+                *(log, connection, EVENTS, workspace, f"foundation_rebuild.{kind}"),
+                *(transition_id, attrs),
+                occurred_us=_us(at),
+            )
+        return self.feature_universe_rebuild_requirement(transition_id)
 
     def feature_universe_rebuild_requirement(
         self, transition_id: str
@@ -92,40 +158,10 @@ class ResearchFoundationStateRepository(WorkspaceRepository):
         Raises:
             ValueError: No rebuild requirement exists for the requested transition.
         """
-        connection = self._connect(read_only=True)
-        try:
-            row = storage.first(
-                connection.execute(
-                    """
-                SELECT transition_id, prior_manifest_revision, next_manifest_revision,
-                       lifecycle, created_at, updated_at, panel_snapshot_hash,
-                       factor_result_hash, factor_slate_hash, execution_outcome_hash,
-                       foundation_hash, revision_marker_hash, failure_code
-                FROM feature_universe_rebuild_requirement
-                WHERE transition_id = ?
-                """,
-                    [transition_id],
-                )
-            )
-        finally:
-            connection.close()
-        if row is None:
+        found = self._read("AND change_id = ?2", transition_id)
+        if found is None:
             raise ValueError("feature universe rebuild requirement does not exist")
-        return FeatureUniverseRebuildRequirement(
-            transition_id=str(row[0]),
-            prior_manifest_revision=str(row[1]) if row[1] is not None else None,
-            next_manifest_revision=str(row[2]),
-            lifecycle=str(row[3]),
-            created_at=row[4],
-            updated_at=row[5],
-            panel_snapshot_hash=str(row[6]) if row[6] is not None else None,
-            factor_result_hash=str(row[7]) if row[7] is not None else None,
-            factor_slate_hash=str(row[8]) if row[8] is not None else None,
-            execution_outcome_hash=str(row[9]) if row[9] is not None else None,
-            foundation_hash=str(row[10]) if row[10] is not None else None,
-            revision_marker_hash=str(row[11]) if row[11] is not None else None,
-            failure_code=str(row[12]) if row[12] is not None else None,
-        )
+        return found
 
     def feature_universe_rebuild_for_manifest(
         self, manifest_revision: str
@@ -138,28 +174,15 @@ class ResearchFoundationStateRepository(WorkspaceRepository):
         Returns:
             Latest requirement ordered by creation clock and transition ID, or None if absent.
         """
-        connection = self._connect(read_only=True)
-        try:
-            row = storage.first(
-                connection.execute(
-                    """
-                SELECT transition_id
-                FROM feature_universe_rebuild_requirement
-                WHERE next_manifest_revision = ?
-                ORDER BY created_at DESC, transition_id DESC
-                LIMIT 1
-                """,
-                    [manifest_revision],
-                )
-            )
-        finally:
-            connection.close()
-        return self.feature_universe_rebuild_requirement(str(row[0])) if row else None
+        return self._read(
+            "AND next_revision = ?2 ORDER BY created_us DESC, change_id DESC LIMIT 1",
+            manifest_revision,
+        )
 
     def start_feature_universe_rebuild(
         self, transition_id: str, *, observed_at: datetime
     ) -> FeatureUniverseRebuildRequirement:
-        """Enter RUNNING from a required, running or blocked rebuild and verify readback.
+        """Enter RUNNING from a required, running or blocked rebuild.
 
         Args:
             transition_id: Existing membership transition to rebuild.
@@ -171,22 +194,14 @@ class ResearchFoundationStateRepository(WorkspaceRepository):
         Raises:
             ValueError: The requirement is absent or cannot enter RUNNING.
         """
-        connection = self._connect()
-        try:
-            connection.execute(
-                """
-                UPDATE feature_universe_rebuild_requirement
-                SET lifecycle = 'RUNNING', updated_at = ?, failure_code = NULL
-                WHERE transition_id = ? AND lifecycle IN ('REQUIRED', 'RUNNING', 'BLOCKED')
-                """,
-                [_utc_naive(observed_at), transition_id],
-            )
-        finally:
-            connection.close()
-        result = self.feature_universe_rebuild_requirement(transition_id)
-        if result.lifecycle != "RUNNING":
-            raise ValueError("feature universe rebuild cannot enter RUNNING")
-        return result
+        return self._go(
+            "began",
+            transition_id,
+            {"REQUIRED", "RUNNING", "BLOCKED"},
+            {},
+            "feature universe rebuild cannot enter RUNNING",
+            observed_at,
+        )
 
     def fulfill_feature_universe_rebuild(
         self,
@@ -213,11 +228,11 @@ class ResearchFoundationStateRepository(WorkspaceRepository):
             observed_at: Recorded lifecycle-update clock.
 
         Returns:
-            Durable FULFILLED requirement with all child identities verified on readback.
+            Durable FULFILLED requirement with all child identities.
 
         Raises:
-            ValueError: A child handle has invalid length, the requirement is absent,
-                or lifecycle/child readback differs from the submitted prefix.
+            ValueError: A child handle has invalid length, or the requirement is absent or neither
+                running nor fulfilled.
         """
         values = (
             panel_snapshot_hash,
@@ -229,38 +244,19 @@ class ResearchFoundationStateRepository(WorkspaceRepository):
         )
         if any(not is_blake3(value) for value in values):
             raise ValueError("feature universe rebuild child identity is invalid")
-        connection = self._connect()
-        try:
-            connection.execute(
-                """
-                UPDATE feature_universe_rebuild_requirement
-                SET lifecycle = 'FULFILLED', updated_at = ?, panel_snapshot_hash = ?,
-                    factor_result_hash = ?, factor_slate_hash = ?,
-                    execution_outcome_hash = ?, foundation_hash = ?,
-                    revision_marker_hash = ?, failure_code = NULL
-                WHERE transition_id = ? AND lifecycle IN ('RUNNING', 'FULFILLED')
-                """,
-                [_utc_naive(observed_at), *values, transition_id],
-            )
-        finally:
-            connection.close()
-        result = self.feature_universe_rebuild_requirement(transition_id)
-        expected = (
-            result.panel_snapshot_hash,
-            result.factor_result_hash,
-            result.factor_slate_hash,
-            result.execution_outcome_hash,
-            result.foundation_hash,
-            result.revision_marker_hash,
+        return self._go(
+            "fulfilled",
+            transition_id,
+            {"RUNNING", "FULFILLED"},
+            dict(zip(_BUILT, values, strict=True)),
+            "feature universe rebuild cannot be fulfilled before it runs",
+            observed_at,
         )
-        if result.lifecycle != "FULFILLED" or expected != values:
-            raise ValueError("feature universe rebuild fulfillment readback differs")
-        return result
 
     def block_feature_universe_rebuild(
         self, transition_id: str, *, failure_code: str, observed_at: datetime
     ) -> FeatureUniverseRebuildRequirement:
-        """Record a required/running/blocked rebuild failure and verify its durable code.
+        """Record a required/running/blocked rebuild failure with its durable code.
 
         Args:
             transition_id: Existing activated transition whose rebuild cannot proceed.
@@ -271,29 +267,22 @@ class ResearchFoundationStateRepository(WorkspaceRepository):
             Durable BLOCKED requirement carrying the requested failure code.
 
         Raises:
-            ValueError: The code is empty, requirement is absent, or blocked readback differs.
+            ValueError: The code is empty, or the requirement is absent or fulfilled already.
         """
         if not failure_code:
             raise ValueError("blocked feature universe rebuild requires a failure code")
-        connection = self._connect()
-        try:
-            connection.execute(
-                """
-                UPDATE feature_universe_rebuild_requirement
-                SET lifecycle = 'BLOCKED', updated_at = ?, failure_code = ?
-                WHERE transition_id = ? AND lifecycle IN ('REQUIRED', 'RUNNING', 'BLOCKED')
-                """,
-                [_utc_naive(observed_at), failure_code, transition_id],
-            )
-        finally:
-            connection.close()
-        result = self.feature_universe_rebuild_requirement(transition_id)
-        if result.lifecycle != "BLOCKED" or result.failure_code != failure_code:
-            raise ValueError("feature universe rebuild block readback differs")
-        return result
+        return self._go(
+            "blocked",
+            transition_id,
+            {"REQUIRED", "RUNNING", "BLOCKED"},
+            {"failure_code": failure_code},
+            "feature universe rebuild cannot be blocked",
+            observed_at,
+        )
 
 
 __all__ = [
+    "EVENTS",
     "FeatureUniverseRebuildRequirement",
     "ResearchFoundationStateRepository",
 ]

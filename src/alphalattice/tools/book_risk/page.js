@@ -2,21 +2,22 @@
  * the model that says so has been right; and a saved study of a risk model, by its address. Every figure is the tool's own; a part it does
  * not hold is not drawn. */
 const BookRisk = (() => {
-  const S = {task: '', day: null, value: null, refused: null};
+  const S = {key: '', day: null, value: null, refused: null};
   const say = (key, slots) => t('workbench.tools.book_risk_' + key, slots);
   const shows = () => app.page === 'risk-analysis';
   const share = (part, places = 1) => fmt(100 * part, places) + '%', loss = (part) => signed(100 * part, 'ratio', 1).replace(/%?$/, '%');
 
   /* ---- the read: one a book's day, and one more when a day whose risk was refused is read again ---- */
   function read(day) {
-    const task = day.selector.update_task_id;
-    if (S.task === task && (!S.refused || S.day === day)) return;
+    const {update_task_id: task_id, update_publication_hash} = day.selector;
+    const query = new URLSearchParams({task_id, update_publication_hash}), key = query.toString();
+    if (S.key === key && (!S.refused || S.day === day)) return;
     const reading = S.reading = {};
-    Object.assign(S, {task, day, value: null, refused: null});
+    Object.assign(S, {key, day, value: null, refused: null});
     const {route} = TOOL_PAGES.find((x) => x.id === 'risk-analysis');
-    void Data.read(route + '?' + new URLSearchParams({task_id: task}))
-      .then((value) => { if (S.reading !== reading) return; if (value.status === 'REFUSED') S.refused = {message: value.detail, code: value.failure_code}; else S.value = value; })
-      .catch((error) => { if (S.reading !== reading) return; if (error.name === 'AbortError') S.task = ''; else S.refused = error; })
+    void Data.read(route + '?' + key)
+      .then((value) => { if (S.reading !== reading) return; if (value.status === 'REFUSED') S.refused = {body: value}; else S.value = value; })
+      .catch((error) => { if (S.reading !== reading) return; if (error.name === 'AbortError') S.key = ''; else S.refused = error; })
       .finally(() => { if (S.reading === reading && shows()) patchMain(); });
   }
 
@@ -46,13 +47,15 @@ const BookRisk = (() => {
   }
 
   /* ---- the figures ---- */
+  /* How much of the holdings' weight the day's model covers, where it leaves one out. */
+  const part = (x) => x.uncovered?.length ? share(x.covered_weight) : '';
   function tailLoss(x) {
     const history = x.historical_tail_loss;
     const historical = history?.status === 'ESTIMATED';
     const fromHistory = (field) => historical ? share(history[field]) : '—';
     const unpriced = history?.without_a_price?.map(({name, weight}) => name + ' ' + share(weight)).join(within());
     return html`<div class="book-tail-loss"><table>
-      <thead><tr><th scope="col">${say('tail_horizon')}</th><th scope="col">${say('tail_normal')}</th><th scope="col">${say('tail_history')}</th></tr></thead>
+      <thead><tr><th scope="col">${say('tail_horizon')}</th><th scope="col">${part(x) ? say('tail_normal_part', {weight: part(x)}) : say('tail_normal')}</th><th scope="col">${say('tail_history')}</th></tr></thead>
       <tbody>
         <tr><th scope="row">${say('tail_var')}</th><td class="num">${share(x.loss_one_day_in_twenty)}</td><td class="num">${fromHistory('loss_one_day_in_twenty')}</td></tr>
         <tr><th scope="row">${say('tail_es')}</th><td class="num">${share(x.expected_shortfall_one_day_in_twenty)}</td><td class="num">${fromHistory('expected_shortfall_one_day_in_twenty')}</td></tr>
@@ -63,12 +66,12 @@ const BookRisk = (() => {
   }
 
   function lead(x) {
-    const beside = x.beside_index, hasTail = Number.isFinite(x.expected_shortfall_one_day_in_twenty);
+    const beside = x.beside_index, weight = part(x), hasTail = Number.isFinite(x.expected_shortfall_one_day_in_twenty);
     const strip = Board.strip([
-      {name: say('swing'), tip: say('swing_tip'), value: share(x.volatility_annualized), note: beside ? say('swing_note', {value: share(beside.index_volatility_annualized)}) : ''},
-      beside && {name: say('beta'), tip: say('beta_tip'), value: fmt(beside.beta, 2), note: say('beta_note')},
+      {name: weight ? say('swing_part', {weight}) : say('swing'), tip: say('swing_tip'), value: share(x.volatility_annualized), note: beside ? say('swing_note', {value: share(beside.index_volatility_annualized)}) : ''},
+      beside && {name: say('beta'), tip: say('beta_tip'), value: fmt(beside.beta, 2), note: beside.through < x.risk_as_of ? say('beta_through', {day: beside.through}) : say('beta_note')},
       !hasTail && {name: say('loss'), value: share(x.loss_one_day_in_twenty), note: say('loss_note')},
-      {name: say('alike'), tip: say('alike_tip'), value: say('alike_value', {n: fmt(x.as_many_as, 0)}), note: say('alike_note', {n: count(x.companies)})},
+      {name: say('alike'), tip: say('alike_tip'), value: say('alike_value', {n: fmt(x.as_many_as, 0)}), note: say(weight ? 'alike_part' : 'alike_note', {n: count(x.companies)})},
     ], t('workbench.tools.book_risk'));
     return hasTail ? html`${strip}${tailLoss(x)}` : strip;
   }
@@ -92,7 +95,7 @@ const BookRisk = (() => {
   }
   function basis(x) {
     const lost = share(x.loss_one_day_in_twenty, 2), at = x.loss_one_day_in_twenty / x.volatility_per_session;
-    const rows = [[say('basis_day'), x.risk_as_of], [say('basis_session'), share(x.volatility_per_session, 4)], [say('basis_quantile'), fmt(at, 4)], [say('basis_loss'), lost], x.uncovered.length && [say('basis_uncovered'), several(x.uncovered)]].filter(Boolean);
+    const rows = [[say('basis_day'), x.risk_as_of], [say('basis_session'), share(x.volatility_per_session, 4)], [say('basis_quantile'), fmt(at, 4)], [say('basis_loss'), lost], x.industries_fitted_on && [say('fitted'), count(x.industries_fitted_on.companies)], x.uncovered.length && [say('basis_uncovered'), several(x.uncovered)]].filter(Boolean);
     return html`<section class="basis" id="risk-basis" aria-label="${say('basis')}"><div class="basis-lead"><div><h2>${say('basis_loss')} <small>${say('basis_normal')}</small></h2><p class="basis-said">${say('basis_said', {loss: lost})}</p><p>${say(x.uncovered.length ? 'basis_covered' : 'basis_beyond')}</p>${curve(at, lost)}</div><div><header><h3>${say('basis_now')}</h3>${link(say('basis_methods'), 'plugins', 'text-btn', {card: 'tool:book_risk'})}</header>${kv(rows, 'side-props')}</div></div>${x.directions ? ways(x) : ''}</section>`;
   }
   const uncovered = (x) => !x.uncovered.length ? '' : html`<p class="page-note">${say('uncovered', {names: x.uncovered.map((row) => row.name).join(I18N.zh ? '、' : ', '), weight: share(x.uncovered.reduce((sum, row) => sum + row.weight, 0))})}</p>`;
@@ -106,10 +109,16 @@ const BookRisk = (() => {
       Chart.points({label: say('companies'), rows: x.holdings.map(dot), x: {name: say('weight'), words: percents}, y: {name: say('share'), words: percents}, same: say('even'), lined: true, opens: ''}));
   }
   /* A ring at a Sector's part of the money and a dot at its part of the risk; the one the sentence names has the colour. */
+  const bare = (x) => !x.without_a_sector ? '' : html`<p class="page-note">${say('without_a_sector', {names: x.without_a_sector.names.join(I18N.zh ? '、' : ', ')})}</p>`;
+  const alone = (x) => !x.without_a_group ? '' : html`<p class="page-note">${say('groups_left', {names: x.without_a_group.names.map(({name, weight}) => name + ' ' + share(weight)).join(within())})}</p>`;
+  const fewer = (x) => !x.over_fewer_sessions ? '' : html`<p class="page-note">${say('groups_fewer', {names: x.over_fewer_sessions.names.map(({name, sessions}) => name + ' ' + count(sessions)).join(within())})}</p>`;
+  const lately = (x) => !x.together_lately ? '' : html`<p class="page-note">${say('groups_lately', {n: count(x.together_lately.count), pairs: x.together_lately.pairs.slice(0, 3).map(({names: [one, other], year, last_quarter}) => say('groups_pair', {one, other, year: fmt(year, 2), last: fmt(last_quarter, 2)})).join(I18N.zh ? '\uff1b' : '; ')})}</p>`;
+  const fitted = (x) => !x.industries_fitted_on?.both_lists ? '' : html`<p class="page-note">${say('fitted_both', {n: count(x.industries_fitted_on.companies)})}</p>`;
+  const sectorOf = (name) => name ? LiveToday.sectorWord(name) : say('no_sector');
   function sectors(x) {
-    const [first] = x.sectors, apart = (row) => signed(Number(fmt(100 * row.share, 1)) - Number(fmt(100 * row.weight, 1)), 'number', 1);
-    const row = (one) => ({name: LiveToday.sectorWord(one.sector), now: 100 * one.share, was: 100 * one.weight, tone: one === first ? 'one' : '', said: apart(one), tip: `${say('share')} ${share(one.share)} \u00b7 ${say('weight')} ${share(one.weight)}`});
-    return Board.card('sectors', {name: say('sectors'), lined: true, tools: Chart.sides([say('weight'), say('share')]), value: share(first.share, 0), note: say('sectors_note', {sector: LiveToday.sectorWord(first.sector), weight: share(first.weight, 0)})},
+    const [first] = x.sectors, apart = (row) => signed(Number(fmt(100 * row.share, 1)) - Number(fmt(100 * row.weight, 1)), 'number', 1) + '%';
+    const row = (one) => ({name: sectorOf(one.sector), now: 100 * one.share, was: 100 * one.weight, tone: one === first ? 'one' : '', said: apart(one), tip: `${say('share')} ${share(one.share)} \u00b7 ${say('weight')} ${share(one.weight)}`});
+    return Board.card('sectors', {name: say('sectors'), lined: true, tools: Chart.sides([say('weight'), say('share')]), value: share(first.share, 0), note: say('sectors_note', {sector: sectorOf(first.sector), weight: share(first.weight, 0)})},
       Chart.pairs({label: say('sectors'), rows: x.sectors.map(row)}));
   }
   /* A group is named by its largest companies, and under them by the Sectors that hold a fifth of it or more. */
@@ -117,7 +126,7 @@ const BookRisk = (() => {
     const all = (x.groups || []).filter((one) => one.names.length > 2).slice(0, 5);
     if (!all.length) return '';
     const [first] = all, others = x.companies - sum(all.map((one) => ({n: one.names.length})), 'n'), rest = {names: [], share: 1 - sum(all, 'share'), weight: sum(x.holdings, 'weight') - sum(all, 'weight')};
-    const sectorsOf = (one) => Object.entries(one.sectors || {}).sort((a, b) => b[1] - a[1]).filter(([, weight]) => weight >= one.weight / 5).map(([sector]) => LiveToday.sectorWord(sector)).join(within());
+    const sectorsOf = (one) => Object.entries(one.sectors || {}).sort((a, b) => b[1] - a[1]).filter(([, weight]) => weight >= one.weight / 5).map(([sector]) => sectorOf(sector)).join(within());
     const nameOf = (one) => one.names.length ? one.names.slice(0, 2).map(called).join(within()) : say('groups_rest', {n: count(others)}), underOf = (one) => one.names.length ? say('groups_count', {n: count(one.names.length - 2), sectors: sectorsOf(one)}) : '';
     const columns = [
       {key: 'name', word: say('groups_names'), say: nameOf},
@@ -135,14 +144,16 @@ const BookRisk = (() => {
   function falls(x) {
     const all = x.past_falls || [];
     if (!all.length) return '';
-    const worst = all.reduce((one, other) => other.book < one.book ? other : one), span = (one) => say('falls_span', {from: one.from, to: one.to});
+    const held = all.filter((one) => Number.isFinite(one.book)), worst = held.length ? held.reduce((one, other) => other.book < one.book ? other : one) : null, span = (one) => say('falls_span', {from: one.from, to: one.to});
     const known = (one) => one.kind === 'WORST_MONTH_OF_THE_YEAR' ? 'worst' : Object.keys(KNOWN).find((year) => one.from <= KNOWN[year] && KNOWN[year] <= one.to), nameOf = (one) => known(one) ? say('falls_' + known(one)) : span(one);
     const priced = (one) => { const all = one.without_a_price, told = (some) => some.map((row) => `${row.name} ${share(row.weight)}`).join(within()), rest = all.slice(3); return !all.length ? '' : html`<span class="hint" data-tip="${told(all)}" tabindex="0">${say('falls_priced', {names: rest.length ? say('falls_more', {names: told(all.slice(0, 3)), n: count(rest.length), weight: share(sum(rest, 'weight'))}) : told(all)})}</span>`; };
-    const under = (one) => { const at = known(one) ? span(one) : '', gone = priced(one); return html`${at}${at && gone ? ' \u00b7 ' : ''}${gone}`; };
+    /* The index's own fall and days, where its exchange was closed on others than the holdings' own. */
+    const its = (one) => one.index_fall || (one.index_over && {...one.index_over, came: one.index}), own = (one) => its(one) ? say('falls_own', {came: loss(its(one).came), from: its(one).from, to: its(one).to}) : '';
+    const under = (one) => [known(one) ? span(one) : '', own(one), Number.isFinite(one.book) ? priced(one) : say('falls_alone')].filter(Boolean).map((part, i) => html`${i ? ' \u00b7 ' : ''}${part}`);
     const small = (one) => ({key: one.from, name: nameOf(one), note: under(one), on: one === worst, days: one.path.sessions,
-      lines: [{kind: 'index', name: say('falls_index'), values: one.path.index}, {kind: 'ours', name: say('falls_book'), values: one.path.book}]});
-    return Board.card('falls', {name: say('falls'), ic: 'history', value: loss(worst.book), note: say('falls_note', {span: nameOf(worst)})},
-      Chart.several('book-risk-falls', {label: say('falls'), all: all.map(small), tell: loss, monthly: x.grain === 'month', beside: html`<p>${say('falls_said')}</p>`}));
+      lines: [one.path.index && {kind: 'index', name: say('falls_index'), values: one.path.index}, one.path.book && {kind: 'ours', name: say('falls_book'), values: one.path.book}].filter(Boolean)});
+    return Board.card('falls', {name: say('falls'), ic: 'history', value: worst ? loss(worst.book) : '', note: worst ? say('falls_note', {span: nameOf(worst)}) : ''},
+      Chart.several('book-risk-falls', {label: say('falls'), all: all.map(small), tell: loss, monthly: x.grain === 'month', bridged: true, beside: html`<p>${say('falls_said')}</p>`}));
   }
   /* A day a dot, under it the loss the model gave one day in twenty to pass; a day that passed it is orange. */
   function record(x) {
@@ -162,13 +173,17 @@ const BookRisk = (() => {
     if (error) return html`${head}${LiveToday.refused(error)}`;
     if (!v || loading) return html`${head}${skeleton('rows')}`;
     if (v.status !== 'TODAY') return html`${head}${v.date ? LiveToday.missed(v) : emptyState(say('none'), '', 'page-empty', '', {ask: say('none_ask')})}`;
+    if (!v.selector?.update_task_id || !v.selector.update_publication_hash) return html`${head}${notRead(say('not_read'), 'risk_research.installed_risk_surface_absent')}`;
     read(v);
     const {value: x, refused} = S;
+    if (refused && refusalParts(refused).code === 'risk_research.positions_outside_the_risk_axis') {
+      return html`${head}${emptyState(say('not_calculated'), '', 'page-empty', '', {ask: say('outside_model')})}`;
+    }
     if (refused) return html`${head}${notRead(say('not_read'), refused, '', btn(t('Try again'), 'today-again'))}`;
     if (!x) return html`${head}${skeleton('rows')}`;
     const open = Board.opened() === BASIS, way = btnAttrs(html`${say('basis')}${icon('chevron')}`, 'card', BASIS, 'button basis-way', html`aria-expanded="${open}"${open ? html` aria-controls="risk-basis"` : ''}`);
     const names = new Map(v.holdings.map((row) => [row.ticker, row.name])), called = (ticker) => names.get(ticker) || ticker;
-    return html`${headed(html`<span class="page-note">${say('as_of', {date: x.risk_as_of})}</span>`, way)}<div class="page-column">${lead(x)}${open ? basis(x) : ''}${uncovered(x)}<div class="page-cards is-led">${companies(x, called)}${sectors(x)}${together(x, called)}</div><div class="page-cards">${falls(x)}</div><div class="page-cards">${record(x)}</div></div>`;
+    return html`${headed(html`<span class="page-note">${say('as_of', {date: x.risk_as_of})}</span>`, way)}<div class="page-column">${lead(x)}${open ? basis(x) : ''}${uncovered(x)}${alone(x)}${fewer(x)}${lately(x)}${bare(x)}${fitted(x)}<div class="page-cards is-led">${companies(x, called)}${sectors(x)}${together(x, called)}</div><div class="page-cards">${falls(x)}</div><div class="page-cards">${record(x)}</div></div>`;
   }
   return {page};
 })();

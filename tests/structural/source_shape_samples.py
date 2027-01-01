@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 
 from alphalattice.capabilities.domain_contracts import spawn
+from alphalattice.capabilities.domain_contracts.runtime_resources import message_entries
 from devtools.architecture.structural import file_text
 from tests._support.identity_fixtures import fixture_digest
 
@@ -198,9 +199,11 @@ def workbench_source_inputs():
     root = ROOT
     goal_owner = root / "src/alphalattice/control/product_host/composition/goals.py"
     goal_tree = ast.parse(goal_owner.read_text(encoding="utf-8"))
+    contract_owner = root / "src/alphalattice/interface/local_application/goals.py"
+    contract_tree = ast.parse(contract_owner.read_text(encoding="utf-8"))
     goal_reference_operations = next(
         ast.literal_eval(node.value)
-        for node in goal_tree.body
+        for node in contract_tree.body
         if isinstance(node, ast.Assign)
         and any(
             isinstance(target, ast.Name) and target.id == "REFERENCE_OPERATIONS"
@@ -317,16 +320,10 @@ def generated_evidence_sentences():
             )
         )
     )
-    coverage = next(
-        filled(n, "{subject}")
-        for n in ast.walk(
-            body("interface/local_application/evidence_cro.py", "project_published_review")
-        )
-        if isinstance(n, ast.JoinedStr) and "In scope:" in (filled(n, "") or "")
-    )
-    for state in ReviewState:
-        values = iter((state.value, "100.000%", "44.000%", "not recorded", "not recorded"))
-        said.append(re.sub(r"\{subject\}", lambda _, values=values: next(values), coverage))
+    coverage = message_entries()["evidence_cro.weight_shares"]["words"]["en"]
+    shares = {"in_scope": "100.000%", "read": "44.000%"}
+    shares |= dict.fromkeys(("nothing", "unread"), "not recorded")
+    said.extend(coverage.format(state=s.value.capitalize(), **shares) for s in ReviewState)
     return said
 
 

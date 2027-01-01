@@ -9,7 +9,7 @@ import textwrap
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import BinaryIO
 from uuid import uuid4
@@ -32,11 +32,17 @@ from alphalattice.control.workspace_runtime.content_store import (
     full_content_proof,
     verified_array_read_scope,
 )
+from alphalattice.foundation.data_layer.inputs import FrozenInput
+from alphalattice.foundation.feature_engine.storage.repositories import FeatureStateRepository
 from alphalattice.foundation.market_data_ops.sources.contracts import RawDailyBar
+from alphalattice.foundation.market_data_ops.sources.membership import MembershipEpoch
 from alphalattice.foundation.market_data_ops.sources.sanitization import SanitizedBatch
 from alphalattice.foundation.market_data_ops.storage import world_reads
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.investment.alpha_research.publication.artifacts import AlphaCurrentArtifactStore
+from alphalattice.investment.alpha_research.scores.model_renewal import (
+    resolve_panel_training_support,
+)
 from alphalattice.investment.alpha_research.targets.component_training import (
     compile_frozen_component_training_targets,
 )
@@ -581,8 +587,14 @@ def test_a_carried_input_status_is_read_whole_once_until_a_writer_moves_it(
         monkeypatch.setattr(
             data_update.FactorResearchArtifactStore, "pre_research_desk_projection", unreadable
         )
+        store = input_workspace / "market-data.duckdb"
+        panels, whose = world_reads.panels(store), world_reads.workspace(store)
+        now = world_reads.cutoff(datetime.now(UTC))  # its rows as they stand
+        copy = FrozenInput("sealed", now, now, None, {}, whose, input_workspace, store=None)
         with pytest.MonkeyPatch.context() as sealed:  # a research input's copy never moves
+            sealed.setattr(world_reads, "panels", lambda _path: panels)
             sealed.setattr(world_reads, "binding", lambda _path: "sealed")
+            sealed.setattr(world_reads, "frozen", lambda _path: copy)
             assert workspace_input_status(input_workspace) is kept
             with full_content_proof():  # which still proves the copy
                 assert kept.recheck() is not kept
@@ -592,11 +604,12 @@ def test_a_carried_input_status_is_read_whole_once_until_a_writer_moves_it(
         return
     market = MarketDataRepository(input_workspace)
     if written == "SPY":  # the reference's refresh, written before its Panel is rebuilt
-        with market.database.connect(read_only=False) as connection:
-            connection.execute(
-                "UPDATE market_reference_current SET revision_hash = revision_hash || '-next' "
-                "WHERE reference_id = 'SPY'"
-            )
+        state = FeatureStateRepository(market.database, market_data=market)
+        reading = state.market_reference()
+        read_at = reading.pop("updated_at") + timedelta(minutes=1)
+        state.upsert_market_reference(
+            **reading | {"revision_hash": reading["revision_hash"] + "-next"}, observed_at=read_at
+        )
     else:
         record = market.readiness.load("us-current-index-research")
         market.readiness.save(
@@ -659,7 +672,7 @@ def _stage_status_reads(
         # This named fallback acquires a source for a caller outside the request scope.
         fallback = (
             "if held is None:\n"
-            "    return workspace_input_status(self.session.workspace).source_identity"
+            "    return workspace_input_status(self.session.workspace, of=of).source_identity"
         )
         for statement in node.body:
             if isinstance(statement, ast.If) and ast.unparse(statement) == fallback:
@@ -860,6 +873,60 @@ def test_inference_selects_the_same_context_bytes_as_complete_training(
                 training.raw_formula_values.tobytes()
             )
             _same_source(complete, parallel, publisher)
+
+
+@pytest.mark.proves("product_host.prepared_score_read_reuses_its_capture_world")
+@pytest.mark.parametrize("changed", ["two-left-and-two-joined", "one-came-and-went"])
+def test_a_prepared_day_takes_each_companys_own_figures_when_members_changed(
+    input_workspace, input_features, monkeypatch, changed
+):
+    """A list whose members changed in the last fourteen sessions reads a capture as it reads the
+    store: a day's epoch has fewer companies than its history, or a capture one the day has not."""
+    from alphalattice.control.product_host.research_authoring.model_training import (
+        frozen_training_factor_ids,
+    )
+
+    resolve = MarketDataRepository.membership_schedule
+    turned = {"two-left-and-two-joined": date(2026, 7, 14), "one-came-and-went": DAYS[-1]}[changed]
+
+    def journal(self, profile, *, sessions, **given):
+        schedule = resolve(self, profile, sessions=sessions, **given)
+        names = schedule.union
+        before, after, roster = {
+            "two-left-and-two-joined": (names[2:], names[:2] + names[4:], names[:2] + names[4:]),
+            "one-came-and-went": (names[1:], names, names[1:]),
+        }[changed]
+        epochs = [MembershipEpoch(sessions[0], min(turned - timedelta(1), sessions[-1]), before)]
+        if turned <= sessions[-1]:
+            epochs.append(MembershipEpoch(turned, sessions[-1], after))
+        assert schedule.bootstrap is not None, "a list with a journal"
+        return replace(schedule, epochs=tuple(epochs), admitted_listing_ids=roster)
+
+    monkeypatch.setattr(MarketDataRepository, "membership_schedule", journal)
+    publisher = AlphaCurrentArtifactStore(input_workspace / "artifacts")
+    binding = dict(
+        observed_at=OBSERVED_AT,
+        expected_source_hash=workspace_score_source_identity(input_workspace),
+        ordered_feature_ids=input_features,
+        training_factor_ids=frozen_training_factor_ids(),
+    )
+    prepared = prepare_workspace_component_inputs(input_workspace, through=DAYS[-1], **binding)
+    joined = prepared.ordered_listing_ids[: 2 if changed == "two-left-and-two-joined" else 1]
+    for day in (DAYS[0], DAYS[-1]):
+        full, training = read_workspace_component_inputs(input_workspace, formation=day, **binding)
+        own, own_training = read_workspace_component_inputs(
+            input_workspace, formation=day, prepared=prepared, **binding
+        )
+        _same_source(full, own, publisher)
+        assert training is not None and own_training is not None
+        assert training.raw_formula_values.tobytes() == own_training.raw_formula_values.tobytes()
+        # A company that joined later enters no training row before its first day.
+        before = np.asarray([day < turned for day in training.formation_sessions])
+        came = [i for i, x in enumerate(training.ordered_listing_ids) if x in joined]
+        rows = resolve_panel_training_support(publisher.root, training).common_rows
+        assert not rows[np.ix_(before, came)].any()
+        # Eight companies are too few for a training row; nine are enough.
+        assert rows[before].any() == (changed == "one-came-and-went")
 
 
 def test_prepared_history_is_immutable_and_projects_independent_callers(

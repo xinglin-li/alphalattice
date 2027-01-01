@@ -185,9 +185,13 @@ def test_native_analysis_cli_prepares_submits_and_reviews_without_managed_actors
         else client.request(preview["next_requests"]["prepare"])
     )
     assert prepared["disposition"] == "ADMITTED"
+    # What the preparation brings is offered once it has ended, by the Task's own read.
+    assert set(prepared["next_requests"]) == {"task"}
     service.drain()
     source_id = UUID(prepared["task_id"])
     assert service.registry.task(source_id).lifecycle is TaskLifecycle.SUCCEEDED
+    ended = client.request(prepared["next_requests"]["task"])
+    assert set(ended["next_requests"]) == {f"packet_{ONE_UNIT}", "book"}
     assert len(service.registry.tasks()) == count + 1
     # The same preparation asked for again is the completed one: no Task, no
     # canonicalization, no corpus pass, and the same packet to continue from.
@@ -197,7 +201,7 @@ def test_native_analysis_cli_prepares_submits_and_reviews_without_managed_actors
         else client.request(preview["next_requests"]["prepare"])
     )
     assert again["disposition"] == "REUSED_EXACT" and again["task_id"] == str(source_id)
-    assert _packet(again) == _packet(prepared)
+    assert _packet(again) == _packet(ended)
     assert len(service.registry.tasks()) == count + 1
     assert _builds(adapter) == 1
     # With a packet prepared and no analysis, the section names that packet
@@ -206,7 +210,7 @@ def test_native_analysis_cli_prepares_submits_and_reviews_without_managed_actors
     assert section["state"] == "ANALYST_PACKET_PREPARED"
     assert section["task_id"] == str(source_id)
     assert section["evidence_as_of"] == prepared["evidence_as_of"]
-    assert _packet(section) == _packet(prepared)
+    assert _packet(section) == _packet(ended)
     assert set(section["next_requests"]) == {f"packet_{ONE_UNIT}", "preview"}
     assert _builds(adapter) == 1
     exported = client.request(_packet(section))
@@ -2084,6 +2088,7 @@ def test_a_specialists_receipt_names_its_tasks_state_so_a_wait_follows_it() -> N
             words = ("accepted", "t-1", lifecycle, "(exit 0)")  # an accepted answer
             assert all(word in admitted["message"] for word in words)  # never reads as pending
             assert admitted["next_requests"]["task"] == {"operation": "STATUS", "task_id": "t-1"}
+            assert "next_requests.task" in admitted["detail"]  # the lead's available step
         reused = agent_answer_result(
             role,
             {
@@ -2094,6 +2099,10 @@ def test_a_specialists_receipt_names_its_tasks_state_so_a_wait_follows_it() -> N
             },
         )
         assert "task_lifecycle" not in reused and outcome_of(reused) == "OK"
+        assert reused["next_requests"]["task"] == {"operation": "STATUS", "task_id": "t-0"}
+        assert "next_requests.task" in reused["detail"]
+        without_task = agent_answer_result(role, {"disposition": "REUSED_EXACT", "answer": answer})
+        assert "review continue" in without_task["detail"]
 
 
 def test_review_continue_carries_a_real_book_from_its_analyst_to_its_published_review(

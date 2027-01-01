@@ -19,14 +19,13 @@ import itertools
 import json
 import os
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import date, datetime
-from itertools import pairwise
 from pathlib import Path
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple
+from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple, TypedDict
 from urllib.parse import quote
 from uuid import UUID
 
@@ -38,6 +37,7 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
     REFUSAL_WORDS_RESOURCE,
     WorkspaceDataRootRefusal,
     held_serve_data_root,
+    project_asked_in,
     resolve_playpen_root,
     runtime_json,
     workspace_in_project,
@@ -45,7 +45,7 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
 from alphalattice.capabilities.domain_contracts.project_layout import (
     WorkspacePurpose as WorkspacePurpose,
 )
-from alphalattice.interface.local_application import cli_invocation
+from alphalattice.interface.local_application import cli_invocation, message_catalog
 from alphalattice.interface.local_application.cli_invocation import (
     ANSWER_USES_UTF8,
     CLI_CALL,
@@ -53,6 +53,9 @@ from alphalattice.interface.local_application.cli_invocation import (
 from alphalattice.interface.local_application.cli_invocation import command_prefix as command_prefix
 from alphalattice.interface.local_application.cli_refused import refused as refused
 from alphalattice.interface.local_application.message_catalog import catalog_words, filled
+from alphalattice.interface.local_application.portfolio_research_fields import (
+    STRATEGY_JUDGE_ENTRY_FIELDS,
+)
 from alphalattice.interface.local_application.request_offers import (
     STAND_IN,
     _powershell,
@@ -67,6 +70,9 @@ from alphalattice.interface.local_application.request_offers import (
     offered_requests as offered_requests,
 )
 from alphalattice.interface.local_application.request_offers import (
+    one_shell as one_shell,
+)
+from alphalattice.interface.local_application.request_offers import (
     shell as shell,
 )
 from alphalattice.interface.local_application.thin_cli import (
@@ -76,6 +82,7 @@ from alphalattice.interface.local_application.thin_cli import (
     CLIENT_HEADER as CLIENT_HEADER,
 )
 from alphalattice.interface.local_application.thin_cli import (
+    CONTACT_TIMEOUT,
     DELIVERY_LOST,
     HOST_ABORTED,
     HOST_RESIDENT_INVALID,
@@ -92,7 +99,7 @@ from alphalattice.interface.local_application.thin_cli import (
 from alphalattice.interface.local_application.thin_cli import (
     WORKSPACE_HEADER as WORKSPACE_HEADER,
 )
-from alphalattice.kernel.config import AGENT_HOSTS, data_root
+from alphalattice.kernel.config import AGENT_HOSTS, LEGACY_BINDING_APP, agent_app, data_root
 from alphalattice.kernel.door import (
     SCHEMA_VERSION as SCHEMA_VERSION,
 )
@@ -368,6 +375,15 @@ class RequestProvenance:
         }
 
 
+def wake_vendor(caller: RequestProvenance | None, thread: str) -> str | None:
+    """Bind a new app's wake to the requesting session. App-less records use the legacy queue."""
+    if caller is None or caller.vendor in (None, LEGACY_BINDING_APP):
+        return None
+    if caller.session != thread or not agent_app(caller.vendor).supports_wake:
+        raise ValueError("local_client.codex_queue_unavailable")
+    return caller.vendor
+
+
 def request_provenance(headers: Mapping[str, str]) -> RequestProvenance | None:
     """A request's provenance headers, read at the Host's boundary; a malformed one refused."""
     vendor = headers.get(AGENT_VENDOR_HEADER)
@@ -407,7 +423,6 @@ REQUEST_PROVENANCE: ContextVar[RequestProvenance | None] = ContextVar(
 )
 """The provenance of the request the Host's boundary is running: set by `web.py` around one
 external request's handler, read where the Host records what that request did."""
-
 BINDING_NOTICE: ContextVar[dict[str, Any] | None] = ContextVar(
     "alphalattice_binding_notice", default=None
 )
@@ -445,7 +460,7 @@ BOUND_WORKSPACE: ContextVar[Path | None] = ContextVar("alphalattice_bound_worksp
 it is bound to none. Set by `cli.main`; a printed command for this workspace leaves
 `--workspace` out (`entry`), since the session's next command finds it the same way."""
 
-type WorkspaceSource = Literal["OPTION", "BINDING", "BUNDLE", "TRYOUT"]
+type WorkspaceSource = Literal["OPTION", "BINDING", "BUNDLE", "TRYOUT", "FOLDER"]
 
 
 WORKSPACE_PURPOSE_HEADER: Final = "X-Alphalattice-Workspace-Purpose"
@@ -453,7 +468,10 @@ WORKSPACE_PURPOSE_HEADER: Final = "X-Alphalattice-Workspace-Purpose"
 WORKSPACE_FROM: ContextVar[WorkspaceSource] = ContextVar(
     "alphalattice_workspace_from", default="OPTION"
 )
-"""How the command chose its workspace, as the answer's `context` records."""
+"""How the command chose its workspace, as the answer's `context` records; `FOLDER` where the line
+named none and the one that stands where it was typed was read."""
+READ_HERE: ContextVar[Path | None] = ContextVar("alphalattice_read_here", default=None)
+"""The workspace such a line was answered from, which its answer says once."""
 
 WORKBENCH_LINK_PATH: Final = "/api/client/workbench/link"
 SCRIPT_PATH: Final = "/api/client/script"
@@ -604,6 +622,22 @@ NETWORK_ACCESS_REFUSALS: Final = frozenset(
 """Permission refusals whose way on reads the effective network decision (OP5, TE12)."""
 
 
+_CHECKED: Final = frozenset({"asked_names.check_refused", "asked_names.prices_unusable"})
+"""The refusals whose subject is the name of a check of what a price source gave."""
+_CHECK: Final = "asked_names.check."
+"""What begins the message id of what such a check found."""
+
+
+def checks_words(refusal: str, subject: str) -> str:
+    """What a refusal says for its `{subject}`: of a check of ours, by its dotted name, what it
+    found, in words; any other subject as it is."""
+    if refusal not in _CHECKED or "." not in subject:
+        return subject
+    name = subject.partition(" ")[0].rpartition(".")[2]
+    known = catalog_words()
+    return known.get(f"{_CHECK}{name}", known[f"{_CHECK}unnamed"])["en"]
+
+
 def refusal_words(
     code: str, *, workspace: Path | None = None, now: datetime | None = None, for_stop: bool = False
 ) -> dict[str, Any]:
@@ -625,10 +659,11 @@ def refusal_words(
     words: dict[str, Any] = {
         "detail": (
             found.get("stop_detail", found["detail"]) if for_stop else found["detail"]
-        ).replace("{subject}", subject),
-        "next_action": found["next_action"],
+        ).replace("{subject}", checks_words(base, subject)),
     }
-    if found.get("message_id"):
+    if "next_action" in found:
+        words["next_action"] = found["next_action"]
+    if found.get("message_id") and not (for_stop and "stop_detail" in found):
         words["detail"] = str(worded(found["message_id"])).replace("{subject}", subject)
         if "{version}" in str(words["detail"]):  # the installed release, from its one owner
             ((_, version),) = package_versions(("alphalattice",))
@@ -637,6 +672,9 @@ def refusal_words(
         words["next_requests"] = {
             name: dict(request) for name, request in found["next_requests"].items()
         }
+    if "form" in found:  # a value is the reader's to give: the command that shows its form
+        said = command_prefix() if workspace is None else entry(workspace)
+        words["next_commands"] = {"form": join([*said, "schema", "show", found["form"]], shell())}
     if base == "task_control.queue_full":
         words["next_requests"] = {"capacity": {"operation": "CPU_BUDGET_SHOW"}}
     if base in NETWORK_ACCESS_REFUSALS:
@@ -679,6 +717,46 @@ def refusal_words(
         if workspace is not None or access.decided_by != "DEFAULT":
             words["network_access"] = decision
     return words
+
+
+_HELD: Final = {"workspace": {"operation": "WORKSPACE_SHOW"}, "tasks": {"operation": "TASKS"}}
+_BY_CATEGORY: Final[Mapping[str, tuple[str, dict[str, dict[str, str]]]]] = {
+    "INVALID_ARGUMENT": (
+        "CORRECT_THE_REQUEST_BY_ITS_FORM",
+        {"form": {"operation": "OPERATION_LIST"}},
+    ),
+    "FAILED_PRECONDITION": ("FINISH_WHAT_IS_MISSING_THEN_SEND_AGAIN", _HELD),
+    "NOT_FOUND": ("NAME_WHAT_THE_WORKSPACE_HOLDS", _HELD),
+    "ALREADY_EXISTS": ("GO_ON_FROM_THE_ONE_THAT_STANDS", _HELD),
+    "PERMISSION_DENIED": ("ASK_THE_PERSON_WHERE_THEIR_YES_IS_MISSING", _HELD),
+    "UNAVAILABLE": ("WAIT_THEN_SEND_AGAIN", _HELD),
+    "RESOURCE_EXHAUSTED": (
+        "WAIT_FOR_THE_WORK_THAT_RUNS_THEN_SEND_AGAIN",
+        {"tasks": _HELD["tasks"], "capacity": {"operation": "CPU_BUDGET_SHOW"}},
+    ),
+    "ABORTED": ("READ_HOW_THINGS_STAND_THEN_SEND_AGAIN", _HELD),
+    "CANCELLED": ("SEND_THE_REQUEST_AGAIN_TO_BEGIN_ANEW", _HELD),
+    "DEADLINE_EXCEEDED": ("READ_THE_TASKS_BEFORE_SENDING_AGAIN", _HELD),
+    "INTERNAL": ("KEEP_THE_REPORT_AND_TELL_THE_PERSON", _HELD),
+}
+
+
+def told_by_category(code: str, *, workspace: Path | None = None) -> dict[str, Any]:
+    """What a refusal says whose code no owner words: by the category the registry gives it, what
+    it left as it was, what to do, and the line that keeps a report of it for us. A code the
+    registry does not know is a failure of ours; a refused disposition is a step not taken."""
+    entries = runtime_json("config/registries/refusals.json")["entries"]
+    unknown = "INTERNAL" if "." in code else "FAILED_PRECONDITION"
+    category = entries.get(code.partition(":")[0], {}).get("category", unknown)
+    action, requests = _BY_CATEGORY[category]
+    prefix = command_prefix() if workspace is None else entry(workspace)
+    report = [*prefix, "problem", "report", "--output", "output/problem-report.json"]
+    return {
+        "detail": str(worded(f"protocol.refusal.{category.lower()}")),
+        "next_action": action,
+        "next_requests": {name: dict(request) for name, request in requests.items()},
+        "next_commands": {"report": join(report, shell())},
+    }
 
 
 def refusal_code(body: Mapping[str, Any]) -> str | None:
@@ -760,9 +838,13 @@ def waited_for(code: str) -> dict[str, Any]:
     if not base.endswith(".finish_or_recover_existing_task"):
         return {}
     try:
-        task = str(UUID(named))
+        return waits_for(str(UUID(named)))
     except ValueError:
         return {}
+
+
+def waits_for(task: str) -> dict[str, Any]:
+    """A Task whose end something else waits for, with its read and its wait."""
     read = {"operation": "STATUS", "task_id": task}
     return {
         "blocking_task_id": task,
@@ -770,12 +852,22 @@ def waited_for(code: str) -> dict[str, Any]:
     }
 
 
+def _onward(code: str, words: Mapping[str, Any]) -> dict[str, Any]:
+    """What a refusal goes on with by its code alone: its words' own requests, the read of the
+    network's setting, or the Task it waits for."""
+    if code.partition(":")[0] in NETWORK_ACCESS_REFUSALS:
+        return {"next_requests": {"network": {"operation": "NETWORK_ACCESS"}}}
+    offered = {"next_requests": words["next_requests"]} if "next_requests" in words else {}
+    return offered | waited_for(code)
+
+
 def worded_refusal(
     body: dict[str, Any], *, workspace: Path | None = None, now: datetime | None = None
 ) -> dict[str, Any]:
     """A refusal as it leaves the Host, with words and a way on (OP4).
 
-    Its owner's words and way on, and, where the owner gave none, its code's own.
+    Its owner's words and way on, and, where the owner gave none, its code's own, else its
+    category's (`told_by_category`): no refusal leaves as a bare code.
 
     Args:
         body: The owner's answer.
@@ -820,33 +912,48 @@ def worded_refusal(
                     for name, request in (body.get("next_requests") or {}).items()
                     if request.get("operation") != "NETWORK_ACCESS_SET"
                 },
-                "network": {"operation": "NETWORK_ACCESS"},
+                **_onward(code, words)["next_requests"],
             },
         }
-    if workspace is not None and code in NEEDS_A_LIST and "command" not in body:
+    offered = "command" in body or "bring_a_list" in (body.get("next_commands") or {})
+    if workspace is not None and code in NEEDS_A_LIST and not offered:
         begins = first_use_command(workspace, "<their exact sentence>", "<date>")
         body = {**body, "command": begins}
     # An owner that words a refusal under `message` (a bundle's, a contract's located fields)
     # has worded it: the envelope shows `detail`, so its words are that.
     said = body.get("message") if isinstance(body.get("message"), str) else None
+    if not (words or body.get("detail") or said):
+        words = told_by_category(code, workspace=workspace)
     detail = body.get("detail") or said or words.get("detail")
     missing = {
         **({} if body.get("detail") or not detail else {"detail": detail}),
         **(
             {}
-            if body.get("next_action") or body.get("next_requests") or not words
+            if body.get("next_action") or body.get("next_requests") or not words.get("next_action")
             else {"next_action": words["next_action"]}
         ),
     }
-    offered = {"next_requests": words["next_requests"]} if "next_requests" in words else {}
-    offered |= waited_for(code)
-    return {**offered, **body, **missing, **error_projection(body)}
+    kept = {"next_commands": words["next_commands"]} if "next_commands" in words else {}
+    return {**_onward(code, words), **kept, **body, **missing, **error_projection(body)}
 
 
 def _refusal_body_problem(body: dict[str, Any], *, label: str) -> str | None:
     """Check a refusal row for words and an actual route or declared manual instruction."""
     code = refusal_code(body) or body.get("status")
     lacks = [] if body.get("detail") else ["words"]
+    if decision := body.get("decision_id"):
+        for choice in ("approve", "decline"):
+            request = (body.get("next_requests") or {}).get(choice) or {}
+            confirmation = request.get("person_confirmation") or {}
+            if (
+                request.get("operation") != "DECISION_ANSWER"
+                or request.get("decision_id") != decision
+                or request.get("decision_answer") != choice
+                or confirmation.get("question") != body.get("detail")
+                or "words" not in confirmation
+                or confirmation["words"] is not None
+            ):
+                lacks.append(f"an exact {choice} call for its decision")
     action = body.get("next_action")
     catalog_action = refusal_words(str(code)).get("next_action")
     manual_route = isinstance(action, str) and bool(action) and action == catalog_action
@@ -861,7 +968,23 @@ def _refusal_body_problem(body: dict[str, Any], *, label: str) -> str | None:
             and not choices(request)
         )
     ]
-    if not manual_route and not request_routes:
+    field_paths = body.get("fields")
+    missing_judgment_fields = (
+        code == "strategy_judge.entry_needed"
+        and not action
+        and not body.get("next_requests")
+        and isinstance(field_paths, list)
+        and bool(field_paths)
+        and all(
+            isinstance(path, list) and len(path) == 1 and path[0] in STRATEGY_JUDGE_ENTRY_FIELDS
+            for path in field_paths
+        )
+    )
+    no_pending_decision = not body.get("decision_id") and body.get("message_id") in {
+        "plugin_activation.declined",
+        "plugin_activation.unattended",
+    }
+    if not (manual_route or request_routes or missing_judgment_fields or no_pending_decision):
         lacks.append(
             "a way on" if not action and not body.get("next_requests") else "a usable way on"
         )
@@ -874,11 +997,15 @@ def _request_route_problem(request: Mapping[str, Any]) -> str | None:
     """Whether a request is accepted and names the object its command acts on."""
     if problem := request_problem(request):
         return problem
-    operation = str(request.get("operation"))
-    positional = command_table()["positional"].get(operation)
-    if isinstance(positional, str) and not request.get(positional):
-        return f"{positional} is not named"
-    return None
+    operation, table = str(request.get("operation")), command_table()
+    positional = table["positional"].get(operation)
+    if not isinstance(positional, str) or request.get(positional):
+        return None
+    # A command that takes one of several groups of fields may act on what another group names.
+    ways = table["alternatives"].get(operation, ())
+    if any(positional not in way and all(map(request.get, way)) for way in ways):
+        return None
+    return f"{positional} is not named"
 
 
 def _collection_item_refused(row: Mapping[str, Any]) -> bool:
@@ -963,6 +1090,42 @@ def outcome_of(body: dict[str, Any]) -> Outcome:
     return "OK"
 
 
+def task_runs(body: dict[str, Any]) -> bool:
+    """Whether the Task an answer speaks of is at work, so that only its end brings more: not one
+    that was approved and waits for its run."""
+    pending = outcome_of(body) == "PENDING" and task_state(body) not in WAIT_EXITS
+    unsent = body.get("next_action") == "RESUME_APPROVED_WORK"
+    return pending and not unsent and isinstance(body.get("task_id"), str)
+
+
+_ITS_OWN: Final = frozenset(
+    {"STATUS", "CANCEL", "WAKE_REGISTER", "TASK_RECOVERY", "RESEARCH_STRATEGY_CONTROLS"}
+)
+"""What reads a Task's own state, tells its end or stops it, and the strategy controls, which
+their owner offers before that end, once the returns they need stand (`awaited_request`)."""
+
+
+def while_its_task_runs(answer: dict[str, Any]) -> dict[str, Any]:
+    """An answer whose Task is at work, without the offers that need its end: what stays is the
+    Task's own (`_ITS_OWN`), its readback, and a run, which joins the work and waits for it."""
+    if not task_runs(answer):
+        return answer
+    task = answer["task_id"]
+
+    def stands(way: Any) -> bool:
+        asked = way.get("request", way) if isinstance(way, Mapping) else {}
+        operation = str(asked.get("operation"))
+        reads_it = operation.endswith("_READBACK") and asked.get("task_id") == task
+        return operation in _ITS_OWN or reads_it or operation.endswith("_RUN")
+
+    return {
+        part: {name: way for name, way in held.items() if stands(way)}
+        if part in ("next_requests", "next_templates") and isinstance(held, Mapping)
+        else held
+        for part, held in answer.items()
+    }
+
+
 class ClientRefusal(NamedTuple):
     """CLI outcome and recovery guidance for a local client refusal."""
 
@@ -974,6 +1137,7 @@ class ClientRefusal(NamedTuple):
 _REOPEN = "START_OR_REOPEN_LOCAL_WEB"
 _INSPECT = "RECONNECT_AND_INSPECT_SAME_TASK"
 RESEND_KEYED: Final = "RESEND_THE_SAME_KEYED_SUBMISSION"
+READ_WHAT_IS_DONE: Final = "READ_WHAT_IS_DONE_BEFORE_SENDING_IT_AGAIN"
 _FULL = "USE_FULL_RESPONSE_OR_EXACT_SAVED_EXPORT_FOR_THIS_ACTION"
 _DRAFT = "EXPORT_FRESH_EXPERIMENT_DRAFT"
 _BUNDLE = "CHOOSE_A_NEW_BUNDLE_DIRECTORY"
@@ -1052,9 +1216,7 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
         ClientRefusal(
             "INVALID_INPUT",
             "READ_THE_LISTED_SAVED_SECTIONS",
-            "The saved answer has no part at the path named after the colon. The sections "
-            "field lists paths where reading stopped; --list-sections lists the root paths. "
-            "Read one of those paths from the same file. No Host request was sent.",
+            "local_client.saved_answer_section_unknown",
         ),
     ),
     (
@@ -1414,6 +1576,10 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
         ),
     ),
     (
+        CONTACT_TIMEOUT,
+        ClientRefusal("NO_ANSWER", "SEND_THE_SAME_REQUEST_AGAIN", CONTACT_TIMEOUT),
+    ),
+    (
         "local_client.host_handover_pending",
         ClientRefusal(
             "REFUSED",
@@ -1519,8 +1685,7 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
         ClientRefusal(
             "INVALID_INPUT",
             "USE_REQUEST_FILE_FOR_OPERATIONS_OR_RESPONSE_FROM_WITH_ACTION",
-            "`request` sends a request file (`--file`) or continues a saved answer (`--from`, "
-            "with `--action` naming one of its next requests); `--action` needs `--from`.",
+            "local_client.request_file_or_selected_response_required",
         ),
     ),
     (
@@ -1627,10 +1792,7 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
         ClientRefusal(
             "INVALID_INPUT",
             "CORRECT_THE_DOCUMENT_WHERE_READING_STOPPED",
-            "The document does not read as YAML or JSON; reading stopped at the line and "
-            "column named. Read the offered schema and correct its syntax there "
-            "(in YAML, quote a value holding a colon "
-            "followed by a space) and send it again.",
+            "local_client.document_unreadable",
         ),
     ),
     (
@@ -1646,8 +1808,7 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
         ClientRefusal(
             "INVALID_INPUT",
             "READ_CAPABILITIES",
-            "No operation has that name; `nearest_operations` names the closest, and "
-            "`operation list` lists them all.",
+            "local_client.operation_unknown",
         ),
     ),
     (
@@ -1702,6 +1863,14 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
             "INVALID_INPUT",
             "NAME_THE_WORKSPACE_OR_BIND_THIS_SESSION",
             "local_client.workspace_unbound",
+        ),
+    ),
+    (
+        "local_client.workspace_binding_unverified:",
+        ClientRefusal(
+            "INVALID_INPUT",
+            "NAME_THE_WORKSPACE",
+            "local_client.workspace_binding_unverified",
         ),
     ),
     (
@@ -1986,6 +2155,8 @@ def client_refusal(code: str) -> ClientRefusal:
         "data_layer.backup_record_conflict",
         "tryout.first_use_workspace",
         "tryout.not_first_use",
+        "strategy_check.one_file",
+        "table.file_missing",
     }:
         words = refusal_words(code)
         return ClientRefusal("REFUSED", words["next_action"], words["detail"])
@@ -2003,6 +2174,37 @@ def client_refusal(code: str) -> ClientRefusal:
             words = catalog_words().get(refusal.detail)
             return refusal._replace(detail=words["en"]) if words else refusal
     return _OTHER
+
+
+def refusal_told(code: str) -> dict[str, Any]:
+    """What an agent is told by a refusal of this code, with what stands after its colon: the words,
+    the next action and the requests that go on, by the owner of the refusal itself, the Host's
+    (`worded_refusal`) or the command line's own (`client_failure`), else its category's
+    (`told_by_category`); empty for what is no code of ours."""
+    base = code.partition(":")[0]
+    told: dict[str, Any]
+    if words := refusal_words(code):
+        told = words | _onward(code, words)
+    else:  # some are named with a subject alone
+        own = [one for one in (code, base, f"{base}:") if client_refusal(one) is not _OTHER]
+        if own:
+            refusal, known = client_failure(own[0], {}, None, 0, answered=False)
+            told = {**known, "detail": refusal.detail, "next_action": refusal.next_action}
+        elif "category" not in runtime_json("config/registries/refusals.json")["entries"].get(
+            base, {}
+        ):
+            return {}
+        else:
+            told = told_by_category(code)
+    asks = {way: request for way, request in (told.get("next_requests") or {}).items() if request}
+    says = ("detail", "next_action", "next_commands")
+    kept: dict[str, Any] = {key: told[key] for key in says if key in told}
+    return {**kept, **({"next_requests": asks} if asks else {})}
+
+
+def refusal_says(code: str) -> str | None:
+    """The words alone of `refusal_told`; None where it has none."""
+    return refusal_told(code).get("detail")
 
 
 type Effect = Literal["reads", "adds", "changes"]
@@ -2222,7 +2424,8 @@ def _no_host_recovery(
     requests: dict[str, Any] = {}
     facts: dict[str, Any] = {"next_requests": requests}
     commands: dict[str, str] = {}
-    if os.name == "nt" and session is not None and session[0] == "codex":
+    server_message = agent_app(session[0] if session else None).behavior.windows_server_start
+    if os.name == "nt" and server_message:
         project = project if project is not None else cli_invocation.cwd().resolve()
         if _held_start_uses_root(checked, project, root):
             action = "SERVE_WITH_THE_MCP_TOOL"
@@ -2233,7 +2436,7 @@ def _no_host_recovery(
                     "arguments": {"workspace": str(checked)},
                 }
             }
-            detail = str(worded("host.start.codex_mcp"))
+            detail = str(worded(server_message))
         else:
             action = "RUN_TERMINAL_COMMAND_FROM_ANOTHER_TERMINAL"
             facts["terminal_command"] = argv
@@ -2282,6 +2485,16 @@ def _held_start_uses_root(workspace: Path, project: Path, root: Path) -> bool:
         return False
 
 
+STORE_WORK: Final[Mapping[str, tuple[str, str]]] = {
+    "WORKSPACE_BACKUP": ("WORKSPACE_BACKUPS", "local_client.backup_may_still_run"),
+    "STORAGE_PLAN": ("STORAGE_READBACK", "local_client.storage_may_still_run"),
+    "STORAGE_CONFIRM": ("STORAGE_READBACK", "local_client.storage_may_still_run"),
+}
+"""The requests that do a whole store's work before they answer and have no Task to follow. Each is
+waited for as a followed Task is, to `--max-wait`; where its answer is lost all the same, the read
+that says what is done, which waits for no such work, and the words that say so."""
+
+
 def _task_read_after_delivery(document: Mapping[str, Any]) -> dict[str, Any]:
     task = document.get("task_id")
     return {"operation": "STATUS", "task_id": task} if task else {"operation": "TASKS"}
@@ -2317,6 +2530,13 @@ def client_failure(
         package = code.partition(":")[2]
         last = {"history_kind": "CRO_REVIEW", "history_limit": 1, "strategy_package_id": package}
         known = {"next_requests": {"last_review": {"operation": "RESEARCH_HISTORY", **last}}}
+    elif code == CONTACT_TIMEOUT:
+        known = {
+            "transport_reason": "HTTP_WAIT_EXPIRED",
+            "request_timeout_seconds": request_timeout,
+        }
+        if again := LINE_AGAIN.get()():
+            known["next_command"] = again
     elif code == ROAD_WAIT_EXPIRED:
         known = {
             "wait_status": "MAX_WAIT_REACHED",
@@ -2354,6 +2574,12 @@ def client_failure(
     refusal = client_refusal(code)
     if code == DELIVERY_LOST and isinstance(cause, TimeoutError):
         refusal = refusal._replace(detail=str(worded("local_client.request_deadline_ambiguous")))
+    if code == DELIVERY_LOST and not answered and document.get("operation") in STORE_WORK:
+        read_of, words = STORE_WORK[str(document["operation"])]
+        outcome: Outcome = "NO_ANSWER" if isinstance(cause, TimeoutError) else "NO_HOST"
+        refusal = ClientRefusal(outcome, READ_WHAT_IS_DONE, str(worded(words)))
+        known["next_requests"] = {"read": {"operation": read_of}}
+        known["guidance"] = "Read what is done before sending the command again."
     if member_retry:
         refusal = ClientRefusal(
             "NO_HOST",
@@ -2385,13 +2611,45 @@ def client_failure(
 
 
 def _workspace_opened() -> dict[str, Any]:
-    """That this command's question made its folder a research workspace, and where."""
+    """That this command opened a place for what it was asked, or a workspace for its work, and
+    where."""
     opening = OPENING.get()
     if opening is None or not opening.made:
         return {}
     folder = str(opening.workspace)
-    said = str(worded("cli.workspace_opened")).format(workspace=folder)
+    kept = project_asked_in(opening.workspace) is not None
+    code = "local_client.workspace_opened" if kept else "cli.workspace_opened"
+    said = str(worded(code)).format(workspace=folder)
     return {"workspace_opened": {"workspace": folder, "detail": said}}
+
+
+_COMMAND_FIELDS: Final = ("next_command", "stop_command", "serve_command", "restore_command")
+
+
+_THEIR_WORDS: Final = re.compile(r"<[^<>]*\btheir (?:own )?words>")
+
+
+def for_one_shell(answer: Mapping[str, Any]) -> dict[str, Any]:
+    """The shell an answer's commands are written for, where not every one on this system reads
+    them; and, where one leaves a place for somebody's own words, what a shell does to some."""
+    offered = answer.get("next_commands") or ()
+    lines = [*(offered.values() if isinstance(offered, Mapping) else offered)]
+    lines += [answer.get(one) for one in _COMMAND_FIELDS]
+    lines = [line for line in lines if isinstance(line, str)]
+    said, shell_name = {}, one_shell(*lines)
+    if shell_name is not None:
+        said["commands_for"] = str(worded("cli.commands_for")).format(shell=shell_name)
+    if any(_THEIR_WORDS.search(str(line)) for line in (*lines, *(answer.get("ask_now") or ()))):
+        said["their_words"] = str(worded("cli.their_words"))
+    return said
+
+
+def _read_here() -> dict[str, Any]:
+    """Which workspace a line that named none was answered from."""
+    workspace, opening = READ_HERE.get(), OPENING.get()
+    if workspace is None or (opening is not None and opening.made):  # which says it itself
+        return {}
+    return {"read_here": str(worded("cli.read_here")).format(workspace=workspace)}
 
 
 def envelope(
@@ -2447,6 +2705,18 @@ def envelope(
 
         # What it installs, named by the label table beside the ids the answer keeps.
         titles = titles_in(body, chinese=ANSWER_LANGUAGE.get() == "zh")
+    code = failure_code or refusal_code(owner) or owner.get("latest_failure_code")
+    if detail is None and code == "feature_input.panel_sector_below_minimum":
+        cause = owner.get("failure_cause")
+        if isinstance(cause, Mapping) and isinstance(cause.get("detail"), str):
+            detail = cause["detail"]
+    if (
+        detail is None
+        and code
+        and refused(owner)
+        and not (owner.get("detail") or owner.get("message"))
+    ):
+        detail = worded_refusal(owner).get("detail")
     answer = cli_answer(
         operation=operation,
         outcome=outcome,
@@ -2460,14 +2730,16 @@ def envelope(
         titles=titles,
         launches=SESSION_LAUNCHES.get(),
         owner_refusal=refusal_code(owner),
-        present=worded,
+        present=functools.partial(_refusal_sentence, code),
         project_error=error_projection,
         notices=deprecation_notices,
         extra=extra
         | ({"workbench": offer} if (offer := WORKBENCH_OFFER.get()) else {})
         | ({"person_review": told} if (told := PERSON_WORDS.get()) else {})
-        | _workspace_opened(),
+        | _workspace_opened()
+        | _read_here(),
     )
+    answer |= for_one_shell(answer)
     if (said := REFUSAL_SAID.get()) is not None:
         code = str(answer["failure_code"] or refusal_code(owner) or answer["status"])
         said[:] = [code.partition(":")[0]]  # what follows may be the caller's own word
@@ -2600,8 +2872,51 @@ def worded(detail: str | None, *, slots: Mapping[str, object] | None = None) -> 
     words = catalog_words().get(detail)
     if words is not None:
         locale: Literal["en", "zh-CN"] = "zh-CN" if ANSWER_LANGUAGE.get() == "zh" else "en"
+        if slots is None and locale == "zh-CN":
+            one = catalog_words("one").get(detail)
+            if one and detail == one.get("en") and detail != words["en"] and "{" not in detail:
+                return filled(detail, {one["by"]: 1}, locale=locale)
         return words[locale] if slots is None else filled(detail, slots, locale=locale)
     return _chinese(detail) if ANSWER_LANGUAGE.get() == "zh" else detail
+
+
+def _refusal_sentence(code: str | None, detail: str | None) -> str | None:
+    """Read a recorded refusal under its own code if that code still accounts for its words."""
+    if ANSWER_LANGUAGE.get() == "zh" and detail and isinstance(code, str):
+        key, separator, subject = code.partition(":")
+        only = message_catalog.id_only_messages()
+        # The floor's code tail names the rule; its detail carries the repair as the subject.
+        qualified = (
+            f"committee.{subject.lower()}.detail" if key == "committee.message_refused" else code
+        )
+        if separator and qualified in only:
+            fixed, slots = message_catalog.sentence_parts(catalog_words()[qualified]["en"])
+            if (
+                slots == ("subject",)
+                and detail.startswith(fixed[0])
+                and detail.endswith(fixed[-1])
+                and (parts := _sentence_slots(detail, fixed))
+            ):
+                return worded(qualified, slots={"subject": _chinese(parts[0])})
+        if key in only:
+            row = catalog_words()[key]
+            if message_catalog.sentence_parts(row["en"])[1] == ("subject",):
+                for value in dict.fromkeys(
+                    (subject, subject.replace("..", " to ") or "its components")
+                ):
+                    english = filled(key, {"subject": value}, locale="en")
+                    if detail == english:
+                        return worded(key, slots={"subject": value})
+                    # Task Control keeps only the first 500 characters of a stop's words.
+                    # A final subject can therefore be shorter in the recorded text.
+                    if (
+                        len(detail) == 500
+                        and row["en"].endswith("{subject}")
+                        and english.startswith(detail)
+                    ):
+                        width = len(english) - len(detail)
+                        return worded(key, slots={"subject": value[:-width]})
+    return worded(detail)
 
 
 def _chinese(detail: str) -> str:
@@ -2611,11 +2926,12 @@ def _chinese(detail: str) -> str:
     table = _zh()
     if detail in table:
         return table[detail]
-    # A filled sentence reads through its template, as the page does.
-    for template, slots, words in _zh_templates():
+    forms, legacy, checks = _zh_templates()
+    if (sentence := _registered_chinese(detail, table, forms, checks)) is not None:
+        return sentence
+    for template, slots, words in legacy:
         found = template.fullmatch(detail)
         if found is not None:
-            # Each slot in its turn, as the page fills them (a second slot read English).
             for slot, part in zip(slots, found.groups(), strict=True):
                 subject = "\uff1b".join(_chinese(need) for need in part.split("; "))
                 words = words.replace(slot, subject, 1)
@@ -2623,28 +2939,138 @@ def _chinese(detail: str) -> str:
     return detail
 
 
-_FILLED_BY_NAME: Final = ("data.issues.decided_by_rule",)
-"""The registered sentences an answer carries filled whose slots have names of their own. Each is
-listed, as the page lists them (`i18n.js`): "{n} running" would match any sentence that ends so."""
+class _Sentence(NamedTuple):
+    fixed: tuple[str, ...]
+    slots: tuple[str, ...]
+    chinese: str
+    count_slot: str | None
+    one: str | None
+    implicit_one: bool
+
+
+def _registered_chinese(
+    detail: str,
+    table: Mapping[str, str],
+    forms: tuple[_Sentence, ...],
+    checks: Mapping[str, str],
+) -> str | None:
+    words = catalog_words()
+    for form in forms:
+        prefix, suffix = form.fixed[0], form.fixed[-1]
+        if not detail.startswith(prefix) or not detail.endswith(suffix):
+            continue
+        if len(form.slots) == 1 and not suffix and detail == prefix.rstrip():
+            # Older responses can end with an empty subject whose preceding space was trimmed.
+            return form.chinese.replace("{" + form.slots[0] + "}", "").strip()
+        parts = _sentence_slots(detail, form.fixed)
+        if parts is not None:
+            seen: dict[str, list[str]] = {}
+            for name, value in zip(form.slots, parts, strict=True):
+                known = table.get(value) or checks.get(value)
+                reading = known or words.get(value, {}).get("zh-CN", value)
+                seen.setdefault(name, []).append(reading)
+            if form.implicit_one and form.count_slot is not None:
+                seen.setdefault(form.count_slot, ["1"])
+            count = seen.get(form.count_slot or "", [""])[0]
+            chinese = (
+                form.one if form.one and count.strip().lower() in ("1", "one") else form.chinese
+            )
+            return _place_readings(chinese, seen)
+    return None
+
+
+def _sentence_slots(detail: str, fixed: tuple[str, ...]) -> tuple[str, ...] | None:
+    """An anchored sentence's slots. Take the earliest literal that leaves its suffix intact."""
+    if len(fixed) == 1:
+        return () if detail == fixed[0] else None
+    left, end = len(fixed[0]), len(detail) - len(fixed[-1])
+    values = []
+    if left > end:
+        return None
+    for part in fixed[1:-1]:
+        right = detail.find(part, left, end)
+        if right < 0:
+            return None
+        values.append(detail[left:right])
+        left = right + len(part)
+    values.append(detail[left:end])
+    return None if any("\r" in one or "\n" in one for one in values) else tuple(values)
+
+
+def _place_readings(chinese: str, seen: dict[str, list[str]]) -> str:
+    """Fill each named occurrence once, preserving reordered or repeated Chinese slots."""
+    positions: dict[str, int] = {}
+
+    def reading(match: re.Match[str]) -> str:
+        name = match[1]
+        values = seen.get(name)
+        if not values:
+            return match[0]
+        at = positions.get(name, 0)
+        positions[name] = at + 1
+        return "\0" + values[min(at, len(values) - 1)] + "\0"
+
+    return message_catalog.joined_words(re.sub(r"\{(\w+)\}", reading, chinese))
+
+
+def _registered_sentences() -> tuple[_Sentence, ...]:
+    """Cache the catalog's filled forms, including the text of previously stored replies."""
+    words, ones = catalog_words(), catalog_words("one")
+    only = message_catalog.id_only_messages()
+    forms: dict[str, _Sentence] = {}
+    for key, row in words.items():
+        if key in only or " " in key or "{" in key:
+            continue
+        one = ones.get(key, {})
+        for english, single in ((one.get("en", ""), True), (row["en"], False)):
+            if not english or english in forms or ("{" not in english and not single):
+                continue
+            parts, slots = message_catalog.sentence_parts(english)
+            if slots and not message_catalog.sentence_anchor(parts):
+                continue
+            forms[english] = _Sentence(
+                parts, slots, row["zh-CN"], one.get("by"), one.get("zh-CN"), single
+            )
+    return tuple(sorted(forms.values(), key=lambda form: -sum(map(len, form.fixed))))
 
 
 @functools.cache
-def _zh_templates() -> tuple[tuple[re.Pattern[str], tuple[str, ...], str], ...]:
-    """Registered and legacy subject templates, one group per slot, with the slots in order."""
-    registered = catalog_words()
-    named = {registered[code]["en"] for code in _FILLED_BY_NAME}
-    templates = []
-    for key, value in (dict(_zh()) | {k: v["zh-CN"] for k, v in registered.items()}).items():
-        slot = r"\{\w+\}" if key in named else r"\{subject\}"
-        if slots := tuple(re.findall(slot, key)):
-            fixed = map(re.escape, re.split(slot, key))
-            templates.append((re.compile("(.+?)".join(fixed)), slots, value))
-    return tuple(templates)
+def _zh_templates() -> tuple[
+    tuple[_Sentence, ...],
+    tuple[tuple[re.Pattern[str], tuple[str, ...], str], ...],
+    Mapping[str, str],
+]:
+    """Read the catalog's filled forms, the remaining legacy subject keys, and what each check of
+    a price found, by its English, once."""
+    legacy = tuple(
+        (re.compile("(.+?)".join(map(re.escape, key.split("{subject}")))), slots, value)
+        for key, value in _zh().items()
+        if (slots := tuple(re.findall(r"\{subject\}", key)))
+    )
+    words = catalog_words()
+    checks = {row["en"]: row["zh-CN"] for key, row in words.items() if key.startswith(_CHECK)}
+    return _registered_sentences(), legacy, checks
 
 
 def schema_request(operation: str | None = None) -> dict[str, str]:
     """Read the known operation's form, or discover the whole catalogue."""
     return {"operation": "OPERATION_LIST", **({"schema_operation": operation} if operation else {})}
+
+
+def schema_families() -> tuple[str, ...]:
+    """The first component of each registered operation name."""
+    return tuple(sorted({name.partition("_")[0] for name in command_table()["fields"]}))
+
+
+def operation_field_words(name: str, words: str, operation: str | None) -> str:
+    """Use the meaning of a shared field for the operation taking it."""
+    if name == "names" and operation in {"ANALYZE_COMPARE", "ANALYZE_RELATE", "ANALYZE_FORETELL"}:
+        return words.replace(
+            "`book` (your latest research positions)", "`book` (the strategy in use)"
+        )
+    if name == "strategy_package_id" and operation == "STRATEGY_WATCH":
+        return "A strategy at work, by its name, its file such as `strategies/mine.py`, or its id."
+    return words
 
 
 def operation_schema(
@@ -2656,6 +3082,10 @@ def operation_schema(
 ) -> dict[str, Any]:
     """Keep the selected fields and their transitive definitions."""
     properties = {name: schema["properties"][name] for name in fields}
+    if "names" in properties and (words := properties["names"].get("description")):
+        properties["names"] = properties["names"] | {
+            "description": operation_field_words("names", words, operation)
+        }
     if operation is not None:
         properties["operation"] = {
             "type": "string",
@@ -2693,14 +3123,23 @@ def operation_schema(
     }
 
 
-GIVEN_AGAIN: Final = frozenset({"strategy_vary"})
+GIVEN_AGAIN: Final = frozenset({"filing_phrases", "filing_years", "strategy_vary"})
 """The lists whose option is given once for each of their parts, as it is written."""
-SAID_BY_ITS_WORDS: Final[Mapping[tuple[str, str], Mapping[str, str]]] = {
-    ("model", "judge"): {"file_kind": "model"}
-}
-"""The fields a command's own words say. No command has an option for such a field, and a request
-that holds it is printed as the command that says it."""
-SAID_FIELDS: Final = frozenset(name for said in SAID_BY_ITS_WORDS.values() for name in said)
+FLAG_KEPT: Final = frozenset({("STRATEGY_WATCH",)})
+"""The commands whose name in first place was a flag in a release, which still reads."""
+SAID_FIELDS: Final = frozenset({"file_kind"})
+"""A stored judgment may hold a kind. The command takes the file's workspace-relative name."""
+
+
+def model_judgment_fields(request: Mapping[str, Any]) -> dict[str, Any]:
+    """Express an older model judgment in the surviving command's fields."""
+    fields = {key: value for key, value in request.items() if key != "file_kind"}
+    name = fields.get("strategy_file")
+    if isinstance(name, list | tuple) and len(name) == 1:
+        name = name[0]
+    if isinstance(name, str):
+        fields["strategy_file"] = f"models/{name.removeprefix('models/').removesuffix('.py')}.py"
+    return fields
 
 
 @functools.cache
@@ -2751,6 +3190,68 @@ def declaration_operations() -> frozenset[str]:
         The operation set generated from the answer registry.
     """
     return frozenset(declaration_contracts())
+
+
+class OccupiedHost(TypedDict, total=False):
+    workspace: str
+    stop_command: str
+    serve_command: str
+    build_version: str
+    build_code: str
+
+
+class WorkspaceAbsence(NamedTuple):
+    """The missing workspace path and the Session context for its refusal."""
+
+    named: Path
+    bound: Path | None
+    binding_project: Path | None
+
+
+class LocalResearchClientError(ValueError):
+    """A bounded client failure, never an exception containing connection secrets."""
+
+    document_location: dict[str, int | str] | None = None
+    document_size: dict[str, int | None] | None = None
+    """Oversized document bytes (None for stdin) and limit_bytes."""
+    short_reference: dict[str, object] | None = None
+    """Ambiguous short reference: field, value and candidates."""
+    sections: list[str] | None = None
+    """The available sibling paths when a saved answer lacks the requested section."""
+    binding_context: dict[str, Any] | None = None
+    workspace_absence: WorkspaceAbsence | None = None
+    workspaces_here: Sequence[Path] | None = None
+    reached_by_link = False
+    """The research workspaces that stand where a line that names none was typed."""
+    occupied_host: OccupiedHost | None = None
+    next_commands: list[str] | None = None
+    transport_request: dict[str, Any] | None = None
+    transport_timeout: float | None = None
+
+
+SQL_COMMANDS: Final = {"data ask": "DATA_ASK", "data take": "DATA_TAKE"}
+SQL_ALIASES: Final = ("experience_statement", "statement", "sentence", "query")
+
+
+def reconcile_sql(
+    operation: object,
+    fields: dict[str, Any],
+    additions: Iterable[tuple[str, Any]] = (),
+) -> dict[str, Any]:
+    """Read the old SQL spellings for both data commands and keep just the canonical field."""
+    if operation not in SQL_COMMANDS.values():
+        return fields
+    supplied: list[tuple[str, Any]] = [
+        (key, fields[key]) for key in ("sql", *SQL_ALIASES) if key in fields
+    ]
+    supplied.extend(additions)
+    if not supplied:
+        return fields
+    value = supplied[0][1]
+    if any(other != value for _, other in supplied[1:]):
+        names = ",".join(dict.fromkeys(key for key, _ in supplied))
+        raise LocalResearchClientError("local_client.field_given_twice:" + names)
+    return {**{key: val for key, val in fields.items() if key not in SQL_ALIASES}, "sql": value}
 
 
 def flag(field: str) -> str:
@@ -3007,6 +3508,8 @@ def command(
     *,
     prefix: tuple[str, ...] | None = None,
     quoting: str | None = None,
+    printed_options: tuple[str, ...] = (),
+    include_text: bool = False,
 ) -> str | None:
     """A next request as the command that sends it; None for an operation the CLI lacks.
 
@@ -3030,14 +3533,19 @@ def command(
     if operation in table["workspace_settings"] and "--goal" in prefix:
         start = prefix.index("--goal")
         prefix = prefix[:start] + prefix[start + 2 :]
+    chosen = quoting or shell()
+    if operation == "GOAL_SCHEMA":
+        return join([*prefix, "schema", "show", "goal", *printed_options], chosen, native=True)
+    if operation == "OPERATION_LIST" and not request.get("strategy_package_id"):
+        selected = request.get("schema_operation")
+        selector = [str(selected)] if selected else []
+        return join([*prefix, "schema", "show", *selector, *printed_options], chosen, native=True)
     names = {op: name for name, ops in table["commands"].items() for op in ops}
     if operation not in names:
         return None
     words = names[operation].split(" ")
-    for own, said in SAID_BY_ITS_WORDS.items():
-        if said.items() <= request.items():
-            words = [*own]
-            request = {name: value for name, value in request.items() if name not in said}
+    if operation == "STRATEGY_JUDGE" and request.get("file_kind") == "model":
+        request = model_judgment_fields(request)
     left = choices(request)
     # A choice inside an object is given inside that object, so its flag takes the object
     # whole, the part the owner filled shown and the fields to give named.
@@ -3045,13 +3553,14 @@ def command(
     shown = table["positional"].get(operation)
     parts = [*prefix, *words]
     last: list[str] = []
+    declaration = None
     about = request.get(shown)
     if isinstance(about, (str, list, tuple)) and shown not in left:
         # One positional may be a file's path; where several can stand, each is a name as it is.
         # One the parser would read as an option comes last, after `--`.
         one_alone = isinstance(about, str) and "array" not in table["types"][shown]
         named = [about] if isinstance(about, str) else [str(one) for one in about]
-        named = [_given(named[0])] if one_alone else named
+        named = [as_given(named[0])] if one_alone else named
         if any(one.startswith("-") for one in named) and not left:
             last = ["--", *named]
         else:
@@ -3061,19 +3570,22 @@ def command(
             continue
         if key in table["primary"] and isinstance(value, str):
             # A declaration's text is continued from its answer (`--from`), not printed.
-            return None
+            if not include_text or declaration is not None:
+                return None
+            declaration = value
+            parts += ["--file", "-"]
+            continue
         if key == "person_confirmation":
             parts.extend(_relayed(value))
             continue
         if key in GIVEN_AGAIN and isinstance(value, list | tuple):
             each = [str(one) for one in value]
         else:
-            each = [_given(value) if isinstance(value, str) else _json(value)]
+            each = [as_given(value) if isinstance(value, str) else _json(value)]
         for given in each:
             # A value the parser would read as an option is joined to its flag.
             parts += [f"{flag(key)}={given}"] if given.startswith("-") else [flag(key), given]
-    parts += last
-    chosen = quoting or shell()
+    parts += [*printed_options, *last]
     for name in left:
         if "." not in name:
             if name != shown:
@@ -3085,16 +3597,9 @@ def command(
         else:
             fields = ", ".join(name.split(".", 1)[1] for name in left if name.startswith(key + "."))
             parts.extend((flag(key), f"<{key}: {_json(request[key])} with {fields}>"))
-    if chosen == "powershell" and not left and any('"' in str(p) for p in parts[len(prefix) :]):
-        # PowerShell 5.1 strips argument quotes. Pipe ASCII JSON with a BOM-free encoding
-        # scoped to this invocation, leaving the caller's $OutputEncoding unchanged.
-        whole = {key: value for key, value in request.items() if value is not None}
-        piped = json.dumps(whole, ensure_ascii=True, separators=(",", ":"), sort_keys=True)
-        # A summary of piped input saves its full answer, as the parser asks (`--output`).
-        summary = ("--view", "summary") in pairwise(prefix)
-        saved = ["--output", str(cli_invocation.unused_answer())] if summary else []
-        return with_stdin([*prefix, "request", "--file", "-", *saved], piped, chosen)
-    return join(parts, chosen)
+    if declaration is not None:
+        return with_stdin(parts, declaration, chosen)
+    return join(parts, chosen, native=True)
 
 
 def with_stdin(argv: list[str], text: str, quoting: str) -> str:
@@ -3112,12 +3617,15 @@ def _relayed(confirmation: object) -> list[str]:
     """A person's words or their placeholder, with the question as asked and its identity."""
     given = confirmation if isinstance(confirmation, dict) else {}
     words = given.get("words")
+    question = given.get("shown") or given.get("question")
+    if "question" in given and question is None and words is None:
+        question = "<question as asked>"
     fields = (
         (
             "--person-said",
             words if isinstance(words, str) else "<person_confirmation: their words>",
         ),
-        ("--asked", given.get("shown") or given.get("question")),
+        ("--asked", question),
         ("--question-code", given.get("question_code")),
         ("--question-id", given.get("question_id")),
         ("--repeat", given.get("nonce")),
@@ -3125,7 +3633,8 @@ def _relayed(confirmation: object) -> list[str]:
     parts: list[str] = []
     for option, value in fields:
         if isinstance(value, str):
-            parts += [f"{option}={value}"] if value.startswith("-") else [option, value]
+            given_back = as_given(value)
+            parts += [f"{option}={value}"] if value.startswith("-") else [option, given_back]
     return parts
 
 
@@ -3197,7 +3706,12 @@ def _json(value: object) -> str:
     return json.dumps(value, separators=(",", ":"), sort_keys=True)
 
 
-def _given(value: str) -> str:
+SAID_BY_THEM: Final = frozenset({"person_sentence", "direction_said", "record_said", "objective"})
+"""The fields that hold the person's own words: no refusal repeats them, and the line feed that ends
+a text file of them is no part of them."""
+
+
+def as_given(value: str) -> str:
     """A text value as the CLI reads it back: `@path` reads a file, so a leading `@` is
     doubled, the CLI's own spelling of a literal one."""
     return "@" + value if value.startswith("@") else value

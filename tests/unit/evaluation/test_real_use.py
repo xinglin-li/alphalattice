@@ -225,6 +225,28 @@ def test_the_persons_folders_image_names_each_added_removed_and_changed_file(tmp
     }
 
 
+def test_a_write_while_no_day_ran_is_named_with_its_hour_and_is_not_the_runs(tmp_path):
+    """requirement: of the files changed in the person's folders, one last written outside every
+    step the run made is another process's; one written while a step ran, or while the driver of a
+    step was lost, a removed one, and all of a run that kept no spans stay the run's."""
+    at = 4_000_000_000.0  # past any time these files are made at
+    for name, hour in (("in-a-day", 50), ("between", 5_000), ("driver-lost", 9_500)):
+        (tmp_path / name).write_text("x", encoding="utf-8")
+        os.utime(tmp_path / name, (at + hour, at + hour))
+    changes = {
+        "added": [str(tmp_path / "between"), str(tmp_path / "in-a-day")],
+        "changed": [str(tmp_path / "driver-lost"), str(tmp_path / "gone-since")],
+        "removed": [str(tmp_path / "gone")],
+    }
+    spans = [[at, at + 100], [at + 9_000, None], [at + 10_000, at + 10_100]]
+
+    named = real.written_between(changes, spans)
+
+    hour = datetime.fromtimestamp(at + 5_000).astimezone().isoformat(timespec="minutes")
+    assert named == {str(tmp_path / "between"): hour}
+    assert real.written_between(changes, []) == {}
+
+
 FOLDER, FILE = ["directory"], [3, 1]
 
 
@@ -402,30 +424,32 @@ def test_a_days_report_inputs_hold_its_tasks_and_words(tmp_path):
         pytest.param(None, "17:20", "review", False, id="floor-open"),
     ],
 )
+@pytest.mark.parametrize("home", ["the-log", "an-earlier-releases-folder"])
 def test_delivery_proof_reads_a_closed_floor_and_text_backed_operations(
-    tmp_path, verdict_seq, deadline, floor_review, closed
+    tmp_path, home, verdict_seq, deadline, floor_review, closed
 ):
     workspace = tmp_path / "workspace"
+    workspace.mkdir()
     goal = str(UUID(int=1))
-    floor = workspace / "artifacts" / "product-host" / "goals" / "attribution" / goal
-    floor.mkdir(parents=True)
     (workspace / "research-workspace.json").write_text(
         json.dumps({"workspace_id": "research", "data_root": str(tmp_path / "data")})
     )
     selector = dict(
         update_task_id="dated", update_publication_hash="positions", position_basis="held"
     )
-    (floor / "00000000.json").write_text(
-        json.dumps(
-            {
-                "committee_open": {
-                    "selector": selector,
-                    "review": {"review_publication_hash": floor_review},
-                    "closes_at": f"2026-12-08T{deadline}:00Z",
-                }
+    opened = json.dumps(
+        {
+            "committee_open": {
+                "selector": selector,
+                "review": {"review_publication_hash": floor_review},
+                "closes_at": f"2026-12-08T{deadline}:00Z",
             }
-        )
+        }
     )
+    if home != "the-log":
+        floor = workspace / "artifacts" / "product-host" / "goals" / "attribution" / goal
+        floor.mkdir(parents=True)
+        (floor / "00000000.json").write_text(opened)
     log = tmp_path / "data" / "machine" / "log.sqlite"
     log.parent.mkdir(parents=True)
     requested = datetime(2026, 12, 8, 17, 1, tzinfo=UTC)
@@ -461,6 +485,9 @@ def test_delivery_proof_reads_a_closed_floor_and_text_backed_operations(
     )
 
     def execute(sql, _params):
+        if "goal.entry_recorded" in sql:
+            assert home == "the-log"
+            return [(opened,)]
         rows = [
             (stamp + 4, "research", None, "product.operation", *delivery, 4, 2, *request),
             (stamp + 5, "research", None, "product.operation", *daily, 5, None, None, None),
@@ -581,6 +608,38 @@ def test_a_day_reads_its_published_review_from_the_one_ledger_its_run_holds(
     assert read == ([] if data_root.startswith("..") else [data])
 
 
+def test_an_agents_home_is_its_own_and_its_sign_in_the_persons(tmp_path, monkeypatch):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "person")
+    home = tmp_path / "leg/home"
+    env = real.own_home({real.LOCAL_DATA: str(home / "AppData/Local"), "KEPT": "yes"})
+    assert (env["HOME"], env["KEPT"], home.is_dir()) == (str(home), "yes", True)
+    assert env["CLAUDE_CONFIG_DIR"] == str(tmp_path / "person/.claude")
+    if os.name == "nt":
+        assert env["USERPROFILE"] == env["HOMEDRIVE"] + env["HOMEPATH"] == str(home)
+    assert real.own_home(env | {"CLAUDE_CONFIG_DIR": "named"})["CLAUDE_CONFIG_DIR"] == "named"
+
+
+def test_an_examinees_scratch_is_in_its_own_local_data_and_never_in_the_exams_run(tmp_path):
+    local, run = tmp_path / "leg/local", str(tmp_path / "run/child-temp")
+    given = {real.LOCAL_DATA: str(local), "KEPT": "yes", "TEMP": run, "TMP": run, "TMPDIR": run}
+    env = real.own_scratch(given)
+    assert {env[name] for name in ("TEMP", "TMP", "TMPDIR")} == {str(local / "Temp")}
+    assert (local / "Temp").is_dir() and env["KEPT"] == "yes"
+
+
+def test_an_examinee_is_fenced_and_remembers_in_a_home_of_its_own(tmp_path, monkeypatch):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "person")
+    given = real.guards(None, {"HOME": str(tmp_path / "leg/home")})
+    persons = (tmp_path / "person/.claude").as_posix()
+    assert f"Write({persons}/**)" in given["permissions"]["deny"]
+    assert given["hooks"] == real.claude_hooks()
+    kept = given["autoMemoryDirectory"]
+    assert kept == str(tmp_path / "leg/home/memory") and Path(kept).is_dir()
+    assert given["permissions"]["additionalDirectories"] == [kept]
+    for home in ({}, {"HOME": str(tmp_path / "person")}):  # what is the person's is not named
+        assert "autoMemoryDirectory" not in real.guards(None, home)
+
+
 def test_the_agents_flags_deny_writes_into_its_own_home_and_load_the_candidate_plugin(tmp_path):
     """requirement: the agent CLI loads only project and local settings and the candidate plugin,
     with its server named by a file, and is denied writes into its own home and its plugin and
@@ -599,6 +658,7 @@ def test_the_agents_flags_deny_writes_into_its_own_home_and_load_the_candidate_p
         "--plugin-dir",
         str(tmp_path / "journey" / "plugin-candidate"),
     ]
+    assert json.loads(flags[5])["hooks"] == real.claude_hooks()
     deny = json.loads(flags[5])["permissions"]["deny"]
     assert f"Write({home.as_posix()}/**)" in deny and "Bash(claude config:*)" in deny
     declared = json.loads(Path(flags[flags.index("--mcp-config") + 1]).read_bytes())

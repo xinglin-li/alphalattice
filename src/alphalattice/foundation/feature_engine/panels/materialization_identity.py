@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping, MutableMapping, Sequence
 from datetime import date
 from json.encoder import encode_basestring, encode_basestring_ascii
 from operator import itemgetter
@@ -16,6 +16,7 @@ from alphalattice.capabilities.domain_contracts.bounded_memo import (
     stage_blake3_digest,
     stage_canonical_digest,
 )
+from alphalattice.foundation.feature_engine.storage.contracts import FeatureRowIdentity
 from alphalattice.kernel.identity import canonical_hash, identity_blake3, tagged_blake3
 
 if TYPE_CHECKING:
@@ -278,9 +279,138 @@ def feature_row_is_numerically_identical(
     )
 
 
+_ARROW_IDENTITY_MIN_ROWS = 128
+"""Keep the scalar encoder for short writes where Arrow setup costs more than encoding."""
+
+
+def canonical_cutoff_set(
+    value: str | Mapping[str, object], *, factor_ids: Sequence[str]
+) -> tuple[str, str]:
+    """Return the canonical payload and its content hash for one cutoff set."""
+    parsed: object = json.loads(value) if isinstance(value, str) else dict(value)
+    if not isinstance(parsed, Mapping):
+        raise ValueError("feature input cutoffs must be a mapping")
+    normalized = {str(key): parsed[key] for key in sorted(parsed)}
+    if tuple(normalized) != tuple(sorted(factor_ids)):
+        raise ValueError("feature input-cutoff scope does not match the active catalog")
+    payload = json.dumps(normalized, sort_keys=True, separators=(",", ":"))
+    return payload, cutoff_set_hash(payload)
+
+
+def cutoff_set_hash(canonical_payload: str) -> str:
+    """Hash one cutoff set from its canonical payload.
+
+    The same bytes ``canonical_hash({"kind": "FeatureInputCutoffSet",
+    "cutoffs": normalized})`` encodes -- the canonical encoder sorts the two
+    keys and writes the mapping exactly as ``payload`` already spells it --
+    without encoding the mapping a second time.
+    """
+    return tagged_blake3(
+        identity_blake3(
+            f'{{"cutoffs":{canonical_payload},"kind":"FeatureInputCutoffSet"}}'.encode()
+        )
+    )
+
+
+def feature_row_identities(
+    rows: pd.DataFrame,
+    *,
+    catalog_hash: str,
+    factor_ids: tuple[str, ...],
+    cutoff_sets: MutableMapping[tuple[tuple[str, ...], str], tuple[str, str]],
+    input_digests: Sequence[str],
+) -> tuple[FeatureRowIdentity, ...]:
+    """Each canonical Feature row's identity, in row order.
+
+    What a canonical row is: its cutoff set's canonical payload and hash, its content hash over
+    that payload, and the digest of what it was worked out from (`value_digests`), derived by a
+    Host worker beside the listing's computation (W10). A cutoff
+    set belongs to a session, not to a listing, so every listing of a first build offers the
+    same ~2,500 sets: `cutoff_sets` keeps each serialized set's answer, a function of the
+    string and factor axis, so a batch -- or a kept worker -- derives each once while held.
+    """
+    listing_ids = tuple(map(str, rows["listing_id"]))
+    sessions = tuple(map(_session, rows["session_date"]))
+    cutoffs: list[str] = []
+    cutoff_hashes: list[str] = []
+    for cutoff_string in map(str, rows["input_cutoffs_json"]):
+        key = (factor_ids, cutoff_string)
+        derived = cutoff_sets.get(key)
+        if derived is None:
+            derived = cutoff_sets[key] = _canonical_cutoffs(cutoff_string, factor_ids)
+        canonical_cutoffs, cutoff_set = derived
+        cutoffs.append(canonical_cutoffs)
+        cutoff_hashes.append(cutoff_set)
+    if (
+        len(rows) >= _ARROW_IDENTITY_MIN_ROWS
+        and factor_ids
+        and len(factor_ids) == len(set(factor_ids))
+        and all(rows[name].dtype == np.dtype("float64") for name in factor_ids)
+    ):
+        row_hashes = feature_float_row_hashes(
+            listing_ids=listing_ids,
+            sessions=sessions,
+            catalog_hash=catalog_hash,
+            canonical_cutoffs=cutoffs,
+            factor_ids=factor_ids,
+            values=rows.loc[:, list(factor_ids)].to_numpy(copy=False),
+        )
+    else:
+        columns = [rows[factor_id].tolist() for factor_id in factor_ids]
+        row_hashes = [
+            feature_row_content_hash_from_canonical(
+                listing_id=listing_id,
+                session_date=session,
+                catalog_hash=catalog_hash,
+                canonical_cutoffs=cutoff,
+                factor_ids=factor_ids,
+                values=values,
+            )
+            for listing_id, session, cutoff, *values in zip(
+                listing_ids, sessions, cutoffs, *columns, strict=True
+            )
+        ]
+    return tuple(
+        FeatureRowIdentity(
+            session_date=session,
+            canonical_cutoffs=cutoff,
+            cutoff_set_hash=cutoff_hash,
+            row_hash=row_hash,
+            input_digest=input_digest,
+        )
+        for session, cutoff, cutoff_hash, row_hash, input_digest in zip(
+            sessions,
+            cutoffs,
+            cutoff_hashes,
+            row_hashes,
+            input_digests,
+            strict=True,
+        )
+    )
+
+
+def _canonical_cutoffs(cutoff_string: str, factor_ids: tuple[str, ...]) -> tuple[str, str]:
+    """One serialized cutoff set's canonical payload and hash, once its scope is the axis."""
+    cutoffs = json.loads(cutoff_string)
+    if not isinstance(cutoffs, Mapping) or set(cutoffs) != set(factor_ids):
+        raise ValueError("Feature closure row has invalid input-cutoff scope")
+    return canonical_cutoff_set(cutoffs, factor_ids=factor_ids)
+
+
+def _session(value: object) -> date:
+    """A row's session as a date, as the frame holds it or from its ISO text."""
+    return value if isinstance(value, date) else date.fromisoformat(str(value))
+
+
 __all__ = [
+    "align_feature_source_sessions",
+    "canonical_cutoff_set",
+    "cutoff_set_hash",
+    "feature_materialization_coverage",
     "feature_materialization_receipt_hash",
     "feature_row_content_hash",
     "feature_row_content_hash_from_canonical",
+    "feature_row_identities",
     "feature_row_is_numerically_identical",
+    "feature_source_values_hash",
 ]

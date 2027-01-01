@@ -27,8 +27,8 @@
   "zh": "精力花在模型形式上，而所用数据更为重要。"
  },
  "instead": {
-  "en": "Begin with the average of the last day's, week's and month's volatility. Keep a richer model only if it forecasts better on days it has not seen.",
-  "zh": "从最近一日、一周和一月波动率的平均开始；仅当更复杂的模型在未见过的日期上预测更准时才采用。",
+  "en": "The average of the last day's, week's and month's volatility is the simple forecast to beat. Keep a richer model only if it forecasts better on days it has not seen.",
+  "zh": "最近一日、一周和一月波动率的平均，是需要胜过的简单预测；仅当更复杂的模型在未见过的日期上预测更准时才采用。",
   "by": [
    "corsi"
   ]

@@ -48,6 +48,7 @@ from alphalattice.interface.local_application.portfolio_research import (
 )
 from alphalattice.kernel import files as kernel_files
 from alphalattice.kernel.execution import Events
+from tests._support.history_fixtures import workspace_recorded
 from tests._support.identity_fixtures import fixture_digest
 from tests.portfolio_strategy_lab.host_requests import _json
 from tests.portfolio_strategy_lab.local_web_support import InstalledAgent
@@ -58,6 +59,7 @@ from tests.researcher_methodology_surface.real_workspace import (
     _source_loader_for,
     build_real_risk_workspace,
 )
+from tests.workspace_maintenance.registries import market_on_log
 from tests.workspace_task_runner.task_control_support import task_execution
 
 NO_READY = "data.current_universe_no_feature_ready_listings"
@@ -630,11 +632,7 @@ def test_a_delegated_data_decision_carries_its_preparation_past_a_storage_stop(
         # Its own confirm, sent before any decision, is refused with the way to the issues.
         pending = agent.request(issues["next_requests"][f"continue:{stopped.task_id}"])
         code = "workspace_preparation.human_confirmation_required"
-        assert (pending["refused"], pending["status"], pending["failure_code"]) == (
-            code,
-            "REFUSED",
-            code,
-        ), pending
+        assert (pending["status"], pending["failure_code"]) == ("REFUSED", code), pending
         words = refusal_words(code)
         assert (
             pending["detail"] == words["detail"] and pending["next_action"] == words["next_action"]
@@ -1037,7 +1035,10 @@ def test_listing_activity_is_bound_bounded_and_optional(
         return kept
 
     monkeypatch.setattr(TaskTelemetry, "replace_json", staticmethod(keep_rates))
-    with WorkspaceApplicationSession.acquire(tmp_path) as session:
+    with (
+        workspace_recorded("units", tmp_path),
+        WorkspaceApplicationSession.acquire(tmp_path) as session,
+    ):
         app = WorkspacePreparationApplication(
             session,
             clock=lambda: observed[0],
@@ -1148,6 +1149,9 @@ def test_listing_activity_is_bound_bounded_and_optional(
 
         # Completed stage activity remains history, with each transition's origin and cause.
         after = app.readback()
+        assert seen[("FAIL",)]["left_out"] is None, "the list is not made yet"
+        (said,) = after["left_out"]
+        assert (said["symbols"], said["message"]) == (["FAIL"], "data.left_out.not_in_list")
         # The stage's per-chunk progress record carries its measured hydration rate.
         assert rates and rates[-1]["listings"] == 3 and rates[-1]["seconds"] >= 0
         # The preview after the stage: every loaded listing's recent moves; reading it writes
@@ -1169,10 +1173,9 @@ def test_listing_activity_is_bound_bounded_and_optional(
         from alphalattice.foundation.market_data_ops.sources.universe import (
             bootstrap_from_candidate_manifest_document,
         )
-        from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
         from tests.researcher_methodology_surface.real_workspace import PROFILE_PATH
 
-        store = MarketDataRepository(session.workspace)
+        store = market_on_log(session.workspace)
         owned = json.loads(app._path(task.task_id, "onboarding").read_text("utf-8"))
         run = store.current_universe_onboarding_run(owned["onboarding_id"])
         frozen = json.loads(app._path(task.task_id, "freeze_sources").read_text("utf-8"))
@@ -1536,10 +1539,9 @@ def test_admitted_recorded_sources_offer_only_the_confirm_under_the_offline_swit
             assert state["detail"] == (
                 "ALPHALATTICE_NETWORK_DISABLED=1 keeps this process offline. "
                 "Network-dependent steps refuse; steps with already admitted recorded or "
-                "captured sources may proceed. Follow the plan's next action; workspace "
-                "settings cannot lift the switch."
+                "captured sources may proceed. Workspace settings cannot lift the switch."
             )
-            assert state["next_action"] == "FOLLOW_THE_PLAN_NEXT_ACTION", state
+            assert state["next_action"] is None, state
             assert state["next_requests"] == {}, state
         plan = _json(live, "/api/workspace/preparation/plan", method="POST", payload={})
         offered = offered_requests(plan)["confirm"]
@@ -1600,13 +1602,17 @@ def _prepare_recorded_tryout(
     from math import log
     from time import perf_counter
 
-    from alphalattice.control.data_platform.tryout_readiness import too_new_listings
+    from alphalattice.control.data_platform.tryout_readiness import left_out_listings
     from alphalattice.control.product_host.composition import entry
     from alphalattice.control.product_host.composition.tryout_ranking import read_trial_momentum
     from alphalattice.control.task_control.runner import StageDisposition
     from alphalattice.foundation.feature_engine.storage.repositories import FeatureStateRepository
     from alphalattice.foundation.market_data_ops.runtime.universe_onboarding import history_floor
-    from alphalattice.foundation.market_data_ops.sources.providers import ProviderFetchError
+    from alphalattice.foundation.market_data_ops.sources.providers import (
+        INCOMPLETE,
+        ProviderFetchError,
+        no_such_symbol,
+    )
     from alphalattice.foundation.market_data_ops.sources.tryout import (
         TRYOUT_LISTINGS,
         TRYOUT_SOURCE,
@@ -1629,8 +1635,13 @@ def _prepare_recorded_tryout(
     short, hole, interrupted = (
         scope == name for name in ("tryout-short", "tryout-hole", "tryout-resume")
     )
-    affected = "MSFT"
-    late = {recent, *names[:21]} if short else {recent}  # one stock under the floor of 80
+    affected, gone, behind = "MSFT", "WBD", "WMT"  # the second left the market, the third lags
+    late = {recent, *names[:20]} if short else {recent}  # one stock under the floor of 80
+    cut = no_such_symbol(gone) if interrupted else None  # its source's word, or a cut answer
+    if short or hole:
+        cut = ProviderFetchError(
+            "data.empty_payload", "Recorded cut answer", retryable=False, answer=INCOMPLETE
+        )
 
     def fetch_prices(symbols, *, start, end):
         """Fail one unfinished request, or leave a hole in it; the late listings begin late."""
@@ -1642,8 +1653,12 @@ def _prepare_recorded_tryout(
             if hole:
                 rows = original(symbols, start=start, end=end)[affected]
                 return {affected: (*rows[:100], *rows[140:])}
+        if cut is not None and symbols == (gone,):
+            raise cut
         if late.issuperset(symbols):
             start = max(start, end - timedelta(days=60))
+        if hole and symbols == (behind,):
+            end -= timedelta(days=7)
         return original(symbols, start=start, end=end)
 
     monkeypatch.setattr(provider, "fetch_daily", fetch_prices)
@@ -1701,9 +1716,14 @@ def _prepare_recorded_tryout(
 
         run_data(admitted.task_id)
         stopped = app.readback(admitted.task_id)
-        if short or hole:
+        if short:  # eighty with the one whose answer was cut: it is asked for again
+            assert stopped["failure_code"] == "tryout.fetch_incomplete", stopped
+            cut, late = None, {*late, gone}
+            retry = app.confirm(confirm["preparation_plan_hash"], caller="HUMAN")
+            run_data(retry.task_id)
+            stopped = app.readback(retry.task_id)
             assert stopped["failure_code"] == "tryout.insufficient_listings", stopped
-            assert stopped["progress"]["quality_eligible"] == (79 if short else len(names) - 2)
+            assert stopped["progress"]["quality_eligible"] == 79
             refused = command(outcome="REFUSED")
             assert refused["goal_id"] == opened["goal_id"]
             assert refused["failure_code"] == stopped["failure_code"]
@@ -1714,6 +1734,13 @@ def _prepare_recorded_tryout(
             return provider, captures
         if not interrupted:
             assert stopped["status"] == "SUCCEEDED", stopped
+            if hole:  # the rest is ranked without the ones that have no whole prices
+                prepared = store.current_quality_filtered_research_manifest(
+                    market_profile_id=profile
+                )
+                left = {recent, affected, gone}
+                assert set(left_out_listings(store, profile, prepared)) == left
+                assert set(command()["tryout_ranking"]["unranked"]) == {*left, behind}
             return provider, captures
         assert stopped["failure_code"] == "tryout.fetch_incomplete", stopped
         assert 0 < stopped["progress"]["quality_eligible"] < len(names)
@@ -1737,16 +1764,16 @@ def _prepare_recorded_tryout(
         assert captures == []
         prepared = store.current_quality_filtered_research_manifest(market_profile_id=profile)
         assert prepared is not None
-        assert {item.symbol for item in prepared.listings} == set(names) - {recent}
+        assert {item.symbol for item in prepared.listings} == set(names) - {recent, gone}
         assert prepared.universe_components == ("NASDAQ100",)
-        assert too_new_listings(store, profile, prepared) == (recent,)
+        assert set(left_out_listings(store, profile, prepared)) == {recent, gone}
         assert app.readback(retry.task_id)["status"] == "SUCCEEDED"
         end = date.fromisoformat(plan["target_session"])
         with monkeypatch.context() as published:  # another workspace prepared a later day since
             later = (end - TRYOUT_WINDOW, end + timedelta(days=1))
             published.setattr(MarketDataRepository, "manifest_raw_range", lambda *_, **__: later)
             ranking = command()["tryout_ranking"]
-        assert ranking["unranked"] == [recent] and ranking["feature_id"] == "mom_252_21"
+        assert ranking["unranked"] == [recent, gone] and ranking["feature_id"] == "mom_252_21"
         assert ranking["formation_date"] == plan["target_session"]
         shown = {row["symbol"]: row["momentum"] for row in ranking["ranking"]}
         for name in shown:  # twelve months to a month ago, from the provider's own closes
@@ -1755,7 +1782,7 @@ def _prepare_recorded_tryout(
             )
             closes = [point.adjusted_close for point in points]
             assert shown[name] == pytest.approx(log(closes[-22] / closes[-253]))
-        assert set(shown) == set(names) - {recent}
+        assert set(shown) == set(names) - {recent, gone}
         assert list(shown.values()) == sorted(shown.values(), reverse=True)
         rule, read = tryout_ranking_declaration(), FeatureStateRepository
         inputs = {
@@ -1841,7 +1868,7 @@ def _first_use_takes_the_trials_prices(
     with first_host as live:
         application = live.operations.preparation
         target = date.fromisoformat(application.plan()["target_session"])
-        market = MarketDataRepository(first)
+        market = market_on_log(first)
         gate = application._gate()
         assert market.readiness.load(gate.market_profile_id) is None
         union = gate.start_approved_onboarding(
@@ -1868,13 +1895,17 @@ def _first_use_takes_the_trials_prices(
 
 
 @pytest.mark.proves("product_host.a_preparation_reusing_local_data_shows_no_preliminary_view")
+@pytest.mark.private_data
 def test_a_preparation_reusing_qualified_local_data_has_no_preliminary_view(tmp_path: Path):
     """A preparation over the workspace's qualified local data loads no listings, so its preview
     answers that none exists, naming the source mode, never a universe it did not freeze."""
     root = build_real_risk_workspace(tmp_path).workspace
     publish_research_workspace_manifest(root, ResearchWorkspaceManifest.research_only("reused"))
     bind_existing_data_workspace(root)
-    with WorkspaceApplicationSession.acquire(root) as session:
+    with (
+        workspace_recorded("reused", root),
+        WorkspaceApplicationSession.acquire(root) as session,
+    ):
         app = WorkspacePreparationApplication(session, clock=lambda: OBSERVED_AT)
         task = app.confirm(app.plan()["plan_hash"], caller="HUMAN")
         verify = app.verify_stage
@@ -2114,7 +2145,7 @@ def test_explicit_qualified_data_binding_creates_its_manifest_without_manual_jso
     database = (root / "market-data.duckdb").read_bytes()
     inspection = inspect_existing_data_workspace(root)
     assert inspection["status"] == "QUALIFIED_LOCAL_INPUTS"
-    assert inspection["next_action"] == "BIND_EXISTING_DATA_WORKSPACE"
+    assert "next_action" not in inspection  # what succeeded gives no order
     assert not (root / "research-workspace.json").exists()
     assert (root / "market-data.duckdb").read_bytes() == database
     manifest = bind_existing_data_workspace(root)
@@ -2288,7 +2319,10 @@ def test_cancel_requested_during_hydration_is_honoured_at_the_chunk_boundary(tmp
                 updates.pop()
 
     monkeypatch.setattr(MarketDataRepository, "writing", counted)
-    with WorkspaceApplicationSession.acquire(tmp_path) as session:
+    with (
+        workspace_recorded("cancel", tmp_path),
+        WorkspaceApplicationSession.acquire(tmp_path) as session,
+    ):
         app = WorkspacePreparationApplication(
             session,
             clock=lambda: OBSERVED_AT,
@@ -2512,7 +2546,9 @@ def test_cancelled_preparation_reuses_captured_scope_without_new_discovery(
                 "WORKSPACE_PREPARE_PLAN" if decisions_ready else "DATA_ISSUES"
             )
             assert view["next_requests"] == (
-                {} if decisions_ready else {"issues": {"operation": "DATA_ISSUES"}}
+                {"plan": {"operation": "WORKSPACE_PREPARE_PLAN"}}
+                if decisions_ready
+                else {"issues": {"operation": "DATA_ISSUES"}}
             )
             assert registry.task(task.task_id).record_hash == stopped.record_hash
             assert first.tasks() == (stopped,)
@@ -2583,7 +2619,8 @@ def test_cancelled_preparation_reuses_captured_scope_without_new_discovery(
         resumed = registry.task(UUID(confirmation["task_id"]))
         assert registry.recovery_links(task.task_id)[-1].successor_task_id == resumed.task_id
         with pytest.raises(ValueError, match=r"workspace_preparation\.resume_scope_changed"):
-            retry.plan(recovery_task_id=task.task_id)
+            # The retained plan's own list is taken: names sent beside a recovery are not read.
+            retry.plan(recovery_task_id=task.task_id, list_names="no ticker")
         assert resumed.task_id != task.task_id
         live.dispatcher.drain_for_tests()
         assert registry.task(resumed.task_id).lifecycle.value == terminal

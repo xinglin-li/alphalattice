@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final, Literal
@@ -26,6 +26,7 @@ from alphalattice.capabilities.domain_contracts.environment import (
     offline,
     running_held_offline,
 )
+from alphalattice.capabilities.domain_contracts.runtime_resources import message_entries
 from alphalattice.control.workspace_runtime.content_store import replace_shared_file
 
 NETWORK_SWITCH = OFFLINE_SWITCH
@@ -38,8 +39,7 @@ _USE: Final = {
     "updates; say stop to turn it off.",
     "FIRST_USE_DELEGATION": "AlphaLattice may use the network for this step, under the first "
     "use's delegation, which ends with its goal.",
-    "TRYOUT_DELEGATION": "AlphaLattice may use the network for this step, under your five-minute "
-    "trial, which closes it when the trial ends.",
+    "TRYOUT_DELEGATION": message_entries()["tryout.network_use"]["words"]["en"],
     "ASKED": "AlphaLattice used the network for this question alone, for what is public of the "
     "companies it names.",
 }
@@ -82,13 +82,16 @@ class NetworkAccess:
 
     def for_a_question(self, declined: Callable[[], bool]) -> NetworkAccess:
         """What decides for one call that names its companies, whose asking is the yes to their
-        public data. An offline hold, the person's own off, a control that does not read and a
-        network question they `declined` stand above it; a delegation that has ended does not."""
+        public data. An offline hold, the person's own setting and a control that does not read
+        stand above it, and so does a network question they `declined`, also over a first use's or
+        a trial's delegation; a delegation that has ended does not."""
         unread = self.decided_by == "WORKSPACE_CONTROL" and self.set_by is None
         held = self.decided_by in {"RUN_HELD_OFFLINE", "OPERATOR_OFFLINE_SWITCH"}
-        if self.allowed or self.persons or unread or held or declined():
+        if self.persons or unread or held:
             return self
-        return NetworkAccess(True, "ASKED")
+        if declined():
+            return replace(self, allowed=False)
+        return self if self.allowed else NetworkAccess(True, "ASKED")
 
     def use(self) -> dict[str, object]:
         """Whose setting lets a step use the network, and the one line said each time it does.
@@ -130,10 +133,7 @@ class NetworkAccess:
                 f"Tell the person in one line that the operator's {NETWORK_SWITCH}=1 "
                 "setting keeps network off and blocks network-dependent work."
                 if for_refusal
-                else f"{NETWORK_SWITCH}=1 keeps this process offline. "
-                "Network-dependent steps refuse; steps with already admitted recorded "
-                "or captured sources may proceed. Follow the plan's next action; workspace "
-                "settings cannot lift the switch."
+                else message_entries()["network_access.operator_switch_offline"]["words"]["en"]
             ),
             "WORKSPACE_CONTROL": (
                 "The person turned this workspace's network off, and only they turn it on. SEC "
@@ -142,8 +142,7 @@ class NetworkAccess:
                 if self.persons and not self.allowed
                 else "This workspace's network control decides."
             ),
-            "DEFAULT": "No workspace control is set, so the network stays off but for what a "
-            "question names: its own companies' public prices and reports.",
+            "DEFAULT": message_entries()["network_access.off_but_for_a_question"]["words"]["en"],
             "ASKED": _USE["ASKED"],
         }
         # After the person's own setting, their stop included, no delegation is offered.
@@ -165,19 +164,20 @@ class NetworkAccess:
                 else "The first-use goal delegates the network decision to its agent "
                 "for the goal's hours."
             ),
+            # A refused step is told its way out; a plain read says whom or what it waits for.
             "next_action": (
-                "STOP_AND_TELL_PERSON_NETWORK_IS_HELD_OFFLINE"
-                if self.decided_by == "OPERATOR_OFFLINE_SWITCH" and for_refusal
-                else "FOLLOW_THE_PLAN_NEXT_ACTION"
-                if self.decided_by == "OPERATOR_OFFLINE_SWITCH"
-                else "WAIT_FOR_THE_OFFLINE_RUN_TO_FINISH"
+                "WAIT_FOR_THE_OFFLINE_RUN_TO_FINISH"
                 if self.decided_by == "RUN_HELD_OFFLINE"
+                else "STOP_AND_TELL_PERSON_NETWORK_IS_HELD_OFFLINE"
+                if self.decided_by == "OPERATOR_OFFLINE_SWITCH" and for_refusal
                 else "RETRY_THE_REFUSED_STEP"
-                if self.allowed
+                if self.allowed and for_refusal
                 else "SET_NETWORK_UNDER_THE_TRIALS_DELEGATION"
-                if delegated and a_trials(delegation)
+                if delegated and for_refusal and a_trials(delegation)
                 else "SET_NETWORK_UNDER_FIRST_USE_DELEGATION"
-                if delegated
+                if delegated and for_refusal
+                else None
+                if self.allowed or delegated or self.decided_by == "OPERATOR_OFFLINE_SWITCH"
                 else "ASK_A_PERSON_TO_ALLOW_NETWORK_ACCESS"
             ),
             # Past the person's own stop nothing offers to open it: they say so themselves.

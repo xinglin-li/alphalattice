@@ -8,17 +8,41 @@ for(const [id,slots,en,zh] of counts){
   assert.equal(w.t(id,slots),en,id);
   w.I18N.set('zh-CN');
   assert.equal(w.t(id,slots),zh,id);
-  assert.equal(w.said(en),zh,id+' from the filled English sentence');
+  assert.equal(w.said(en,w.MESSAGE_WORDS[id]?.by_id ? id : undefined),zh,id+' from the filled English sentence');
 }
 w.I18N.set('en');
 assert.equal(w.said(kept),kept,'kept words stay as recorded');
 assert.ok(Object.isFrozen(w.I18N.catalog));
 w.I18N.set('zh-CN');
-assert.equal(w.t('The question: “{asked}”',{asked:'只看现金'}),'问题：“只看现金”');
+assert.equal(w.t('strategy_judge.question_asked',{asked:'只看现金'}),'问题：“只看现金”');
 w.I18N.set('en');
-for(const [id,forms] of Object.entries(w.MESSAGE_WORDS))for(const [locale,word] of Object.entries(forms)){
-  w.I18N.set(locale);assert.equal(w.t(id),word,'registered message '+id+'/'+locale);
+const messageSamples = ['2026-12-28', 'Acme', 'D:/A folder/book.json', 'Recorded words.'];
+const byId = Object.entries(w.MESSAGE_WORDS).filter(([, row]) => row.by_id);
+const ones = library(appDir).MESSAGE_ONE;
+assert.ok(byId.length, 'the page keeps the registry policy with its words');
+for (const [id, forms] of Object.entries(w.MESSAGE_WORDS)) {
+  for (const locale of ['en', 'zh-CN']) {
+    w.I18N.set(locale);
+    assert.equal(w.t(id), forms[locale], 'registered message ' + id + '/' + locale);
+  }
 }
+for (const [id, row] of byId) {
+  const one = ones[id];
+  const slots = [...new Set([...row.en.matchAll(/\{(\w+)\}/g)].map((match) => match[1]))];
+  for (const n of one ? [1, 3] : [3]) {
+    const vars = Object.fromEntries(slots.map((slot, i) => [slot, messageSamples[i % messageSamples.length]]));
+    if (one) vars[one.by] = n;
+    w.I18N.set('en');
+    const answer = w.t(id, vars);
+    w.I18N.set('zh-CN');
+    const expected = w.t(id, vars);
+    assert.equal(w.said(answer, id), expected, 'keyed answer ' + id + '/' + n);
+    const code = id.endsWith('.detail') ? id.slice(0, -7) : id;
+    assert.equal(w.t(answer, undefined, code), expected, 'keyed refusal ' + code + '/' + n);
+  }
+}
+const wrongDetail = 'This is a different owner’s detail.';
+assert.equal(w.said(wrongDetail, 'workbench.page.data_years'), wrongDetail);
 const missing=[];
 const cause={exception_type:'DataTargetSessionLag',step:'prepare_data',detail:'At 2026-10-07, 0 of 10 listings have a market bar; the baseline needs at least 5. Latest common bar: 2026-09-10.'};
 w.I18N.set('en');const englishCause=String(w.causeLine(cause));w.I18N.set('zh');const chineseCause=String(w.causeLine(cause));
@@ -34,7 +58,13 @@ const hex='0123456789abcdef'.repeat(4);
 for(const [id,n,shown] of [['blake3:'+hex,8,hex.slice(0,8)],['blake3:'+hex,12,hex.slice(0,12)],[hex,8,hex.slice(0,8)],
   ['fixture-workspace-of-the-reader',8,'fixture-workspace'],['goal:weekly-review',8,'goal:weekly-review']])
   assert.equal(library(appDir).short(id,n),shown,`short(${id}, ${n})`);
-assert.ok(String(w.hashCell('blake3:'+hex)).includes(`>${hex.slice(0,12)}…<`)&&String(w.hashCell('blake3:'+hex)).includes(`data-tip="blake3:${hex}"`),'a hash cell shows its hex and keeps the whole hash on hover');
+for (const [language, label] of [['en', 'Copy the reference'], ['zh-CN', '复制引用']]) {
+  w.I18N.set(language);
+  const reference = String(w.hashCell('blake3:' + hex));
+  assert.ok(reference.includes('data-action="copy-text"') && reference.includes(`data-value="blake3:${hex}"`));
+  assert.ok(reference.includes(label));
+  assert.doesNotMatch(reference.replace(/<[^>]+>/g, ''), new RegExp(hex.slice(0, 12)));
+}
 // A sentence that names one slot twice takes each value in its turn, and the data rule's reads in the reader's language.
 for(const [id,...values] of [['retrieval.legacy_canary_rebuild','2026-12-23','8'],['strategy_activation.book_too_short','41','252'],['data.issues.decided_by_rule','the rule','3','5','1%','2','4','515','518']]) {
   const forms=w.MESSAGE_WORDS[id]||w.MESSAGES?.[id];assert.ok(forms,'the page holds the sentence: '+id);let i=0;
@@ -55,7 +85,15 @@ w.I18N.set('en');assert.equal(String(w.t('{a} < {b}',{a:w.html`<i>x</i>`,b:'y'})
 // A refusal that came with no detail reads its catalog words beside its code (Evidence once read the bare code).
 for(const code of groups['catalog-worded refusals'])for(const locale of ['en','zh-CN']) {
   w.I18N.set(locale);
-  assert.ok(String(w.notRead('Not read',{message:code})).includes(w.MESSAGE_WORDS[code][locale].replace(/[&<>"']/g,(c)=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c])),`${code} reads its ${locale} words`);
+  const words = w.MESSAGE_WORDS[code][locale], notice = String(w.notRead('Not read', {message: code}));
+  const escape = (text) => text.replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+  const slots = /\{[a-z][a-z\d_]*(?::[^{}]+)?\}/gi;
+  if (words.match(slots)) {
+    assert.ok(notice.includes(escape(w.t('workbench.page.read_failed_why'))), code + ' omits incomplete catalog copy');
+    assert.doesNotMatch(notice, slots);
+  } else {
+    assert.ok(notice.includes(escape(words)), `${code} reads its ${locale} words`);
+  }
 }
 // A declaration without its word fails the same census, rather than quietly escaping it.
 for(const code of groups['Task incident codes']) {

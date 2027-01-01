@@ -1,0 +1,51 @@
+{
+ "title": {
+  "en": "Judge market timing beside its own average position",
+  "zh": "将择时策略与其平均仓位比较"
+ },
+ "names": {
+  "en": [
+   "market timing",
+   "in and out of the market",
+   "moving average rule",
+   "timing one fund",
+   "average exposure",
+   "time in the market"
+  ],
+  "zh": [
+   "择时",
+   "均线策略",
+   "仓位择时",
+   "平均仓位",
+   "空仓时间"
+  ]
+ },
+ "claim": {
+  "en": "A rule that moves in and out of one fund does two things: it sets how much is held on average, and it chooses the days.",
+  "zh": "对单只基金进出的规则包含两部分：平均持有多少仓位，以及选择哪些交易日持有。",
+  "by": [
+   "henriksson81",
+   "pesaran92"
+  ]
+ },
+ "ignored": {
+  "en": "Set beside the fund alone, a rule often in cash trails a rising market for being out of it. That says nothing of whether its days were well chosen.",
+  "zh": "若只与该基金比较，经常空仓的规则在上涨行情中必然落后，这并不能说明择时的好坏。"
+ },
+ "instead": {
+  "en": "Judge the file, then read `beside_its_average`: its lead over holding its own average share all the time, with the error and how often it changed. Read what cash cost apart from it.",
+  "zh": "先检验该文件，再查看 `beside_its_average`：与始终持有平均仓位相比的超额收益、误差以及调仓次数，并将空仓造成的损失分开看。"
+ },
+ "fails": {
+  "en": "The average share is known only at the end, so it measures the choice of days and is no strategy to hold. A few changes say little, however many days there are.",
+  "zh": "平均仓位事后才能得知，只能用来衡量择时，不能当作可执行的策略。调仓次数很少时，即使区间很长也难以下结论。"
+ },
+ "against": {
+  "en": "Smaller falls may be the purpose of being out. Then compare the deepest fall and the volatility too, and say so before the test.",
+  "zh": "空仓的目的可能是减少回撤。此时还应比较最大回撤和波动率，并在检验前说明。"
+ },
+ "use": [
+  "strategy judge"
+ ],
+ "checked": "2026-12-28"
+}

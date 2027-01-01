@@ -15,6 +15,9 @@ import pytest
 
 from alphalattice.capabilities.alpha_modeling.contracts import AlphaFitProvenanceReceipt
 from alphalattice.control.product_host.composition.local_web_session import LocalPortfolioWebSession
+from alphalattice.control.product_host.composition.research_workspace import (
+    ResearchWorkspaceManifest,
+)
 from alphalattice.control.product_host.composition.task_kinds import (
     RESEARCH_EXPERIMENT_TASK_KIND,
     STRATEGY_SCORE_TASK_KIND,
@@ -43,6 +46,7 @@ from alphalattice.investment.alpha_research.scores.product_lifecycle import (
     resolve_alpha_refit_plan,
 )
 from tests._support.identity_fixtures import fixture_digest
+from tests.portfolio_strategy_lab.local_web_support import admit_market_fixture
 from tests.workspace_maintenance.data_update_support import data_update_session
 from tests.workspace_maintenance.local_data_provider import NOW
 from tests.workspace_task_runner.task_control_support import compatibility, task_contract
@@ -149,6 +153,14 @@ def _ends_written(registry: DuckDbTaskControlRegistry) -> int:
     return int(count)
 
 
+def _bound(qualified: Path, workspace: Path) -> ResearchWorkspaceManifest:
+    """A copy of the qualified workspace, bound and admitted, so its Host owes no upgrade."""
+    shutil.copytree(qualified, workspace)
+    manifest = bind_existing_data_workspace(workspace)
+    admit_market_fixture(workspace, manifest.workspace_id)
+    return manifest
+
+
 @pytest.mark.proves("product_host.a_studys_training_sets_go_as_its_task_ends")
 def test_a_studys_training_sets_go_in_the_unit_that_ends_its_task(
     qualified: Path, tmp_path: Path
@@ -157,8 +169,7 @@ def test_a_studys_training_sets_go_in_the_unit_that_ends_its_task(
     of all but the newest, with the Task's last state; one whose record could not be read then
     stays held, stops nothing, and is let go once by the next Task that ends."""
     workspace = tmp_path / "workspace"
-    shutil.copytree(qualified, workspace)
-    service = data_update_session(workspace, bind_existing_data_workspace(workspace))
+    service = data_update_session(workspace, _bound(qualified, workspace))
     service.start()
     registry = service.session.task_control_registry
 
@@ -196,8 +207,7 @@ def test_a_score_still_owed_holds_the_strategies_sets(qualified: Path, tmp_path:
     """A set of the strategies whose fit is sealed stays while the Task that asked for it may still
     publish its score, whichever other Task ends; that Task's own end lets go of it."""
     workspace = tmp_path / "workspace"
-    shutil.copytree(qualified, workspace)
-    service = data_update_session(workspace, bind_existing_data_workspace(workspace))
+    service = data_update_session(workspace, _bound(qualified, workspace))
     service.start()
     registry = service.session.task_control_registry
     try:
@@ -221,8 +231,7 @@ def test_a_study_whose_host_died_as_it_was_cancelled_lets_go_at_the_next_start(
     """The cancellation stands and its writer has gone with the Host, so the next one ends the
     Task as it opens; its sets' references end then, once, and no later start writes them."""
     workspace = tmp_path / "workspace"
-    shutil.copytree(qualified, workspace)
-    manifest = bind_existing_data_workspace(workspace)
+    manifest = _bound(qualified, workspace)
 
     def started() -> LocalPortfolioWebSession:
         service = data_update_session(workspace, manifest)

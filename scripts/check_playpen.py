@@ -78,25 +78,28 @@ SNAPSHOT_STEPS = {
     "staged-counts": "counts",
 }
 """A stage's staged-snapshot steps, each the hook's step of that name asked of the card's change."""
-GUARD_WORKERS = 6
+GUARD_WORKERS = 8
 """The guard steps that run at once, each in its own process: a step changes the working
 directory, the environment or the import path, and most are pure Python, so only processes run
-them side by side. Measured on the 32-core workshop host, staged, with the slowest started
-first: one at a time 112 to 123 s, four 56 to 59 s, six 26 to 34 s, eight 28 to 33 s; six ends
-near the slowest step. ALPHALATTICE_GUARD_WORKERS overrides it."""
+them side by side. Measured on the workshop's 32 threads with other lines at work (12-30, a merge
+of 28 files, staged, the slowest started first): six 41 s, nine 33 s, where the slowest step takes
+24 s by itself. ALPHALATTICE_GUARD_WORKERS overrides it."""
 SLOWEST_FIRST = (
     "callers",
-    "scoped-structural",
     "test-shape",
-    "source-semgrep",
+    "registries",
+    "strict-mypy",
     "test-budget",
-    "operation-registry",
-    "identity-closures",
+    "scoped-structural",
     "identity-reach",
+    "operation-registry",
     "boundaries",
+    "identity-closures",
+    "source-semgrep",
+    "counts",
     "import-contracts",
 )
-"""The steps measured slowest (11-15, staged and over a card's change), started first so the
+"""The steps measured slowest (12-30, a merge of 28 files, staged), started first so the
 guard ends near its slowest step; the others fill the pool behind them."""
 STEP_SECONDS = 1200.0
 """One guard step's bound: well above the slowest step's measured 30 s, and below a stage's."""
@@ -862,17 +865,22 @@ def _maintainer_entries_without_roots(root: Path) -> list[Path]:
             "architecture/operation_registry.py",
             "architecture/registries.py",
             "architecture/where.py",
+            "evaluation/address_fence.py",  # it reads one call from its input, and opens no file
+            "evaluation/place_fence.py",  # it asks only whether a path a call names stands there
+            "evaluation/process_fence.py",  # it reads words, and asks the system about a process ID
             "evaluation/real_use_report.py",  # the command reads only its named inputs
             "testing/telemetry.py",
         )
     }
     # The gates launch product children through the native leg's owned roots.
     # Replay reads named files under its run and never opens the product's roots.
+    # Function questions bind every Host root inside their registered workspace copy.
     owned_run_modules = {
         modules / relative
         for relative in (
             "evaluation/gates.py",
             "evaluation/request_replay.py",
+            "evaluation/function_questions.py",
         )
     }
 
@@ -991,10 +999,15 @@ def _check_identity_reach(*, staged: bool) -> bool:
     return result.returncode == 0
 
 
+NEW_LARGE = " (a new Large row names its `floor`, the product line that keeps it large, and a dated"
+NEW_LARGE += " `admitted`; a test no floor keeps large proves its claim on the development set)"
+
+
 def shrink_only_growth(
     path: str, before: dict[str, Any], after: dict[str, Any], carry: Any = None
 ) -> list[str]:
-    """Finding sets shrink; new Large declarations require a dated admission for review.
+    """Finding sets shrink; new Large declarations require a dated admission for review and the
+    product's floor that keeps them large (`sizes.validate_floors`).
 
     ``carry`` restates an old row's values at a byte-identical move's new path."""
     keys = before.get("shrink_only_set")
@@ -1016,7 +1029,7 @@ def shrink_only_growth(
     ):
         for row in after[collection]:
             decision = row.get("admitted")
-            if not isinstance(decision, str):
+            if not isinstance(decision, str) or "floor" not in row:
                 continue
             when, separator, words = decision.partition(":")
             if not separator or len(when) != 10 or not words.strip():
@@ -1027,7 +1040,8 @@ def shrink_only_growth(
                 continue
             admitted.add((row["pattern"], row["owner"]))
     return [
-        f"{path}:1: shrink-only findings grew; fix the owner or ask the Lead: {row}"
+        f"{path}:1: shrink-only findings grew; fix the owner or ask a maintainer"
+        f"{NEW_LARGE if collection == 'large' else ''}: {row}"
         for row in sorted(new - old - admitted)
     ]
 
@@ -1055,6 +1069,7 @@ def _check_registries(
     started = perf_counter()
     sys.path.insert(0, str(ROOT / "src"))
     try:
+        from devtools.architecture import user_pages
         from devtools.architecture.git_inputs import carried, staged_moves
         from devtools.architecture.moved_names import problems as moved_names
         from devtools.architecture.registries import (
@@ -1064,7 +1079,12 @@ def _check_registries(
             problems,
         )
         from devtools.pipeline import cache_census
-        from devtools.testing.sizes import policy_change, validate_post_merge_scopes
+        from devtools.testing.sizes import (
+            floor_files,
+            policy_change,
+            validate_floors,
+            validate_post_merge_scopes,
+        )
     finally:
         sys.path.pop(0)
     inputs = census_inputs(ROOT, baseline) if staged else None
@@ -1103,9 +1123,14 @@ def _check_registries(
             if base is not None and current is not None:
                 previous, value = json.loads(base), json.loads(current)
                 found += shrink_only_growth(path, previous, value, carry if moves else None)
+                if path == user_pages.LEDGER:
+                    found += user_pages.grew(previous, value, user_pages.told_by(ROOT), paths)
                 if path == "config/registries/test-sizes.json":
                     changed_policy = policy_change(previous, value, carry if moves else None)
                     found += [f"{path}:1: {problem}" for problem in changed_policy]
+    if any(path.endswith(".md") or path == user_pages.LEDGER for path in paths):
+        held = user_pages.ledger(ROOT)
+        found += user_pages.worse(held["ceiling"], user_pages.found(ROOT), held["words"])
     # The staged policy and its deferred declarations must come from the same index.
     try:
         size_path = "config/registries/test-sizes.json"
@@ -1118,13 +1143,15 @@ def _check_registries(
                 for p in policy.get("post_merge_only", [])
                 if isinstance(p, str) and p.startswith("tests/structural/")
             ]
-            blobs = inputs.view(stage_prefix + p for p in names)
+            blobs = inputs.view(stage_prefix + p for p in (*names, *floor_files(policy)))
             validate_post_merge_scopes(policy, lambda name: blobs[stage_prefix + name])
+            validate_floors(policy, lambda name: blobs[stage_prefix + name])
         else:
             policy = json.loads((ROOT / size_path).read_text(encoding="utf-8"))
             validate_post_merge_scopes(
                 policy, lambda name: (ROOT / name).read_text(encoding="utf-8")
             )
+            validate_floors(policy, lambda name: (ROOT / name).read_text(encoding="utf-8"))
     except (OSError, UnicodeError, ValueError, KeyError, TypeError) as error:
         found.append(f"test_size.rule: verify deferred structural declarations: {error}")
     if staged:
@@ -2453,7 +2480,11 @@ def main(*, ensure_environment: Callable[[], None] = _ensure_workspace_environme
     # each runs to its end and every refusal is named in one attempt; the slow steps after
     # them still wait for all of them. The materializer above stays a stop: later checks
     # read the derivatives it verifies.
-    python_targets = _python_targets(staged=args.staged, all_python=args.all_python)
+    python_targets = (  # asked of Git only by the two steps that read them
+        _python_targets(staged=args.staged, all_python=args.all_python)
+        if not only or args.only.startswith("ruff-")
+        else ()
+    )
     ruff = (sys.executable, "-m", "ruff")
     lint, form = (
         (*ruff, "check", "--config", "pyproject.toml"),

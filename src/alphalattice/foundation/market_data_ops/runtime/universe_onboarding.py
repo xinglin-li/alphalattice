@@ -9,10 +9,10 @@ from __future__ import annotations
 
 import time
 from collections import deque
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import Future
 from contextlib import ExitStack, contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from functools import partial
@@ -27,6 +27,7 @@ import pyarrow.compute as pc
 from alphalattice.capabilities.data.calendar import materialize_calendar_schedule
 from alphalattice.capabilities.data.contracts import SymbolQualityReport
 from alphalattice.capabilities.data.errors import DataQualityError
+from alphalattice.capabilities.data.market_days import market_schedule
 from alphalattice.capabilities.data.quality import diagnose_daily_table
 from alphalattice.capabilities.domain_contracts.host_stop import stop_predicate
 from alphalattice.capabilities.domain_contracts.ranked_history import RANKED_SESSIONS
@@ -42,6 +43,7 @@ from alphalattice.foundation.market_data_ops.sources.contracts import (
     ProviderAdjustedClosePoint,
 )
 from alphalattice.foundation.market_data_ops.sources.manifest import (
+    ManifestListing,
     UniverseManifest,
     build_current_index_acquisition_manifest,
     build_quality_filtered_research_manifest,
@@ -53,12 +55,14 @@ from alphalattice.foundation.market_data_ops.sources.providers import (
     HydrationEvidence,
     MarketDataProvider,
     ProviderFetchError,
+    names_no_symbol,
 )
 from alphalattice.foundation.market_data_ops.sources.sanitization import (
     SanitizedColumns,
     sanitize_columns,
 )
 from alphalattice.foundation.market_data_ops.sources.universe import (
+    NAMED_MARKET_STANDARD,
     NASDAQ_100_PRICES,
     NASDAQ_100_STANDARD,
     ORIGINAL_RESEARCH_WHITELIST_STANDARD,
@@ -69,19 +73,27 @@ from alphalattice.foundation.market_data_ops.sources.universe import (
 from alphalattice.foundation.market_data_ops.storage import world_reads
 from alphalattice.foundation.market_data_ops.storage.action_audit import (
     ActionAuditObservation,
+    AdjustedHistory,
+    acted,
+    implied_factors,
     projection_refusal_listing,
+    tail_rescale,
 )
+from alphalattice.foundation.market_data_ops.storage.company_audits import ActionAuditReceipt
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
-    ActionAuditReceipt,
     CurrentUniverseOnboardingListing,
     CurrentUniverseQualityAdmission,
     HydrationDeferred,
     MarketDataRepository,
 )
+from alphalattice.foundation.market_data_ops.storage.listing_terms import (
+    keep_workspace_hkex_terms,
+)
 from alphalattice.kernel.clock import observation_time
 from alphalattice.kernel.execution import execution_port, stop_reason
 from alphalattice.kernel.identity import canonical_hash, identity_blake3, is_blake3, tagged_blake3
 from alphalattice.kernel.resources import worker_width
+from alphalattice.markets import market_of_names
 
 DEFAULT_HYDRATION_WORKERS: Final = 6
 
@@ -146,6 +158,7 @@ class CurrentUniverseOnboardingOutcome:
     retry_after_at: datetime | None = None
     next_workers: int | None = None
     exclusion_counts: dict[str, int] = field(default_factory=dict)
+    listing_workbook_reused_on: date | None = None
 
 
 def listing_outcome_category(
@@ -247,7 +260,10 @@ def _onboarding_id(
 
 
 def _listing_calendar(bootstrap: CurrentUniverseBootstrap) -> dict[str, str]:
-    """Use the original source convention until exchange identity is separately grounded."""
+    """Use the venue for a named list and the original source convention otherwise."""
+    if bootstrap.standard.construction_rule == NAMED_MARKET_STANDARD.construction_rule:
+        venue = market_of_names(bootstrap.candidate_symbols)
+        return dict.fromkeys(bootstrap.candidate_symbols, venue.calendar)
     return {
         candidate.symbol: (
             "XNAS"
@@ -568,6 +584,12 @@ class CurrentUniverseOnboarding:
     listing_observer: ListingObserver | None = None
     requested_listing_ids: tuple[str, ...] = ()
     retry_of: str | None = None
+    adjusted_tolerance: float = 0.0
+    """The relative precision within which a dividend explains the scale of a kept history
+    against the prices read after it; none is explained at zero."""
+    rebase_agreement: tuple[float, float] = (0.0, 0.0)
+    """The relative and absolute agreement within which a split explains a kept history's bars;
+    none is explained at zero."""
 
     def __post_init__(self) -> None:
         """Validate bounded work settings and derive the durable onboarding ID."""
@@ -589,7 +611,9 @@ class CurrentUniverseOnboarding:
             raise ValueError("onboarding provider is not bound to acquisition profile")
         self._hold = _RunnerHold(self.store)
         rule = self.bootstrap.standard.construction_rule
-        self._takes_the_young = rule == NASDAQ_100_STANDARD.construction_rule
+        named = rule == NAMED_MARKET_STANDARD.construction_rule
+        self.venue = market_of_names(self.bootstrap.candidate_symbols) if named else None
+        self._takes_the_young = named or rule == NASDAQ_100_STANDARD.construction_rule
         self._calendar_by_symbol = _listing_calendar(self.bootstrap)
         known_listing_ids = {listing.listing_id for listing in self.acquisition_manifest.listings}
         if self.requested_listing_ids != tuple(sorted(set(self.requested_listing_ids))) or (
@@ -820,8 +844,7 @@ class CurrentUniverseOnboarding:
             ):
                 raise ValueError("data.completed_onboarding_binding_invalid")
             return self._outcome(
-                CurrentUniverseOnboardingStatus.COMPLETED,
-                research_manifest=manifest,
+                CurrentUniverseOnboardingStatus.COMPLETED, research_manifest=manifest
             )
         durable_worker_limit = self.store.hydration_worker_limit(self.onboarding_id)
         effective_workers = min(
@@ -837,7 +860,7 @@ class CurrentUniverseOnboarding:
                     deferred=existing_deferred,
                 )
             resolved = self.store.resolve_hydration_deferred(
-                existing_deferred.deferred_retry_id, observed_at=now
+                self.onboarding_id, existing_deferred.deferred_retry_id, observed_at=now
             )
             effective_workers = min(self.hydration_workers, resolved.next_workers)
         self.store.set_current_universe_onboarding_lifecycle(
@@ -933,6 +956,18 @@ class CurrentUniverseOnboarding:
             # Another standard's floor carries over by name; the original's has none to carry.
             qualification_obligations=self.acquisition_manifest.qualification_obligations or None,
         )
+        if self.venue is not None and self.venue.listing_terms:
+            workspace = world_reads.workspace(self.store.path)
+            if workspace is None:
+                raise ValueError("market_data_ops.universe_workspace_unmeasured")
+            with self._hold.released():
+                keep_workspace_hkex_terms(
+                    self.store.workspace,
+                    workspace,
+                    {one.provider_symbol: one.listing_id for one in research_manifest.listings},
+                    session=self.as_of_session,
+                    observed_at=now,
+                )
         self.store.bind_action_audit_receipts_to_manifest(
             self.acquisition_manifest,
             research_manifest,
@@ -1145,7 +1180,7 @@ class CurrentUniverseOnboarding:
                 failures.append((item, error))
             else:
                 self._record_listing_failure(
-                    item, code=error.code, observed_at=observed_at, state="RAW_FAILED"
+                    item, code=error, observed_at=observed_at, state="RAW_FAILED"
                 )
         else:
             self._record_elapsed(
@@ -1249,8 +1284,8 @@ class CurrentUniverseOnboarding:
             )
             if not batch.bars.num_rows:
                 raise ValueError("sanitized payload has no bars")
-        except ValueError:
-            code = "data.sanitizer.corrupted_payload"
+        except ValueError as error:
+            code = f"data.sanitizer.{getattr(error, 'code', 'corrupted_payload').lower()}"
         else:
             schedule = self._calendar_schedule(item.calendar_id, observed_at=observed_at)
             dates = batch.bars["session_date"]
@@ -1403,38 +1438,9 @@ class CurrentUniverseOnboarding:
             overlap_start = max(self.history_start, raw_through - timedelta(days=45))
             for attempt in range(1, self.retry_budget + 1):
                 try:
-                    if isinstance(self.provider, HistoricalHydrationProvider):
-                        evidence = self.provider.fetch_hydration(
-                            listing_id=listing.listing_id,
-                            provider_symbol=listing.provider_symbol,
-                            start=overlap_start,
-                            end=self.as_of_session,
-                        )
-                    else:
-                        payload = self.provider.fetch_daily(
-                            (listing.provider_symbol,),
-                            start=overlap_start,
-                            end=self.as_of_session,
-                        )
-                        evidence = HydrationEvidence(
-                            daily_rows=tuple(payload[listing.provider_symbol]),
-                            actions=tuple(
-                                self.provider.fetch_action_history(
-                                    listing_id=listing.listing_id,
-                                    provider_symbol=listing.provider_symbol,
-                                    start=overlap_start,
-                                    end=self.as_of_session,
-                                )
-                            ),
-                            adjusted_closes=tuple(
-                                self.provider.fetch_adjusted_close_history(
-                                    listing_id=listing.listing_id,
-                                    provider_symbol=listing.provider_symbol,
-                                    start=overlap_start,
-                                    end=self.as_of_session,
-                                )
-                            ),
-                        )
+                    evidence = self._read_since(listing, overlap_start)
+                    if self._moves_the_kept(listing, evidence.actions, overlap_start, raw_through):
+                        evidence = self._read_since(listing, existing[0])
                 except KeyError:
                     self._record_listing_failure(
                         item,
@@ -1450,32 +1456,31 @@ class CurrentUniverseOnboarding:
                     if exc.code in DEFERRED_PROVIDER_CODES:
                         return exc
                     self._record_listing_failure(
-                        item, code=exc.code, observed_at=observed_at, state="RAW_FAILED"
+                        item, code=exc, observed_at=observed_at, state="RAW_FAILED"
                     )
                     return "FAILED"
-                batch = self._sanitize_bars(item, evidence.daily_rows, observed_at=observed_at)
-                if batch is None:
+                if (through := self._lay_down(item, evidence, observed_at=observed_at)) is None:
                     return "FAILED"
-                through_by_listing = self.store.stage_onboarding_batch(
-                    self.acquisition_manifest,
-                    ((batch, f"{self.onboarding_id}:retained-tail:{listing.listing_id}"),),
-                    onboarding_id=self.onboarding_id,
-                    observed_at=observed_at,
-                    provisional={listing.listing_id: evidence.provisional_sessions[-1]}
-                    if evidence.provisional_sessions
-                    else {},
-                )
                 self._mark_listing(
                     item,
                     state="RAW_READY",
                     observed_at=observed_at,
                     origin="RETAINED",
-                    raw_through=through_by_listing[item.listing_id],
+                    raw_through=through,
                     tail_acquired=True,
                 )
-                if not self._complete_retained_action_audit(
-                    item, evidence=evidence, observed_at=observed_at
-                ):
+                try:
+                    audited = self._complete_retained_action_audit(
+                        item, evidence=evidence, observed_at=observed_at
+                    )
+                except ProviderFetchError as exc:
+                    if exc.code in DEFERRED_PROVIDER_CODES:
+                        return exc
+                    self._record_listing_failure(
+                        item, code=exc, observed_at=observed_at, state="AUDIT_FAILED"
+                    )
+                    return "FAILED"
+                if not audited:
                     return "FAILED"
                 self._admit_audited(observed_at)
                 return "READY"
@@ -1489,6 +1494,82 @@ class CurrentUniverseOnboarding:
         )
         return "READY"
 
+    def _lay_down(
+        self,
+        item: CurrentUniverseOnboardingListing,
+        evidence: HydrationEvidence,
+        *,
+        observed_at: datetime,
+    ) -> date | None:
+        """Keep a retained listing's read for its audit, and answer the session it reaches; None
+        where its bars are refused, which is recorded."""
+        batch = self._sanitize_bars(item, evidence.daily_rows, observed_at=observed_at)
+        if batch is None:
+            return None
+        return self.store.stage_onboarding_batch(
+            self.acquisition_manifest,
+            ((batch, f"{self.onboarding_id}:retained-tail:{item.listing_id}"),),
+            onboarding_id=self.onboarding_id,
+            observed_at=observed_at,
+            provisional={item.listing_id: evidence.provisional_sessions[-1]}
+            if evidence.provisional_sessions
+            else {},
+        )[item.listing_id]
+
+    def _laid_down(self, item: CurrentUniverseOnboardingListing) -> pa.Table:
+        """The kept bars under those read for the audit."""
+        return self.store._onboarding_bar_table(
+            self.onboarding_id, (item.listing_id,), through=self.as_of_session
+        )
+
+    def _read_since(self, listing: ManifestListing, start: date) -> HydrationEvidence:
+        """A listing's bars, actions and adjusted closes from `start`."""
+        if isinstance(self.provider, HistoricalHydrationProvider):
+            return self.provider.fetch_hydration(
+                listing_id=listing.listing_id,
+                provider_symbol=listing.provider_symbol,
+                start=start,
+                end=self.as_of_session,
+            )
+        payload = self.provider.fetch_daily(
+            (listing.provider_symbol,), start=start, end=self.as_of_session
+        )
+        return replace(
+            self._actions_since(listing, start), daily_rows=tuple(payload[listing.provider_symbol])
+        )
+
+    def _actions_since(self, listing: ManifestListing, start: date) -> HydrationEvidence:
+        """A listing's actions and adjusted closes from `start`, with no bar."""
+        asked = {
+            "listing_id": listing.listing_id,
+            "provider_symbol": listing.provider_symbol,
+            "start": start,
+            "end": self.as_of_session,
+        }
+        return HydrationEvidence(
+            daily_rows=(),
+            actions=tuple(self.provider.fetch_action_history(**asked)),
+            adjusted_closes=tuple(self.provider.fetch_adjusted_close_history(**asked)),
+        )
+
+    def _moves_the_kept(
+        self,
+        listing: ManifestListing,
+        actions: Iterable[CorporateActionEvent],
+        start: date,
+        through: date,
+    ) -> bool:
+        """Whether a read from `start` moves the history kept `through` a session by more than one
+        scale, so that all of it is read, as the daily update does: an action there that the read
+        corrects, withdraws or tells late, or a split since, which divides every earlier price."""
+        kept = self.store.actions(listing.listing_id)
+        held, told = acted(one for one in kept if one.effective_date >= start), acted(actions)
+        return bool(held - told) or any(
+            one.effective_date <= through or one.action_kind == "SPLIT"
+            for one in actions
+            if acted((one,)) - held
+        )
+
     def _complete_retained_action_audit(
         self,
         item: CurrentUniverseOnboardingListing,
@@ -1498,45 +1579,30 @@ class CurrentUniverseOnboarding:
     ) -> ActionAuditReceipt | None:
         """Splice bounded fresh evidence onto durable history before publication."""
         with self._hold.released():
+            listing = self._listing(item.listing_id)
             existing = self.store.raw_bar_sessions(item.listing_id, through=self.as_of_session)
-            bars = self.store._onboarding_bar_table(
-                self.onboarding_id, (item.listing_id,), through=self.as_of_session
-            )
+            kept = self.store.provider_adjusted_closes(item.listing_id, through=self.as_of_session)
+            moved = False
             if evidence is None:
                 start = max(self.history_start, existing[-1] - timedelta(days=45))
-                listing = self._listing(item.listing_id)
-                evidence = HydrationEvidence(
-                    daily_rows=(),
-                    actions=self.provider.fetch_action_history(
-                        listing_id=item.listing_id,
-                        provider_symbol=listing.provider_symbol,
-                        start=start,
-                        end=self.as_of_session,
-                    ),
-                    adjusted_closes=self.provider.fetch_adjusted_close_history(
-                        listing_id=item.listing_id,
-                        provider_symbol=listing.provider_symbol,
-                        start=start,
-                        end=self.as_of_session,
-                    ),
-                )
-            action_by_key = {
-                (value.effective_date, value.action_kind): value
-                for value in self.store.actions(item.listing_id)
-            }
-            action_by_key.update(
-                {(value.effective_date, value.action_kind): value for value in evidence.actions}
-            )
-            adjusted_by_session = {
-                value.session_date: value
-                for value in self.store.provider_adjusted_closes(
-                    item.listing_id,
-                    through=self.as_of_session,
-                )
-            }
-            adjusted_by_session.update(
-                {value.session_date: value for value in evidence.adjusted_closes}
-            )
+                evidence = self._actions_since(listing, start)
+                moved = self._moves_the_kept(listing, evidence.actions, start, existing[-1])
+            bars = self._laid_down(item)
+            scale = None if moved else self._scale(kept, evidence, bars)
+            if whole := scale is None:
+                evidence, scale = self._read_since(listing, existing[0]), 1.0
+        # A whole read may tell a split that the days laid down before it do not carry.
+        if whole and self._lay_down(item, evidence, observed_at=observed_at) is None:
+            return None
+        with self._hold.released():
+            bars = self._laid_down(item) if whole else bars
+            since = min((one.session_date for one in evidence.adjusted_closes), default=date.max)
+            actions = [a for a in self.store.actions(item.listing_id) if a.effective_date < since]
+            actions += evidence.actions
+            adjusted = {
+                one.session_date: replace(one, adjusted_close=one.adjusted_close * scale)
+                for one in kept
+            } | {one.session_date: one for one in evidence.adjusted_closes}
         try:
             with self.store.writing():
                 return self.store.complete_onboarding_audit(
@@ -1545,16 +1611,17 @@ class CurrentUniverseOnboarding:
                         ActionAuditObservation(
                             listing_id=item.listing_id,
                             provider=self.provider.name,
-                            actions=tuple(action_by_key[key] for key in sorted(action_by_key)),
-                            adjusted_closes=tuple(
-                                adjusted_by_session[key] for key in sorted(adjusted_by_session)
+                            actions=tuple(
+                                sorted(actions, key=lambda a: (a.effective_date, a.action_kind))
                             ),
+                            adjusted_closes=tuple(adjusted[day] for day in sorted(adjusted)),
                             history_start=bars.column("session_date")[0].as_py(),
                             history_end=self.as_of_session,
                             observed_at=observed_at,
                         ),
                     ),
                     onboarding_id=self.onboarding_id,
+                    rebase_agreement=self.rebase_agreement,
                 )[0]
         except ValueError:
             self._record_listing_failure(
@@ -1564,6 +1631,29 @@ class CurrentUniverseOnboarding:
                 state="AUDIT_FAILED",
             )
             return None
+
+    def _scale(
+        self,
+        kept: Sequence[ProviderAdjustedClosePoint],
+        evidence: HydrationEvidence,
+        bars: pa.Table,
+    ) -> float | None:
+        """What brings the kept adjusted closes to the scale of a later read: one where no action
+        came since or the read holds them all, else the store's own rule for the dividends since
+        (`tail_rescale`), or None where they do not explain it. The newest kept close is no
+        evidence, since its source may have settled it after it was read."""
+        read = evidence.adjusted_closes
+        since = [a for a in evidence.actions if kept and a.effective_date > kept[-1].session_date]
+        if not since or not read or read[0].session_date <= kept[0].session_date:
+            return 1.0
+        prior, observed = (
+            AdjustedHistory.from_mapping({one.session_date: one.adjusted_close for one in points})
+            for points in (kept[:-1], read)
+        )
+        raw = AdjustedHistory(
+            bars.column("session_date").to_numpy(), bars.column("close").to_numpy()
+        )
+        return tail_rescale(prior, observed, self.adjusted_tolerance, implied_factors(since, raw))
 
     def _defer_hydration(
         self,
@@ -1642,7 +1732,7 @@ class CurrentUniverseOnboarding:
                 if exc.code in DEFERRED_PROVIDER_CODES:
                     return exc
                 self._record_listing_failure(
-                    item, code=exc.code, observed_at=observed_at, state="RAW_FAILED"
+                    item, code=exc, observed_at=observed_at, state="RAW_FAILED"
                 )
                 return None
             return self._sanitize_bars(item, rows, observed_at=observed_at)
@@ -1662,11 +1752,20 @@ class CurrentUniverseOnboarding:
         """The calendar's sessions from the history start, materialized once per runner."""
         schedule = self._calendar_cache.get(calendar_id)
         if schedule is None:
-            schedule = materialize_calendar_schedule(
-                (calendar_id,),
-                start=self.history_start,
-                end=self.as_of_session,
-                as_of_timestamp=observed_at,
+            schedule = (
+                materialize_calendar_schedule(
+                    (calendar_id,),
+                    start=self.history_start,
+                    end=self.as_of_session,
+                    as_of_timestamp=observed_at,
+                )
+                if self.venue is None
+                else market_schedule(
+                    self.venue,
+                    start=self.history_start,
+                    end=self.as_of_session,
+                    observed_at=observed_at,
+                )
             )
             self._calendar_cache[calendar_id] = schedule
         return schedule
@@ -1831,7 +1930,7 @@ class CurrentUniverseOnboarding:
             if exc.code in DEFERRED_PROVIDER_CODES:
                 return exc
             self._record_listing_failure(
-                item, code=exc.code, observed_at=observed_at, state="AUDIT_FAILED"
+                item, code=exc, observed_at=observed_at, state="AUDIT_FAILED"
             )
             return "FAILED"
         except ValueError:
@@ -2091,7 +2190,7 @@ class CurrentUniverseOnboarding:
             return
         self._record_listing_failure(
             item,
-            code=exc.code if isinstance(exc, ProviderFetchError) else "data.action_audit_invalid",
+            code=exc if isinstance(exc, ProviderFetchError) else "data.action_audit_invalid",
             observed_at=observed_at,
             state="AUDIT_FAILED",
         )
@@ -2203,10 +2302,14 @@ class CurrentUniverseOnboarding:
         self,
         item: CurrentUniverseOnboardingListing,
         *,
-        code: str,
+        code: str | ProviderFetchError,
         observed_at: datetime,
         state: str,
     ) -> None:
+        """Record what ended a listing: the source's own word that it has no such symbol by that,
+        whatever code its reader gave it, and any other failure by its code."""
+        if isinstance(code, ProviderFetchError):
+            code = "data.empty_payload" if names_no_symbol(code) else code.code
         self.store.record_failures(
             (
                 FailureEvidence(
@@ -2262,6 +2365,7 @@ class CurrentUniverseOnboarding:
         research_manifest: UniverseManifest | None = None,
         failure_code: str | None = None,
         deferred: HydrationDeferred | None = None,
+        listing_workbook_reused_on: date | None = None,
     ) -> CurrentUniverseOnboardingOutcome:
         listings = self.store.current_universe_onboarding_listings(self.onboarding_id)
         quality_reasons = (
@@ -2302,4 +2406,5 @@ class CurrentUniverseOnboarding:
             retry_after_at=deferred.retry_after_at if deferred else None,
             next_workers=deferred.next_workers if deferred else None,
             exclusion_counts=exclusion_counts,
+            listing_workbook_reused_on=listing_workbook_reused_on,
         )

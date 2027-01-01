@@ -136,3 +136,8 @@ class BuildPy(build_py):
             runtime_overrides(), encoding="utf-8", newline="\n"
         )
         checked_runtime_lock(ROOT, lambda name: (target / name).read_bytes())
+        from scripts.release.agent_app_files import build
+
+        from alphalattice.capabilities.domain_contracts.runtime_resources import AGENT_APP_FILES
+
+        build(target / AGENT_APP_FILES)

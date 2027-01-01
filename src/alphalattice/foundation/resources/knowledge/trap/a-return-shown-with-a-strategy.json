@@ -1,0 +1,54 @@
+{
+ "title": {
+  "en": "The return came with the strategy",
+  "zh": "收益是随策略一起展示的"
+ },
+ "names": {
+  "en": [
+   "strategy from a post",
+   "published backtest",
+   "claimed return",
+   "backtest from another tool",
+   "strategy seen online"
+  ],
+  "zh": [
+   "网上看到的策略",
+   "别人的回测",
+   "声称收益",
+   "其他工具的回测",
+   "帖子里的策略"
+  ]
+ },
+ "claim": {
+  "en": "A backtest that somebody shows is the one they chose to show. How many others were tried is rarely told.",
+  "zh": "他人展示的回测是经过挑选的一个，尝试过多少个版本往往没有交代。",
+  "by": [
+   "white00"
+  ]
+ },
+ "ignored": {
+  "en": "The figure may count today's companies, no trading costs, fills at the close that decided them, or a start chosen afterwards. Each lifts it.",
+  "zh": "展示的收益可能使用了当前成分股、未计交易成本、按决策当日收盘价成交，或事后挑选了起始日，每一项都会抬高结果。"
+ },
+ "instead": {
+  "en": "Write its rule as a file and judge it once with `--claim`; of a rule no file holds, give its daily returns to `strategy check`. Read `tries_borne` for how many versions its author may have tried, and `claim.priced_again` for where the figure went.",
+  "zh": "把规则写成文件，用 `--claim` 检验一次；策略文件无法表达的规则，把每日收益交给 `strategy check`。`tries_borne` 说明作者最多尝试过多少个版本时结论仍成立，`claim.priced_again` 说明声称收益的去向。",
+  "see": [
+   "trap/best-of-many",
+   "trap/after-publication"
+  ]
+ },
+ "fails": {
+  "en": "Only the days after it was made public were not seen by its author, and a year or two of them seldom tells.",
+  "zh": "只有公开之后的交易日是作者未曾见过的，而一两年的数据通常不足以下结论。"
+ },
+ "against": {
+  "en": "A flattered figure does not make the rule worthless. What is left of it is judged, never who wrote it.",
+  "zh": "收益被抬高并不意味着规则毫无价值。检验的是策略本身，而不是作者。"
+ },
+ "use": [
+  "strategy check",
+  "strategy judge"
+ ],
+ "checked": "2026-12-28"
+}

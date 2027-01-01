@@ -4,7 +4,7 @@ const {run,assert,vm,makeContext,check,q,settle,markupNodes,hasClass} = require(
 const {words} = require('./workbench_day.cjs');
 
 const ID='00000000-0000-0000-0000-000000000001',at=s=>new Date(Date.UTC(2026,11,23,19,0,s)).toISOString();
-const step=(key,parent,kind,name,from,to,more={})=>({key,parent,kind,name,began:at(from),ended:to===null?null:at(to),seconds:to===null?null:to-from,state:to===null?'running':'done',more:'',takes:[],gives:[],...more});
+const step=(key,parent,kind,name,from,to,more={})=>({key,parent,kind,name,began:at(from),ended:to===null?null:at(to),seconds:to===null?null:to-from,state:to===null?'running':'done',more:'',refused:[],takes:[],gives:[],...more});
 const said=(text,who,more={})=>({text,who,person:false,cut:false,...more});
 const FINDING={name:'Occidental',ticker:'OXY',way:'bad',says:'Against',topic:'Debt',text:'It owes.',cut:false};
 const STEPS=[
@@ -13,7 +13,7 @@ const STEPS=[
   step('read',ID,'filing','2 analysts read the filings',10,90,{more:'findings: 1'}),
   step('one','read','agent','Analyst 1',10,40,{more:'findings: 1',takes:[{facts:[{label:'Read',value:'Occidental'}]}],gives:[{findings:[FINDING]}]}),
   step('two','read','agent','Analyst 2',10,90,{more:'nothing found',gives:[said('Long wor\u2026',null,{cut:true})]}),
-  step('meet',ID,'review','The committee',100,200,{gives:[{attempts:[{at:at(100),ok:false,said:'Not in the form.'},{at:at(104),ok:true,said:'The form was corrected.'}]}]}),
+  step('meet',ID,'review','The committee',100,200,{refused:[{call:'a-refused-call',code:'fixture.refused'}],gives:[{attempts:[{at:at(100),ok:false,said:'Not in the form.'},{at:at(104),ok:true,said:'The form was corrected.'}]}]}),
   step('m1','meet','agent','Risk officer \u00b7 a challenge',100,150,{gives:[said('No.','Risk officer',{rests_on:['A fact.']})]}),
   step('m2','m1','review','Portfolio manager \u00b7 adopted',150,200,{takes:[said('No.','Risk officer',{rests_on:['A fact.']})],gives:[said('Adopted.','Portfolio manager',{rests_on:[]})]}),
 ];
@@ -43,6 +43,7 @@ run('workbench_steps',async()=>{
     assert.equal(rows(await reader(own).open()).length,4);
     const deep=rows(await reader(own,'&step=m2').open());assert.deepEqual(deep.map(x=>x.deep),[0,1,1,1,2,3]);assert.ok(deep.at(-1).chosen);
     const lost=rows(await reader(own,'&step=gone').open());assert.ok(lost[0].chosen,'a step this work has not is the whole');
+    assert.equal(rows(await reader({},'&step=a-refused-call').open()).find(x=>x.chosen).said.split(' 1 min')[0],'The committee','a refused call is read at the step that holds it');
   });
   await check('a step that is folded takes the place of the one read inside it',async()=>{
     const r=reader({},'&step=m2'),had=[...rows(await r.open())].length;r.c.document.querySelector=on=>on.startsWith('.step-fold')?{getAttribute:()=>'true'}:null;
@@ -63,7 +64,8 @@ run('workbench_steps',async()=>{
   await check('the details say when it ran, and of the whole how much of it was between its steps',async()=>{
     const r=reader();await r.open();const text=words(one(await r.press('step-side','facts')));
     assert.ok(/Duration 5 min 0 s Status Completed Time in steps 3 min 0 s Time between steps 2 min 0 s/.test(text),text);
-    assert.ok(!words(one(await r.press('step-open','one'))).includes('Time between steps'));
+    const own=words(one(await r.press('step-open','one'))),code=r.in('t')('workbench.page.steps_code');assert.ok(!own.includes('Time between steps')&&!own.includes(code),own);
+    assert.ok(words(one(await r.press('step-open','meet'))).includes(`${code} fixture.refused`),'a refusal is named by its code here alone');
   });
   await check('its grades stand beside the whole alone, and each line leads to its step',async()=>{
     const r=reader(),markup=await r.open(),side=markup.split('class="step-grades"')[1],text=words(side);

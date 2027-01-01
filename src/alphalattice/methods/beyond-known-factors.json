@@ -26,9 +26,33 @@
   "zh": "判断得分包含新信息，还是重复了已有因子的信息。"
  },
  "how": {
-  "en": "On one trading day each month, center the ranks across stocks. Fit score ranks to factor ranks with a small ridge penalty. Take the dot product of the residuals and forward return ranks, then divide by the product of the original centered score and return rank norms.",
-  "zh": "每月选一个交易日，用已有因子排名拟合得分排名。将未解释的部分与后续收益排名相乘求和，按原得分排名和收益排名的尺度归一化。各排名先减去截面均值。"
+  "en": "On one day a month, the part of a score's ranking that known factors explain is taken out. What is left is compared with the ranking of the returns that follow.",
+  "zh": "每月取一个交易日，从得分的排名中扣除已知因子能解释的部分，再把余下的部分与之后收益率的排名比较。"
  },
+ "formulas": [
+  {
+   "gives": {
+    "en": "Part that known factors explain",
+    "zh": "已知因子能解释的部分"
+   },
+   "tex": "\\hat u_t = \\tilde Z_t \\left( \\tilde Z_t^{\\top} \\tilde Z_t + \\lambda N_t I \\right)^{-1} \\tilde Z_t^{\\top} \\tilde u_t",
+   "where": {
+    "en": "On day $t$, $\\tilde u_t$ holds the ranks of $N_t$ stocks by score and $\\tilde Z_t$ their ranks on each known factor, both less their means. $\\hat u_t$ is the part of the score that a linear mix of the factors gives. $I$ is the identity matrix, and $\\lambda$, a millionth, keeps the fit stable when factors are nearly alike.",
+    "zh": "在第 $t$ 日，$\\tilde u_t$ 为 $N_t$ 只股票按得分的排名，$\\tilde Z_t$ 为各已知因子的排名，均已减去均值。$\\hat u_t$ 为各因子的线性组合能够解释的部分。$I$ 为单位矩阵。$\\lambda$ 取百万分之一，使因子高度相似时拟合仍然稳定。"
+   }
+  },
+  {
+   "gives": {
+    "en": "Rank correlation that remains",
+    "zh": "余下的秩相关系数"
+   },
+   "tex": "\\rho_t^{\\perp} = \\frac{(\\tilde u_t - \\hat u_t)^{\\top} \\tilde v_t}{\\lVert \\tilde u_t \\rVert\\, \\lVert \\tilde v_t \\rVert}",
+   "where": {
+    "en": "$\\tilde v_t$ holds the ranks by the return that follows, less their mean. $\\rho_t^{{\\perp}}$ is the part of the score's rank correlation that is left once (1) is taken away. Its mean over the months is tested with the block standard error.",
+    "zh": "$\\tilde v_t$ 为按之后收益率的排名，已减去均值。$\\rho_t^{{\\perp}}$ 为扣除 (1) 之后余下的秩相关系数。对其各月均值用区块标准误作检验。"
+   }
+  }
+ ],
  "numbers": {
   "months": "alphalattice.tools.table.blocks:MONTHS"
  },

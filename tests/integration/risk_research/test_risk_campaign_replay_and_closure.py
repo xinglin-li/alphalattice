@@ -186,7 +186,7 @@ def _publish_feature_lineage(
 
     resolver = ArtifactResolver(artifact_root)
     ledger = FeatureClosureLedger(PanelClosureArtifactStore(resolver))
-    ledger.publish_sector_map(sector_map)
+    ledger.publish_model("sector-maps", sector_map.map_hash, sector_map)
 
     panel_binding_hash = canonical_hash({"panel-binding": manifest_revision})
     panel_content_hash = canonical_hash({"panel-content": manifest_revision})

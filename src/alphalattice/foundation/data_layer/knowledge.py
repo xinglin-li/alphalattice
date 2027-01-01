@@ -15,7 +15,7 @@ import zipfile
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import wait
 from contextlib import AbstractContextManager, nullcontext
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path
 from threading import RLock
@@ -201,6 +201,8 @@ class Retrieved:
     """Distinct (query, passage) pairs actually scored, including completed pairs on timeout."""
 
     rerank_fallback: Literal["DEADLINE_EXCEEDED"] | None = None
+    asked: np.ndarray | None = field(default=None, repr=False, compare=False)
+    """The query's vector, for whoever goes on to compare it; None without an encoder."""
 
 
 def fuse(
@@ -2168,6 +2170,19 @@ RETRIEVAL_SPAN: Callable[[str], AbstractContextManager[None]] = _no_span
 history installs when it loads (history imports this module, so this one never imports it)."""
 
 
+def admit_query(query: str, *, limit: int = 1, depth: int | None = None) -> None:
+    """Refuse a query no search takes."""
+    if (
+        not query.strip()
+        or len(query) > 512
+        or not 1 <= limit <= 20
+        or (depth is not None and not 1 <= depth <= WINDOW)
+    ):
+        raise DataError(
+            "the query or result limit is invalid", code="data_layer.knowledge_query_invalid"
+        )
+
+
 class HybridSearch:
     """The Host's FTS and vector retrieval, fused, with source verification."""
 
@@ -2217,15 +2232,7 @@ class HybridSearch:
             raise DataError(
                 "the query language is unsupported", code="data_layer.knowledge_language_invalid"
             )
-        if (
-            not query.strip()
-            or len(query) > 512
-            or not 1 <= limit <= 20
-            or (depth is not None and not 1 <= depth <= WINDOW)
-        ):
-            raise DataError(
-                "the query or result limit is invalid", code="data_layer.knowledge_query_invalid"
-            )
+        admit_query(query, limit=limit, depth=depth)
         deadline = time.monotonic() + DEADLINE_SECONDS
         with RETRIEVAL_SPAN(query):
             query_vector = None if self.encoder is None else self.encoder.embed_query(query)
@@ -2322,6 +2329,7 @@ class HybridSearch:
                 score_type,
                 reranked,
                 fallback,
+                query_vector,
             )
 
 

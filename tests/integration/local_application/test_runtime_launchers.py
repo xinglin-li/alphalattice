@@ -8,6 +8,7 @@ import contextvars
 import ctypes
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -156,7 +157,7 @@ def _launched_lines(tmp_path, monkeypatch, capsys, environ, language):
 
     def shown(*text, **options):
         builtins.print(*text, **options)
-        if text and "OPEN_THE_WORKBENCH" in str(text[0]):
+        if text and "`workbench link`" in str(text[0]):
             stepped.set()
 
     session = SimpleNamespace(
@@ -205,18 +206,20 @@ def test_a_no_browser_launch_offers_the_workbench_step_only_to_an_agent(
     environ, step, tmp_path, monkeypatch, capsys, native_host_services
 ):
     """A person who runs `serve` reads the link and the stop line; an agent session reads its
-    next action, OPEN_THE_WORKBENCH, after them, in the language its launcher was given."""
+    offer, OPEN_THE_WORKBENCH, after them, in the language its launcher was given."""
     from alphalattice.control.product_host.serving import workbench_step
 
     assert workbench_step(environ) == step
     if step is not None:  # a `--lang zh` serve line's launch prints the step in Chinese
-        words = runtime_json("config/registries/messages.json")["entries"]
-        words = words["host.open_the_workbench"]["words"]
+        entries = runtime_json("config/registries/messages.json")["entries"]
+        words = entries["host.open_the_workbench"]["words"]
         # On Windows a Codex session's serve runs only as the MCP server's held start.
         held = os.name == "nt" and "CODEX_THREAD_ID" in environ
         launch = {**environ, "ALPHALATTICE_HOST_HELD": "1"} if held else environ
         lines = _launched_lines(tmp_path, monkeypatch, capsys, launch, "zh")
         assert words["zh-CN"] in lines and words["en"] not in lines
+        # A Host that lives in its command says that a background shell can end it.
+        assert held or entries["host.lives_in_this_command"]["words"]["zh-CN"] in lines
     # the step names the launch link it follows, never a bare address or a page's link of its own
     assert "://" not in (step or "") and (step is None or "`workbench link`" in step)
 
@@ -315,7 +318,9 @@ def test_attached_launcher_stops_on_explicit_stdin_or_eof(
     launcher = run_local_portfolio_web.LocalPortfolioWebSession
     monkeypatch.setattr(launcher, "from_workspace", lambda *a, **k: Session())
     monkeypatch.setattr(sys, "stdin", Input(lines))
-    args = ["--workspace", str(tmp_path), "serve", "--no-browser", "--stop-on-stdin"]
+    folder = tmp_path / "$a folder"  # what cmd and Bash would each read as something else
+    folder.mkdir()
+    args = ["--workspace", str(folder), "serve", "--no-browser", "--stop-on-stdin"]
     assert main(args, serve=run_local_portfolio_web.main) == 0
     assert calls == (["stopped", "start", "stop"] if during else ["start", "stop"])
     shown = capsys.readouterr().out.splitlines()
@@ -323,6 +328,9 @@ def test_attached_launcher_stops_on_explicit_stdin_or_eof(
         assert shown == []
     else:
         assert shown[0].endswith(Session.launch_url) and shown[1].startswith("Loopback only.")
+        assert (re.search("host stop` in (PowerShell|Git Bash)", shown[1]) is None) is (
+            os.name != "nt"
+        )
         assert [w for line in shown for w in line.split() if "://" in w] == [Session.launch_url]
         assert OPEN_THE_WORKBENCH not in shown  # a person's terminal: the link and the stop line
 
@@ -460,8 +468,12 @@ raise SystemExit(entry.main(sys.argv[1:]))
     user_site.mkdir(parents=True)
     (user_site / "dependencies.pth").write_text(sources[2] + "\n", encoding="utf-8")
     environment = dict(
-        os.environ, PYTHONPATH=os.pathsep.join(sources), PYTHONUSERBASE=str(userbase)
+        os.environ,
+        PYTHONPATH=os.pathsep.join(sources),
+        PYTHONUSERBASE=str(userbase),
+        PYTHONPYCACHEPREFIX=str(tmp_path.parent / "launcher-bytecode"),
     )
+    environment.pop("PYTHONDONTWRITEBYTECODE", None)
     arguments = ["--workspace", str(workspace), "serve", "--no-browser", "--stop-on-stdin"]
     output = (tmp_path / "host-output.log").open("w", encoding="utf-8")
     bound = suite_bound(request)
@@ -964,7 +976,9 @@ def test_a_detached_host_outlives_the_turn_that_started_it(
 
         observe_starts(monkeypatch, lambda *a, **k: pytest.fail("output spawned"))
         data = BytesIO()
-        args = SimpleNamespace(workspace=tmp_path, no_browser=True, no_resident=True, pid=1)
+        args = SimpleNamespace(
+            workspace=tmp_path, no_browser=True, no_resident=True, made=True, pid=1
+        )
         launch = "Portfolio Research workspace: http://127.0.0.1:1/launch?key=k#follow=latest"
         token = web_launcher.ANSWER_LANGUAGE.set("zh")
         try:
@@ -1088,7 +1102,7 @@ def test_a_detached_host_outlives_the_turn_that_started_it(
     assert out.splitlines()[1].startswith("Portfolio Research workspace: " + address)
     second = json.loads(_end_turn_after(launch, root, temp))  # plainly ALREADY_SERVING
     assert second["status"] == "ALREADY_SERVING" and second["workspace"] in started
-    assert second["next_action"] == "USE_THE_SERVING_HOST" and "address" not in second
+    assert "next_action" not in second and "address" not in second
     assert second["next_commands"][0].endswith("workbench link")
     assert list(temp.glob("alphalattice-host-*.log")) == logs
     tree = psutil.Process(int(out.split("(process ", 1)[1].split(")", 1)[0]))
@@ -1158,6 +1172,7 @@ class _Heard:
         "observed",
         "held-same",
         "held-other",
+        "held-unknown",
         "occupied-other",
         "extension-path",
     ],
@@ -1171,7 +1186,7 @@ def test_a_detached_launch_hears_its_host_on_the_ready_pipe(
     # A served start also relays its Host's line saying it observes its memory budget, and why.
     from alphalattice.control.product_host import serving as web_launcher
 
-    if end in {"held-same", "held-other", "occupied-other"}:
+    if end in {"held-same", "held-other", "held-unknown", "occupied-other"}:
         _assert_held_root_reply(tmp_path, monkeypatch, capsys, end)
         return
 
@@ -1248,7 +1263,7 @@ def test_a_detached_launch_hears_its_host_on_the_ready_pipe(
             monkeypatch.setattr(web_launcher, "connect_current_host", not_serving)
         # A late loser waits out most of the window before it ends with its lease line.
         lost = _Heard(log, "workspace_runtime.writer_already_owned\n", 0.6 * (end == "late"))
-        arguments = SimpleNamespace(workspace=tmp_path, port=0, no_browser=True)
+        arguments = SimpleNamespace(workspace=tmp_path, port=0, no_browser=True, made=False)
         served = web_launcher._heard_from(arguments, lost, reader, log, "k")
         out = capsys.readouterr().out
         assert served == (0 if end == "observed" else 2), out
@@ -1288,6 +1303,8 @@ def _assert_held_root_reply(tmp_path, monkeypatch, capsys, end):
 
     def contact(workspace, _seconds, *, mode=None):
         assert mode == ("held" if end.startswith("held") else None)
+        if end == "held-unknown":
+            return web_launcher.HostContact("ABSENT")
         return web_launcher.HostContact(
             "SERVING" if workspace == serving else "OCCUPIED",
             {"workspace": str(serving), "url": address},
@@ -1310,22 +1327,24 @@ def _assert_held_root_reply(tmp_path, monkeypatch, capsys, end):
         else web_launcher.HostStartOutcome.REFUSED
     )
     answer = json.loads(capsys.readouterr().out)
+    if end == "held-unknown":  # it may be this project's own, still starting: never one to close
+        assert answer["next_action"].startswith("SEND_THE_SAME_REQUEST_AGAIN")
+        assert answer["detail"].startswith("Send the same request once more")
+        assert "stop" not in json.dumps(answer) and "close" not in json.dumps(answer)
+        return
     # the printed answer names no bare address; this workspace's reuse names its fresh-link command
     assert "://" not in json.dumps(answer)
     assert Path(answer["workspace"]).resolve() == serving.resolve()
     assert [c.endswith("workbench link") for c in answer.get("next_commands", [])] == (
         [True] if same_workspace else []
     )
-    assert answer["next_action"] == (
-        "USE_THE_SERVING_HOST"
-        if same_workspace
-        else "USE_THE_SERVING_HOST_OR_NAME_A_FRESH_DATA_ROOT"
-    )
+    way_out = None if same_workspace else "USE_THE_SERVING_HOST_OR_NAME_A_FRESH_DATA_ROOT"
+    assert answer.get("next_action") == way_out
     assert closed == ([True] if same_workspace else [])
     if not same_workspace:
         assert answer["failure_code"] == refused["failure_code"]
-        assert str(serving) in answer["stop_command"]
-        assert answer["stop_command"].endswith("host stop")
+        # the holder may be an older build of this very workspace, and nobody asked to stop it
+        assert "stop" not in json.dumps(answer) or end == "occupied-other"
 
 
 def _detached_spawns(monkeypatch, escape: str, *, real: bool) -> SimpleNamespace:

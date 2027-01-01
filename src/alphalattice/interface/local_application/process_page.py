@@ -51,7 +51,6 @@ _DOES: Final[Mapping[str, str]] = {
             "calibration run",
             "input confirm",
             "evidence install",
-            "evidence refresh",
             "foundation seal",
             "incident remediate",
             "issue confirm",
@@ -72,9 +71,7 @@ _DOES: Final[Mapping[str, str]] = {
     ),
     **dict.fromkeys(("bundle submit", "evidence submit", "evidence run"), "reading"),
     "review submit": "risks",
-    **dict.fromkeys(
-        ("committee open", "committee submit", "committee wait", "committee verdict"), "meeting"
-    ),
+    **dict.fromkeys(("committee open", "committee submit", "committee wait"), "meeting"),
     **dict.fromkeys(
         (
             "road run",
@@ -329,6 +326,7 @@ class _Step:
         self.asks = ""
         """What was asked, by its key among the catalogue's words (`_asked_for`)."""
         self.ran: list[tuple[int, int]] = [] if ended is None else [(began, ended)]
+        self.refused: list[dict[str, str | None]] = []
 
     def spans(self) -> list[tuple[int, int]]:
         """When it and what stands under it ran."""
@@ -567,6 +565,9 @@ class ProcessPage:
         step.ran = [(call["started_us"], call["ended_us"]) for call in calls if call["ended_us"]]
         own = [call["span_id"] for call in calls]
         refused = [call for call in calls if call["exit_code"] in _REFUSED]
+        step.refused = [
+            {"call": call["span_id"], "code": call.get("failure_code")} for call in refused
+        ]
         if refused and calls[-1]["exit_code"] in _REFUSED:
             step.state = "failed"
         again = {call["span_id"] for one in self.lost for call in one.refused}
@@ -961,6 +962,7 @@ class ProcessPage:
             "paused": paused,
             "state": step.state,
             "more": step.more,
+            "refused": step.refused,
             "takes": [_part(one, cut) for one in step.takes],
             "gives": [_part(one, cut) for one in step.gives],
         }

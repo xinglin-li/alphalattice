@@ -71,7 +71,6 @@ _ARTIFACT_DIRECTORY: Final = "artifacts"
 _FACTOR_RESEARCH_STORE: Final = "factor-research"
 _ALPHA_RESEARCH_STORE: Final = "alpha-research"
 _FEATURE_PANEL_STORE: Final = "feature-panel"
-_EXECUTION_OUTCOME_MANIFESTS: Final = Path("data-operations") / "execution-outcomes" / "manifests"
 # The baseline reader's own criterion. Probing for an `alpha-research` store
 # instead accepted workspaces that hold no report, which is how a location that
 # exists one directory away was reported as absent.
@@ -236,14 +235,19 @@ def _execution_outcome_stores_readable_at_their_owner(
 ) -> tuple[tuple[Path, ...], int, str]:
     """Recognize roots that the causal execution-outcome reader can open."""
 
+    from alphalattice.foundation.causal_outcomes.execution.readers import (  # lazy: its store's
+        CausalExecutionOutcomeDevelopmentReader,
+    )
+
     present = 0
     readable: list[Path] = []
     for root in artifact_roots:
-        manifests = root / _EXECUTION_OUTCOME_MANIFESTS
-        if not manifests.is_dir():
+        store = CausalExecutionOutcomeDevelopmentReader(root).artifacts
+        published = store.files.names("manifests")
+        if not published and not (store.root / "manifests").is_dir():
             continue
         present += 1
-        if any(manifests.glob("*.json")):
+        if any(name.endswith(".json") for name in published):
             readable.append(root)
     evidence = (
         "an artifacts directory whose CausalExecutionOutcomeDevelopmentReader "

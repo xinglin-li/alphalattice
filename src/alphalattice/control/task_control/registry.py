@@ -225,6 +225,15 @@ class TaskTransitionRejected(RuntimeError):
     pass
 
 
+class AdmissionRefused(Exception):
+    """A check of this request let no new Task in (`check_new_admission`)."""
+
+    def __init__(self, code: str, *, answer: dict[str, Any] | None = None) -> None:
+        """Carry the code and, where the check worded it, the complete refusal answer."""
+        super().__init__(code)
+        self.answer = answer
+
+
 class TaskVersionStale(TaskTransitionRejected):
     """A transition confirmed against one Task version found another.
 
@@ -422,8 +431,8 @@ class DuckDbTaskControlRegistry:
         # Asked as a Task that continues stopped ones succeeds: which of them its owner finds done.
         self.works_done: Callable[[UUID, Collection[UUID]], Collection[UUID]] = lambda *_: ()
         self._answers: dict[object, tuple[tuple[object, ...], object]] = {}
-        self._new_admission_check: ContextVar[Callable[[], None]] = ContextVar(
-            "new_task_admission_check"
+        self._new_admission_checks: ContextVar[tuple[Callable[[], None], ...]] = ContextVar(
+            "new_task_admission_checks"
         )
         root = self.database_path.parent.parent
         self.workspace_id = workspace_on_log(root, root.name, workspace_id)
@@ -839,12 +848,13 @@ class DuckDbTaskControlRegistry:
 
     @contextmanager
     def check_new_admission(self, check: Callable[[], None]) -> Iterator[None]:
-        """Check new Tasks in this request inside the unit that decides reuse."""
-        token = self._new_admission_check.set(check)
+        """Check new Tasks in this request inside the unit that decides reuse, after the checks
+        this request already has."""
+        token = self._new_admission_checks.set((*self._new_admission_checks.get(()), check))
         try:
             yield
         finally:
-            self._new_admission_check.reset(token)
+            self._new_admission_checks.reset(token)
 
     def duplicate_admission(
         self, *, input_envelope: TaskInputEnvelope, plan: ResearchPlan
@@ -930,7 +940,7 @@ class DuckDbTaskControlRegistry:
             )
             if duplicate is not None and owed is None:
                 return duplicate
-            if (check := self._new_admission_check.get(None)) is not None:
+            for check in self._new_admission_checks.get(()):
                 check()
             if any(
                 record.lifecycle is not TaskLifecycle.BLOCKED
@@ -2341,6 +2351,7 @@ class DuckDbTaskControlRegistry:
         *,
         observed_at: datetime,
         codex_path: str | None = None,
+        vendor: str | None = None,
         awaited_request: str | None = None,
     ) -> dict[str, Any]:
         """Hold one wake; update a pending command/path/awaited request, reuse a settled one.
@@ -2352,7 +2363,11 @@ class DuckDbTaskControlRegistry:
         def operation(connection):  # type: ignore[no-untyped-def]
             task = self._task_row(connection, task_id)
             registration_id = uuid7()
-            held = [w for w in self._wakes_from(connection, task_id) if w["thread_id"] == thread_id]
+            held = [
+                w
+                for w in self._wakes_from(connection, task_id)
+                if (w.get("agent_vendor"), w["thread_id"]) == (vendor, thread_id)
+            ]
             awaited = {"awaited_request": awaited_request} if awaited_request else {}
             if held:
                 last = held[-1]
@@ -2379,6 +2394,7 @@ class DuckDbTaskControlRegistry:
                     "thread_id": thread_id,
                     "read_command": read_command,
                     "codex_path": codex_path,
+                    **({"agent_vendor": vendor} if vendor is not None else {}),
                     "lifecycle": task.lifecycle.value,
                     **awaited,
                 },
@@ -2396,7 +2412,9 @@ class DuckDbTaskControlRegistry:
         """Every Codex wake's current receipt, or one Task's."""
         return self._read(lambda connection: self._wakes_from(connection, task_id))
 
-    def wake_delivery_failure(self, thread_id: str) -> tuple[str, str] | None:
+    def wake_delivery_failure(
+        self, thread_id: str, vendor: str | None = None
+    ) -> tuple[str, str] | None:
         """Read one exact thread's latest undelivered wake from this workspace's journal."""
         rows = held().read(
             """
@@ -2411,11 +2429,12 @@ class DuckDbTaskControlRegistry:
                 AND json_extract(registered.details_json, '$.registration_id')
                     = json_extract(e.details_json, '$.registration_id')
                 AND json_extract(registered.details_json, '$.thread_id') = ?
+                AND json_extract(registered.details_json, '$.agent_vendor') IS ?
             )
             ORDER BY e.recorded_us DESC, e.event_id DESC
             LIMIT 1
             """,
-            (self.workspace_id, thread_id),
+            (self.workspace_id, thread_id, vendor),
         )
         if not rows:
             return None
@@ -2478,6 +2497,7 @@ class DuckDbTaskControlRegistry:
         *,
         reason: str,
         observed_at: datetime,
+        vendor: str | None = None,
     ) -> None:
         """Settle a session's pending wake on a Task, in one write, once nobody needs it.
 
@@ -2488,7 +2508,12 @@ class DuckDbTaskControlRegistry:
         self._db_time(observed_at)
 
         def pending(wakes: Sequence[dict[str, Any]]) -> dict[str, Any] | None:
-            waits = (w for w in wakes if w["state"] == "PENDING" and w["thread_id"] == thread_id)
+            waits = (
+                w
+                for w in wakes
+                if w["state"] == "PENDING"
+                and (w.get("agent_vendor"), w["thread_id"]) == (vendor, thread_id)
+            )
             return next(waits, None)
 
         def operation(connection: sqlite3.Connection) -> None:
@@ -2874,11 +2899,13 @@ class DuckDbTaskControlRegistry:
             "tasks", lambda: self._read(lambda c: self._tasks_from(c, self.workspace_id))
         )
 
-    def record_collection(self) -> TaskRecordBatch:
-        """Read every canonical row, retaining peers beside named unreadable records."""
+    def record_collection(self, *, task_kind: str | None = None) -> TaskRecordBatch:
+        """Read canonical rows, retaining peers beside named unreadable records."""
         return self._answered(
-            "record_collection",
-            lambda: self._read(lambda c: self._record_collection_from(c, self.workspace_id)),
+            ("record_collection", task_kind),
+            lambda: self._read(
+                lambda c: self._record_collection_from(c, self.workspace_id, task_kind)
+            ),
         )
 
     def has_tasks(self, task_kind: str) -> bool:
@@ -2925,14 +2952,17 @@ class DuckDbTaskControlRegistry:
 
     @staticmethod
     def _record_collection_from(
-        connection: sqlite3.Connection, workspace_id: str
+        connection: sqlite3.Connection, workspace_id: str, task_kind: str | None = None
     ) -> TaskRecordBatch:
         records: list[TaskRecord] = []
         refused_task_ids: list[str] = []
+        kind = "" if task_kind is None else " AND task_kind = ?"
+        args = (workspace_id,) if task_kind is None else (workspace_id, task_kind)
         for stored_id, document in connection.execute(
             "SELECT task_id, record_json FROM workspace_task WHERE workspace_id = ?"
-            " ORDER BY admission_sequence NULLS FIRST, admitted_us, task_id",
-            [workspace_id],
+            + kind
+            + " ORDER BY admission_sequence NULLS FIRST, admitted_us, task_id",
+            args,
         ).fetchall():
             try:
                 record = DuckDbTaskControlRegistry._verified_record(str(stored_id), document)

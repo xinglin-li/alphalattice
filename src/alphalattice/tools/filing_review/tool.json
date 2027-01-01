@@ -4,14 +4,12 @@
     "zh": "公告审查"
   },
   "commands": [
-    "review request",
     "review dossier",
     "evidence run",
     "review continue",
     "review finding",
     "review submit",
     "evidence continue",
-    "evidence refresh",
     "evidence preview",
     "evidence select",
     "evidence packet",

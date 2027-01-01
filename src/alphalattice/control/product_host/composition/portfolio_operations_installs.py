@@ -314,7 +314,14 @@ class PortfolioOperationsInstalls(_PortfolioOperationsCore):
             )
         if request.operation == "STRATEGY_DEACTIVATE":
             try:
-                return self.activations.deactivate(request.strategy_package_id)
+                from .research_update_automation import relayed_yes  # lazy: a stop alone asks
+
+                relayed = relayed_yes(request, self.dispatcher.clock())
+                return self.activations.deactivate(
+                    request.strategy_package_id,
+                    reason=request.change_reason,
+                    said=None if relayed is None else str(relayed["words"]),
+                )
             except GateBusy:
                 raise  # The dispatcher keeps the holder and offers the submitted request.
             except MemoryError:
@@ -461,7 +468,8 @@ class PortfolioOperationsInstalls(_PortfolioOperationsCore):
         )
 
         manifest = cast(ResearchWorkspaceManifestHolder, self.manifests).current
-        return date_risk(self.workspace_session.workspace, manifest, body, positions)
+        workspace, updates = self.workspace_session.workspace, self.research_updates
+        return date_risk(workspace, manifest, updates, body, positions)
 
     def _dated(
         self, task: str, *, night: bool = False, task_required: bool = False
@@ -550,15 +558,15 @@ class PortfolioOperationsInstalls(_PortfolioOperationsCore):
         """File the floor's revealed messages, not yet filed, as rows of its goal's conversation
         on the Host's own channel (`committee.CHANNEL`), which a client's event never takes.
 
-        A wait's read takes the gate only when a row is due; the floor is read again under the
-        lock, so two filings never file one message twice.
+        A wait's read takes the gate only when a row is due; the floor is read again in the
+        unit that files it, so two filings never file one message twice.
         """
         from . import committee  # lazy: this operation reads the committee
 
         floor, observer = committee.thread_of(self.goals.store, task), self.observer
         if observer is None or floor is None or not committee.unfiled(floor, now):
             return
-        with self.workspace_session.mutation_gate.hold(), self.goals.store.lock:
+        with self.workspace_session.mutation_gate.hold(), self.goals.store.deciding():
             floor = committee.thread_of(self.goals.store, task)
             rows = [] if floor is None else committee.unfiled(floor, now)
             if floor is None or not rows:

@@ -23,6 +23,13 @@
       "folds_in": [],
       "note": "Consumers: PortfolioLedgerStore and the separate AdvancementLedgerStore, Portfolio update/advancement source sealing and readback, calibration preparation, the as-of grader and book-value replay. Private advancement roots stay private. Full LocalQAMarketSnapshot content and legacy records remain authoritative; parts change only storage."
     },
+    "filesystem path comparison": {
+      "description": "One filesystem path spelling for comparing names after resolving links.",
+      "covers": "Resolved drive and UNC paths used for containment and filesystem identity comparisons",
+      "owner": "alphalattice.kernel.files",
+      "defined_by": ["alphalattice.kernel.files.paths"],
+      "folds_in": []
+    },
     "workspace": {
       "description": "A workspace is the local root for durable research files and system records, providing the confined directory layout their owners use.",
       "covers": "paths, lock, persistence, databases, artifacts, checkpoints, writer lease, mutation gate",
@@ -1002,7 +1009,6 @@
           "src/alphalattice/foundation/feature_engine/panels/development_overlay.py:56",
           "src/alphalattice/foundation/feature_engine/panels/development_overlay.py:57",
           "src/alphalattice/foundation/feature_engine/panels/feature_closure_contracts.py:12",
-          "src/alphalattice/foundation/feature_engine/panels/feature_closure_coordinator.py:50",
           "src/alphalattice/foundation/feature_engine/panels/feature_closure_ledger.py:39",
           "src/alphalattice/foundation/feature_engine/panels/feature_closure_ledger.py:40",
           "src/alphalattice/foundation/feature_engine/panels/identity.py:28",
@@ -1054,7 +1060,6 @@
           "src/alphalattice/foundation/research_foundation/publication/sponsorship.py:33",
           "src/alphalattice/foundation/research_foundation/runtime/delta.py:21",
           "src/alphalattice/foundation/research_foundation/runtime/delta.py:22",
-          "src/alphalattice/foundation/research_foundation/runtime/delta_service.py:68",
           "src/alphalattice/interface/local_application/cli_contract.py:29",
           "src/alphalattice/interface/local_application/goals.py:29",
           "src/alphalattice/interface/local_application/native_bridge.py:56",
@@ -2074,7 +2079,6 @@
         "alphalattice.foundation.research_foundation.mandate.foundation",
         "alphalattice.foundation.research_foundation.publication.sponsorship",
         "alphalattice.foundation.research_foundation.runtime.delta",
-        "alphalattice.foundation.research_foundation.runtime.delta_service",
         "alphalattice.foundation.research_foundation.storage.repository"
       ],
       "folds_in": [],
@@ -2095,9 +2099,6 @@
           "src/alphalattice/foundation/research_foundation/mandate/foundation.py:19",
           "src/alphalattice/foundation/research_foundation/publication/sponsorship.py:28",
           "src/alphalattice/foundation/research_foundation/publication/sponsorship.py:29",
-          "src/alphalattice/foundation/research_foundation/runtime/delta_service.py:39",
-          "src/alphalattice/foundation/research_foundation/runtime/delta_service.py:44",
-          "src/alphalattice/foundation/research_foundation/runtime/delta_service.py:65",
           "src/alphalattice/investment/alpha_research/experiments/bindings.py:7",
           "src/alphalattice/investment/alpha_research/inputs/development_foundation.py:41",
           "tests/alpha_research/fixtures.py:9",
@@ -2453,7 +2454,6 @@
           "scripts/materialize_post_governance_strategy_authority.py:796",
           "scripts/model_sandbox.py:10",
           "scripts/run_alphalattice.py:10",
-          "scripts/run_feature_observation_clock_panel.py:88",
           "scripts/run_local_portfolio_web.py:10",
           "scripts/run_local_portfolio_web.py:13",
           "scripts/run_monthly_alpha_refit_research.py:48",
@@ -4374,7 +4374,7 @@
       "defined_by": [
         "devtools.evaluation.forms",
         "devtools.evaluation.cited_precision",
-        "devtools.evaluation.inspect_task",
+        "devtools.evaluation.tools_exam",
         "devtools.evaluation.committee",
         "devtools.evaluation.explorer",
         "devtools.evaluation.feedback",
@@ -4928,6 +4928,7 @@
       "owner": "alphalattice.kernel.identity",
       "defined_by": [
         "alphalattice.kernel.identity",
+        "alphalattice.kernel.identity._digest_tags",
         "alphalattice.kernel.identity._digests",
         "alphalattice.kernel.identity.file_facts"
       ],
@@ -5030,6 +5031,15 @@
       "owner": "alphalattice.tools",
       "defined_by": [
         "alphalattice.tools.book_risk.work"
+      ],
+      "folds_in": []
+    },
+    "markets": {
+      "description": "A market's file says what is so of every listing of its exchanges: its calendar, zone, currency, year, fund, sources and rules, and how far the product goes with it.",
+      "covers": "the declared markets, one file each, their form as it is checked at start, and the one function that gives a listing's or a list's market by its exchange's code",
+      "owner": "alphalattice.markets",
+      "defined_by": [
+        "alphalattice.markets"
       ],
       "folds_in": []
     },

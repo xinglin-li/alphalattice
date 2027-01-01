@@ -15,6 +15,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+from collections.abc import Mapping
 from contextlib import chdir, nullcontext
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -45,20 +46,19 @@ from alphalattice.control.product_host.composition.research_experiments import (
 from alphalattice.control.product_host.composition.research_workspace import (
     ResearchWorkspaceModelTrainingInput,
 )
-from alphalattice.control.product_host.publication.goals import GoalStore
 from alphalattice.control.task_control.contracts import TaskLifecycle
 from alphalattice.evidence.alternative_evidence.publication.artifacts import (
     AlternativeEvidenceArtifactStore,
 )
 from alphalattice.interface.local_application import (
     cli_contract,
-    goals,
     host_lookup,
     native_bridge,
     native_setup,
     retrieval_environment,
 )
 from alphalattice.interface.local_application import client as client_module
+from alphalattice.interface.local_application import request_offers as request_offers
 from alphalattice.interface.local_application.answer_heads import PRINT_BYTES
 from alphalattice.interface.local_application.cli import command_parser, main
 from alphalattice.interface.local_application.cli_contract import (
@@ -77,15 +77,21 @@ from alphalattice.interface.local_application.questions import (
     AnalystReadLimit,
     analyst_subagent_minutes,
 )
-from alphalattice.interface.local_application.review_evidence import REVIEW_DETAIL
+from alphalattice.interface.local_application.review_evidence import (
+    NOTHING_TO_ANSWER,
+    REVIEW_DETAIL,
+)
 from alphalattice.interface.local_application.thin_cli import HostContact
 from alphalattice.interface.local_application.tool_lines import Door, turned
-from alphalattice.kernel.config import AGENT_HOSTS, AgentHost
+from alphalattice.kernel.config import AGENT_HOSTS, AgentHost, AppBehavior, agent_hosts
 from alphalattice.protocols.actor_execution.bundles import (
     AgentBundleRecord,
     bundle_directory_key,
     bundle_slot,
 )
+from devtools.architecture.answer_continuations import request_line
+from tests._support.goal_stores import goal_store
+from tests._support.identity_fixtures import fixture_digest
 
 
 @pytest.mark.parametrize("wait", [0, -1, 20.5, True, "5"])
@@ -522,10 +528,31 @@ def _assert_strategy_build_after_host_loss(
             assert len(reads) > 2
 
 
-def test_a_follow_wakes_on_a_new_incident_and_not_on_one_it_began_with(monkeypatch) -> None:
+RUN = {"operation": "RUN", "spec": {"strategy_package_id": "fixture"}}
+UPDATE = {"operation": "RESEARCH_UPDATE_RUN", "update_plan_hash": "a" * 64}
+
+
+@pytest.mark.parametrize(
+    ("sent", "status", "old_code", "passed_over"),
+    [
+        pytest.param(None, None, None, None, id="known-in-admission"),
+        pytest.param(RUN, "JOINED", "work_stalled", True, id="resumed-task"),
+        pytest.param(RUN, "REUSED_IN_FLIGHT", "work_stalled", False, id="stalled-in-flight"),
+        pytest.param(UPDATE, "REUSED_IN_FLIGHT", "work_stalled", False, id="stalled-update"),
+        pytest.param(UPDATE, "REUSED_IN_FLIGHT", "recovery_required", True, id="recovered-update"),
+    ],
+)
+def test_a_follow_wakes_on_a_new_incident_and_not_on_one_it_began_with(
+    monkeypatch, tmp_path, capsys, sent, status, old_code, passed_over
+) -> None:
     """requirement (GY2, WK): an incident the Supervisor opens while a Task runs wakes the agent
     following it; one open when the follow began is not news."""
 
+    if sent is not None:
+        _a_run_waits_past_the_incident_of_an_earlier_attempt_alone(
+            tmp_path, monkeypatch, capsys, sent, status, f"task_runtime.{old_code}", passed_over
+        )
+        return
     task_id = str(uuid4())
     old = {"key": "a" * 64, "code": "task_runtime.work_stalled"}
     new = {"key": "b" * 64, "code": "task_runtime.liveness_stale"}
@@ -541,6 +568,37 @@ def test_a_follow_wakes_on_a_new_incident_and_not_on_one_it_began_with(monkeypat
     final = client_module._follow(stub, admitted, None)  # type: ignore[arg-type]
     assert final["wait_event"]["event"] == "INCIDENT" and final["incident"] == new
     assert len(stub.sent) == 2
+
+
+def _a_run_waits_past_the_incident_of_an_earlier_attempt_alone(
+    tmp_path, monkeypatch, capsys, request, status, old_code, passed_over
+) -> None:
+    """An earlier attempt's incident is passed over and a later one still ends the wait. A Task
+    joined in flight keeps what was found of the attempt that runs, whenever it was found."""
+    task = str(uuid4())
+    run_at = datetime(2026, 8, 10, 9, tzinfo=UTC)
+    before, after = (run_at + timedelta(seconds=by) for by in (-2, 2))
+    old = {"key": "a" * 64, "code": old_code, "detected_at": before.isoformat()}
+    new = {"key": "b" * 64, "code": "task_runtime.work_stalled", "detected_at": after.isoformat()}
+    running = {"status": "RUNNING", "lifecycle": "RUNNING", "task_id": task}
+    host = _Admitting(
+        {**running, "status": status},
+        [{**running, "incident": old}, {**running, "incident": new}],
+        tmp_path,
+    )
+    monkeypatch.setattr(client_module, "LocalResearchClient", lambda *_a, **_k: host)
+    monkeypatch.setattr(client_module, "utc_now", lambda: run_at)
+    if status == "JOINED":
+        request = {**request, "recovery_task_id": task}
+    line = request_line(request, tmp_path / "resume.json")
+    main(["--workspace", str(tmp_path), *line, "--wait"], serve=lambda _: pytest.fail("no serve"))
+
+    final = json.loads(capsys.readouterr().out)["data"]
+    ended_on = new if passed_over else old
+    assert final["wait_event"]["event"] == "INCIDENT"
+    # An update's compact answer names the event alone.
+    assert final.get("incident", ended_on) == ended_on
+    assert len(host.sent) == (3 if passed_over else 2)
 
 
 def test_a_wait_on_each_stage_returns_as_a_stage_is_verified(monkeypatch, capsys) -> None:
@@ -1105,17 +1163,14 @@ def test_a_pending_plan_explains_validation_once_without_changing_json_stdout(
         )
 
     monkeypatch.setattr(client_module, "Timer", timer)
-    request = tmp_path / "plan-request.json"
-    request.write_text(json.dumps({"operation": operation, "spec": {}}), encoding="utf-8")
+    line = request_line({"operation": operation, "spec": {}}, tmp_path / "plan-request.json")
     main(
         [
             "--workspace",
             str(live.workspace),
             "--lang",
             language,
-            "request",
-            "--file",
-            str(request),
+            *line,
         ],
         serve=lambda _: 99,
     )
@@ -1158,10 +1213,8 @@ def _wait_with_output(
     stub = _Admitting(admitted, answers, tmp_path)
     monkeypatch.setattr(client_module, "LocalResearchClient", lambda *a, **k: stub)
     monkeypatch.setattr(client_module.time, "sleep", lambda _s: None)
-    document = tmp_path / "request.json"
-    document.write_text(json.dumps({"operation": "EXPERIMENT_RUN"}), encoding="utf-8")
     output = tmp_path / "answer.json"
-    argv = ["--workspace", str(tmp_path), "request", "--file", str(document)]
+    argv = ["--workspace", str(tmp_path), "study", "run", "--plan", fixture_digest("p")]
     if wait:
         argv.append("--wait")
     client_main([*argv, "--output", str(output)], serve=lambda _: pytest.fail("no serve"))
@@ -1653,6 +1706,71 @@ class _ScriptedHost:
         raise AssertionError(document)
 
 
+_BEFORE = {
+    "README.md": "Read brief.md. Send with `alphalattice bundle submit --dir here`.\n",
+    "brief.md": "The filing says 4.\n",
+}
+"""A bundle as an earlier release worded it."""
+
+
+@pytest.mark.proves("local_application.a_later_release_reads_a_briefs_folder_on")
+@pytest.mark.parametrize(
+    "case", ["reworded", "changed-by-hand", "same-release", "another-binding", "damaged-marker"]
+)
+def test_a_folder_written_by_an_earlier_release_is_known_for_its_own(
+    tmp_path: Path, case: str
+) -> None:
+    """Another release's words for the same binding are read on; anything else is refused."""
+    folder = tmp_path / "analyst-book"
+    store = AlternativeEvidenceArtifactStore(tmp_path / "runtime" / "artifacts")
+    reference = bundle_slot(str(folder.resolve()))
+    record = AgentBundleRecord(
+        role="ANALYST",
+        bundle_directory=bundle_directory_key(str(folder.resolve())),
+        submission={"operation": "EVIDENCE_ANALYSIS_SUBMIT", "analysis_id": "one"},
+        files=tuple(_BEFORE),
+        record_hash=reference,
+    )
+    store.publish(BUNDLE_CATEGORY, reference, record)
+
+    def write(program: str, files: Mapping[str, str]) -> dict[str, Any]:
+        named = {n: s.replace("`alphalattice ", f"`{program} ") for n, s in files.items()}
+        body = {
+            "status": "AGENT_BUNDLE_READY",
+            "agent_role": "ANALYST",
+            "bundle_reference": reference,
+            "read_through": 1,
+            "files": [{"name": name, "text": text} for name, text in named.items()],
+        }
+        return client_module._write_bundle(folder, body, tmp_path, prefix=(program,))
+
+    write("/old/alphalattice", _BEFORE)
+    marker = folder / "workspace.json"
+    held = json.loads(marker.read_text(encoding="utf-8"))
+    changed = {"release": "0.0.1"} if case != "same-release" else {}
+    changed |= {"binding": f"blake3:{'0' * 64}"} if case == "another-binding" else {}
+    changed |= {"files": "none"} if case == "damaged-marker" else {}
+    marker.write_text(json.dumps(held | changed) + "\n", encoding="utf-8")
+    if case == "changed-by-hand":
+        (folder / "brief.md").write_bytes(b"The filing says 5.\n")
+    stood = {path.name: path.read_bytes() for path in folder.iterdir()}
+    now = {
+        "README.md": "One page. Send with `alphalattice bundle submit --dir here`.\n",
+        "figures.md": "4\n",
+    }
+    if case != "reworded":
+        with pytest.raises(client_module.LocalResearchClientError, match="bundle_directory_exists"):
+            write("/new/alphalattice", now)
+        assert {path.name: path.read_bytes() for path in folder.iterdir()} == stood
+        return
+    written = write("/new/alphalattice", now)
+    assert [row["name"] for row in written["files"]] == list(_BEFORE)
+    readme = _BEFORE["README.md"].replace("`alphalattice ", "`/new/alphalattice ")
+    assert {path.name: path.read_bytes() for path in folder.iterdir()} == stood | {
+        "README.md": readme.encode()
+    }
+
+
 PUBLICATION = {"update_publication_hash": "p" * 64, "position_basis": "CONDITIONAL_ESTIMATE"}
 """A date's sealed publication, as an update's readback names it."""
 
@@ -1837,8 +1955,8 @@ def test_a_book_review_runs_the_book_prepares_evidence_and_writes_each_analyst_b
         assert not any(d["operation"] == "AGENT_BUNDLE_PREPARE" for d in host.sent)
         return
     if preparation == "no-bundles":
-        assert (answer["status"], answer["next_action"]) == ("EVIDENCE_PREPARED", "READ_EVIDENCE")
-        assert answer["analyst_bundles"] == []
+        assert answer["status"] == "EVIDENCE_PREPARED" and "next_action" not in answer
+        assert answer["analyst_bundles"] == [] and answer["detail"] == NOTHING_TO_ANSWER
         assert "ask_now" not in answer
         assert not any(doc["operation"] == "ANALYST_READS" for doc in host.sent)
         return
@@ -2062,8 +2180,8 @@ class _ReviewHost:
                     "receipt": {"agent_role": role, "verdict": "ACCEPTED", "task_id": task},
                     "next_requests": {
                         "task": {"operation": "STATUS", "task_id": task},
-                        "book": {"operation": "EVIDENCE_CRO", **self.BOOK},
                     },
+                    "review_selector": self.BOOK,
                 }
             case "STATUS":
                 self.queued.discard(document["task_id"])
@@ -2071,8 +2189,7 @@ class _ReviewHost:
             case "EVIDENCE_CRO" if self.dated and self.published:  # the owner's dated offer
                 floor = {"operation": "COMMITTEE_OPEN", "update_task_id": "u"}
                 offers = {"export": {"operation": "EVIDENCE_CRO_EXPORT"}, "committee": floor}
-                state = {"state": "REVIEW_PUBLISHED", "next_action": "CONVENE_THE_COMMITTEE"}
-                return {**state, "next_requests": offers}
+                return {"state": "REVIEW_PUBLISHED", "next_requests": offers}
             case "EVIDENCE_CRO":
                 return {
                     "state": "ALTERNATIVE_EVIDENCE_READY_FOR_REVIEW",
@@ -2395,7 +2512,7 @@ def test_a_dated_review_goes_on_to_the_committee_its_evidence_offers(tmp_path: P
     answer = client_module._continue_steps(host, args)  # type: ignore[arg-type]
 
     assert answer["status"] == "REVIEW_PUBLISHED", answer
-    assert answer["next_action"] == "CONVENE_THE_COMMITTEE"
+    assert "next_action" not in answer
     assert answer["next_requests"]["committee"] == {
         "operation": "COMMITTEE_OPEN",
         "update_task_id": "u",
@@ -2431,7 +2548,7 @@ def test_review_continue_publishes_the_cros_review_and_reads_the_activation_offe
         host, _continue_args(root, package="pkg")
     )
 
-    assert answer["status"] == "REVIEW_PUBLISHED" and answer["next_action"] == "OFFER_ACTIVATION"
+    assert answer["status"] == "REVIEW_PUBLISHED" and "next_action" not in answer
     assert answer["evidence"]["state"] == "ALTERNATIVE_EVIDENCE_READY_FOR_REVIEW"
     assert answer["activation"]["review_holdings"] == {"positions": []}
     assert answer["next_requests"] == {"activate": {"operation": "STRATEGY_ACTIVATE"}}
@@ -2452,7 +2569,7 @@ class _FirstUseHost:
         self.forward: dict[str, Any] = {"status": "NO_RESEARCH_STRATEGY_INSTALLED"}
         self.forwards: list[dict[str, Any]] = []  # one per installed package, when set
         self.goals = GoalApplication(
-            GoalStore(workspace / "artifacts", "client-goal"),
+            goal_store(workspace / "artifacts", f"client-goal-{workspace.name}"),
             lambda: datetime(2026, 10, 10, tzinfo=UTC),
             lambda *_: {},
             lambda _: datetime(2026, 10, 10, tzinfo=UTC),
@@ -2995,8 +3112,15 @@ _CODES = ["network.daily_updates"]
 
 def _session_of(app: str, session: str, monkeypatch: pytest.MonkeyPatch) -> None:
     """Run the next commands as one session of `app`, declared by the least a file says."""
-    least = AgentHost(app, app, "MY_AGENT_SESSION_ID", "wait for it", f".{app}/settings.json")
-    monkeypatch.setattr(goals, "AGENT_HOSTS", {app: least, **AGENT_HOSTS})
+    least = AgentHost(
+        app,
+        app,
+        "MY_AGENT_SESSION_ID",
+        "wait for it",
+        f".{app}/settings.json",
+        behavior=AppBehavior(track_session_requests=True),
+    )
+    monkeypatch.setattr(agent_hosts, "AGENT_HOSTS", {app: least, **AGENT_HOSTS})
     for module in (client_module, cli_contract):
         monkeypatch.setattr(module, "AGENT_HOSTS", {app: least, **AGENT_HOSTS})
         monkeypatch.setattr(module, "agent_session", lambda _environ: (app, session))
@@ -3397,7 +3521,7 @@ def test_a_first_use_whose_book_is_too_short_names_the_package_that_goes_on(
         assert "No other installed package" in answer["detail"], answer
         assert "first-use" not in answer.get("next_command", ""), answer
         return
-    assert answer["next_action"] == "RUN_THE_BOOK" and onward in answer["detail"], answer
+    assert "next_action" not in answer and onward in answer["detail"], answer
     words = shlex.split(answer["next_command"])
     sent = command_parser().parse_args(words[words.index("first-use") :])
     assert sent.strategy_package_id == onward, words
@@ -3407,24 +3531,27 @@ _PAST_ITS_BOOK = {"flow": "RUN_FORWARD", "strategy_package_id": "pkg", "status":
 _AT_ITS_BOOK = {**_PAST_ITS_BOOK, "status": "BOOK_NOT_ACTIVATED"}
 _NO_BOOK = {"flow": "RUN_FORWARD", "status": "NO_BOOK_YET"}
 _JUDGED = ("status", "JUDGEMENT")
+_TO_BUILD = ("next_command", "strategy build")
+_TO_RUN = ("next_command", "first-use")
+_AT_THE_BOOKS = ("next_commands", "--package pkg")
 _ROAD_CASES: dict[str, tuple[Any, ...]] = {
     # (installed intents, prepared before the goal or its bound goal, standing reading answer,
     # where the call ends, the opening's question)
     "goes-on-in-its-own-folder": ([], False, None, _JUDGED, _CODES),
-    "after-preparation": ([], True, None, ("next_action", "BUILD_THE_STRATEGY"), []),
-    "after-preparation-in-a-bound-goal": ([], "g", None, ("next_action", "BUILD_THE_STRATEGY"), []),
+    "after-preparation": ([], True, None, _TO_BUILD, []),
+    "after-preparation-in-a-bound-goal": ([], "g", None, _TO_BUILD, []),
     "several-intents": (
         [{**_NO_BOOK, "strategy_package_id": p} for p in ("pkg", "pkg-2")],
         False,
         None,
-        ("next_action", "RUN_THE_BOOK"),
+        _TO_RUN,
         _CODES,
     ),
     "past-its-book": (
         [_PAST_ITS_BOOK],
         False,
         None,
-        ("next_action", "READ_THE_STRATEGY_BOOK_CONTROLS"),
+        _AT_THE_BOOKS,
         None,
     ),
     "at-its-book": ([_AT_ITS_BOOK], False, None, _JUDGED, None),
@@ -3432,14 +3559,14 @@ _ROAD_CASES: dict[str, tuple[Any, ...]] = {
         [_AT_ITS_BOOK],
         True,
         None,
-        ("next_action", "READ_THE_STRATEGY_BOOK_CONTROLS"),
+        _AT_THE_BOOKS,
         [],
     ),
     "past-its-book-after-an-unbooked-one": (  # the intent it takes decides, not the first listed
         [{**_NO_BOOK, "strategy_package_id": "pkg-2"}, _PAST_ITS_BOOK],
         False,
         None,
-        ("next_action", "READ_THE_STRATEGY_BOOK_CONTROLS"),
+        _AT_THE_BOOKS,
         None,
     ),
     "legacy-subagents-count-only": (
@@ -3476,13 +3603,14 @@ def _take_the_road(
         set_analyst_reads(host.workspace, mode=reads[0], bundles=reads[1], relayed_by=None)
     answer = _first_use(host)
 
-    assert answer.get(ends[0]) == ends[1], (case, answer)
-    if ends[1] == "READ_THE_STRATEGY_BOOK_CONTROLS":  # the book of the intent it would take
-        assert answer["next_command"].endswith("--package pkg"), (case, answer["next_command"])
+    assert ends[1] in str(answer.get(ends[0])), (case, answer)
+    if ends == _AT_THE_BOOKS:  # the book of the intent it would take
+        assert answer["next_commands"]["books"].endswith("--package pkg"), (case, answer)
     sent = {d["operation"] for d in host.sent}
     assert ("STRATEGY_ACTIVATE_RUN" in sent) is (ends == _JUDGED), (case, sent)
     if case == "several-intents":  # sent as printed, it takes the road on the package it names
-        assert '"' not in answer["next_command"], answer["next_command"]
+        assert "{" not in answer["next_command"], answer["next_command"]
+        assert request_offers.one_shell(answer["next_command"]) is None
         onward = _first_use(host, offered=answer["next_command"])
         assert onward["status"] == "JUDGEMENT", onward
     if ends == _JUDGED:
@@ -3606,21 +3734,20 @@ def test_a_first_use_answer_lays_out_the_whole_first_use_and_what_it_did_not_rec
         *("prepare", "strategy", "book", "activate", "review", "cro", "publish"),
         *("committee", "report"),
     ]
-    assert answer["next_action"] == "BUILD_THE_STRATEGY"
-    assert answer["next_command"] == road[1]["command"]
+    assert "next_action" not in answer and answer["next_command"] == road[1]["command"]
     launch = answer.get("next_command_launch", "")
     assert "--max-wait" in launch and "--notify codex-queue" in launch
     # regression (a fresh-folder first use): read again later, the road names the step the
     # workspace reached, an installed package's book run or the book it already holds.
     host = _FirstUseHost(tmp_path / "workspace", prepared=True)
-    for forward, action, words in (
-        ({"status": "NO_BOOK_YET"}, "RUN_THE_BOOK", "strategy-book run"),
-        ({"activation": {"status": "INACTIVE"}}, "READ_THE_STRATEGY_BOOK_CONTROLS", "controls"),
+    for forward, words in (
+        ({"status": "NO_BOOK_YET"}, "strategy-book run"),
+        ({"activation": {"status": "INACTIVE"}}, "controls"),
     ):
         host.forward = {"strategy_package_id": "PKG", **forward}
         later = _first_use(host)
-        assert later["next_action"] == action, later
-        assert words in later["next_command"] and "PKG" in later["next_command"]
+        onward = later.get("next_command") or later["next_commands"]["books"]
+        assert words in onward and "PKG" in onward, later
     watch, asked = answer["first_use"]["before_first_use"]
     assert "workbench link" in watch and "http://" not in watch
     assert "default budget" in asked and "retrieval model" in asked
@@ -4255,7 +4382,7 @@ def _check_road_delivery(case, tmp_path, monkeypatch, capsys):
         return chain.send("step", document)
 
     if operation == "ACTIVITY_LIST":
-        monkeypatch.setattr(native_bridge, "codex_command", lambda: (None, None))
+        monkeypatch.setattr(native_bridge, "codex_command", lambda *, host: (None, None))
         monkeypatch.setenv("CODEX_THREAD_ID", "test-thread")
     verb = "first-use" if operation == "WORKSPACE_SHOW" and exit_code == 3 else "strategy-build"
     monkeypatch.setitem(client_module.AGENT_STEPS, verb, step)
@@ -4351,19 +4478,79 @@ def test_a_line_the_host_ran_whole_goes_again_when_its_answer_is_late(
     assert answer["outcome"] == "NO_ANSWER" and answer["next_command"].endswith(" study list")
 
 
+def _check_a_contact_deadline(tmp_path, monkeypatch, capsys, *, old_spelling: bool):
+    """A valid saved endpoint that times out never comes back as an unreadable file."""
+    from alphalattice.interface.local_application import cli, thin_cli
+    from alphalattice.kernel.identity import blake3_filename
+
+    class SlowListener:
+        def connect(self):
+            raise TimeoutError("fixture contact deadline")
+
+        def close(self):
+            pass
+
+    monkeypatch.setenv("ALPHALATTICE_SHELL", "posix")
+    endpoint = thin_cli.endpoint_path(tmp_path, tmp_path)
+    workspace = tmp_path
+    if old_spelling:
+        workspace = Path(os.sep * 2 + "?" + os.sep + str(tmp_path))
+        assert thin_cli.endpoint_path(tmp_path, workspace) == endpoint
+        old_key = thin_cli.issued_workspace_key(workspace)
+        assert old_key != thin_cli.workspace_connection_key(tmp_path)
+        endpoint = endpoint.with_name(blake3_filename(old_key) + endpoint.suffix)
+    endpoint.parent.mkdir(parents=True)
+    endpoint.write_text(
+        json.dumps(
+            {
+                "workspace": str(workspace),
+                "workspace_id": "fixture",
+                "url": "http://127.0.0.1:8765",
+                "instance": "test-instance-identity",
+                "token": "x" * 32,
+            }
+        ),
+        encoding="utf-8",
+    )
+    if old_spelling:
+        for named in (tmp_path, workspace):
+            connection = client_module.LocalResearchConnection.read(named, root=tmp_path)
+            assert connection.workspace_key == old_key
+    monkeypatch.setattr(thin_cli, "loopback_connection", lambda *_: SlowListener())
+    contact = thin_cli.connect_current_host(tmp_path, 20, mode="start", root=tmp_path)
+    line = ["--workspace", str(tmp_path), "--request-timeout", "20", "first-use", "prepare"]
+    assert cli.refuse_host_contact(line, contact, tmp_path) == 5
+    answer = json.loads(capsys.readouterr().out)
+    assert answer["outcome"] == "NO_ANSWER"
+    assert answer["failure_code"] == "local_client.host_contact_timeout"
+    assert answer["next_command"].endswith("--request-timeout 20 first-use prepare")
+    assert "serve --no-browser" not in answer["detail"]
+
+
 @pytest.mark.proves("local_application.a_line_no_host_took_is_printed_again")
 @pytest.mark.parametrize(
     ("line", "given"),
     [
         (["--goal", "g", "task", "show", "t"], None),
-        (["request", "--file", "-"], '{"operation": "TASKS"}'),
+        (["goal", "open", "--file", "-"], '{"title": "A retry", "objective": "Open this goal."}'),
+        (None, None),
+        pytest.param(
+            None,
+            "old-spelling",
+            marks=pytest.mark.skipif(sys.platform != "win32", reason="Windows extended path"),
+        ),
     ],
-    ids=["read", "with-its-input"],
+    ids=["read", "with-its-input", "contact-timeout", "old-spelling"],
 )
 def test_a_line_no_host_took_is_printed_to_send_again_beside_the_start(
     tmp_path: Path, monkeypatch, capsys, line, given
 ) -> None:
-    """Nothing was sent, so the start and then the same line, with its input, are the way on."""
+    """The answer offers the unsent command again, with a start only for an absent Host."""
+    if line is None:
+        _check_a_contact_deadline(
+            tmp_path, monkeypatch, capsys, old_spelling=given == "old-spelling"
+        )
+        return
 
     def absent(*_: Any, **__: Any) -> None:
         raise client_module.LocalResearchClientError("local_client.service_not_running")
@@ -4513,7 +4700,7 @@ def test_a_strategy_build_takes_each_offered_step_as_its_owner_admits_it_and_ins
     # it lists; the other is named with its controls and book run, for after it, so no check runs.
     run = {"operation": "RUN", "spec": {"strategy_package_id": "BAL"}}
     controls = {"operation": "CONTROLS", "strategy_package_id": "BAL"}
-    assert answer["next_action"] == "RUN_THE_BOOK"
+    assert "next_action" not in answer
     assert answer["next_requests"] == {"books:BAL": controls, "book:BAL": run}
     assert answer["other_packages"] == [
         {
@@ -4632,9 +4819,8 @@ def _check_strategy_flow_deadline(tmp_path, monkeypatch, case):
 
     monkeypatch.setattr(host, "request", timed)
     if case == "notify-deadline":
-        from alphalattice.interface.local_application import native_bridge
-
-        monkeypatch.setattr(native_bridge, "codex_command", lambda: (None, None))
+        monkeypatch.setenv("CODEX_THREAD_ID", "test-thread")
+        monkeypatch.setattr(native_bridge, "codex_command", lambda *, host: (None, None))
         monkeypatch.setattr(
             host, "activity", lambda: timed({"operation": "ACTIVITY_LIST"}), raising=False
         )
@@ -4655,7 +4841,7 @@ def _check_strategy_flow_deadline(tmp_path, monkeypatch, case):
         monkeypatch.setattr(host, "request", installing)
         args = SimpleNamespace(max_wait=0.75, notify=None, output=None)
         answer = client_module._build_steps(host, args)
-        assert answer["status"] == "STRATEGY_INSTALLED" and answer["next_action"] == "RUN_THE_BOOK"
+        assert answer["status"] == "STRATEGY_INSTALLED" and "next_action" not in answer
         assert answer["outcomes_unread"] == ["t-alpha-G2", "t-alpha-G6", "t-risk"]
         assert answer["next_requests"]["outcome:t-risk"] == {
             "operation": "STATUS",

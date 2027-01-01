@@ -21,9 +21,9 @@ from alphalattice.foundation.market_data_ops.sources.providers import (
     YFinanceMarketDataProvider,
 )
 from alphalattice.foundation.market_data_ops.sources.sanitization import sanitize_payload
-from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from tests.workspace_maintenance.acquisition_manifest import acquisition_manifest
 from tests.workspace_maintenance.audit_workspace import audit_one
+from tests.workspace_maintenance.registries import market_on_log
 from tests.workspace_maintenance.wire_replay import WireReplay, install
 
 START = date(2025, 10, 1)
@@ -56,7 +56,7 @@ def test_a_daily_catchup_sees_a_dividend_restatement_behind_a_cached_chunk(
             replay.today = FIRST
             root = tmp_path / f"run-{fresh_control}"
             install(request, replay, root)
-            market = MarketDataRepository(root / "workspace")
+            market = market_on_log(root / "workspace")
             market.bootstrap(manifest)
             provider = YFinanceMarketDataProvider(root / "provider-cache")
             read_hydration = provider.fetch_hydration

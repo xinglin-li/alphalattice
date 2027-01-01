@@ -24,6 +24,7 @@ from alphalattice.foundation.market_data_ops.publication.projection import (
 )
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.kernel import storage
+from alphalattice.kernel.files import path_spelling, resolved_path
 from alphalattice.kernel.identity import BLAKE3_PATTERN, blake3_from_filename
 
 if TYPE_CHECKING:
@@ -464,7 +465,7 @@ def portfolio_benchmark_upgrade_family(holder: Callable[[Path], str | None]) -> 
                     or path.parent.parent.name != "portfolio-benchmark"
                 ):
                     continue
-                if not path.resolve().is_relative_to(workspace):
+                if not resolved_path(path).is_relative_to(path_spelling(workspace)):
                     raise ValueError("portfolio_benchmark.upgrade_path_invalid")
                 surface = PortfolioBenchmarkSurface.model_validate_json(path.read_bytes())
                 if surface.surface_hash != blake3_from_filename(path.stem):

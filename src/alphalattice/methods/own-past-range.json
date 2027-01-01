@@ -28,9 +28,23 @@
   "zh": "下一个交易日收益率的估计区间。"
  },
  "how": {
-  "en": "Divide each of the last {tail} daily log returns by the volatility known at the previous close. Take the {low:.0%} and {high:.0%} quantiles, multiply each by current volatility and convert the bounds to simple returns.",
-  "zh": "将最近 {tail} 个交易日的对数收益率分别除以前一日收盘时已知的波动率。取 {low:.0%} 和 {high:.0%} 分位数，分别乘以当前波动率，再换算成简单收益率，得到区间上下限。"
+  "en": "Past moves are divided by the volatility expected at the time. Their {low:.0%} and {high:.0%} quantiles are then multiplied by the volatility of today.",
+  "zh": "把过去的涨跌除以当时的预期波动率，取 {low:.0%} 和 {high:.0%} 分位数，再乘以当前的波动率。"
  },
+ "formulas": [
+  {
+   "gives": {
+    "en": "Ends of the range",
+    "zh": "区间端点"
+   },
+   "tex": "x_t = \\frac{\\ell_t}{\\hat\\sigma_t}, \\qquad B(u) = \\exp\\left( \\hat\\sigma_{n+1}\\, \\hat Q(u) \\right) - 1",
+   "where": {
+    "en": "$\\ell_t$ is the log return on day $t$ and $\\hat\\sigma_t$ the volatility expected for that day from the days before. $\\hat Q(u)$ is the quantile of the last {tail} values of $x_t$. $B(u)$, taken at $u$ = {low:.0%} and {high:.0%}, gives the two ends for the next day as simple returns, with the volatility $\\hat\\sigma_{{n+1}}$ expected for it.",
+    "zh": "$\\ell_t$ 为第 $t$ 日的对数收益率，$\\hat\\sigma_t$ 为根据此前交易日估计的当日波动率。$\\hat Q(u)$ 为最近 {tail} 个 $x_t$ 的分位数。取 $u$ = {low:.0%} 和 {high:.0%}，结合下一交易日的预期波动率 $\\hat\\sigma_{{n+1}}$，$B(u)$ 给出区间的两个端点，以简单收益率表示。"
+   },
+   "source": "barone"
+  }
+ ],
  "numbers": {
   "tail": "alphalattice.tools.foretell.work:TAIL",
   "low": "alphalattice.tools.foretell.work:ENDS.0",
@@ -49,8 +63,8 @@
   "zh": "使用该股自身的极端涨跌确定区间。按正态分布估计的区间可能偏窄。"
  },
  "aside": {
-  "en": "Assuming normal returns throughout.",
-  "zh": "只使用正态分布估计区间。"
+  "en": "On the held 2016–2026 data for 465 eligible S&P 500 listings and SPY, we compared foretell, MAPIE’s EnbPI and adaptive conformal inference (ACI) at the same volatility, and unscaled quantiles of the last 252 returns. For the listings, one-session coverage was 79.37%, 80.23%, 79.99%, 78.56%, respectively. The corresponding interval scores in volatility units were 3.8507, 3.8511, 3.8650, 3.9044. Neither MAPIE method lowered the score beyond the paired monthly standard error in both halves. Both took coverage further from 80% in the most volatile tenth. Foretell keeps its current method.",
+  "zh": "用 2016 至 2026 年留存的 465 只符合条件的标普 500 成分股和 SPY 数据做比较。foretell、MAPIE EnbPI 和自适应保形推断（ACI）采用相同的波动率，基准直接取最近 252 期收益率的分位数。按上述顺序，成分股的单日命中率为79.37%、80.23%、79.99%、78.56%，以波动率为单位的区间评分为 3.8507, 3.8511, 3.8650, 3.9044。两种 MAPIE 方法均未能在前后两段都把评分降低到超出按月计算的配对标准误。在预测时波动率最高的一成交易日，两种方法的命中率也都离 80% 更远。foretell 保留现有方法。"
  },
  "assumes": {
   "en": "The distribution of volatility-adjusted daily returns is stable over the year.",

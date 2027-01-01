@@ -765,10 +765,10 @@ class CausalExecutionOutcomePublisher:
         identity, so a marker that stores a plausible-but-wrong ref fails the
         whole-model comparison rather than being followed.
         """
-        markers = tuple(
-            value
-            for value in self.artifacts.method_seal_markers()
-            if value.snapshot_hash == manifest.snapshot_hash
+        markers = self.artifacts.documents(
+            METHOD_SEAL_MARKER_CATEGORY,
+            ExecutionOutcomeMethodSealMarker,
+            about=manifest.snapshot_hash,
         )
         if not markers:
             return None
@@ -825,19 +825,21 @@ class CausalExecutionOutcomePublisher:
         """
         receipt_by_snapshot = {
             value.snapshot_hash: value
-            for value in self.artifacts.receipts()
-            if value.source_watermark_hash == watermark_hash
+            for value in self.artifacts.documents(
+                "receipts", CausalExecutionOutcomeReceipt, about=watermark_hash
+            )
         }
-        published: tuple[_ManifestLike, ...] = (
-            self.artifacts.development_only_manifests()
+        published: tuple[_ManifestLike, ...] = self.artifacts.documents(
+            surface.manifest_category,
+            DevelopmentOnlyExecutionOutcomeManifest
             if surface.development_only
-            else self.artifacts.manifests()
+            else CausalExecutionOutcomeManifest,
+            about=listing_set_hash,
         )
         values = [
             value
             for value in published
-            if value.listing_set_hash == listing_set_hash
-            and value.market_as_of == market_as_of
+            if value.market_as_of == market_as_of
             and value.schedule_hash == schedule_hash
             and value.corporate_action_identity == _ACTION_ID
             and value.snapshot_hash in receipt_by_snapshot

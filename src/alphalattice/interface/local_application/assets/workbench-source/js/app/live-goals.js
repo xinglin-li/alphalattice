@@ -183,10 +183,10 @@ const LiveGoals = (() => {
   function timeline(b) {
     const g = b.goal, r = b.record || {}, by = actorWords(g.submitted_by);
     const said = (m) => [m.agent_id, LiveTeam.roleName(m.role)].filter(Boolean).join(' · ') || t('Agent');
-    const lines = [logLine({at: when(g.intent_registered_at || g.recorded_at), by, words: t('Goal registered')}), logLine({at: when(g.recorded_at), by, words: html`${t('Revision {n} recorded', {n: g.revision})}${g.change_reason ? html` · <span class="owner-text">${g.completion ? t(g.change_reason) : g.change_reason}</span>` : ''}`}),
-      ...[...(r.conversation || [])].sort((a, c) => String(a.recorded_at).localeCompare(String(c.recorded_at))).map((m) => logLine({at: when(m.recorded_at), by: said(m), words: html`${codeWords(m.message_kind)}${m.summary ? html` · ${messageSummary(m)}` : ''}`, code: m.message_id})),
-      ...g.references.map((x) => logLine({by, words: html`${t('Reference attached')} · ${x.label}`, code: x.reference_id})),
-      ...g.statements.map((s) => logLine({by: s.attribution, words: html`${codeWords(s.kind)} · ${codeWords(s.disposition)}`, code: s.statement_id})),
+    const lines = [logLine({at: when(g.intent_registered_at || g.recorded_at), by, words: t('Goal registered'), ic: 'flag'}), logLine({at: when(g.recorded_at), by, words: html`${t('Revision {n} recorded', {n: g.revision})}${g.change_reason ? html` · <span class="owner-text">${g.completion ? t(g.change_reason) : g.change_reason}</span>` : ''}`}),
+      ...[...(r.conversation || [])].sort((a, c) => String(a.recorded_at).localeCompare(String(c.recorded_at))).map((m) => logLine({at: when(m.recorded_at), by: said(m), words: html`${codeWords(m.message_kind)}${m.summary ? html` · ${messageSummary(m)}` : ''}`, code: m.message_id, ic: MESSAGE_KINDS[m.message_kind]?.[1]})),
+      ...g.references.map((x) => logLine({by, words: html`${t('Reference attached')} · ${x.label}`, code: x.reference_id, ic: 'link'})),
+      ...g.statements.map((s) => logLine({by: s.attribution, words: html`${codeWords(s.kind)} · ${codeWords(s.disposition)}`, code: s.statement_id, ic: MESSAGE_KINDS[s.kind]?.[1]})),
       ...(g.completion ? [logLine({at: when(g.completion.checked_at), by: t('Host'), words: t('Submission checked')})] : []),
       logLine({by: t('This page'), words: passComplete(b) ? html`${goalReferenceIntegrity(b).word}${goalReferenceIntegrity(b).limit ? html` · ${goalReferenceIntegrity(b).limit}` : ''}` : (b.references || []).length ? t(S.verifyError ? 'Verification failed; references shown as saved' : 'References shown as saved; none re-read at its owner') : t('Nothing to check yet')})];
     const tasks = (r.tasks || []).map((x) => objectRow({state: String(x.state).toLowerCase(), name: codeWords(x.kind), to: {action: 'task', value: x.task_id}}, {key: x.task_id, columns: ['id'], props: [html`<span class="mono">${short(x.task_id)}</span>`], time: x.updated_at ? hint(when(x.updated_at), `${t('Task record updated')} · ${whenText(x.updated_at)}`) : ''}));
@@ -240,13 +240,13 @@ const LiveGoals = (() => {
   function conversation(b) {
     const r = b.record || {}, messages = [...(r.conversation || [])].reverse(), openAssignments = (r.open_assignments || []).length;
     const pending = r.open_assignments?.[0];
-    const assignments = html`${openAssignments ? noteLine(t('Open assignments'), html`${t('workbench.page.count_assignments_not_closed', {n: count(openAssignments)})}${pending.reason ? html` · ${t(pending.reason)} ${t(pending.next_action)}` : ''}`) : ''}${r.closed_assignments?.length ? noteLine(t('Closed assignments'), count(r.closed_assignments.length)) : ''}`;
+    const assignments = html`${openAssignments ? noteLine(t('Open assignments'), html`${t('workbench.page.count_assignments_not_closed', {n: count(openAssignments)})}${pending.reason ? html` · ${t(pending.reason)} ${t('Ask the assigned specialist to submit the prepared answer.')}` : ''}`) : ''}${r.closed_assignments?.length ? noteLine(t('Closed assignments'), count(r.closed_assignments.length)) : ''}`;
     if (!messages.length) return html`${assignments}${emptyState(html`${t(b.goal.state === 'OPEN' ? 'No Team exchange under this goal yet' : 'No recorded conversation under this goal')}${infoMark(t('No Team exchange is retained with this goal\'s explicit binding. Recorded deliverables are in Results; goal changes are in Timeline. Unbound sessions and unobserved native history are not added here.'))}`, html`${btn(t('Results'), 'go', 'goal-results', 'text-btn')}${btn(t('Timeline'), 'go', 'goal', 'text-btn')}`, openAssignments || r.closed_assignments?.length ? '' : 'page-empty', 'elsewhere')}`;
     // Bound messages supply authors; recipient locators use Team's recorded exact-session binding.
     const sessions = LiveTeam.scene().sessions;
     const nameOf = (id, m, recipient = false) => {
       const roles = id && m.agent_vendor && m.agent_session ? [...new Set(messages.filter((x) => x.agent_id === id && x.agent_vendor === m.agent_vendor && x.agent_session === m.agent_session).map((x) => x.role).filter(Boolean))] : [];
-      const session = recipient && m.agent_vendor === 'codex' ? sessions.find((s) => s.id === m.agent_session) : null;
+      const session = recipient && AGENT_APPS[m.agent_vendor]?.wake ? sessions.find((s) => s.id === m.agent_session) : null;
       return html`<span tabindex="0" data-tip="${id || ''}">${roles.length ? roles.map(LiveTeam.roleName).join('/') : session ? LiveTeam.recipientName(session, id) : t('Unidentified')}</span>`;
     };
     const kinds = [...new Set(messages.map((m) => m.message_kind).filter(Boolean))];

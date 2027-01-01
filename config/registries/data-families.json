@@ -14,27 +14,6 @@
     "backup-install"
   ],
   "families": {
-    "universe-onboarding-payload": {
-      "summary": "durable sanitized raw bars and actions awaiting their onboarding unit's adjustment audit",
-      "class": "external-observation",
-      "tier": 3,
-      "home": "workspace onboarding_raw_stage and onboarding_action_stage until the completed audit transaction publishes the canonical composite",
-      "location": "workspace-database",
-      "bytes": null,
-      "covers": [
-        "table:onboarding_raw_stage"
-      ],
-      "authority_owners": [
-        "market_data_ops.storage.MarketDataRepository"
-      ],
-      "persistence_owner": "market_data_ops.storage.duckdb:MarketDataRepository",
-      "writers": [],
-      "readers": [
-        "market_data_ops.runtime.universe_onboarding"
-      ],
-      "store_step": "the repository retains the pending provider payload, then admits its committed raw-plus-audit composite through the existing world owner",
-      "placement_reason": "The unit must survive an audit interruption without publishing unaudited rows or refetching its raw payload. These task-owned staging tables are excluded from world admission and removed only with successful audit completion. They did not exist in the registry's measured 0.2.7 QA workspace."
-    },
     "market-current": {
       "summary": "current market source-of-record rows: profiles, listings, provider symbols, current raw bars, corporate actions and provider adjusted closes",
       "class": "external-observation",
@@ -98,7 +77,6 @@
         "product_host.research_authoring.portfolio_handoff",
         "product_host.research_authoring.risk_handoff",
         "product_host.storage.input_references",
-        "research_foundation.runtime.delta_service",
         "risk_research.surfaces.returns"
       ]
     },
@@ -163,7 +141,6 @@
         "product_host.research_authoring.portfolio_handoff",
         "product_host.research_authoring.risk_handoff",
         "product_host.storage.input_references",
-        "research_foundation.runtime.delta_service",
         "risk_research.surfaces.returns"
       ]
     },
@@ -228,7 +205,6 @@
         "product_host.research_authoring.portfolio_handoff",
         "product_host.research_authoring.risk_handoff",
         "product_host.storage.input_references",
-        "research_foundation.runtime.delta_service",
         "risk_research.surfaces.returns"
       ],
       "persistence_owner": "market_data_ops.storage.duckdb:MarketDataRepository"
@@ -294,86 +270,17 @@
         "product_host.research_authoring.portfolio_handoff",
         "product_host.research_authoring.risk_handoff",
         "product_host.storage.input_references",
-        "research_foundation.runtime.delta_service",
         "risk_research.surfaces.returns"
       ],
       "persistence_owner": "market_data_ops.storage.duckdb:MarketDataRepository"
     },
-    "market-quality-admission": {
-      "summary": "current data-quality and universe-quality admission state",
-      "class": "derived",
-      "tier": 3,
-      "home": "log measure, read through the log view admission",
-      "location": "workspace-database",
-      "bytes": 786432,
-      "covers": [
-        "table:data_quality"
-      ],
-      "authority_owners": [
-        "market_data_ops.storage.MarketDataRepository"
-      ],
-      "writers": [],
-      "readers": [
-        "causal_outcomes.execution.publication",
-        "causal_outcomes.execution.readers",
-        "data_platform.candidate_requalification",
-        "data_platform.maintenance.coordinator",
-        "data_platform.maintenance.data_changes",
-        "data_platform.maintenance.orphaned_bind",
-        "data_platform.preflight",
-        "data_platform.readiness",
-        "data_platform.remediation_case",
-        "data_platform.runtime",
-        "feature_engine.inputs.gateway",
-        "feature_engine.inputs.quality",
-        "feature_engine.producers.reference_data",
-        "feature_engine.runtime.service",
-        "feature_engine.storage.repositories",
-        "market_data_ops.publication.session_marks",
-        "market_data_ops.returns.semantic_revisions",
-        "market_data_ops.runtime.universe_maintenance",
-        "market_data_ops.runtime.universe_onboarding",
-        "market_data_ops.storage.source_prefix",
-        "portfolio_inputs.benchmark",
-        "portfolio_inputs.tradability.surface",
-        "product_host.composition.decision_advancement",
-        "product_host.composition.evidence_authority_setup",
-        "product_host.composition.portfolio_result_context",
-        "product_host.composition.portfolio_updates",
-        "product_host.composition.research_authoring",
-        "product_host.composition.strategy_activation",
-        "product_host.composition.strategy_calibration",
-        "product_host.composition.strategy_score_inputs",
-        "product_host.composition.workspace",
-        "product_host.data_preparation.application",
-        "product_host.data_preparation.host",
-        "product_host.data_preparation.remediation",
-        "product_host.maintenance.data_update",
-        "product_host.research_authoring.authority",
-        "product_host.research_authoring.execution",
-        "product_host.research_authoring.factor_inputs",
-        "product_host.research_authoring.feature_materialization",
-        "product_host.research_authoring.feature_preprocessing",
-        "product_host.research_authoring.frozen_portfolio",
-        "product_host.research_authoring.input_revisions",
-        "product_host.research_authoring.panel_methodology_sources",
-        "product_host.research_authoring.portfolio_handoff",
-        "product_host.research_authoring.risk_handoff",
-        "product_host.storage.input_references",
-        "research_foundation.runtime.delta_service",
-        "risk_research.surfaces.returns"
-      ]
-    },
     "provider-attempts": {
-      "summary": "the bounded ledger of provider attempts and deferred hydrations",
+      "summary": "what a source refused or had not settled, and the waits it asked an operation on a list for",
       "class": "event-log",
       "tier": 3,
-      "home": "log event",
-      "location": "workspace-database",
+      "home": "log event, list_work_put_off and provisional_bar",
+      "location": "machine-data-root",
       "bytes": 262144,
-      "covers": [
-        "table:provider_attempt"
-      ],
       "authority_owners": [
         "market_data_ops.storage.MarketDataRepository"
       ],
@@ -425,20 +332,16 @@
         "product_host.research_authoring.portfolio_handoff",
         "product_host.research_authoring.risk_handoff",
         "product_host.storage.input_references",
-        "research_foundation.runtime.delta_service",
         "risk_research.surfaces.returns"
       ]
     },
     "universe-task-projection": {
-      "summary": "universe onboarding, maintenance and manifest transition control rows",
+      "summary": "how far each taking in and upkeep of a list has come, company by company, and how a list changes",
       "class": "event-log",
       "tier": 3,
-      "home": "log task, task_step and wait",
-      "location": "workspace-database",
+      "home": "log event, list_work, list_work_company, list_change, list_reading and list_waiting",
+      "location": "machine-data-root",
       "bytes": 1835008,
-      "covers": [
-        "table:current_universe_onboarding"
-      ],
       "authority_owners": [
         "market_data_ops.storage.MarketDataRepository"
       ],
@@ -490,7 +393,6 @@
         "product_host.research_authoring.portfolio_handoff",
         "product_host.research_authoring.risk_handoff",
         "product_host.storage.input_references",
-        "research_foundation.runtime.delta_service",
         "risk_research.surfaces.returns"
       ]
     },
@@ -516,34 +418,30 @@
       ]
     },
     "foundation-rebuild-requirement": {
-      "summary": "the post-membership research-foundation rebuild requirement",
+      "summary": "what a change of a list's companies asks of the research that stands on it",
       "class": "event-log",
       "tier": 3,
-      "home": "log wait",
-      "location": "workspace-database",
+      "home": "log event and foundation_rebuild",
+      "location": "machine-data-root",
       "bytes": 262144,
-      "covers": [
-        "table:feature_universe_rebuild_requirement"
-      ],
       "authority_owners": [
         "research_foundation.storage.ResearchFoundationStateRepository"
       ],
       "writers": [],
       "readers": [
         "data_platform.candidate_requalification",
-        "data_platform.readiness",
-        "research_foundation.runtime.delta_service"
+        "data_platform.readiness"
       ]
     },
     "feature-input-state": {
-      "summary": "Feature input, eligibility, reference and sector state and their revisions",
+      "summary": "the Panel rebuild a change of sectors asks for",
       "class": "derived",
       "tier": 3,
-      "home": "catalog world.sector for sector classifications; the rest as derived cache validity in log cache_entry",
+      "home": "derived cache validity in log cache_entry",
       "location": "workspace-database",
       "bytes": 2359296,
       "covers": [
-        "table:market_reference_current"
+        "table:sector_panel_rebuild_requirement"
       ],
       "authority_owners": [
         "feature_engine.storage.FeatureStateRepository"
@@ -559,12 +457,9 @@
         "data_platform.remediation_case",
         "data_platform.runtime",
         "feature_engine.inputs.gateway",
-        "feature_engine.panels.feature_closure_coordinator",
-        "feature_engine.producers.ineligibility",
         "feature_engine.producers.reference_data",
         "feature_engine.publication.sector_map_activation",
         "feature_engine.publication.snapshots",
-        "feature_engine.runtime.closure_genesis",
         "feature_engine.runtime.service",
         "feature_engine.storage.listing_proofs",
         "portfolio_inputs.benchmark",
@@ -581,161 +476,7 @@
         "product_host.research_authoring.factor_inputs",
         "product_host.research_authoring.feature_materialization",
         "product_host.research_authoring.panel_methodology_sources",
-        "product_host.storage.input_references",
-        "research_foundation.runtime.delta_service"
-      ]
-    },
-    "panel-availability": {
-      "summary": "Panel availability by factor, binding and session cross-section, current and revised",
-      "class": "derived",
-      "tier": 3,
-      "home": "log measure",
-      "location": "workspace-database",
-      "bytes": 9961472,
-      "covers": [
-        "table:panel_factor_availability_revision",
-        "table:panel_cross_section_availability",
-        "table:panel_cross_section_availability_revision",
-        "table:panel_factor_availability"
-      ],
-      "authority_owners": [
-        "feature_engine.storage.PanelStateRepository"
-      ],
-      "writers": [],
-      "readers": [
-        "causal_outcomes.execution.readers",
-        "data_platform.delegation",
-        "data_platform.maintenance.coordinator",
-        "data_platform.maintenance.orphaned_bind",
-        "data_platform.preflight",
-        "data_platform.readiness",
-        "data_platform.remediation_case",
-        "data_platform.runtime",
-        "feature_engine.inputs.gateway",
-        "feature_engine.panels.feature_closure_coordinator",
-        "feature_engine.producers.ineligibility",
-        "feature_engine.producers.reference_data",
-        "feature_engine.publication.sector_map_activation",
-        "feature_engine.publication.snapshots",
-        "feature_engine.runtime.closure_genesis",
-        "feature_engine.runtime.service",
-        "feature_engine.storage.listing_proofs",
-        "portfolio_inputs.benchmark",
-        "product_host.composition.goals",
-        "product_host.composition.research_authoring",
-        "product_host.composition.strategy_score_inputs",
-        "product_host.composition.workspace",
-        "product_host.data_preparation.application",
-        "product_host.data_preparation.host",
-        "product_host.data_preparation.remediation",
-        "product_host.maintenance.data_update",
-        "product_host.research_authoring.authority",
-        "product_host.research_authoring.execution",
-        "product_host.research_authoring.factor_inputs",
-        "product_host.research_authoring.feature_materialization",
-        "product_host.research_authoring.panel_methodology_sources",
-        "product_host.storage.input_references",
-        "research_foundation.runtime.delta_service"
-      ]
-    },
-    "feature-values-current": {
-      "summary": "the single active listing-local base Feature values and their catalog binding",
-      "class": "derived",
-      "tier": 4,
-      "home": "catalog derived.feature_set_<name>",
-      "location": "workspace-database",
-      "bytes": 509083648,
-      "covers": [
-        "table:feature_daily_current"
-      ],
-      "authority_owners": [
-        "feature_engine.storage.FeatureStateRepository"
-      ],
-      "writers": [],
-      "readers": [
-        "causal_outcomes.execution.readers",
-        "data_platform.delegation",
-        "data_platform.maintenance.coordinator",
-        "data_platform.maintenance.orphaned_bind",
-        "data_platform.preflight",
-        "data_platform.readiness",
-        "data_platform.remediation_case",
-        "data_platform.runtime",
-        "feature_engine.inputs.gateway",
-        "feature_engine.panels.feature_closure_coordinator",
-        "feature_engine.producers.ineligibility",
-        "feature_engine.producers.reference_data",
-        "feature_engine.publication.sector_map_activation",
-        "feature_engine.publication.snapshots",
-        "feature_engine.runtime.closure_genesis",
-        "feature_engine.runtime.service",
-        "feature_engine.storage.listing_proofs",
-        "portfolio_inputs.benchmark",
-        "product_host.composition.goals",
-        "product_host.composition.research_authoring",
-        "product_host.composition.strategy_score_inputs",
-        "product_host.composition.workspace",
-        "product_host.data_preparation.application",
-        "product_host.data_preparation.host",
-        "product_host.data_preparation.remediation",
-        "product_host.maintenance.data_update",
-        "product_host.research_authoring.authority",
-        "product_host.research_authoring.execution",
-        "product_host.research_authoring.factor_inputs",
-        "product_host.research_authoring.feature_materialization",
-        "product_host.research_authoring.panel_methodology_sources",
-        "product_host.storage.input_references",
-        "research_foundation.runtime.delta_service"
-      ]
-    },
-    "feature-input-cutoffs": {
-      "summary": "the deduplicated active Feature input-cutoff dictionary",
-      "class": "derived",
-      "tier": 1,
-      "home": "log selection (cutoff_us)",
-      "location": "workspace-database",
-      "bytes": 1572864,
-      "covers": [
-        "table:feature_input_cutoff_set"
-      ],
-      "authority_owners": [
-        "feature_engine.storage.FeatureStateRepository"
-      ],
-      "writers": [],
-      "readers": [
-        "causal_outcomes.execution.readers",
-        "data_platform.delegation",
-        "data_platform.maintenance.coordinator",
-        "data_platform.maintenance.orphaned_bind",
-        "data_platform.preflight",
-        "data_platform.readiness",
-        "data_platform.remediation_case",
-        "data_platform.runtime",
-        "feature_engine.inputs.gateway",
-        "feature_engine.panels.feature_closure_coordinator",
-        "feature_engine.producers.ineligibility",
-        "feature_engine.producers.reference_data",
-        "feature_engine.publication.sector_map_activation",
-        "feature_engine.publication.snapshots",
-        "feature_engine.runtime.closure_genesis",
-        "feature_engine.runtime.service",
-        "feature_engine.storage.listing_proofs",
-        "portfolio_inputs.benchmark",
-        "product_host.composition.goals",
-        "product_host.composition.research_authoring",
-        "product_host.composition.strategy_score_inputs",
-        "product_host.composition.workspace",
-        "product_host.data_preparation.application",
-        "product_host.data_preparation.host",
-        "product_host.data_preparation.remediation",
-        "product_host.maintenance.data_update",
-        "product_host.research_authoring.authority",
-        "product_host.research_authoring.execution",
-        "product_host.research_authoring.factor_inputs",
-        "product_host.research_authoring.feature_materialization",
-        "product_host.research_authoring.panel_methodology_sources",
-        "product_host.storage.input_references",
-        "research_foundation.runtime.delta_service"
+        "product_host.storage.input_references"
       ]
     },
     "verified-year-facts": {
@@ -754,66 +495,13 @@
       "writers": [],
       "readers": []
     },
-    "feature-eligibility-runs": {
-      "summary": "Feature eligibility assessment generations",
-      "class": "derived",
-      "tier": 3,
-      "home": "log trial and measure",
-      "location": "workspace-database",
-      "bytes": 1310720,
-      "covers": [
-        "table:feature_ineligibility_run"
-      ],
-      "authority_owners": [
-        "feature_engine.storage.FeatureStateRepository"
-      ],
-      "writers": [],
-      "readers": [
-        "causal_outcomes.execution.readers",
-        "data_platform.delegation",
-        "data_platform.maintenance.coordinator",
-        "data_platform.maintenance.orphaned_bind",
-        "data_platform.preflight",
-        "data_platform.readiness",
-        "data_platform.remediation_case",
-        "data_platform.runtime",
-        "feature_engine.inputs.gateway",
-        "feature_engine.panels.feature_closure_coordinator",
-        "feature_engine.producers.ineligibility",
-        "feature_engine.producers.reference_data",
-        "feature_engine.publication.sector_map_activation",
-        "feature_engine.publication.snapshots",
-        "feature_engine.runtime.closure_genesis",
-        "feature_engine.runtime.service",
-        "feature_engine.storage.listing_proofs",
-        "portfolio_inputs.benchmark",
-        "product_host.composition.goals",
-        "product_host.composition.research_authoring",
-        "product_host.composition.strategy_score_inputs",
-        "product_host.composition.workspace",
-        "product_host.data_preparation.application",
-        "product_host.data_preparation.host",
-        "product_host.data_preparation.remediation",
-        "product_host.maintenance.data_update",
-        "product_host.research_authoring.authority",
-        "product_host.research_authoring.execution",
-        "product_host.research_authoring.factor_inputs",
-        "product_host.research_authoring.feature_materialization",
-        "product_host.research_authoring.panel_methodology_sources",
-        "product_host.storage.input_references",
-        "research_foundation.runtime.delta_service"
-      ]
-    },
     "market-audit-receipts": {
-      "summary": "market-data audit and remediation execution receipts",
+      "summary": "the checks of companies' prices and distributions against their source, and the remedies carried out",
       "class": "event-log",
       "tier": 3,
-      "home": "log event",
-      "location": "workspace-database",
+      "home": "log event and company_audit",
+      "location": "machine-data-root",
       "bytes": 786432,
-      "covers": [
-        "table:action_audit_receipt"
-      ],
       "authority_owners": [
         "market_data_ops.storage.MarketDataRepository"
       ],
@@ -865,208 +553,7 @@
         "product_host.research_authoring.portfolio_handoff",
         "product_host.research_authoring.risk_handoff",
         "product_host.storage.input_references",
-        "research_foundation.runtime.delta_service",
         "risk_research.surfaces.returns"
-      ]
-    },
-    "feature-receipts": {
-      "summary": "Feature computation and sector reference receipts",
-      "class": "event-log",
-      "tier": 3,
-      "home": "log event and event_artifact",
-      "location": "workspace-database",
-      "bytes": 786432,
-      "covers": [
-        "table:feature_materialization_receipt"
-      ],
-      "authority_owners": [
-        "feature_engine.storage.FeatureStateRepository"
-      ],
-      "writers": [],
-      "readers": [
-        "causal_outcomes.execution.readers",
-        "data_platform.delegation",
-        "data_platform.maintenance.coordinator",
-        "data_platform.maintenance.orphaned_bind",
-        "data_platform.preflight",
-        "data_platform.readiness",
-        "data_platform.remediation_case",
-        "data_platform.runtime",
-        "feature_engine.inputs.gateway",
-        "feature_engine.panels.feature_closure_coordinator",
-        "feature_engine.producers.ineligibility",
-        "feature_engine.producers.reference_data",
-        "feature_engine.publication.sector_map_activation",
-        "feature_engine.publication.snapshots",
-        "feature_engine.runtime.closure_genesis",
-        "feature_engine.runtime.service",
-        "feature_engine.storage.listing_proofs",
-        "portfolio_inputs.benchmark",
-        "product_host.composition.goals",
-        "product_host.composition.research_authoring",
-        "product_host.composition.strategy_score_inputs",
-        "product_host.composition.workspace",
-        "product_host.data_preparation.application",
-        "product_host.data_preparation.host",
-        "product_host.data_preparation.remediation",
-        "product_host.maintenance.data_update",
-        "product_host.research_authoring.authority",
-        "product_host.research_authoring.execution",
-        "product_host.research_authoring.factor_inputs",
-        "product_host.research_authoring.feature_materialization",
-        "product_host.research_authoring.panel_methodology_sources",
-        "product_host.storage.input_references",
-        "research_foundation.runtime.delta_service"
-      ]
-    },
-    "panel-receipts": {
-      "summary": "Panel materialization receipts",
-      "class": "event-log",
-      "tier": 3,
-      "home": "log event and event_artifact",
-      "location": "workspace-database",
-      "bytes": 262144,
-      "covers": [
-        "table:panel_materialization_receipt"
-      ],
-      "authority_owners": [
-        "feature_engine.storage.PanelStateRepository"
-      ],
-      "writers": [],
-      "readers": [
-        "causal_outcomes.execution.readers",
-        "data_platform.delegation",
-        "data_platform.maintenance.coordinator",
-        "data_platform.maintenance.orphaned_bind",
-        "data_platform.preflight",
-        "data_platform.readiness",
-        "data_platform.remediation_case",
-        "data_platform.runtime",
-        "feature_engine.inputs.gateway",
-        "feature_engine.panels.feature_closure_coordinator",
-        "feature_engine.producers.ineligibility",
-        "feature_engine.producers.reference_data",
-        "feature_engine.publication.sector_map_activation",
-        "feature_engine.publication.snapshots",
-        "feature_engine.runtime.closure_genesis",
-        "feature_engine.runtime.service",
-        "feature_engine.storage.listing_proofs",
-        "portfolio_inputs.benchmark",
-        "product_host.composition.goals",
-        "product_host.composition.research_authoring",
-        "product_host.composition.strategy_score_inputs",
-        "product_host.composition.workspace",
-        "product_host.data_preparation.application",
-        "product_host.data_preparation.host",
-        "product_host.data_preparation.remediation",
-        "product_host.maintenance.data_update",
-        "product_host.research_authoring.authority",
-        "product_host.research_authoring.execution",
-        "product_host.research_authoring.factor_inputs",
-        "product_host.research_authoring.feature_materialization",
-        "product_host.research_authoring.panel_methodology_sources",
-        "product_host.storage.input_references",
-        "research_foundation.runtime.delta_service"
-      ]
-    },
-    "panel-active-pointer": {
-      "summary": "the single active immutable Panel pointer",
-      "class": "event-log",
-      "tier": 1,
-      "home": "log live_ref",
-      "location": "workspace-database",
-      "bytes": 262144,
-      "covers": [
-        "table:active_feature_panel_binding"
-      ],
-      "authority_owners": [
-        "feature_engine.storage.PanelStateRepository"
-      ],
-      "writers": [],
-      "readers": [
-        "causal_outcomes.execution.readers",
-        "data_platform.delegation",
-        "data_platform.maintenance.coordinator",
-        "data_platform.maintenance.orphaned_bind",
-        "data_platform.preflight",
-        "data_platform.readiness",
-        "data_platform.remediation_case",
-        "data_platform.runtime",
-        "feature_engine.inputs.gateway",
-        "feature_engine.panels.feature_closure_coordinator",
-        "feature_engine.producers.ineligibility",
-        "feature_engine.producers.reference_data",
-        "feature_engine.publication.sector_map_activation",
-        "feature_engine.publication.snapshots",
-        "feature_engine.runtime.closure_genesis",
-        "feature_engine.runtime.service",
-        "feature_engine.storage.listing_proofs",
-        "portfolio_inputs.benchmark",
-        "product_host.composition.goals",
-        "product_host.composition.research_authoring",
-        "product_host.composition.strategy_score_inputs",
-        "product_host.composition.workspace",
-        "product_host.data_preparation.application",
-        "product_host.data_preparation.host",
-        "product_host.data_preparation.remediation",
-        "product_host.maintenance.data_update",
-        "product_host.research_authoring.authority",
-        "product_host.research_authoring.execution",
-        "product_host.research_authoring.factor_inputs",
-        "product_host.research_authoring.feature_materialization",
-        "product_host.research_authoring.panel_methodology_sources",
-        "product_host.storage.input_references",
-        "research_foundation.runtime.delta_service"
-      ]
-    },
-    "panel-snapshots": {
-      "summary": "the immutable Panel snapshot registry",
-      "class": "sealed-result",
-      "tier": 1,
-      "home": "log artifact",
-      "location": "workspace-database",
-      "bytes": 262144,
-      "covers": [
-        "table:feature_panel_snapshot_manifest"
-      ],
-      "authority_owners": [
-        "feature_engine.storage.PanelStateRepository"
-      ],
-      "writers": [],
-      "readers": [
-        "causal_outcomes.execution.readers",
-        "data_platform.delegation",
-        "data_platform.maintenance.coordinator",
-        "data_platform.maintenance.orphaned_bind",
-        "data_platform.preflight",
-        "data_platform.readiness",
-        "data_platform.remediation_case",
-        "data_platform.runtime",
-        "feature_engine.inputs.gateway",
-        "feature_engine.panels.feature_closure_coordinator",
-        "feature_engine.producers.ineligibility",
-        "feature_engine.producers.reference_data",
-        "feature_engine.publication.sector_map_activation",
-        "feature_engine.publication.snapshots",
-        "feature_engine.runtime.closure_genesis",
-        "feature_engine.runtime.service",
-        "feature_engine.storage.listing_proofs",
-        "portfolio_inputs.benchmark",
-        "product_host.composition.goals",
-        "product_host.composition.research_authoring",
-        "product_host.composition.strategy_score_inputs",
-        "product_host.composition.workspace",
-        "product_host.data_preparation.application",
-        "product_host.data_preparation.host",
-        "product_host.data_preparation.remediation",
-        "product_host.maintenance.data_update",
-        "product_host.research_authoring.authority",
-        "product_host.research_authoring.execution",
-        "product_host.research_authoring.factor_inputs",
-        "product_host.research_authoring.feature_materialization",
-        "product_host.research_authoring.panel_methodology_sources",
-        "product_host.storage.input_references",
-        "research_foundation.runtime.delta_service"
       ]
     },
     "observation-ledger": {
@@ -1218,7 +705,7 @@
       "location": "workspace-file",
       "bytes": null,
       "writers": [
-        "product_host.strategies.kept_tables:new_by_rule",
+        "product_host.strategies.kept_tables:_new_over",
         "product_host.verdicts.strategy_set:_keep_all",
         "task_control.authored_file:_written",
         "task_control.file_exam:write_new",
@@ -1242,6 +729,10 @@
         "task_control.plugin_staging.PluginStaging"
       ],
       "writers": [
+        "task_control.database_child:_received",
+        "task_control.database_child:_sqlite_copy",
+        "task_control.database_child:_write",
+        "task_control.database_child:main",
         "task_control.plugin_guard:_landlock",
         "task_control.plugin_guard:library",
         "task_control.plugin_guard:serve",
@@ -1252,6 +743,8 @@
         "task_control.source_run:SourceRun"
       ],
       "readers": [
+        "task_control.database_child",
+        "task_control.database_run",
         "task_control.plugin_staging",
         "task_control.source_child",
         "task_control.source_rows"
@@ -1301,15 +794,12 @@
       ]
     },
     "maintenance-receipts": {
-      "summary": "workspace maintenance cycles, their events and the data update, audit-chain and remediation-failure receipts",
+      "summary": "what each update of a workspace's list did: its steps and notes, the checks of its companies, and the receipts of what was published or failed",
       "class": "event-log",
       "tier": 3,
-      "home": "log event",
-      "location": "workspace-database",
+      "home": "log event, maintenance_cycle and action_audit",
+      "location": "machine-data-root",
       "bytes": 1310720,
-      "covers": [
-        "table:action_audit_chain_receipt"
-      ],
       "authority_owners": [
         "data_platform.maintenance.registry.DuckDbWorkspaceMaintenanceRegistry"
       ],
@@ -1610,16 +1100,13 @@
         "feature_engine.panels.FeatureClosureLedger"
       ],
       "writers": [
-        "feature_engine.panels.feature_closure_ledger:FeatureClosureLedger",
-        "feature_engine.panels.feature_closure_ledger:copy_sector_history"
+        "feature_engine.panels.feature_closure_ledger:FeatureClosureLedger"
       ],
       "readers": [
         "alpha_research.inputs.workspace",
-        "feature_engine.panels.feature_closure_coordinator",
         "feature_engine.panels.logical_identity",
         "feature_engine.panels.recovery_binding",
         "feature_engine.publication.sector_map_activation",
-        "feature_engine.runtime.closure_genesis",
         "portfolio_strategy_lab.application.resolution",
         "product_host.composition.portfolio_result_context",
         "product_host.composition.workspace",
@@ -1645,11 +1132,9 @@
       ],
       "readers": [
         "alpha_research.inputs.workspace",
-        "feature_engine.panels.feature_closure_coordinator",
         "feature_engine.panels.logical_identity",
         "feature_engine.panels.recovery_binding",
         "feature_engine.publication.sector_map_activation",
-        "feature_engine.runtime.closure_genesis",
         "portfolio_strategy_lab.application.resolution",
         "product_host.composition.portfolio_result_context",
         "product_host.composition.workspace",
@@ -1720,8 +1205,7 @@
         "product_host.maintenance.data_update",
         "product_host.research_authoring.panel_methodology_sources",
         "research_foundation.mandate.foundation",
-        "research_foundation.publication.sponsorship",
-        "research_foundation.runtime.delta_service"
+        "research_foundation.publication.sponsorship"
       ],
       "home": "log artifact for migration receipts until the existing 0.2.8 retirement"
     },
@@ -1793,36 +1277,14 @@
       ],
       "readers": [
         "alpha_research.inputs.workspace",
-        "feature_engine.panels.feature_closure_coordinator",
         "feature_engine.panels.logical_identity",
         "feature_engine.panels.recovery_binding",
         "feature_engine.publication.sector_map_activation",
-        "feature_engine.runtime.closure_genesis",
         "portfolio_strategy_lab.application.resolution",
         "product_host.composition.portfolio_result_context",
         "product_host.composition.workspace",
         "product_host.research_authoring.frozen_portfolio",
         "sector_research.inputs.membership"
-      ]
-    },
-    "panel-residue-receipts": {
-      "summary": "operational residue cleanup receipts after a logical cutover",
-      "class": "event-log",
-      "tier": 3,
-      "home": "log deletion_queue",
-      "location": "workspace-artifacts",
-      "bytes": null,
-      "covers": [
-        "artifacts:storage-governance/panel-residue-receipts"
-      ],
-      "authority_owners": [
-        "data_layer.panel_storage.publish_panel_retention_receipt"
-      ],
-      "writers": [
-        "data_layer.panel_storage:publish_panel_retention_receipt"
-      ],
-      "readers": [
-        "product_host.storage.input_references"
       ]
     },
     "guardian-views": {
@@ -1844,8 +1306,7 @@
         "artifacts:run-monitor/portfolio-development-guardian.json",
         "artifacts:run-monitor/portfolio-strategy-lab-guardian.json",
         "artifacts:run-monitor/work-progress.json",
-        "artifacts:portfolio-management/guardian-projection.json",
-        "artifacts:feature-panel/snapshot-lifecycle.json"
+        "artifacts:portfolio-management/guardian-projection.json"
       ],
       "authority_owners": [
         "guanyin.alpha.AlphaResearchGuardianPublisher",
@@ -1926,7 +1387,6 @@
         "product_host.research_authoring.timing",
         "product_host.storage.input_references",
         "research_foundation.mandate.foundation",
-        "research_foundation.runtime.delta_service",
         "risk_research.surfaces.artifacts",
         "risk_research.surfaces.returns",
         "sector_research.experiments.resolution",
@@ -2127,8 +1587,7 @@
         "product_host.maintenance.data_update",
         "product_host.research_authoring.panel_methodology_sources",
         "research_foundation.mandate.foundation",
-        "research_foundation.publication.sponsorship",
-        "research_foundation.runtime.delta_service"
+        "research_foundation.publication.sponsorship"
       ]
     },
     "feature-overlay": {
@@ -2374,9 +1833,7 @@
       "authority_owners": [
         "portfolio_strategy_lab.publication.PortfolioFinalizationStore"
       ],
-      "writers": [
-        "product_host.research_authoring.frozen_portfolio:prepare_frozen_portfolio_authority"
-      ],
+      "writers": [],
       "readers": [
         "chief_risk_officer.decision.book_evidence",
         "portfolio_strategy_lab.application.candidate_freeze",
@@ -2385,7 +1842,8 @@
         "product_host.composition.local_web_session",
         "product_host.composition.portfolio_finalization",
         "product_host.data_preparation.research_strategy"
-      ]
+      ],
+      "persistence_owner": "portfolio_strategy_lab.publication.finalization_ledger:PortfolioFinalizationStore"
     },
     "portfolio-public-ledger": {
       "summary": "Strategy Lab content-addressed descendants and the by-program reuse index",
@@ -2549,21 +2007,20 @@
       "summary": "the Host's Goals",
       "class": "event-log",
       "tier": 3,
-      "home": "log goal and private, revision-bound direction answers and closing session facts held until its end is recorded",
-      "location": "workspace-artifacts",
+      "home": "log goal and its goal.* events (data_layer.goal_record); the seeds of members' keys and the texts that hold a key in the data root's private.sqlite, which no backup carries",
+      "location": "data-root",
       "bytes": null,
       "covers": [
-        "artifacts:product-host/goals",
-        "table:goal_direction_pending"
+        "table:private"
       ],
       "authority_owners": [
-        "product_host.publication.GoalStore"
+        "data_layer.goal_record.GoalRecord"
       ],
       "writers": [
-        "product_host.publication.goals:GoalStore"
+        "data_layer.private_store:_writing",
+        "data_layer.private_store:kept"
       ],
       "readers": [
-        "data_layer.directions",
         "product_host.composition.committee",
         "product_host.composition.first_use_road",
         "product_host.composition.goal_case_routes",
@@ -2639,8 +2096,7 @@
       ],
       "readers": [
         "product_host.data_preparation.host",
-        "product_host.storage.input_references",
-        "research_foundation.runtime.delta_service"
+        "product_host.storage.input_references"
       ],
       "store_step": "pre-research head log store",
       "placement_reason": "The current head and its pending transition are an authority reference and event consumed by research input binding; preserve log live_ref and event."
@@ -2715,9 +2171,8 @@
         "data_layer.panel_catalog:_write_seal_batch",
         "data_layer.panel_storage:encode_panel_closure",
         "data_layer.panel_storage:place_feature_input_file",
-        "data_layer.panel_storage:place_panel_closure_file",
+        "data_layer.named_files:place_file",
         "data_layer.panel_storage:publish_feature_input_file",
-        "data_layer.panel_storage:publish_panel_manifest_file",
         "data_layer.panel_storage:replayed_panel_body"
       ],
       "readers": [
@@ -2801,7 +2256,6 @@
         "product_host.research_authoring.timing",
         "product_host.storage.input_references",
         "research_foundation.mandate.foundation",
-        "research_foundation.runtime.delta_service",
         "risk_research.surfaces.artifacts",
         "risk_research.surfaces.returns",
         "sector_research.experiments.resolution",
@@ -2831,7 +2285,6 @@
         "product_host.research_authoring.factor_inputs:_record_input_publication",
         "product_host.research_authoring.factor_inputs:_seal_factor_inputs",
         "product_host.research_authoring.factor_inputs:_share_bound_artifacts",
-        "product_host.research_authoring.factor_inputs:_stage_panel_document",
         "product_host.research_authoring.input_revisions:ResearchInputRevisions"
       ],
       "readers": [
@@ -2944,12 +2397,13 @@
       "summary": "whole tables of the market's data an agent took to a file for its own scripts",
       "class": "derived",
       "tier": 4,
-      "home": "output/taken/table-<made>.csv or .parquet, written hidden beside it and renamed whole",
+      "home": "output/taken/table-<made>.csv or .parquet, written hidden beside it and published whole",
       "location": "workspace-file",
       "bytes": null,
-      "retire": "the person's own copy: nothing in the product reads it back, and a stopped take's hidden file is removed by the next",
+      "retire": "the person's own copy: nothing in the product reads it back; each take removes only the file in the staging directory it created",
       "writers": [
-        "data_layer.taken:Table"
+        "data_layer.taken:Table",
+        "data_layer.sql_read:_count_and_write"
       ],
       "readers": []
     },
@@ -3300,6 +2754,8 @@
       "location": "workspace-file",
       "bytes": 2528,
       "writers": [
+        "product_host.composition.research_workspace:_moved",
+        "product_host.composition.research_workspace:_took_over_a_question",
         "product_host.composition.research_workspace:create_research_workspace_manifest",
         "product_host.composition.research_workspace:update_research_workspace_manifest"
       ],
@@ -3352,7 +2808,6 @@
       ],
       "readers": [
         "data_platform.maintenance.registry",
-        "feature_engine.inputs.closure_source",
         "feature_engine.panels.closure_source",
         "feature_engine.panels.retention_residue",
         "feature_engine.storage.repositories",
@@ -3368,13 +2823,14 @@
       ]
     },
     "workspace-locks": {
-      "summary": "the workspace lock and writer lease files",
+      "summary": "the workspace lock and writer lease files, and the lock of a project's first start",
       "class": "cache-scratch",
       "tier": 1,
       "retire": "the one Host per machine is the only writer, so no reader needs a lock or lease file",
       "location": "workspace-file",
       "bytes": 1,
       "writers": [
+        "local_application.host_lookup:_locked",
         "workspace_runtime.lock:WorkspaceLock",
         "workspace_runtime.writer_lease:WorkspaceWriterLease"
       ],
@@ -3388,7 +2844,6 @@
         "product_host.maintenance.data_update",
         "product_host.research_authoring.factor_inputs",
         "product_host.storage.backup",
-        "research_foundation.runtime.delta_service",
         "workspace_runtime.core"
       ]
     },
@@ -3908,6 +3363,7 @@
       "location": "agent-project",
       "bytes": null,
       "writers": [
+        "domain_contracts.project_layout:keep_question_home",
         "domain_contracts.project_layout:keep_release_files",
         "domain_contracts.project_layout:record_research_workspace"
       ],
@@ -4068,9 +3524,15 @@
       "home": "machine/knowledge-lexical-v1, committed by the log's Host",
       "location": "machine-data-root",
       "bytes": null,
-      "writers": ["data_layer.knowledge:_LexicalView"],
-      "covers": ["table:knowledge_lexical_terms"],
-      "readers": ["data_layer.knowledge:KnowledgeStore"],
+      "writers": [
+        "data_layer.knowledge:_LexicalView"
+      ],
+      "covers": [
+        "table:knowledge_lexical_terms"
+      ],
+      "readers": [
+        "data_layer.knowledge:KnowledgeStore"
+      ],
       "placement_reason": "The view is refreshed from the log's chunk and term rows and rebuilt when its chunk stamp no longer matches. It owns no source body or admission."
     },
     "sentence-search": {
@@ -4081,8 +3543,12 @@
       "location": "process-memory",
       "bytes": null,
       "writers": [],
-      "covers": ["table:passage_text"],
-      "readers": ["data_layer.passages:Passages"],
+      "covers": [
+        "table:passage_text"
+      ],
+      "readers": [
+        "data_layer.passages:Passages"
+      ],
       "placement_reason": "It is made again from the installed declarations at a process's first question and ends with the process, so no copy or backup holds it."
     },
     "knowledge-vector-index": {
@@ -4092,28 +3558,35 @@
       "home": "machine/knowledge-index.f32, machine/knowledge-index.npz, machine/knowledge-index.tail and machine/knowledge-index.scope.npz, maintained by the Host",
       "location": "machine-data-root",
       "bytes": null,
-      "writers": ["data_layer.knowledge:NumpyVectorIndex"],
-      "readers": ["data_layer.knowledge:NumpyVectorIndex", "data_layer.recall"],
+      "writers": [
+        "data_layer.knowledge:NumpyVectorIndex"
+      ],
+      "readers": [
+        "data_layer.knowledge:NumpyVectorIndex",
+        "data_layer.recall"
+      ],
       "placement_reason": "The stamped index is rebuilt from the event log's knowledge rows and embedding cache. The files carry no facts and are excluded from data-root backups."
     },
     "data-root": {
       "summary": "the 0.2.8 data root's databases: the event log with its definition registry, the search index, and the Host's lock",
       "class": "event-log",
       "tier": 1,
-      "home": "the data root itself: log.sqlite (log.sql), written only by the Host's append, with the knowledge store's tables, the DuckLake catalog (catalog.sql) with its data/ files, written only by StorePort after its Parquet is staged under staging/, machine/host.lock, the one Host's lock naming its holder, beside it each serving Host's endpoint record under its workspace's key, which the next Host's publication retires, machine/workers/<pid>.json, each Task worker a Host started (its pid and start time and its Host's), removed by a later Host's start once it ends, blobs/<BLAKE3 hex>, each experience body the renderer keeps, blobs/<artifact_id>, each array body the array door keeps (data_layer.arrays), staged beside its place as blobs/.<artifact_id>.<pid>.staging, and blobs/<artifact_id>, each research-input file and binding manifest the input door keeps (data_layer.inputs), blobs/<artifact_id>, each script an agent ran and each print of one (data_layer.scripts), and views/research-inputs/<pin_id>/, each kept binding linked as its folder, rebuilt on a miss",
+      "home": "the data root itself: log.sqlite (log.sql), written only by the Host's append, with the knowledge store's tables, the DuckLake catalog (catalog.sql) with its data/ files, written only by StorePort after its Parquet is staged under staging/, machine/identity, the one name of this very root, written once by the process that holds the log, when the root is made or first asked for, read by an upgrade's run to know its own record, in no backup and gone only with the root, so a root restored in its place has another, machine/host.lock, the one Host's lock naming its holder, beside it each serving Host's endpoint record under its workspace's key, which the next Host's publication retires, machine/workers/<pid>.json, each Task worker a Host started (its pid and start time and its Host's), removed by a later Host's start once it ends, blobs/<BLAKE3 hex>, each experience body the renderer keeps, blobs/<artifact_id>, each array body the array door keeps (data_layer.arrays), staged beside its place as blobs/.<artifact_id>.<pid>.staging, and blobs/<artifact_id>, each research-input file and binding manifest the input door keeps (data_layer.inputs), blobs/<artifact_id>, each script an agent ran and each print of one (data_layer.scripts), operations/<an operation>/<BLAKE3 hex>.parquet, the rows an update of a list keeps until the lake takes them in (data_layer.operation_files), cleared by the update once their places end and by the Host's start for every file no event on the log names, and views/research-inputs/<pin_id>/, each kept binding linked as its folder, rebuilt on a miss",
       "location": "machine-data-root",
       "bytes": null,
       "writers": [
+        "data_layer.operation_files:_place",
         "data_layer.scripts:_kept",
         "data_layer.log:HostLog",
         "data_layer.log:_sync",
-        "data_layer.log:hold",
+        "storage.port:hold",
         "data_layer.log:record_worker",
         "data_layer.log:replay",
         "data_layer.root:_database",
         "data_layer.root:_one_at_a_time",
         "data_layer.root:enable_catalog_wal",
         "data_layer.root:link_body",
+        "data_layer.root:local_identity",
         "data_layer.root:publish_body",
         "data_layer.root:stage_body_copy",
         "data_layer.root:stage_sealed_copy",
@@ -4142,6 +3615,8 @@
   },
   "helpers": {
     "data_layer.array_archive:write_npz": "the shared packed-array encoder writes to the supplied stream; the caller owns the destination and publication",
+    "data_layer.store_move:leave": "an upgrade's record in the workspace of the tables it left there for the release before it; the event log holds the run itself",
+    "data_layer.store_move:Moving": "an upgrade's rows on their way to the lake, laid in the workspace's own folder until every family is proved and they are taken; each family's lake table is their home",
     "data_layer.arrays:write_parquet_file": "shared sealed Parquet writer; the caller owns the data family",
     "domain_contracts.persistence:write_new": "the shared create-only write; each caller is a family's writer",
     "domain_contracts.persistence:replace_with_retry": "the shared atomic replace; each caller is a family's writer",
@@ -4183,6 +3658,7 @@
     "data_layer.history_runtime:held": "opens the data root through HostLog.open, whose class is the data-root family's writer",
     "data_layer.history_runtime:store": "opens the Host's catalog through StorePort.open, whose class is the data-root family's writer",
     "data_layer.log:attach": "opens log.sqlite read-only (mode=ro), so SQLite refuses its writes",
+    "data_layer.root:_moved_by": "reads two upgrade events of log.sqlite for a refusal's words with mode=ro, or immutable=1 when no process has it open; SQLite refuses writes and makes no file beside it",
     "data_layer.root:last_opened_folder": "reads one workspace row of log.sqlite with mode=ro, or immutable=1 when no process has it open; SQLite refuses writes and makes no file beside it",
     "data_layer.root:require_log_schema": "reads the log schema version through SQLite in mode=ro before any writer opens",
     "data_layer.root:hold_catalog": "keeps catalog.sqlite open idle for StorePort, holding no transaction and writing no row; its close only checkpoints what the writer committed"

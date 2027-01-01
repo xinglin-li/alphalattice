@@ -3,8 +3,10 @@
 import json
 import os
 import re
+from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import Mock
 from uuid import UUID
 
@@ -15,10 +17,15 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
     RESEARCH_WORKSPACE_MANIFEST_NAME,
     record_research_workspace,
 )
-from alphalattice.interface.local_application import mcp_stdio
+from alphalattice.interface.local_application import mcp_stdio, native_bridge
 from alphalattice.interface.local_application.cli_contract import command_table, tool_name
-from alphalattice.interface.local_application.host_lookup import question_workspace
+from alphalattice.interface.local_application.host_lookup import (
+    question_workspace,
+    standing_workspaces,
+)
 from alphalattice.interface.local_application.mcp_stdio import TOOLS, tool_request
+from alphalattice.interface.local_application.tool_forms import FormRefused
+from alphalattice.kernel.config.agent_hosts import PROJECT_DECLARATION_NAME
 from tests._support.identity_fixtures import fixture_digest
 
 TEST_SOURCE = "src/alphalattice/interface/local_application/mcp_stdio.py"
@@ -29,6 +36,17 @@ _ISSUE = {
     "data_issue_option_hash": fixture_digest("c"),
 }
 _PREPARATION_TASK = str(UUID(int=1, version=4))
+
+
+@pytest.mark.proves("local_application.mcp_unheld_answer_explains_its_connection")
+def test_an_unheld_answer_link_names_its_connection_without_guessing_the_question(tmp_path):
+    address = f"alphalattice://answers/{UUID(int=1, version=4)}"
+    with pytest.raises(MCPError) as missing:
+        mcp_stdio._Resources(tmp_path).read(address, tmp_path)
+    error = missing.value.error
+    assert error.message == "local_client.document_missing"
+    assert "The workspace is unchanged" in error.data["detail"]
+    assert set(error.data) == {"detail"}
 
 
 @pytest.mark.proves("local_application.a_reflection_tool_takes_one_read_selector")
@@ -42,15 +60,19 @@ def test_the_reflection_tool_takes_one_read_selector() -> None:
             field: key,
         }
     for invalid in ({}, {"goal_id": key, "road_id": key}, {"task_id": key, "subscribe": True}):
-        with pytest.raises(MCPError) as refused:
+        with pytest.raises(FormRefused):
             tool_request("reflection_read", invalid)
-        assert refused.value.error.code == -32602
 
 
 @pytest.mark.proves("local_application.mcp_tools_bind_only_declared_read_fields")
 @pytest.mark.parametrize(
     ("name", "arguments", "expected"),
     [
+        *[
+            ("data_ask", {name: "SELECT 1"}, {"operation": "DATA_ASK", "sql": "SELECT 1"})
+            for name in ("sql", "experience_statement", "statement", "sentence", "query")
+        ],
+        ("data_ask", {"sql": "SELECT 1", "sentence": "SELECT 2"}, None),
         ("activity_list", {}, {"operation": "ACTIVITY_LIST", "limit": 10}),
         ("activity_list", {"limit": 20}, {"operation": "ACTIVITY_LIST", "limit": 20}),
         ("activity_list", {"limit": 21}, None),
@@ -120,6 +142,12 @@ def test_the_reflection_tool_takes_one_read_selector() -> None:
         ("serve_workspace", {"workspace": "w", "resident": True, "no_resident": True}, None),
     ],
     ids=[
+        "data-sql",
+        "data-sql-legacy-field",
+        "data-sql-statement",
+        "data-sql-sentence",
+        "data-sql-query",
+        "data-sql-conflict",
         "activity-default",
         "activity-limit",
         "activity-over-limit",
@@ -168,9 +196,118 @@ def test_mcp_tool_arguments_bind_to_one_declared_read(name, arguments, expected)
             assert all(read.args[0]["task_id"] == expected["task_id"] for read in reads)
         return
 
-    with pytest.raises(MCPError) as refused:
+    with pytest.raises(FormRefused if name in TOOLS else MCPError) as refused:
         tool_request(name, arguments)
-    assert refused.value.error.code == -32602
+    if name == "data_ask":
+        assert refused.value.code == "local_client.field_given_twice:sql,sentence"
+
+
+def _wrong(schema: dict[str, Any]) -> Iterator[tuple[str, dict[str, Any]]]:
+    """A call for each rule of form a tool's declaration has: with one it needs left out, with one
+    it has not, with a value of another kind in each, and past each bound a field states."""
+    yield "no_field", {"no_field": 1}
+    for name in schema.get("required", ()):
+        yield name, {}
+    check = type(mcp_stdio._VALIDATORS["look"])
+    for name, own in schema["properties"].items():
+        tried: list[Any] = [[[None]], {}]
+        for form in (own, *own.get("anyOf", ())):
+            tried += ["\n" * (form.get("maxLength", 0) + 1), []]
+            tried += [["A"] * (form.get("maxItems", 0) + 1)]
+            bounds = (("maximum", 1), ("minimum", -1), ("exclusiveMinimum", 0))
+            tried += [form[bound] + step for bound, step in bounds if bound in form]
+        rule = check({"properties": {name: own}, "$defs": schema.get("$defs", {})})
+        yield from ((name, {name: one}) for one in tried if not rule.is_valid({name: one}))
+
+
+@pytest.mark.proves("local_application.mcp_tools_bind_only_declared_read_fields")
+@pytest.mark.parametrize("name", TOOLS, ids=str)
+def test_a_call_refused_for_its_form_is_told_each_field_that_is_wrong(name: str) -> None:
+    """In words, and none of the declaration's own."""
+    said = []
+    for field, arguments in _wrong(TOOLS[name][2]):
+        with pytest.raises(FormRefused) as refused:
+            tool_request(name, arguments)
+        assert refused.value.code == "local_client.call_invalid"
+        assert field in {one.partition(".")[0] for one in refused.value.fields}, refused.value
+        said.append(refused.value.detail)
+        assert not re.search("oneOf|anyOf|required|additionalP|pattern|property", said[-1])
+    assert said
+
+
+@pytest.mark.proves("local_application.mcp_tools_bind_only_declared_read_fields")
+@pytest.mark.parametrize(
+    ("name", "arguments", "words"),
+    [
+        ("look", {}, "`names` is missing."),
+        ("look", {"names": [*"ABCDEF"]}, "`names` holds at most 5, and 6 were given."),
+        (
+            "look",
+            {"names": ["KO"], "since": "last year"},
+            "`since` has to be a day, written YYYY-MM-DD.",
+        ),
+        ("look", {"name": "KO"}, "`names` is missing. There is no field `name` here."),
+        ("look", {"names": "KO"}, "`names` has to be a list."),
+        ("foretell", {"names": ["KO"], "ahead": "year"}, "`ahead` has to be day or week or month."),
+        ("task_show", {"task_id": "the last"}, "`task_id` has to be an id, as an answer gives it."),
+        ("activity_list", {"limit": 10.0}, "`limit` has to be a whole number."),
+        ("run", {}, "`command` is missing."),
+        ("run", {"names": []}, "`command` is missing. There is no field `names` here."),
+        (
+            "run",
+            {"command": "goal list", "document": {}},
+            "`command` cannot be given beside `document`. `document.operation` is missing.",
+        ),
+        (
+            "reflection_read",
+            {},
+            "One of these is missing: `goal_id`; `road_id`; `task_id`.",
+        ),
+        (
+            "book_export",
+            {},
+            "One of these is missing: `task_id` with `experiment_receipt_hash` with"
+            " `portfolio_session`; `update_task_id` with `update_publication_hash` with"
+            " `position_basis`.",
+        ),
+        (
+            "wait_task",
+            {"deadline_seconds": 60},
+            "`task_id` or `step` is needed, one of them alone.",
+        ),
+        (
+            "wait_task",
+            {},
+            "`task_id` or `step` is needed, one of them alone. `deadline_seconds` is missing.",
+        ),
+        (
+            "serve_workspace",
+            {"resident": True, "no_resident": True},
+            "`resident` and `no_resident` cannot both be given.",
+        ),
+        (
+            "serve_workspace",
+            {"resident": True, "no_resident": True, "workspace": ""},
+            "`resident` and `no_resident` cannot both be given. `workspace` is empty.",
+        ),
+    ],
+    ids=(
+        *("nothing-named", "one-too-many", "a-date-in-words", "a-name-misspelt", "text-for-a-list"),
+        *(
+            "no-such-choice",
+            "words-for-an-id",
+            "a-broken-number",
+            "no-command",
+            "a-field-of-another-tool",
+        ),
+        *("a-command-beside-a-document", "none-of-three", "neither-group", "neither-of-two"),
+        *("nothing-to-wait-for", "both-of-two", "both-of-two-and-an-empty-folder"),
+    ),
+)
+def test_a_refused_form_names_the_field_and_its_bound(name, arguments, words) -> None:
+    with pytest.raises(FormRefused) as refused:
+        tool_request(name, arguments)
+    assert refused.value.detail == words
 
 
 _FIRST_USE = frozenset(
@@ -209,7 +346,7 @@ def test_the_tools_are_the_registrys_own_each_named_by_its_command(
     road = tool_request("road_run", {"road_id": str(UUID(int=9)), "wait_seconds": 20})
     assert road == {"operation": "ROAD_RUN", "road_id": str(UUID(int=9)), "wait_seconds": 20}
     for refused in ({"wait_seconds": 21}, {"road": "x", "workspace": "other"}):
-        with pytest.raises(MCPError):
+        with pytest.raises(FormRefused):
             tool_request("road_run", refused)
     assert "AGENT_BUNDLE_PREPARE" not in table["journey"]
     # A tool keeps its operation's selector groups: the export takes exactly one, whole.
@@ -219,7 +356,7 @@ def test_the_tools_are_the_registrys_own_each_named_by_its_command(
     assert "operation" not in export["properties"]
     study = {"task_id": str(UUID(int=1)), "experiment_receipt_hash": "a" * 64}
     for arguments in ({}, study, {**study, "update_task_id": str(UUID(int=2))}):
-        with pytest.raises(MCPError):
+        with pytest.raises(FormRefused):
             tool_request("book_export", arguments)
     whole = {**study, "portfolio_session": "2026-12-04"}
     assert tool_request("book_export", whole)["operation"] == "EXPERIMENT_DELIVERY_EXPORT"
@@ -310,11 +447,23 @@ def test_the_tools_are_the_registrys_own_each_named_by_its_command(
     refused = mcp_stdio.serve_target({}, cwd=linked)
     assert isinstance(refused, dict)
     assert refused["failure_code"] == "local_client.research_workspace_record_unreadable"
+    # Nor is a workspace whose own manifest is another's: the data root it names is not read.
+    (borrowed := tmp_path / "borrowed" / "workspaces" / "mine").mkdir(parents=True)
+    record_research_workspace(tmp_path / "borrowed", borrowed)
+    (borrowed / "research-workspace.json").symlink_to(workspace / "research-workspace.json")
+    monkeypatch.setattr(mcp_stdio, "recorded_data_root", Mock(side_effect=AssertionError("read")))
+    for named, code in (
+        ({}, "research_workspace_record_unreadable"),
+        ({"workspace": str(borrowed)}, "workspace_outside_project"),
+    ):
+        refused = mcp_stdio.serve_target(named, cwd=tmp_path / "borrowed")
+        assert isinstance(refused, dict) and refused["failure_code"] == f"local_client.{code}"
+    assert not standing_workspaces(tmp_path / "borrowed")  # nor is the record's own folder one
 
     # Its answer is the launch line and the Workbench step, or the launch's own answer.
     printed = "STARTED: it serves.\nPortfolio Research workspace: http://h/launch?key=k\n"
     answer = mcp_stdio.served_answer(workspace, 0, printed)
-    assert answer["status"] == "STARTED" and answer["next_action"] == "OPEN_THE_WORKBENCH"
+    assert answer["status"] == "STARTED" and "next_action" not in answer
     assert answer["lines"][1].endswith("launch?key=k")
     own = {"status": "REFUSED", "failure_code": "local_web.service_not_started"}
     assert mcp_stdio.served_answer(workspace, 2, json.dumps(own)) == own
@@ -324,6 +473,7 @@ def test_the_tools_are_the_registrys_own_each_named_by_its_command(
 @pytest.mark.proves("local_application.a_question_chooses_among_no_workspaces")
 def test_a_question_goes_to_the_one_workspace_that_stands_and_chooses_among_none(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Of several the agent names one; in a folder of anything else nothing is made."""
     for number, name in enumerate(("mine", "workspaces/other")):
@@ -334,6 +484,14 @@ def test_a_question_goes_to_the_one_workspace_that_stands_and_chooses_among_none
     (kept / "workspaces" / "my-research").mkdir(parents=True)
     (kept / "workspaces" / "my-research" / "thesis.docx").touch()
     assert question_workspace(kept) is None
+    monkeypatch.setattr(native_bridge, "native_configuration", lambda host: f".{host}/settings")
+    declared = tmp_path / "declared"
+    configuration = declared / ".codex"
+    configuration.mkdir(parents=True)
+    (configuration / PROJECT_DECLARATION_NAME).write_text("{}", encoding="utf-8")
+    child = declared / "child"
+    child.mkdir()
+    assert question_workspace(child) is None
 
 
 SEARCHES = (
@@ -375,9 +533,11 @@ def test_a_search_a_model_writes_finds_the_tool_that_answers(tool: str, search: 
 
 @pytest.mark.proves("local_application.a_search_of_the_tools_finds_the_one_that_answers")
 def test_the_first_words_of_the_introduction_say_what_it_is_for() -> None:
-    """Codex shows its first line alone, and has cut it at 190 characters."""
+    """Codex shows its first line alone, and has cut it at 190 characters; Claude Code cuts the
+    whole at 4,096."""
     whole, line = mcp_stdio.INTRODUCTION, mcp_stdio.INTRODUCTION.splitlines()[0]
-    assert len(whole) < 1_200 and len(line) <= 250
+    assert len(whole) <= 2_250 and len(line) <= 250
+    assert 'five-minute trial" asks' in whole and '"command": "tryout run"' in whole
     first = line[:190].partition(". ")[0]
-    for said in ("before a web search", "prices", "stock, fund or index", "filings", "strategy"):
+    for said in ("Prices", "US-listed stocks and funds", "filings", "strategy"):
         assert said in first

@@ -7,11 +7,47 @@
   "en": [
    "start date",
    "backtest window",
-   "sample period"
+   "sample period",
+   "start date bias",
+   "backtest start date"
   ],
   "zh": [
    "起始日期",
-   "回测区间"
+   "回测区间",
+   "起点选择"
+  ]
+ },
+ "asks": {
+  "en": [
+   "The result changes completely when I begin a year later.",
+   "Which start date should I use for the backtest?",
+   "It only looks good since 2020.",
+   "The numbers look different depending on the period I pick.",
+   "Beginning before or after the crisis changes everything.",
+   "Leaving out one bad year makes it look great.",
+   "Which years should the test cover?"
+  ],
+  "zh": [
+   "换个起始年份结果就完全不同，怎么办？",
+   "回测应该从哪一年开始？",
+   "选的时间段不同，结果差很多。",
+   "从危机前还是危机后开始算，差别很大。",
+   "去掉一个差的年份就很好看，这样行吗？"
+  ]
+ },
+ "lookups": {
+  "en": [
+   "Run the backtest again from 2015.",
+   "Start the test in January 2010.",
+   "Show the results between 2008 and 2012.",
+   "Change the start date to last year.",
+   "From which day does the data begin?"
+  ],
+  "zh": [
+   "从 2015 年开始重新回测。",
+   "把开始日期改成去年一月。",
+   "看看 2008 到 2012 年的结果。",
+   "数据从哪天开始？"
   ]
  },
  "claim": {
@@ -36,6 +72,10 @@
  "against": {
   "en": "Old years may truly not belong, as before a rule or a market changed. Then the reason is given before the result is seen.",
   "zh": "较早的年份有时确实不适用，例如制度或市场结构改变之前；此时应在看到结果之前说明理由。"
+ },
+ "enough": {
+  "en": "The bar for one try, 1.66 over nine years, holds only where the first day was fixed before any result was seen, or is the first day of a data span that was itself fixed so. Where several starts were looked at, count each as a try and use the bar for that many (best-of-many); it is then strict, since the spans share most of their days. Beside it give the lead for every possible start with the same end: lowest, middle and highest. They are no separate evidence, but a lead that changes sign among them is undecided.",
+  "zh": "只有起始日在看到结果之前就已确定，或是数据区间的第一天，且该区间也是事先确定的，才能使用单次检验的临界值（九年样本为 1.66）。看过多个起始日时，每个都算一次尝试，应使用相应次数的临界值（见 best-of-many）；这些区间大部分日子重合，因此该临界值偏严。同时给出终点相同、起始日逐一变化时的超额收益：最低、居中和最高。它们不是彼此独立的证据，但如果其中正负号发生变化，就属尚无定论。"
  },
  "measured": {
   "en": "With no lead at all, a 10-year test passed 1.96 on either side in 5% of 20,000 simulated histories with a fixed start, and in 15% where the start was picked from the first five years.",

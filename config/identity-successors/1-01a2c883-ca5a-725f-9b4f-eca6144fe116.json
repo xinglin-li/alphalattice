@@ -1,0 +1,20 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alternative_evidence.acquisition_binding",
+   "predecessor": "blake3:edee01318bc8bd4513376ad100345ef10ace1d32fa9a15ae0edc2e1ae3d85fb1",
+   "successor": "blake3:018f2ab49df30a7747c87ad4eab246b9c856fe5a6e5764c60fa436dcd351b240",
+   "change": "A company is called quiet only where its list of filings was read whole",
+   "reason": "A plan sealed before other report forms were counted reads back as it stood and never says that nothing was filed; which filings are selected, fetched and sealed is unchanged. An export's refusal says what opens the kept year."
+  },
+  {
+   "role": "product_host.strategy_file_daily",
+   "predecessor": "blake3:cc0e780292939418337d1825f2c79fdce5808a578aa3e16606803d8aea969da1",
+   "successor": "blake3:3a35473d16d7df338d225ae5e6425ad6a586ea6b5fc84ec8fc20d10fc1f8d951",
+   "change": "A company is called quiet only where its list of filings was read whole",
+   "reason": "A plan sealed before other report forms were counted reads back as it stood and never says that nothing was filed; which filings are selected, fetched and sealed is unchanged. An export's refusal says what opens the kept year."
+  }
+ ]
+}

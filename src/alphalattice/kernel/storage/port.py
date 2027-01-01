@@ -25,6 +25,7 @@
 from __future__ import annotations
 
 import atexit
+import os
 import sys
 import threading
 from collections import Counter
@@ -90,6 +91,39 @@ def host_lease_held(root: Path) -> bool:
                 return True
             raise
     return False
+
+
+def hold(path: Path) -> IO[bytes] | None:
+    """An exclusive hold on `path`, kept while the returned handle is open; None when another
+    handle, in this process or another, holds it, or when the file it locked is no longer the one
+    at `path` (`drop` removed it between the open and the lock). The holder's death releases it."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle = path.open("a+b", buffering=0)
+    try:
+        lock_byte(handle)
+        if os.path.samestat(os.fstat(handle.fileno()), os.stat(path)):
+            return handle
+    except OSError:
+        pass  # held by another, or removed after the open: no hold either way
+    handle.close()
+    return None
+
+
+def drop(handle: IO[bytes], path: Path) -> None:
+    """Give up a hold and remove its file, so no later `hold` takes a file no longer at `path`.
+
+    POSIX removes the file while it is still held. Windows cannot remove an open file, so the
+    hold ends first; a handle that opened the file meanwhile keeps it, since the removal fails.
+    """
+    if sys.platform != "win32":
+        path.unlink(missing_ok=True)
+        handle.close()
+        return
+    handle.close()
+    try:
+        path.unlink(missing_ok=True)
+    except PermissionError:
+        return  # another handle opened it after the hold ended: the file is that holder's now
 
 
 class Driver(Protocol):

@@ -1,0 +1,290 @@
+{
+ "name": {
+  "en": "Run a strategy and follow its positions",
+  "zh": "启用策略并跟踪持仓"
+ },
+ "asks": {
+  "en": [
+   "Keep working out what I should hold after each market close.",
+   "Put this strategy to work and tell me what changes each day.",
+   "Is the strategy I run still doing what its test showed?"
+  ],
+  "zh": [
+   "往后每次收盘，都替我重新算一遍该持有什么。",
+   "把这个策略用起来，每天告诉我持仓有什么变化。",
+   "我在用的策略，表现还和检验时一致吗？"
+  ]
+ },
+ "gives": {
+  "en": "The day's positions, what changed and why, and whether anything waits for you.",
+  "zh": "当日持仓、变动及原因，以及是否有事项等待你决定。"
+ },
+ "steps": {
+  "y": {
+   "kind": "confirm",
+   "says": {
+    "en": "Approve starting the strategy?",
+    "zh": "是否确认启用策略"
+   },
+   "option": "start-strategy",
+   "gate": true,
+   "commands": [
+    "strategy deploy",
+    "decision answer"
+   ]
+  },
+  "u": {
+   "kind": "run",
+   "says": {
+    "en": "Start the strategy, in place of another or beside it",
+    "zh": "启用策略，取代或并行"
+   },
+   "option": "daily-update",
+   "commands": [
+    "strategy deploy"
+   ]
+  },
+  "a": {
+   "kind": "get",
+   "says": {
+    "en": "Bring in the day's prices",
+    "zh": "更新当日行情"
+   },
+   "option": "us-daily-prices",
+   "commands": [
+    "research-update run",
+    "automation set"
+   ]
+  },
+  "h": {
+   "kind": "run",
+   "says": {
+    "en": "Work out the target positions",
+    "zh": "计算目标持仓"
+   },
+   "option": "daily-update",
+   "commands": [
+    "research-update run"
+   ]
+  },
+  "l": {
+   "kind": "rule",
+   "says": {
+    "en": "Apply the company and sector limits",
+    "zh": "应用个股与行业持仓上限"
+   },
+   "option": "limits",
+   "commands": [
+    "strategy limits"
+   ]
+  },
+  "p": {
+   "kind": "run",
+   "says": {
+    "en": "Still paused?",
+    "zh": "是否仍处于暂停期"
+   },
+   "option": "daily-update",
+   "gate": true,
+   "commands": [
+    "strategy limits"
+   ]
+  },
+  "g": {
+   "kind": "run",
+   "says": {
+    "en": "Has it fallen past the limit?",
+    "zh": "回撤是否超过上限"
+   },
+   "option": "daily-update",
+   "gate": true,
+   "commands": [
+    "research-update show"
+   ]
+  },
+  "s": {
+   "kind": "run",
+   "says": {
+    "en": "Stop buying",
+    "zh": "暂停新增与增持"
+   },
+   "option": "daily-update",
+   "commands": [
+    "research-update run"
+   ]
+  },
+  "c": {
+   "kind": "confirm",
+   "says": {
+    "en": "Approve buying again?",
+    "zh": "是否确认恢复"
+   },
+   "option": "raise-limit",
+   "gate": true,
+   "commands": [
+    "strategy set-limit",
+    "decision answer"
+   ]
+  },
+  "z": {
+   "kind": "run",
+   "says": {
+    "en": "Start buying again",
+    "zh": "恢复新增与增持"
+   },
+   "option": "daily-update",
+   "commands": [
+    "research-update run"
+   ]
+  },
+  "v": {
+   "kind": "run",
+   "says": {
+    "en": "Review the changes",
+    "zh": "复核调仓方案"
+   },
+   "option": "review",
+   "commands": [
+    "review continue"
+   ]
+  },
+  "d": {
+   "kind": "report",
+   "says": {
+    "en": "List the day's changes",
+    "zh": "列出当日持仓变动"
+   },
+   "option": "text",
+   "commands": [
+    "research-update show",
+    "portfolio show"
+   ]
+  }
+ },
+ "roads": [
+  {
+   "from": "in",
+   "to": "y"
+  },
+  {
+   "from": "y",
+   "to": "u",
+   "when": {
+    "en": "Approved",
+    "zh": "确认"
+   }
+  },
+  {
+   "from": "y",
+   "to": "out",
+   "when": {
+    "en": "Not now",
+    "zh": "不启用"
+   }
+  },
+  {
+   "from": "u",
+   "to": "a"
+  },
+  {
+   "from": "a",
+   "to": "h"
+  },
+  {
+   "from": "h",
+   "to": "l"
+  },
+  {
+   "from": "l",
+   "to": "p"
+  },
+  {
+   "from": "p",
+   "to": "c",
+   "when": {
+    "en": "Yes",
+    "zh": "是"
+   }
+  },
+  {
+   "from": "p",
+   "to": "g",
+   "when": {
+    "en": "No",
+    "zh": "否"
+   }
+  },
+  {
+   "from": "g",
+   "to": "s",
+   "when": {
+    "en": "Yes",
+    "zh": "是"
+   }
+  },
+  {
+   "from": "g",
+   "to": "v",
+   "when": {
+    "en": "No",
+    "zh": "否"
+   }
+  },
+  {
+   "from": "s",
+   "to": "c"
+  },
+  {
+   "from": "c",
+   "to": "z",
+   "when": {
+    "en": "Approved",
+    "zh": "确认"
+   }
+  },
+  {
+   "from": "c",
+   "to": "v",
+   "when": {
+    "en": "Stay paused",
+    "zh": "维持暂停"
+   }
+  },
+  {
+   "from": "z",
+   "to": "v"
+  },
+  {
+   "from": "v",
+   "to": "d"
+  },
+  {
+   "from": "d",
+   "to": "a",
+   "when": {
+    "en": "Next trading day",
+    "zh": "下一交易日"
+   }
+  },
+  {
+   "from": "d",
+   "to": "out",
+   "when": {
+    "en": "Done for now",
+    "zh": "本次结束"
+   }
+  }
+ ],
+ "carries": {
+  "en": "The strategy's id, the person's approval of its exact terms, and the limits in force.",
+  "zh": "策略编号、用户对具体条款的确认，以及现行上限。"
+ },
+ "edges": [
+  "yes-first"
+ ],
+ "walked": {
+  "right": 0,
+  "of": 2,
+  "day": "2026-12-28"
+ }
+}

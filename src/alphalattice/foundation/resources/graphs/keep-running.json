@@ -1,0 +1,182 @@
+{
+ "question": {
+  "en": "something to be done again and again",
+  "zh": "需要反复执行的事情"
+ },
+ "such_as": {
+  "en": [
+   "Keep this rule going on paper until I say stop.",
+   "Hold these three funds and set them back to equal parts each month."
+  ],
+  "zh": [
+   "让这条规则继续模拟运行，直到我说停。",
+   "持有这三只基金，每月恢复等权。"
+  ]
+ },
+ "not_for": {
+  "en": "Something done once, for one day (find-a-fact or make-a-rule). A report at set times, such as each week's: what runs here by itself is a strategy's day, so a clock of the person's own has to ask for it.",
+  "zh": "只针对某一天、只做一次的事情（find-a-fact 或 make-a-rule）；定时报告，例如每周一次：此处能自动执行的只有策略的每日运行，报告须由用户自己的定时工具发起。"
+ },
+ "nodes": {
+  "settle-what-repeats": {
+   "settles": {
+    "en": "What is done, on which days, from what data, and what the person hears of it.",
+    "zh": "做什么、在哪些日子做、使用什么数据、告知用户什么。"
+   },
+   "gives": {
+    "en": "Terms the person can say yes or no to.",
+    "zh": "用户可以明确同意或拒绝的条款。"
+   },
+   "commands": [
+    "strategy limits",
+    "network show",
+    "automation show"
+   ]
+  },
+  "have-the-yes": {
+   "settles": {
+    "en": "Whether the person wants exactly this to go on without being asked again.",
+    "zh": "用户是否同意按这些条款持续执行，不再逐次询问。"
+   },
+   "needs": {
+    "en": "The terms, asked as one question.",
+    "zh": "以一个问题提出的条款。"
+   },
+   "gives": {
+    "en": "Their own words.",
+    "zh": "用户本人的原话。"
+   },
+   "sure": {
+    "en": "The words answer that question. A yes to something else is none.",
+    "zh": "原话回答的正是这个问题；对其他事情的同意不算。"
+   },
+   "commands": []
+  },
+  "bound-it": {
+   "settles": {
+    "en": "What it may never exceed, and what stops it.",
+    "zh": "不得超过的界限，以及停止的条件。"
+   },
+   "gives": {
+    "en": "Limits in force.",
+    "zh": "已生效的限制。"
+   },
+   "commands": [
+    "strategy set-limit",
+    "strategy limits"
+   ]
+  },
+  "put-it-on": {
+   "settles": {
+    "en": "Whether it is really on.",
+    "zh": "是否确已启用。"
+   },
+   "needs": {
+    "en": "The yes.",
+    "zh": "用户的同意。"
+   },
+   "gives": {
+    "en": "Its state, read back, and the next day it is due.",
+    "zh": "读回的状态，以及下一次执行日期。"
+   },
+   "sure": {
+    "en": "What was read back is the work itself, not only a setting. It carries out a strategy's day and nothing else.",
+    "zh": "读回的是工作本身的状态，而不只是某项设置；执行的只是策略的每日运行。"
+   },
+   "commands": [
+    "strategy deploy",
+    "automation set",
+    "automation show"
+   ]
+  },
+  "read-each-run": {
+   "settles": {
+    "en": "What this run did: changed something, found nothing to do, or stopped.",
+    "zh": "本次执行的情况：有变动、无需变动或已停止。"
+   },
+   "gives": {
+    "en": "The change with its reason and its day.",
+    "zh": "变动内容及其理由与日期。"
+   },
+   "commands": [
+    "research-update show",
+    "strategy days",
+    "activity recent",
+    "task show"
+   ]
+  },
+  "find-what-stopped-it": {
+   "settles": {
+    "en": "Whether it waits for data, for the person or for a repair.",
+    "zh": "在等待数据、等待用户，还是需要修复。"
+   },
+   "gives": {
+    "en": "The one thing that lets it go on.",
+    "zh": "恢复执行所需的唯一条件。"
+   },
+   "commands": [
+    "recovery show",
+    "task show",
+    "issue list"
+   ]
+  },
+  "say": {
+   "settles": {
+    "en": "How it is told.",
+    "zh": "如何答复。"
+   },
+   "gives": {
+    "en": "What changed and why, what waits for the person, and when it runs next.",
+    "zh": "变动及原因、等待用户决定的事项，以及下一次执行时间。"
+   },
+   "commands": []
+  }
+ },
+ "ways": [
+  {
+   "from": "read-each-run",
+   "to": "find-what-stopped-it",
+   "when": {
+    "en": "It stopped or was refused",
+    "zh": "已停止或被拒绝"
+   }
+  },
+  {
+   "from": "read-each-run",
+   "to": "read-each-run",
+   "when": {
+    "en": "The next day comes",
+    "zh": "到下一个执行日"
+   },
+   "ends": {
+    "en": "The person ends it, a limit does, or the rule is found wanting and goes back to test-a-rule.",
+    "zh": "用户终止、触发限制，或发现规则存在缺陷而回到 test-a-rule。"
+   }
+  },
+  {
+   "from": "find-what-stopped-it",
+   "to": "read-each-run",
+   "when": {
+    "en": "Its cause is gone",
+    "zh": "原因已消除"
+   },
+   "ends": {
+    "en": "The same cause came a second time: then it is the person's to hear. A day that was only put off may be tried again by the daily run itself.",
+    "zh": "同一原因再次出现，此时应告知用户；仅被推迟的日子，可能由每日运行自行再试。"
+   }
+  }
+ ],
+ "wrong": {
+  "en": "A setting that was turned on told as work that was done. A missed day filled in later as if it had been known then. The last run told as today's. A limit widened to let it go on.",
+  "zh": "把已开启设置说成工作已完成；事后补上缺失的一天却当作当时已知；把上一次的结果当作今天的；为继续执行而放宽限制。"
+ },
+ "joins": {
+  "en": "What runs should have passed a test-a-rule. What it did is there for recall.",
+  "zh": "投入运行的规则应先通过 test-a-rule；执行情况可供 recall 查阅。"
+ },
+ "examples": [
+  "run-a-strategy",
+  "set-a-limit",
+  "get-first-positions"
+ ]
+}

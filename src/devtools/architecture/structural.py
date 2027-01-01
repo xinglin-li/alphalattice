@@ -11,14 +11,16 @@ import os
 import re
 import sqlite3
 import sys
+import time
 import unicodedata
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
+from dataclasses import fields, is_dataclass
 from enum import StrEnum
 from functools import lru_cache, partial
 from importlib.util import resolve_name
-from pathlib import Path
-from types import CodeType, FunctionType, ModuleType
+from pathlib import Path, PurePath
+from types import BuiltinFunctionType, CodeType, FunctionType, ModuleType
 from typing import Annotated, Any, Final, Literal, NamedTuple
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -760,6 +762,7 @@ _PERSISTING_CALLS = frozenset(
         "publish_json",
         "publish_bytes",
         "publish_keyed_file",
+        "publish_new",
         "publish_model",
         "publish_research_workspace_manifest",
     }
@@ -1259,6 +1262,7 @@ _OWNED_THREAD_SITES = {
     "foundation/data_layer/spans.py": {"_unwaited"},
     "kernel/egress/gate.py": {"Gate.__enter__"},
     "interface/local_application/client.py": {"LocalResearchClient._exchange"},
+    "interface/local_application/process_ask.py": {"main"},
     "interface/local_application/web.py": {"_Server.process_request", "LocalWebService.start"},
     "devtools/testing/sizes.py": {"SessionFootprint.__init__"},
 }
@@ -1801,7 +1805,8 @@ def _derived(compute: Callable[[bytes], Any], data: bytes) -> str:
 class FileFacts:
     """Facts a whole-tree scan derives from one file's bytes alone, kept across processes.
 
-    A fact is computed from the bytes this lookup reads and kept under their SHA-256, with a
+    A fact is computed from the bytes this lookup reads and kept under their SHA-256 and the
+    scan's code version, so lines on different code keep theirs side by side, with a
     seal over the scan's code version, the fact's part, that key and the value; a row whose
     seal, JSON or shape (``valid``) does not hold is a miss and is recomputed, never served.
     The seal detects torn, stale, foreign or damaged rows; like the gate's mypy cache, the store
@@ -1809,13 +1814,15 @@ class FileFacts:
     The store is one SQLite file per scan, whatever its code version, in the directory the gate
     names (``SCAN_CACHE_ENV``), with no journal and no temporary file, so that one file is all it
     holds on disk and SQLite's own lock orders every writer, of any version. Another version's
-    rows fail their seal and are misses, which this run's rows replace in place. Opening it
+    rows are misses here. Opening it
     drops a file past the cap, and keeps the store off when another process holds that file.
     Closing it writes the run's new facts only when the scan returned and the file stays within
     ``SCAN_CACHE_BYTES``; otherwise it rewrites the store in place from the facts this run used,
     or empties it when they alone would not fit. The byte cap is the store's only bound, so a
     small run, such as a test's synthetic tree or a scan whose code a test patched, never evicts
-    a whole tree's facts; other versions' rows stay misses until the cap rewrites them away. An
+    a whole tree's facts; other versions' rows stay until the cap rewrites them away. The cap
+    counts the pages in use: a file keeps the size it once had, and its freed pages, counted,
+    emptied a store of 66 MB that held 0.2 at every write of every line. An
     unreadable store is rebuilt, and one another run is writing is left to it: this run computes
     every fact and keeps none, as it does with no directory named.
     """
@@ -1871,6 +1878,9 @@ class FileFacts:
             raise
         return db
 
+    def _key(self, data: bytes) -> str:
+        return f"{hashlib.sha256(data).hexdigest()} {self.version}"
+
     def _seal(self, part: str, key: str, value: str) -> str:
         return hashlib.sha256(f"{self.version}\0{part}\0{key}\0{value}".encode()).hexdigest()
 
@@ -1896,7 +1906,7 @@ class FileFacts:
         if self._db is None:
             self.misses += 1
             return json.loads(_derived(compute, data))
-        key = hashlib.sha256(data).hexdigest()
+        key = self._key(data)
         try:
             row = self._db.execute(
                 "SELECT value, seal FROM facts WHERE part = ? AND key = ?", (part, key)
@@ -1964,7 +1974,11 @@ class FileFacts:
         try:
             if returned and self._pending:
                 self._db.execute("BEGIN IMMEDIATE")
-                grown = store.stat().st_size + self._bytes(self._pending)
+                pages, freed, size = (
+                    self._db.execute(f"PRAGMA {name}").fetchone()[0]
+                    for name in ("page_count", "freelist_count", "page_size")
+                )
+                grown = (pages - freed) * size + self._bytes(self._pending)
                 if grown <= SCAN_CACHE_BYTES:
                     self._write(self._pending)
                 elif self._bytes(self._used) <= SCAN_CACHE_BYTES:
@@ -1990,10 +2004,24 @@ class FileFacts:
         return f"{self.scan} hits {self.hits} misses {self.misses} {self.state}"
 
 
+SCAN_STATE = frozenset({"_DISCOVERED_IMPORTS", "_IDENTITIES", "_RUNNING"})
+"""This module's containers that a run fills: state, never a rule. Any other module may name its own
+so; a container that a run filled and no module names here costs misses, never a wrong answer."""
+_STATE_KINDS = ("ContextVar", "BoundedMemo", "lock", "RLock")
+_TOLD_BY_REPR = frozenset(
+    {"__future__", "annotated_types", "dataclasses", "datetime", "pydantic", "types", "typing"}
+)
+_THIS_PROCESS = f"{os.getpid()}-{id(SCAN_STATE)}-{time.time_ns()}"
+"""Stands for a value whose contents cannot be told: a fact kept under it is served to no other
+process, so a rule that changed inside such a value is never answered from the store."""
+
+
 def _plain(value: Any) -> str:
-    """A constant as the same text in every process (sets sorted, patterns by their source);
-    any other object by its type alone."""
-    if value is None or isinstance(value, bool | int | float | str | bytes):
+    """A module's value as the same text in every process: a table by its contents, in its order (a
+    set's sorted), a pattern by its source, a class by its name, a function by its code, a path
+    below this checkout by its place in it; ``_THIS_PROCESS`` for one it cannot read."""
+    kind = type(value)
+    if value is None or isinstance(value, bool | int | float | complex | str | bytes):
         return repr(value)
     if isinstance(value, re.Pattern):
         return repr((value.pattern, value.flags))
@@ -2001,11 +2029,39 @@ def _plain(value: Any) -> str:
         return f"({','.join(map(_plain, value))})"
     if isinstance(value, set | frozenset):
         return f"{{{','.join(sorted(map(_plain, value)))}}}"
-    if isinstance(value, dict):
-        return f"{{{','.join(sorted(_plain(k) + ':' + _plain(v) for k, v in value.items()))}}}"
-    return type(value).__qualname__
+    if isinstance(value, Mapping):
+        return f"{{{','.join(_plain(k) + ':' + _plain(v) for k, v in value.items())}}}"
+    if isinstance(value, PurePath):
+        root = Path(__file__).resolve().parents[3]
+        inside = value.is_relative_to(root)
+        return f"path {(value.relative_to(root) if inside else value).as_posix()}"
+    if isinstance(value, CodeType):
+        names = repr((value.co_names, value.co_varnames))
+        return f"code {value.co_code.hex()} {names} {_plain(value.co_consts)}"
+    if isinstance(value, partial):
+        return f"partial {_plain((value.func, value.args, value.keywords))}"
+    if isinstance(value, FunctionType):
+        read = (value.__code__, value.__defaults__, value.__kwdefaults__)
+        return f"{value.__qualname__} {_plain(read)}"
+    if hasattr(value, "__wrapped__"):  # a decorated function: what it wraps decides
+        return f"{kind.__qualname__} {_plain(value.__wrapped__)}"
+    if isinstance(value, type | BuiltinFunctionType | ModuleType):
+        name = getattr(value, "__qualname__", value.__name__)
+        return f"{getattr(value, '__module__', '')} {name}"
+    if is_dataclass(value):
+        return f"{kind.__qualname__} {_plain([getattr(value, f.name) for f in fields(value)])}"
+    if hasattr(value, "__args__"):  # an annotation by its parts: its text holds an address
+        parts = (getattr(value, "__origin__", None), value.__args__)
+        return f"{kind.__qualname__} {_plain((*parts, getattr(value, '__metadata__', ())))}"
+    if value is Ellipsis or isinstance(value, slice | range):
+        return repr(value)
+    if kind.__module__.partition(".")[0] in _TOLD_BY_REPR and " at 0x" not in repr(value):
+        return repr(value)
+    return kind.__qualname__ + ("" if kind.__name__ in _STATE_KINDS else f" {_THIS_PROCESS}")
 
 
+_CHECKERS = ("devtools.", "scripts.", "release.")
+_TABLES = (str, bytes, int, float, tuple, list, set, frozenset, dict, re.Pattern)
 _IDENTITIES: dict[int, tuple[ModuleType, tuple[CodeType, ...], str]] = {}
 """Each module object's identity with the code it was taken from, held so no id is reused: kept
 while those same code objects are its functions, so a rebound value is state, and taken anew
@@ -2013,13 +2069,32 @@ when they change, as ``importlib.reload`` re-executes every definition in the sa
 
 
 def loaded_identity(*modules: ModuleType) -> str:
-    """A digest of these modules as loaded in this process, never of their files on disk: each
-    function's code (its bytecode, names, constants and nested code, through decorators and
-    class members) and each immutable constant, taken anew whenever its functions' code
+    """A digest of these modules, and of each checker's module they take a name from, as loaded
+    in this process, never of their files on disk: each function's code (its bytecode, names,
+    constants and nested code, through decorators and class members), another package's function
+    it calls, and each module-level value with its contents, taken anew whenever its functions' code
     changes (a new load or an in-place reload), so a file replaced after import cannot lend its
-    version to facts the code already loaded derives, and a module's mutable state (a memo, a
-    last result) is not its identity."""
-    return hashlib.sha256("".join(map(_module_identity, modules)).encode()).hexdigest()[:16]
+    version to facts the code already loaded derives, and a module's state (what a run fills or
+    rebinds, ``SCAN_STATE``) is not its identity."""
+    reached: dict[str, ModuleType] = {}
+    pending = list(modules)
+    while pending:
+        module = pending.pop()
+        if module.__name__ in reached:
+            continue
+        reached[module.__name__] = module
+        for item in vars(module).values():
+            name = item.__name__ if isinstance(item, ModuleType) else _defined_in(item)
+            if name.startswith(_CHECKERS) and (found := sys.modules.get(name)) is not None:
+                pending.append(found)
+    whole = "".join(_module_identity(reached[name]) for name in sorted(reached))
+    return hashlib.sha256(whole.encode()).hexdigest()[:16]
+
+
+def _defined_in(item: Any) -> str:
+    """The module that defines a function or class, else nothing."""
+    defined = isinstance(item, FunctionType | type) or hasattr(item, "__wrapped__")
+    return str(getattr(item, "__module__", "") or "") if defined else ""
 
 
 def _module_identity(module: ModuleType) -> str:
@@ -2038,35 +2113,33 @@ def _module_identity(module: ModuleType) -> str:
     ):
         return known[2]
     digest = hashlib.sha256()
-
-    def code(value: CodeType) -> None:
-        digest.update(value.co_code + repr((value.co_names, value.co_varnames)).encode())
-        for constant in value.co_consts:
-            code(constant) if isinstance(constant, CodeType) else digest.update(
-                _plain(constant).encode()
-            )
+    state = {*getattr(module, "SCAN_STATE", ()), "_THIS_PROCESS"}
 
     def add(item: Any, member: bool) -> None:
         item = getattr(item, "__func__", None) or getattr(item, "fget", None) or item
         while item is not None and (isinstance(item, FunctionType) or hasattr(item, "__wrapped__")):
             if isinstance(item, FunctionType):
-                code(item.__code__)
-                digest.update(_plain(item.__defaults__).encode())
+                digest.update(_plain(item).encode())
             item = getattr(item, "__wrapped__", None)
+            if item is None:
+                return
         if isinstance(item, type) and not member:  # a dunder member only as code or fields: a
             for name, value in sorted(vars(item).items()):  # model's generated schema holds ids
                 if not name.startswith("__") or name == "__annotations__" or callable(value):
                     digest.update(name.encode())
                     add(value, True)
-        elif isinstance(item, str | bytes | int | float | tuple | frozenset | re.Pattern):
-            digest.update(_plain(item).encode())
+        elif not member or isinstance(item, _TABLES):  # a class's own table; what a library puts
+            digest.update(_plain(item).encode())  # on a model is no rule of ours
 
-    for name, item in sorted(vars(module).items()):  # a definition is this module's only where
-        defined = isinstance(item, FunctionType | type)  # written; a value counts by itself, so a
-        own = not defined or item.__module__ == module.__name__  # pattern's "re" is not foreign
-        if own and not name.startswith("__") and not isinstance(item, ModuleType):
-            digest.update(name.encode())
-            add(item, False)
+    for name, item in sorted(vars(module).items()):  # read where it is written,
+        home = _defined_in(item)  # and another package's function is read here, where it is called
+        foreign = home not in {"", module.__name__}
+        if name.startswith("__") or name in state or isinstance(item, ModuleType):
+            continue
+        if foreign and (not home.startswith("alphalattice.") or isinstance(item, type)):
+            continue  # a checker's are read whole (`loaded_identity`), a library's are locked
+        digest.update(name.encode())
+        add(item, False)
     _IDENTITIES[id(module)] = module, codes, digest.hexdigest()
     return digest.hexdigest()
 
@@ -2373,7 +2446,12 @@ _FILE_TRUST_OWNERS = {
     "alphalattice.control.workspace_runtime.verified_facts",
 }
 _IDENTITY_OWNERS = frozenset(
-    {_FILE_TRUST_ROOT, f"{_FILE_TRUST_ROOT}._digests", f"{_FILE_TRUST_ROOT}.file_facts"}
+    {
+        _FILE_TRUST_ROOT,
+        f"{_FILE_TRUST_ROOT}._digest_tags",
+        f"{_FILE_TRUST_ROOT}._digests",
+        f"{_FILE_TRUST_ROOT}.file_facts",
+    }
 )
 _TRANSACTION_OWNERS: Final = frozenset(
     {
@@ -2523,6 +2601,7 @@ _BYPASS_OWNERS: Final[Mapping[str, frozenset[str]]] = {
             "alphalattice.foundation.data_layer.root",  # the data root's catalog
             "alphalattice.foundation.data_layer.backup",  # the data root's copies
             "alphalattice.foundation.data_layer.passages",  # a search in memory, kept nowhere
+            "alphalattice.foundation.data_layer.private_store",  # what no read shows or backs up
             "alphalattice.kernel.door.decisions",  # the decisions door
         }
     ),
@@ -2539,6 +2618,9 @@ _BYPASS_OWNERS: Final[Mapping[str, frozenset[str]]] = {
             "StorePort._statements",
             "StorePort._supersede",
             "StorePort._derived",  # derive's insert, inside its BEGIN and commit message
+            "StorePort.choose",  # a build's values and choices, in the block its event is owed by
+            "StorePort.end_choices",  # the end of a part's, likewise
+            "StorePort.let_go_replaced",  # what no choice names any more, in one snapshot
             "StorePort._collect",  # collect's delete of unrooted cache parts, one snapshot
             "StorePort._carried",
             "StorePort._stand",  # a declared table's own replaced versions, under its new id
@@ -4065,7 +4147,7 @@ def _logical_module_name(module: str) -> str:
     parts = module.split(".") if module else []
     if parts == ["devtools"]:
         return ""
-    if parts == ["alphalattice"] or (
+    if parts in (["alphalattice"], ["alphalattice", "__main__"]) or (  # the package's own files
         len(parts) == 2 and parts[0] == "alphalattice" and parts[1] in _PHYSICAL_NAMESPACE_GROUPS
     ):
         return ""
@@ -4081,7 +4163,7 @@ def _logical_module_name(module: str) -> str:
     return ".".join(parts)
 
 
-_WHOLE_PACKAGES = frozenset({"tools", "methods", "script"})
+_WHOLE_PACKAGES = frozenset({"tools", "methods", "script", "markets"})
 """One package each, not a group: the tools, the methods' records and a script's functions."""
 _DEVTOOLS_PACKAGES = {
     "architecture": "playpen_governance",
@@ -4323,10 +4405,9 @@ def content_store_absence_violations(sources: Mapping[str, str]) -> tuple[str, .
 
 
 def evaluation_imports(sources: Mapping[str, str], entry: str) -> list[tuple[str, int, str]]:
-    """Evaluation imports past its forms, stdlib, YAML, Inspect AI (the release gates' runner,
-    adopted 2026-11-09), the
-    kernel's files owner, the observation digest's pure aggregation seam, the product's process-tree
-    owner (`spawn` from the domain contracts, which reaps a child's whole tree), the digest door's
+    """Evaluation imports past its forms, stdlib, YAML, the kernel's files owner, the
+    observation digest's pure aggregation seam, the product's process-tree
+    owner (`spawn`), the shell process syntax also read by the plugin, the digest door's
     change digest (`change_xxh3_128_hex`), the open-file integrity check (`whole_digest`), the
     CLI's own search of an answer for its offers (`found_offers`), and the `module:name` entry.
     Dynamic imports are also refused."""
@@ -4351,6 +4432,14 @@ def evaluation_imports(sources: Mapping[str, str], entry: str) -> list[tuple[str
                         and all(alias.name == "spawn" for alias in node.names)
                     )
                     or (
+                        node.module == "alphalattice.capabilities.domain_contracts.process_commands"
+                        and all(
+                            alias.name
+                            in {"ENDS", "IN_PYTHON", "LISTS", "NAME_COMMAND", "shell_targets"}
+                            for alias in node.names
+                        )
+                    )
+                    or (
                         node.module == "alphalattice.interface.local_application.request_offers"
                         and all(alias.name == "found_offers" for alias in node.names)
                     )
@@ -4371,7 +4460,7 @@ def evaluation_imports(sources: Mapping[str, str], entry: str) -> list[tuple[str
                 if not allowed:
                     names = [node.module or ""]
             for imported in names:
-                libraries = {"yaml", "inspect_ai"}
+                libraries = {"yaml"}
                 if not (
                     imported.split(".")[0] in sys.stdlib_module_names | libraries
                     or imported.startswith("devtools.evaluation.")

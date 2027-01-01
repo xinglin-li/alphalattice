@@ -18,6 +18,7 @@ from typing import Any, Final, Self
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from alphalattice.capabilities.domain_contracts.runtime_resources import message_entries
 from alphalattice.capabilities.domain_contracts.sector_treatment import (
     SECTOR_HISTORY_BACKFILLED,
     SECTOR_HISTORY_FORWARD,
@@ -43,10 +44,6 @@ _PRICE: Final[Mapping[str, str]] = {
         "Prices and share volumes are the provider's, split-adjusted to the current share basis, "
         "and the adjusted close is back-adjusted for later splits and dividends; neither is the "
         "price as it read at each session."
-    ),
-    "unadjusted": (
-        "Prices and share volumes are as traded; the projection applies only the splits known "
-        "at each session."
     ),
 }
 """The price basis's statement, by the market profile's `daily_price_basis`."""
@@ -150,7 +147,11 @@ class TemporalStatement(BaseModel):  # type: ignore[misc]
                 ),
             )
         )
-        statements.append(_templated(_PRICE, price_basis or "NOT_RECORDED", "price basis"))
+        statements.append(
+            message_entries()["research.temporal.as_traded_prices"]["words"]["en"]
+            if price_basis == "unadjusted"
+            else _templated(_PRICE, price_basis or "NOT_RECORDED", "price basis")
+        )
         return cls(
             t0_session=t0,
             initial_cohort_size=cohort,

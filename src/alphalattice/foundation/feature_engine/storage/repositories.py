@@ -3,13 +3,11 @@
 from __future__ import annotations
 
 import json
-import math
-import time
+from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
-from contextlib import AbstractContextManager, contextmanager, nullcontext
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
-from operator import methodcaller
 from pathlib import Path
 from typing import (
     TYPE_CHECKING,
@@ -22,24 +20,25 @@ from typing import (
     runtime_checkable,
 )
 
-from alphalattice.capabilities.domain_contracts.arrow_identity import arrow_table_content_hash
-from alphalattice.capabilities.quant.sector_history import SectorHistory, SectorReclassification
+from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.quant.sector_history import SectorHistory
 from alphalattice.control.workspace_runtime.database import (
     WorkspaceDatabase,
     WorkspaceRepository,
     checkpoint_workspace_database,
-    table_columns,
-    table_info,
 )
 from alphalattice.control.workspace_runtime.storage.readiness import (
     WorkspaceReadinessRepository,
 )
-from alphalattice.control.workspace_runtime.verified_facts import (
-    forget_year_facts,
-    record_year_facts,
-    year_facts,
+from alphalattice.foundation.data_layer.input_decisions import (
+    Deciding,
+    Grant,
+    Question,
+    SetAside,
 )
 from alphalattice.foundation.data_layer.panel_storage import publish_feature_input_file
+from alphalattice.foundation.data_layer.panels import ACTIVE, Panels, lifecycles
+from alphalattice.foundation.data_layer.panels import moment as panel_moment
 from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
 from alphalattice.foundation.feature_engine.catalog.layer import FeatureCatalogLayer
 from alphalattice.foundation.feature_engine.contracts import (
@@ -52,31 +51,17 @@ from alphalattice.foundation.feature_engine.inputs.contracts import (
     QualificationDomain,
     quarantine_qualification_domain,
 )
-from alphalattice.foundation.feature_engine.panels.materialization_identity import (
-    feature_materialization_coverage,
-    feature_materialization_receipt_hash,
-    feature_row_content_hash,
-    feature_row_is_numerically_identical,
-)
+from alphalattice.foundation.feature_engine.panels import availability as panel_availability
 from alphalattice.foundation.feature_engine.publication.current_storage import (
-    FeatureStorageLayout,
-    assert_current_catalog,
-    assert_rows_carry_installed_catalog,
-    canonical_cutoff_set,
-    classify_feature_storage_layout,
-    ensure_feature_current_schema,
+    layered_row_hash,
     refuse_before_0_2_7,
-    runtime_view_hash,
 )
-from alphalattice.foundation.feature_engine.publication.persistence import group_admitted
 from alphalattice.foundation.feature_engine.storage.contracts import (
     BindableSectorEvidence,
-    FeatureMaterializationWrite,
-    FeatureRowIdentity,
-    FeatureSourceWindow,
     PanelContentIdentity,
     SectorReferenceState,
 )
+from alphalattice.foundation.feature_engine.storage.value_store import FeatureValueStore
 from alphalattice.foundation.market_data_ops.publication.projection import (
     ADJUSTED_CLOSE_DIAGNOSTIC_POLICY_HASH,
     DailyPriceBasis,
@@ -98,28 +83,27 @@ from alphalattice.foundation.market_data_ops.sources.manifest import (
     ManifestListing,
     UniverseManifest,
 )
-from alphalattice.foundation.market_data_ops.storage import world, world_reads
+from alphalattice.foundation.market_data_ops.storage import (
+    company_sectors,
+    own_records,
+    sector_readings,
+    world_reads,
+)
+from alphalattice.foundation.market_data_ops.storage.company_audits import ActionAuditReceipt
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
-    ActionAuditReceipt,
-    FeaturePersistenceSqlProfiler,
-    FeaturePersistenceTimingSink,
     MarketDataRepository,
     _canonical_hash,
     _selected_providers,
     _utc_aware,
     _utc_naive,
-    awaits_first_data,
-    declare_quarantine_withdrawals,
 )
 from alphalattice.kernel import storage
-from alphalattice.kernel.clock import observation_time
-from alphalattice.kernel.execution import interruptible
-from alphalattice.kernel.identity import is_blake3
+from alphalattice.kernel.clock import utc_now
+from alphalattice.kernel.identity import blake3_digest, is_blake3
 
 if TYPE_CHECKING:
     import duckdb
     import numpy as np
-    import pandas as pd
     import pyarrow as pa
 
 
@@ -152,94 +136,7 @@ class _QuarantineContinuationLike(Protocol):
     def document(self) -> dict[str, object]: ...
 
 
-FEATURE_YEAR = "feature_year"
-"""The year fact a closed year's Feature rows are sealed by: every listing and stored factor of
-the catalog in that year, hashed, under the runtime view's definition (`runtime_view_hash`)."""
-
-_INELIGIBILITY_RUN_COLUMNS = (
-    "run_id",
-    "listing_id",
-    "catalog_hash",
-    "factor_id",
-    "reason",
-    "first_session",
-    "last_session",
-    "first_observation_count",
-    "observation_cap",
-    "materialization_receipt_hash",
-    "updated_at",
-)
-_INELIGIBILITY_FACT_COLUMNS = (
-    "listing_id",
-    "session_date",
-    "catalog_hash",
-    "factor_id",
-    "reason",
-    "observation_count",
-    "materialization_receipt_hash",
-    "updated_at",
-)
-"""One diagnostic fact per session and factor, as ``_compress_ineligibility_rows`` takes them."""
-
-
 _SECTOR_OBSERVATION_MAX_AGE_DAYS: Final = 30
-
-_SECTOR_CURRENT: Final = (
-    "listing_id",
-    "provider",
-    "provider_symbol",
-    "sector_name",
-    "sector_key",
-    "payload_hash",
-    "evidence_hash",
-    "sector_revision",
-    "retrieved_at",
-)
-"""`sector_classification_current`'s columns, in its table order (`_activate_sector_revision`)."""
-_SECTOR_REVISION: Final = (
-    "revision_id",
-    "listing_id",
-    "provider",
-    "prior_payload_hash",
-    "next_payload_hash",
-    "sector_revision",
-    "revision_kind",
-    "retrieved_at",
-    "prior_sector_name",
-    "sector_name",
-    "effective_session",
-)
-"""The columns `_activate_sector_revision` writes to `sector_classification_revision`."""
-
-
-_QUARANTINE_COLUMNS: Final = (
-    "quarantine_hash",
-    "candidate_manifest_revision",
-    "listing_id",
-    "reason_codes_json",
-    "evidence_hash",
-    "agent_proposal_hash",
-    "execution_receipt_hash",
-    "recheck_after_at",
-    "created_at",
-    "effective_session",
-    "continued_from_quarantine_hash",
-    "continuation_json",
-)
-_AGENT_CASE_COLUMNS: Final = (
-    "case_token",
-    "manifest_revision",
-    "case_kind",
-    "failure_code",
-    "evidence_hash",
-    "listing_ids_json",
-    "option_catalog_hash",
-    "rediagnosis_count",
-    "created_at",
-    "case_json",
-    "case_record_hash",
-)
-"""The staged columns of a quarantine batch and an agent case batch, in their rows' order."""
 
 
 def _staged_rows(columns: Sequence[str], rows: Sequence[Sequence[object]]) -> pa.Table:
@@ -255,156 +152,6 @@ def _staged_rows(columns: Sequence[str], rows: Sequence[Sequence[object]]) -> pa
     return pa.table(
         {name: pa.array(values) for name, values in zip(columns, by_column, strict=True)}
     )
-
-
-def _canonical_stage(
-    columns: Sequence[str],
-    cells: Sequence[tuple[date, str, str]],
-    factor_values: np.ndarray,
-    *,
-    constants: Mapping[str, object],
-    verification: tuple[str | None, ...],
-) -> pa.Table:
-    """The Arrow table of canonical Feature rows, in ``columns`` order.
-
-    One row per cell of ``cells`` -- its session, cutoff column value and row hash --
-    with ``factor_values`` its factor cells (a row per cell, a column per factor, the
-    factors ending ``columns``) and ``constants`` the columns every row shares. Typed
-    as ``_staged_rows`` types a row list's values: strings, dates, a microsecond
-    timestamp and doubles, NaN kept. ``verification`` holds, when given, the
-    ``source_verification_receipt_hash`` every row carries.
-    """
-    import pyarrow as pa  # lazy: only feature row staging builds these columns
-
-    count = len(cells)
-    sessions, cutoffs, row_hashes = (list(values) for values in zip(*cells, strict=True))
-    by_cell = {
-        "session_date": pa.array(sessions, pa.date32()),
-        "cutoff_set_hash": pa.array(cutoffs, pa.string()),
-        "input_cutoffs_json": pa.array(cutoffs, pa.string()),
-        "row_hash": pa.array(row_hashes, pa.string()),
-    }
-    payload: dict[str, pa.Array] = {}
-    for name in columns[: len(columns) - factor_values.shape[1]]:
-        if name in by_cell:
-            payload[name] = by_cell[name]
-        elif name == "updated_at":
-            payload[name] = pa.array([constants[name]] * count, pa.timestamp("us"))
-        else:
-            payload[name] = pa.array([constants[name]] * count, pa.string())
-    factors = columns[len(columns) - factor_values.shape[1] :]
-    for index, name in enumerate(factors):
-        payload[name] = pa.array(factor_values[:, index], pa.float64())
-    if verification:
-        payload["source_verification_receipt_hash"] = pa.array(
-            [verification[0]] * count, pa.string()
-        )
-    return pa.table(payload)
-
-
-def _ineligibility_facts(
-    ineligibility: Sequence[Mapping[str, object]] | pd.DataFrame,
-    *,
-    range_start: date,
-    range_end: date,
-    rebuilt_factor_ids: Sequence[str],
-) -> tuple[list[date], list[str], list[str], list[int]]:
-    """Each diagnostic fact's session, factor, reason and observation count, checked.
-
-    A fact's session is its value's ISO date; it must lie in the rebuilt range, and its
-    factor in the rebuilt scope. A frame is read column by column. A frame whose facts do
-    not all pass, or whose values the columns cannot take as they are, and every sequence
-    of mappings, go through the checks fact by fact, so the first failing fact raises what
-    it always raised.
-    """
-    import pandas as pd  # lazy: only this adapter reads DataFrame input
-
-    required = ("session_date", "factor_id", "reason", "observation_count")
-    if isinstance(ineligibility, pd.DataFrame):
-        if not set(required).issubset(ineligibility.columns):
-            raise ValueError("feature ineligibility frame is missing required columns")
-        columns = [ineligibility[name].tolist() for name in required]
-        try:
-            parsed = {value: date.fromisoformat(str(value)) for value in set(columns[0])}
-            factors = [str(value) for value in columns[1]]
-            in_range = not parsed or (
-                range_start <= min(parsed.values()) and max(parsed.values()) <= range_end
-            )
-            if in_range and set(factors) <= set(rebuilt_factor_ids):
-                return (
-                    [parsed[value] for value in columns[0]],
-                    factors,
-                    [str(value) for value in columns[2]],
-                    [int(value) for value in columns[3]],
-                )
-        except (TypeError, ValueError):
-            pass
-        items: Iterable[tuple[object, ...]] = zip(*columns, strict=True)
-    else:
-        items = (tuple(item[name] for name in required) for item in ineligibility)
-    sessions: list[date] = []
-    factors = []
-    reasons: list[str] = []
-    observations: list[int] = []
-    for session_value, factor_value, reason_value, observation_value in items:
-        session = date.fromisoformat(str(session_value))
-        if not range_start <= session <= range_end:
-            raise ValueError("feature ineligibility is outside rebuilt range")
-        if str(factor_value) not in rebuilt_factor_ids:
-            raise ValueError("feature ineligibility is outside rebuilt factor scope")
-        sessions.append(session)
-        factors.append(str(factor_value))
-        reasons.append(str(reason_value))
-        observations.append(int(cast(Any, observation_value)))
-    return sessions, factors, reasons, observations
-
-
-@dataclass
-class _FeatureWriteBatch:
-    """What a batch's listing writes share in their one transaction.
-
-    The table's shape and the installed catalog, read once; the cutoff sets an earlier write
-    of the batch inserted, which a later one does not offer again; the receipts, which no write
-    of the batch reads, inserted once before the commit; and, when every write is of another
-    listing, the ineligibility runs, which only their own listing's write reads or replaces.
-    """
-
-    storage_layout: FeatureStorageLayout
-    has_verification: bool
-    offered_cutoff_sets: set[str]
-    receipts: list[list[object]]
-    runs: list[list[object]] | None
-    changed_years: set[int]
-
-
-_RECEIPT_STAGE_COLUMNS = (
-    "receipt_hash",
-    "listing_id",
-    "range_start",
-    "range_end",
-    "catalog_hash",
-    "raw_input_hash",
-    "action_set_hash",
-    "market_reference_revision",
-    "idempotency_key",
-    "coverage_summary_json",
-    "observed_at",
-)
-"""A deferred receipt's values, in the order a listing's write gathers them."""
-
-
-def _first_by_identity(rows: Sequence[list[object]]) -> list[list[object]]:
-    """Each row whose identity (its first value) no earlier row has, in order."""
-    first: dict[object, list[object]] = {}
-    for row in rows:
-        first.setdefault(row[0], row)
-    return list(first.values())
-
-
-def _storage_shape(connection: duckdb.DuckDBPyConnection) -> tuple[FeatureStorageLayout, bool]:
-    """The current table's layout and whether its rows carry a source verification receipt."""
-    columns = {name for _, name, *_ in table_info(connection, "feature_daily_current")}
-    return classify_feature_storage_layout(columns), "source_verification_receipt_hash" in columns
 
 
 @dataclass(frozen=True)
@@ -624,45 +371,108 @@ def reference_adjusted_closes(
 
 
 _FEATURE_READ_BATCH_ROWS = 65_536
+_EPOCH: Final = datetime.fromtimestamp(0, UTC)
 
 
-def ensure_feature_input_schema(connection: duckdb.DuckDBPyConnection) -> None:
-    """Declare the two tables this repository keeps of a feature input's decisions, as a restored
-    workspace needs them before its first one.
+def _composed_row_hashes(rows: pa.Table, catalog_hash: str) -> pa.Table:
+    """A layered catalog's rows with their hash made of their parts' (`layered_row_hash`), which a
+    read gives beside each other; one part's rows as they are."""
+    held = rows["row_hash"].to_numpy(zero_copy_only=False)
+    if not len(held) or "|" not in held[0]:
+        return rows
+    composed = [layered_row_hash(catalog_hash, hashes.split("|")) for hashes in held]
+    at = rows.column_names.index("row_hash")
+    return rows.set_column(at, "row_hash", [composed])
 
-    Args:
-        connection: Writable connection to the workspace's market store.
-    """
-    _ensure_candidate_schema(connection)
-    _ensure_delegation_schema(connection)
+
+def _us(value: datetime) -> int:
+    return (value.astimezone(UTC) - _EPOCH) // timedelta(microseconds=1)
 
 
-def _ensure_candidate_schema(connection: duckdb.DuckDBPyConnection) -> None:
-    connection.execute(
-        """
-        CREATE TABLE IF NOT EXISTS feature_input_candidate_binding (
-            market_profile_id VARCHAR PRIMARY KEY,
-            candidate_manifest_id VARCHAR NOT NULL,
-            candidate_manifest_revision VARCHAR NOT NULL,
-            observed_at TIMESTAMP NOT NULL
-        )
-        """
+def _at(value: int) -> datetime:
+    return _EPOCH + timedelta(microseconds=value)
+
+
+@contextmanager
+def _case_store() -> Iterator[None]:
+    """A log that cannot be read is said by name, never taken for one without a question."""
+    try:
+        yield
+    except DataError as error:
+        raise ValueError("feature_input.case_store_unavailable") from error
+
+
+def _resolution(found: Question) -> dict[str, object]:
+    """A question's answer, proved by the hash it was kept under."""
+    resolution = json.loads(found.resolution or "null")
+    if _canonical_hash(resolution) != found.resolution_hash:
+        raise ValueError("feature_input.resolution_tampered")
+    return dict(resolution)
+
+
+def _quarantine(one: SetAside) -> ListingQuarantine:
+    return ListingQuarantine(
+        listing_id=one.listing_id,
+        reason_codes=tuple(json.loads(one.reasons)),
+        evidence_hash=one.evidence_hash,
+        agent_proposal_hash=one.agent_proposal_hash,
+        execution_receipt_hash=one.execution_receipt_hash,
+        recheck_after_at=_at(one.recheck_us),
+        quarantine_hash=one.quarantine_hash,
+        continued_from_quarantine_hash=one.continued_from,
     )
 
 
-def _ensure_delegation_schema(connection: duckdb.DuckDBPyConnection) -> None:
-    connection.execute(
-        """
-        CREATE TABLE IF NOT EXISTS feature_input_delegation (
-            grant_hash VARCHAR PRIMARY KEY,
-            case_token VARCHAR NOT NULL,
-            preparation_task_id VARCHAR NOT NULL,
-            document_json VARCHAR NOT NULL,
-            document_hash VARCHAR NOT NULL,
-            revoked_at TIMESTAMP
-        )
-        """
+def _set_aside(
+    item: ListingQuarantine,
+    manifest_revision: str,
+    market_profile: str | None,
+    *,
+    at_us: int,
+    first_session: date | None,
+    continuation: str | None = None,
+) -> SetAside:
+    if (item.continued_from_quarantine_hash is None) != (continuation is None):
+        raise ValueError("a continued quarantine carries its continuation record")
+    return SetAside(
+        quarantine_hash=item.quarantine_hash,
+        manifest_revision=manifest_revision,
+        market_profile=market_profile,
+        listing_id=item.listing_id,
+        reasons=json.dumps(item.reason_codes, separators=(",", ":")),
+        evidence_hash=item.evidence_hash,
+        agent_proposal_hash=item.agent_proposal_hash,
+        execution_receipt_hash=item.execution_receipt_hash,
+        recheck_us=_us(item.recheck_after_at),
+        created_us=at_us,
+        first_session=None if first_session is None else first_session.isoformat(),
+        continued_from=item.continued_from_quarantine_hash,
+        continuation=continuation,
     )
+
+
+_LIFECYCLE: Final[Mapping[str | None, str]] = {
+    None: "ACTIVE",
+    "evidence": "CLEARED",
+    "person": "WITHDRAWN",
+}
+"""How a company set aside stands, by what ended it."""
+
+
+def _take_back_clearance(
+    decided: Deciding, one: SetAside | None, receipt: str | None, at_us: int
+) -> bool:
+    """Undo the one clearance this row was in: every row of its listing that ended at that
+    instant under that receipt is set aside again, and due as it was."""
+    if one is None or one.cleared_us != at_us or one.qualification_receipt_hash is None:
+        return False
+    ended = one.qualification_receipt_hash
+    if receipt is not None and receipt != ended:
+        return False
+    for other in decided.aside_of(one.listing_id):
+        if (other.cleared_us, other.qualification_receipt_hash) == (at_us, ended):
+            decided.set_aside_again(other.quarantine_hash, at_us)
+    return True
 
 
 class FeatureStateRepository(WorkspaceRepository):
@@ -705,6 +515,11 @@ class FeatureStateRepository(WorkspaceRepository):
             self._installed_catalog = FeatureCatalog.load()
         return self._installed_catalog
 
+    @property
+    def values(self) -> FeatureValueStore:
+        """The workspace's factor rows, under the installed catalog's layer."""
+        return FeatureValueStore(self.database.path, self._resolve_catalog_layer())
+
     def _resolve_catalog_layer(self) -> FeatureCatalogLayer:
         """The parts whose rows compose the installed catalog's, derived once."""
 
@@ -716,265 +531,25 @@ class FeatureStateRepository(WorkspaceRepository):
         self, manifest: UniverseManifest, *, observed_at: datetime
     ) -> None:
         """Own the stable pre-quarantine candidate binding for Feature rechecks."""
-        connection = self._connect()
-        try:
-            _ensure_candidate_schema(connection)
-            connection.execute(
-                """
-                INSERT INTO feature_input_candidate_binding VALUES (?, ?, ?, ?)
-                ON CONFLICT (market_profile_id) DO UPDATE SET
-                    candidate_manifest_id = excluded.candidate_manifest_id,
-                    candidate_manifest_revision = excluded.candidate_manifest_revision,
-                    observed_at = excluded.observed_at
-                """,
-                [
-                    manifest.profile.market_profile_id,
-                    manifest.manifest_id,
-                    manifest.revision_sha256,
-                    _utc_naive(observed_at),
-                ],
+        with world_reads.decisions(self._market_data.path).deciding() as decided:
+            decided.bind(
+                manifest.profile.market_profile_id,
+                manifest.manifest_id,
+                manifest.revision_sha256,
+                _us(observed_at),
             )
-        finally:
-            connection.close()
 
     def feature_input_candidate(self, market_profile_id: str) -> UniverseManifest | None:
         """Load the Feature-owned candidate through the Market manifest reader."""
-        import duckdb  # lazy: recognize a missing catalog only when reading a candidate
-
         if not self.path.exists():
             return None
-        connection = self._connect(read_only=True)
-        try:
-            try:
-                row = storage.first(
-                    connection.execute(
-                        """
-                    SELECT candidate_manifest_id, candidate_manifest_revision
-                    FROM feature_input_candidate_binding
-                    WHERE market_profile_id = ?
-                    """,
-                        [market_profile_id],
-                    )
-                )
-            except duckdb.CatalogException:
-                return None
-        finally:
-            connection.close()
-        if row is None:
+        bound = world_reads.decisions(self._market_data.path).candidate(market_profile_id)
+        if bound is None:
             return None
-        manifest = self._market_data.load_universe_manifest(str(row[0]))
-        if manifest.revision_sha256 != str(row[1]):
+        manifest = self._market_data.load_universe_manifest(bound[0])
+        if manifest.revision_sha256 != bound[1]:
             raise ValueError("feature-input candidate binding has drifted")
         return manifest
-
-    def _ensure_feature_ineligibility_view(self, connection: duckdb.DuckDBPyConnection) -> None:
-        """Expose the diagnostic-only view over the ineligibility runs."""
-        connection.execute(
-            """
-            CREATE OR REPLACE VIEW feature_ineligibility AS
-            WITH expanded AS (
-                SELECT
-                    run.run_id,
-                    run.listing_id,
-                    feature.session_date,
-                    run.catalog_hash,
-                    run.factor_id,
-                    run.reason,
-                    run.first_observation_count,
-                    run.observation_cap,
-                    row_number() OVER (
-                        PARTITION BY run.run_id ORDER BY feature.session_date
-                    ) - 1 AS run_offset,
-                    run.materialization_receipt_hash,
-                    run.updated_at
-                FROM feature_ineligibility_run AS run
-                JOIN feature_daily_runtime AS feature
-                  ON feature.listing_id = run.listing_id
-                 AND feature.catalog_hash = run.catalog_hash
-                 AND feature.session_date BETWEEN run.first_session AND run.last_session
-            )
-            SELECT
-                listing_id,
-                session_date,
-                catalog_hash,
-                factor_id,
-                reason,
-                least(first_observation_count + run_offset, observation_cap)::INTEGER
-                    AS observation_count,
-                materialization_receipt_hash,
-                updated_at
-            FROM expanded
-            """
-        )
-
-    @staticmethod
-    def _compress_ineligibility_rows(
-        facts: Mapping[str, Sequence[object]],
-        session_positions: Mapping[date, int],
-    ) -> list[list[object]]:
-        """Losslessly encode contiguous diagnostic facts as bounded runs.
-
-        ``facts`` holds each fact's value in every column of
-        ``_INELIGIBILITY_FACT_COLUMNS``, one fact per position, observation
-        counts as integers. The facts are grouped by factor (as text), then
-        session, ties in the order given; a run continues while factor, reason,
-        receipt and time stay the same, the session is the next feature session
-        and the observation count steps as the run's second fact stepped (0 or
-        1). Held by column, not as a mapping per fact: a first build hands over
-        about a million facts, and the mappings, their sort and their lookups
-        cost its single writer about 4 s.
-        """
-        import numpy as np  # lazy: only this compression sorts NumPy arrays
-
-        sessions = facts["session_date"]
-        factors = facts["factor_id"]
-        reasons = facts["reason"]
-        receipts = facts["materialization_receipt_hash"]
-        updated = facts["updated_at"]
-        observations = [int(value) for value in facts["observation_count"]]
-        positions = [
-            session_positions.get(session) if isinstance(session, date) else None
-            for session in sessions
-        ]
-        if None in positions:
-            raise ValueError("ineligibility row has no feature-session position")
-        factor_ranks = {name: rank for rank, name in enumerate(sorted({str(v) for v in factors}))}
-        order: list[int] = np.lexsort(
-            (
-                np.fromiter(
-                    (cast(date, session).toordinal() for session in sessions),
-                    dtype=np.int64,
-                    count=len(sessions),
-                ),
-                np.fromiter(
-                    (factor_ranks[str(value)] for value in factors),
-                    dtype=np.int64,
-                    count=len(factors),
-                ),
-            )
-        ).tolist()
-        # (first fact, last fact, observation cap) of each run, in sorted order.
-        groups: list[tuple[int, int, int]] = []
-        first = previous = -1
-        cap = 0
-        observation_step: int | None = None
-        for index in order:
-            position = cast(int, positions[index])
-            observation = observations[index]
-            if previous < 0:
-                first, cap = index, observation
-                previous = index
-                continue
-            next_step = observation - observations[previous]
-            if (
-                factors[index] == factors[previous]
-                and reasons[index] == reasons[previous]
-                and receipts[index] == receipts[previous]
-                and updated[index] == updated[previous]
-                and position == cast(int, positions[previous]) + 1
-                and next_step in (0, 1)
-                and (observation_step is None or next_step == observation_step)
-            ):
-                if observation_step is None:
-                    observation_step = next_step
-                cap = max(cap, observation)
-            else:
-                groups.append((first, previous, cap))
-                first, cap = index, observation
-                observation_step = None
-            previous = index
-        if previous >= 0:
-            groups.append((first, previous, cap))
-        encoded: list[list[object]] = []
-        for first, last, cap in groups:
-            payload = {
-                "listing_id": facts["listing_id"][first],
-                "catalog_hash": facts["catalog_hash"][first],
-                "factor_id": factors[first],
-                "reason": reasons[first],
-                "first_session": sessions[first],
-                "last_session": sessions[last],
-                "first_observation_count": observations[first],
-                "observation_cap": cap,
-                "materialization_receipt_hash": receipts[first],
-                "updated_at": updated[first],
-            }
-            encoded.append([_canonical_hash(payload), *payload.values()])
-        return encoded
-
-    def assert_installed_catalog_rows(self, *, catalog_hash: str) -> None:
-        """Refuse live rows whose computing catalog is not the installed one, or its part."""
-        layer = self._resolve_catalog_layer()
-        parts = (
-            layer.part_hashes
-            if layer.layered and catalog_hash == layer.catalog.binding.catalog_hash
-            else ()
-        )
-        connection = self._connect(read_only=True)
-        try:
-            assert_rows_carry_installed_catalog(connection, catalog_hash=catalog_hash, parts=parts)
-        finally:
-            connection.close()
-
-    def retire_rows_outside_layer(self, *, _connection: duckdb.DuckDBPyConnection) -> int:
-        """Delete the rows and runs no part of the installed catalog computed.
-
-        Rows of two catalogs share no key, so after a catalog rotation the earlier
-        catalog's rows stay beside the new ones until the build has written every part;
-        then they answer for nothing and would refuse every publication
-        (``assert_installed_catalog_rows``). That holds as well for a listing an earlier
-        manifest held and a manifest transition dropped, and for the column of a factor
-        a person deactivated.
-
-        Returns:
-            The number of rows deleted.
-        """
-        admitted = list(self._resolve_catalog_layer().part_hashes)
-        counted = storage.first(
-            _connection.execute(
-                "DELETE FROM feature_daily_current "
-                "WHERE NOT list_contains(?::VARCHAR[], catalog_hash)",
-                [admitted],
-            )
-        )
-        retired = int(counted[0]) if counted is not None else 0
-        if retired:
-            _connection.execute(
-                "DELETE FROM feature_ineligibility_run "
-                "WHERE NOT list_contains(?::VARCHAR[], catalog_hash)",
-                [admitted],
-            )
-            self._clear_feature_year_seals(_connection)
-        return retired
-
-    def discard_part_rows(
-        self, catalog_hash: str, *, _connection: duckdb.DuckDBPyConnection
-    ) -> int:
-        """Delete the rows and runs an interrupted first load wrote for a part: an activation's
-        column or first use's base.
-
-        Its genesis head attests no row, so the part goes back to empty and its build writes it
-        again. Only a part of the installed catalog's layer is discarded, and only by the closure
-        coordinator's reconciliation of a first load whose genesis head is still current.
-
-        Returns:
-            The number of rows deleted.
-        """
-        parts = {part.binding.catalog_hash for part in self._resolve_catalog_layer().parts}
-        if catalog_hash not in parts:
-            raise ValueError("feature.catalog_outside_layer")
-        with storage.transaction(_connection):
-            counted = storage.first(
-                _connection.execute(
-                    "DELETE FROM feature_daily_current WHERE catalog_hash = ?",
-                    [catalog_hash],
-                )
-            )
-            _connection.execute(
-                "DELETE FROM feature_ineligibility_run WHERE catalog_hash = ?", [catalog_hash]
-            )
-            self._clear_feature_year_seals(_connection)
-        return int(counted[0]) if counted is not None else 0
 
     @contextmanager
     def feature_build_connection(self):
@@ -999,8 +574,6 @@ class FeatureStateRepository(WorkspaceRepository):
                 )
             )
             refuse_before_0_2_7(tables or {})
-            self._ensure_feature_current_storage(connection)
-            self._ensure_feature_ineligibility_view(connection)
         finally:
             connection.close()
 
@@ -1017,16 +590,6 @@ class FeatureStateRepository(WorkspaceRepository):
             raise ValueError("feature.catalog_binding_mismatch")
         self._feature_factor_ids_by_catalog[catalog_hash] = factor_ids
         return factor_ids
-
-    def _ensure_feature_current_storage(self, connection: duckdb.DuckDBPyConnection) -> None:
-        layer = self._resolve_catalog_layer()
-        ensure_feature_current_schema(
-            connection,
-            catalog_hash=layer.catalog.binding.catalog_hash,
-            factor_ids=layer.catalog.factor_ids,
-            activated_at=_utc_naive(observation_time()),
-            parts=layer.storage_parts(),
-        )
 
     def projected_feature_frame(
         self,
@@ -1242,948 +805,6 @@ class FeatureStateRepository(WorkspaceRepository):
             )
         return out
 
-    def upsert_feature_materialization(
-        self,
-        *,
-        listing_id: str,
-        catalog_hash: str,
-        rows: Sequence[Mapping[str, object]] | pd.DataFrame,
-        ineligibility: Sequence[Mapping[str, object]] | pd.DataFrame,
-        raw_input_hash: str,
-        action_set_hash_value: str,
-        market_reference_revision: str,
-        idempotency_key: str,
-        revision_reason: str,
-        observed_at: datetime,
-        factor_ids: Sequence[str] | None = None,
-        rows_are_canonical: bool = False,
-        source_window: FeatureSourceWindow | None = None,
-        row_identities: Sequence[FeatureRowIdentity] | None = None,
-        existing_rows: Mapping[date, Mapping[str, object]] | None = None,
-        timing_sink: FeaturePersistenceTimingSink | None = None,
-        sql_profiler: FeaturePersistenceSqlProfiler | None = None,
-        _connection: duckdb.DuckDBPyConnection | None = None,
-        _manage_transaction: bool = True,
-        _batch: _FeatureWriteBatch | None = None,
-    ) -> str:
-        """Atomically merge one listing/time feature block with no-op replay.
-
-        The receipt is a safe operation record.  A current row only creates a
-        revision when its canonical business content really differs; repeated
-        feature builds therefore cannot grow the revision history.
-
-        ``row_identities`` are the canonical rows' identities the closure
-        coordinator derived from these same rows for this same write (one per
-        row, in row order); given, they are consumed instead of derived again
-        here. Without them every identity is derived from the rows.
-
-        ``existing_rows`` are the runtime rows held at these rows' sessions, by
-        session (each a mapping of the runtime row's columns), as the closure
-        coordinator read them for its whole transition before this write, with
-        nothing written in between; given, they are consumed instead of read
-        again here, per listing. Without them they are read.
-        """
-        import pandas as pd  # lazy: only materialization writes accept a DataFrame
-        import pyarrow as pa  # lazy: materialization writes build Arrow rows
-
-        def record(stage: str, started: float) -> None:
-            if timing_sink is not None:
-                timing_sink(stage, time.perf_counter() - started)
-
-        def profile(
-            connection: duckdb.DuckDBPyConnection, stage: str
-        ) -> AbstractContextManager[None]:
-            if sql_profiler is None:
-                return nullcontext()
-            return sql_profiler(connection, stage)
-
-        started = time.perf_counter()
-        catalog_factor_ids = self._feature_factor_ids(catalog_hash)
-        rebuilt_factor_ids = (
-            tuple(sorted(set(str(item) for item in factor_ids)))
-            if factor_ids is not None
-            else catalog_factor_ids
-        )
-        if not rebuilt_factor_ids or not set(rebuilt_factor_ids).issubset(catalog_factor_ids):
-            raise ValueError("feature materialization factor scope is outside the catalog")
-        record("catalog_load", started)
-        started = time.perf_counter()
-        canonical_frame: pd.DataFrame | None = None
-        normalized_rows: tuple[Mapping[str, object], ...] = ()
-        if isinstance(rows, pd.DataFrame):
-            required_columns = {
-                "listing_id",
-                "session_date",
-                "input_cutoffs_json",
-                *catalog_factor_ids,
-            }
-            if not required_columns.issubset(rows.columns):
-                raise ValueError("feature row frame is missing required columns")
-            if rows.empty:
-                raise ValueError("feature materialization must contain at least one row")
-            if not rows["listing_id"].eq(listing_id).all():
-                raise ValueError("feature rows have another listing identity")
-            if rows_are_canonical:
-                canonical_frame = rows
-            else:
-                normalized_rows = tuple(rows.to_dict("records"))
-        else:
-            if rows_are_canonical:
-                raise ValueError("canonical feature rows must use the columnar frame contract")
-            normalized_rows = tuple(rows)
-        if canonical_frame is None and not normalized_rows:
-            raise ValueError("feature materialization must contain at least one row")
-
-        def normalized_session(value: object) -> date:
-            return value if isinstance(value, date) else date.fromisoformat(str(value))
-
-        row_sessions = (
-            tuple(normalized_session(value) for value in canonical_frame["session_date"])
-            if canonical_frame is not None
-            else tuple(normalized_session(row["session_date"]) for row in normalized_rows)
-        )
-        if canonical_frame is None and any(
-            str(row.get("listing_id")) != listing_id for row in normalized_rows
-        ):
-            raise ValueError("feature rows have another listing identity")
-        range_start = min(row_sessions)
-        range_end = max(row_sessions)
-        coverage = feature_materialization_coverage(
-            rows=len(row_sessions),
-            factor_count=len(catalog_factor_ids),
-            rebuilt_factor_count=len(rebuilt_factor_ids),
-            ineligible_count=len(ineligibility),
-            source_window=source_window.to_payload() if source_window is not None else None,
-        )
-        receipt_hash = feature_materialization_receipt_hash(
-            listing_id=listing_id,
-            range_start=range_start,
-            range_end=range_end,
-            catalog_hash=catalog_hash,
-            raw_input_hash=raw_input_hash,
-            action_set_hash=action_set_hash_value,
-            market_reference_revision=market_reference_revision,
-            idempotency_key=idempotency_key,
-            coverage=coverage,
-        )
-        observed = _utc_naive(observed_at)
-        record("prepare_contract", started)
-        if (_connection is None) != _manage_transaction:
-            raise ValueError("feature persistence connection ownership is inconsistent")
-        owns_connection = _connection is None
-        if owns_connection:
-            started = time.perf_counter()
-            connection = self._connect()
-            record("connect", started)
-        else:
-            connection = _connection
-        assert connection is not None
-        try:
-            storage_layout, has_verification = (
-                _storage_shape(connection)
-                if _batch is None
-                else (_batch.storage_layout, _batch.has_verification)
-            )
-            if source_window is not None and not has_verification:
-                raise ValueError("feature.source_verification_storage_unavailable")
-            if storage_layout == "CURRENT_BY_ROW_CATALOG":
-                # The rows of a layered catalog are its parts': each is written under its own.
-                layer = self._resolve_catalog_layer()
-                if _batch is None:
-                    assert_current_catalog(
-                        connection, catalog_hash=layer.catalog.binding.catalog_hash
-                    )
-                if catalog_hash not in layer.part_hashes:
-                    raise ValueError("feature catalog hash does not match current storage binding")
-                columns = (
-                    "listing_id",
-                    "session_date",
-                    "catalog_hash",
-                    "raw_input_hash",
-                    "action_set_hash",
-                    "market_reference_revision",
-                    "cutoff_set_hash",
-                    "row_hash",
-                    "updated_at",
-                    *catalog_factor_ids,
-                )
-            else:
-                columns = (
-                    "listing_id",
-                    "session_date",
-                    "catalog_hash",
-                    "raw_input_hash",
-                    "action_set_hash",
-                    "market_reference_revision",
-                    "input_cutoffs_json",
-                    "row_hash",
-                    "updated_at",
-                    *catalog_factor_ids,
-                )
-            quoted_columns = ", ".join(f'"{item}"' for item in columns)
-            with storage.transaction(connection) if _manage_transaction else nullcontext():
-                receipt_row: list[object] = [
-                    receipt_hash,
-                    listing_id,
-                    range_start,
-                    range_end,
-                    catalog_hash,
-                    raw_input_hash,
-                    action_set_hash_value,
-                    market_reference_revision,
-                    idempotency_key,
-                    json.dumps(coverage, sort_keys=True, separators=(",", ":")),
-                    observed,
-                ]
-                if _batch is not None:
-                    _batch.receipts.append(receipt_row)
-                else:
-                    started = time.perf_counter()
-                    with profile(connection, "receipt_write"):
-                        connection.execute(
-                            """
-                        INSERT INTO feature_materialization_receipt
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'COMPLETED', ?, ?)
-                        ON CONFLICT (receipt_hash) DO NOTHING
-                        """,
-                            receipt_row,
-                        )
-                    record("receipt_write", started)
-                started = time.perf_counter()
-                existing_by_session: dict[date, Sequence[object]]
-                if existing_rows is not None:
-                    # As the read below lays them out, by column name: (row hash, cutoffs, factors).
-                    existing_by_session = {
-                        session: (
-                            row["row_hash"],
-                            row["input_cutoffs_json"],
-                            *(row[factor_id] for factor_id in catalog_factor_ids),
-                        )
-                        for session, row in existing_rows.items()
-                    }
-                else:
-                    with profile(connection, "existing_row_read"):
-                        factor_projection = ", ".join(
-                            f'"{factor_id}"' for factor_id in catalog_factor_ids
-                        )
-                        held_rows = connection.execute(
-                            f"""
-                        SELECT session_date, row_hash, input_cutoffs_json, {factor_projection}
-                        FROM feature_daily_runtime
-                        WHERE listing_id = ? AND catalog_hash = ?
-                          AND session_date BETWEEN ? AND ?
-                        """,
-                            [listing_id, catalog_hash, range_start, range_end],
-                        ).fetchall()
-                    existing_by_session = {row[0]: row[1:] for row in held_rows}
-                record("existing_row_read", started)
-                inserts: list[list[object]] = []
-                revisions: list[list[object]] = []
-                cutoff_sets: dict[str, str] = {}
-                # The canonical rows to insert: their positions in the frame and each one's
-                # (session, cutoff column value, row hash), staged column by column below.
-                staged_positions: list[int] = []
-                staged_cells: list[tuple[date, str, str]] = []
-                # Verification may advance without changing a value or its original
-                # provenance. Partial/legacy writes prove no full row.
-                verified_receipt = (
-                    receipt_hash
-                    if source_window is not None
-                    and set(rebuilt_factor_ids) == set(catalog_factor_ids)
-                    else None
-                )
-
-                def storage_values(
-                    *,
-                    session: date,
-                    cutoff_json: str,
-                    row_hash: str,
-                    row_values: Sequence[object],
-                    cutoff_set: tuple[str, str] | None = None,
-                ) -> list[object]:
-                    if storage_layout == "LEGACY_BY_CATALOG":
-                        return [
-                            listing_id,
-                            session,
-                            catalog_hash,
-                            raw_input_hash,
-                            action_set_hash_value,
-                            market_reference_revision,
-                            cutoff_json,
-                            row_hash,
-                            observed,
-                            *row_values,
-                        ]
-                    canonical_json, cutoff_hash = cutoff_set or canonical_cutoff_set(
-                        cutoff_json, factor_ids=catalog_factor_ids
-                    )
-                    cutoff_sets[cutoff_hash] = canonical_json
-                    return [
-                        listing_id,
-                        session,
-                        # The row records what computed it. Reading the identity from
-                        # the current binding at query time is what let a rotation
-                        # relabel values nothing recomputed.
-                        catalog_hash,
-                        raw_input_hash,
-                        action_set_hash_value,
-                        market_reference_revision,
-                        cutoff_hash,
-                        row_hash,
-                        observed,
-                        *row_values,
-                    ]
-
-                started = time.perf_counter()
-                if canonical_frame is not None:
-                    cutoff_values = canonical_frame["input_cutoffs_json"].to_numpy()
-                    if not all(isinstance(value, str) for value in cutoff_values):
-                        raise ValueError("canonical feature rows require serialized input cutoffs")
-                    try:
-                        first_cutoffs = json.loads(str(cutoff_values[0]))
-                    except json.JSONDecodeError as exc:
-                        raise ValueError(
-                            "feature row has invalid factor-level input cutoffs"
-                        ) from exc
-                    if not isinstance(first_cutoffs, Mapping) or set(first_cutoffs) != set(
-                        catalog_factor_ids
-                    ):
-                        raise ValueError("feature row input-cutoff scope does not match catalog")
-                    canonical_first = json.dumps(
-                        first_cutoffs, sort_keys=True, separators=(",", ":")
-                    )
-                    if canonical_first != cutoff_values[0]:
-                        raise ValueError(
-                            "canonical feature row cutoffs are not canonically encoded"
-                        )
-                    # One float per cell, as the rows are stored; a row's cells become
-                    # Python floats only for a row hashed or compared by value here.
-                    factor_matrix = canonical_frame.loc[:, list(catalog_factor_ids)].to_numpy(
-                        dtype=float
-                    )
-                    if row_identities is not None and (
-                        len(row_identities) != len(row_sessions)
-                        or any(
-                            identity.session_date != session
-                            for identity, session in zip(row_identities, row_sessions, strict=True)
-                        )
-                    ):
-                        raise ValueError("feature row identities do not align with the rows")
-                    canonical_items = zip(
-                        range(len(row_sessions)),
-                        row_sessions,
-                        cutoff_values,
-                        row_identities
-                        if row_identities is not None
-                        else (None,) * len(row_sessions),
-                        strict=True,
-                    )
-                else:
-                    canonical_items = zip((), (), (), (), strict=True)
-
-                for position, session, cutoff_value, identity in canonical_items:
-                    cutoff_json = str(cutoff_value)
-                    row_values: list[float] | None = None
-                    if identity is not None:
-                        row_hash = identity.row_hash
-                        cutoff_set: tuple[str, str] | None = (
-                            identity.canonical_cutoffs,
-                            identity.cutoff_set_hash,
-                        )
-                    else:
-                        parsed = json.loads(cutoff_json)
-                        assert isinstance(parsed, Mapping)
-                        row_values = factor_matrix[position].tolist()
-                        row_hash = feature_row_content_hash(
-                            listing_id=listing_id,
-                            session_date=session,
-                            catalog_hash=catalog_hash,
-                            input_cutoffs=parsed,
-                            factor_ids=catalog_factor_ids,
-                            values=row_values,
-                        )
-                        cutoff_set = None
-                    existing = existing_by_session.get(session)
-                    existing_hash = str(existing[0]) if existing is not None else None
-                    if existing_hash == row_hash:
-                        continue
-                    if existing is not None:
-                        parsed_cutoffs = json.loads(cutoff_json)
-                        if not isinstance(parsed_cutoffs, Mapping) or set(parsed_cutoffs) != set(
-                            catalog_factor_ids
-                        ):
-                            raise ValueError(
-                                "feature row input-cutoff scope does not match catalog"
-                            )
-                        if feature_row_is_numerically_identical(
-                            existing_cutoffs=str(existing[1]),
-                            existing_values=existing[2:],
-                            next_cutoffs=parsed_cutoffs,
-                            next_values=(
-                                row_values
-                                if row_values is not None
-                                else factor_matrix[position].tolist()
-                            ),
-                        ):
-                            continue
-                    if storage_layout == "LEGACY_BY_CATALOG":
-                        cutoff_column = cutoff_json
-                    else:
-                        canonical_json, cutoff_column = cutoff_set or canonical_cutoff_set(
-                            cutoff_json, factor_ids=catalog_factor_ids
-                        )
-                        cutoff_sets[cutoff_column] = canonical_json
-                    staged_positions.append(position)
-                    staged_cells.append((session, cutoff_column, row_hash))
-                    if existing_hash is not None:
-                        revision_id = _canonical_hash(
-                            [listing_id, session.isoformat(), catalog_hash, existing_hash, row_hash]
-                        )
-                        revisions.append(
-                            [
-                                revision_id,
-                                listing_id,
-                                session,
-                                catalog_hash,
-                                existing_hash,
-                                row_hash,
-                                revision_reason,
-                                receipt_hash,
-                                observed,
-                            ]
-                        )
-
-                for row in normalized_rows:
-                    session = normalized_session(row["session_date"])
-                    cutoff_value = row.get("input_cutoffs_json")
-                    if isinstance(cutoff_value, str):
-                        try:
-                            parsed_cutoffs = json.loads(cutoff_value)
-                        except json.JSONDecodeError as exc:
-                            raise ValueError(
-                                "feature row has invalid factor-level input cutoffs"
-                            ) from exc
-                    else:
-                        parsed_cutoffs = cutoff_value
-                    if not isinstance(parsed_cutoffs, Mapping):
-                        raise ValueError("feature row is missing factor-level input cutoffs")
-                    if set(parsed_cutoffs) != set(catalog_factor_ids):
-                        raise ValueError("feature row input-cutoff scope does not match catalog")
-                    cutoffs = dict(parsed_cutoffs)
-                    cutoff_json = (
-                        cutoff_value
-                        if isinstance(cutoff_value, str)
-                        else json.dumps(cutoffs, sort_keys=True, separators=(",", ":"))
-                    )
-                    row_hash = feature_row_content_hash(
-                        listing_id=listing_id,
-                        session_date=session,
-                        catalog_hash=catalog_hash,
-                        input_cutoffs=cutoffs,
-                        factor_ids=catalog_factor_ids,
-                        values=tuple(row.get(factor_id) for factor_id in catalog_factor_ids),
-                    )
-                    existing = existing_by_session.get(session)
-                    existing_hash = str(existing[0]) if existing is not None else None
-                    if existing_hash == row_hash:
-                        continue
-                    if existing is not None and feature_row_is_numerically_identical(
-                        existing_cutoffs=str(existing[1]),
-                        existing_values=existing[2:],
-                        next_cutoffs=cutoffs,
-                        next_values=tuple(row.get(factor_id) for factor_id in catalog_factor_ids),
-                    ):
-                        continue
-                    values = storage_values(
-                        session=session,
-                        cutoff_json=cutoff_json,
-                        row_hash=row_hash,
-                        row_values=tuple(row.get(factor_id) for factor_id in catalog_factor_ids),
-                    )
-                    inserts.append(values)
-                    if existing_hash is not None:
-                        revision_id = _canonical_hash(
-                            [listing_id, session.isoformat(), catalog_hash, existing_hash, row_hash]
-                        )
-                        revisions.append(
-                            [
-                                revision_id,
-                                listing_id,
-                                session,
-                                catalog_hash,
-                                existing_hash,
-                                row_hash,
-                                revision_reason,
-                                receipt_hash,
-                                observed,
-                            ]
-                        )
-                record("row_normalize_hash", started)
-                if inserts or staged_positions:
-                    # A set an earlier write of the batch inserted is in this transaction's
-                    # table already, so it is not offered again.
-                    offered = _batch.offered_cutoff_sets if _batch is not None else set()
-                    ordered = sorted(item for item in cutoff_sets.items() if item[0] not in offered)
-                    offered.update(item[0] for item in ordered)
-                    if ordered:
-                        # One cutoff set per session, so a full listing offers ~2,515
-                        # of them and every listing after the first offers the same
-                        # ones again -- the sessions are shared, so all but the first
-                        # listing's are conflicts that do nothing. Submitted through
-                        # `executemany` that is one statement per row: 1.17M
-                        # single-row inserts over a 466-listing rebuild, and 3.3 s of
-                        # the 3.5 s each listing takes. Offered as one relation it is
-                        # a single insert, and the conflict clause still decides what
-                        # is kept.
-                        cutoff_stage = "feature_cutoff_set_stage"
-                        connection.register(
-                            cutoff_stage,
-                            pa.table(
-                                {
-                                    "cutoff_set_hash": pa.array(
-                                        [item[0] for item in ordered], pa.string()
-                                    ),
-                                    "input_cutoffs_json": pa.array(
-                                        [item[1] for item in ordered], pa.string()
-                                    ),
-                                    "factor_count": pa.array(
-                                        [len(catalog_factor_ids)] * len(ordered), pa.int32()
-                                    ),
-                                }
-                            ),
-                        )
-                        try:
-                            with profile(connection, "cutoff_set_write"):
-                                connection.execute(
-                                    f"""
-                                INSERT INTO feature_input_cutoff_set
-                                SELECT cutoff_set_hash, input_cutoffs_json, factor_count
-                                FROM {cutoff_stage}
-                                ON CONFLICT (cutoff_set_hash) DO NOTHING
-                                """
-                                )
-                        finally:
-                            connection.unregister(cutoff_stage)
-                    stage_name = "feature_daily_stage"
-                    started = time.perf_counter()
-                    inserted_columns = quoted_columns
-                    if staged_positions:
-                        # The canonical rows by column, as `_staged_rows` would type them
-                        # from a row list: the frame's own floats for the factors, not a
-                        # Python float per cell and back. The verification receipt goes in
-                        # with them rather than by a second statement over the same rows.
-                        stage_table = _canonical_stage(
-                            columns,
-                            staged_cells,
-                            factor_matrix[staged_positions],
-                            constants={
-                                "listing_id": listing_id,
-                                "catalog_hash": catalog_hash,
-                                "raw_input_hash": raw_input_hash,
-                                "action_set_hash": action_set_hash_value,
-                                "market_reference_revision": market_reference_revision,
-                                "updated_at": observed,
-                            },
-                            verification=(verified_receipt,) if has_verification else (),
-                        )
-                        if has_verification:
-                            inserted_columns += ', "source_verification_receipt_hash"'
-                    else:
-                        stage_table = _staged_rows(columns, inserts)
-                    record("current_arrow_encode", started)
-                    started = time.perf_counter()
-                    connection.register(
-                        stage_name,
-                        stage_table,
-                    )
-                    insert_mode = "INSERT OR REPLACE" if revisions else "INSERT"
-                    with profile(connection, "current_write"):
-                        connection.execute(
-                            f"{insert_mode} INTO feature_daily_current ({inserted_columns}) "
-                            f"SELECT {inserted_columns} FROM {stage_name}"
-                        )
-                        self._clear_feature_year_seals(connection, row_sessions, batch=_batch)
-                    connection.unregister(stage_name)
-                    record("current_write", started)
-                if revisions:
-                    started = time.perf_counter()
-                    with profile(connection, "revision_write"):
-                        revision_columns = (
-                            "revision_id",
-                            "listing_id",
-                            "session_date",
-                            "catalog_hash",
-                            "prior_row_hash",
-                            "next_row_hash",
-                            "revision_reason",
-                            "materialization_receipt_hash",
-                            "observed_at",
-                        )
-                        revision_stage_name = "feature_revision_stage"
-                        revision_stage = _staged_rows(revision_columns, revisions)
-                        connection.register(revision_stage_name, revision_stage)
-                        connection.execute(
-                            """
-                        INSERT INTO feature_daily_revision
-                        SELECT revision_id, listing_id, session_date, catalog_hash,
-                               prior_row_hash, next_row_hash, revision_reason,
-                               materialization_receipt_hash, observed_at
-                        FROM feature_revision_stage
-                        ON CONFLICT DO NOTHING
-                        """
-                        )
-                        connection.unregister(revision_stage_name)
-                    record("revision_write", started)
-                # Durable mutation is run-native.  The compatibility view can
-                # expand millions of rows and is never an engine input.
-                started = time.perf_counter()
-                with profile(connection, "rle_overlap_read"):
-                    rebuilt_factor_marks = ", ".join("?" for _ in rebuilt_factor_ids)
-                    overlapping_runs = connection.execute(
-                        f"""
-                    SELECT run_id, listing_id, catalog_hash, factor_id, reason,
-                           first_session, last_session, first_observation_count,
-                           observation_cap, materialization_receipt_hash, updated_at
-                    FROM feature_ineligibility_run
-                    WHERE listing_id = ? AND catalog_hash = ?
-                      AND factor_id IN ({rebuilt_factor_marks})
-                      AND first_session <= ? AND last_session >= ?
-                    ORDER BY factor_id, first_session
-                    """,
-                        [
-                            listing_id,
-                            catalog_hash,
-                            *rebuilt_factor_ids,
-                            range_end,
-                            range_start,
-                        ],
-                    ).fetchall()
-                record("rle_overlap_read", started)
-                started = time.perf_counter()
-                retained_runs: list[list[object]] = []
-                if overlapping_runs:
-                    overlap_start = min(row[5] for row in overlapping_runs)
-                    overlap_end = max(row[6] for row in overlapping_runs)
-                    with profile(connection, "rle_session_read"):
-                        feature_sessions = [
-                            row[0]
-                            for row in connection.execute(
-                                """
-                            SELECT session_date FROM feature_daily_runtime
-                            WHERE listing_id = ? AND catalog_hash = ?
-                              AND session_date BETWEEN ? AND ?
-                            ORDER BY session_date
-                            """,
-                                [listing_id, catalog_hash, overlap_start, overlap_end],
-                            ).fetchall()
-                        ]
-                    session_positions = {
-                        session: position for position, session in enumerate(feature_sessions)
-                    }
-
-                    def retained_fragment(
-                        run: tuple[object, ...], first_session: date, last_session: date
-                    ) -> list[object]:
-                        old_first = run[5]
-                        if old_first not in session_positions:
-                            raise ValueError(
-                                "stored ineligibility run has no feature-session origin"
-                            )
-                        first_offset = (
-                            session_positions[first_session] - session_positions[old_first]
-                        )
-                        last_offset = session_positions[last_session] - session_positions[old_first]
-                        first_observation = min(int(run[7]) + first_offset, int(run[8]))
-                        last_observation = min(int(run[7]) + last_offset, int(run[8]))
-                        payload = {
-                            "listing_id": run[1],
-                            "catalog_hash": run[2],
-                            "factor_id": run[3],
-                            "reason": run[4],
-                            "first_session": first_session,
-                            "last_session": last_session,
-                            "first_observation_count": first_observation,
-                            "observation_cap": last_observation,
-                            "materialization_receipt_hash": run[9],
-                            "updated_at": run[10],
-                        }
-                        return [_canonical_hash(payload), *payload.values()]
-
-                    for run in overlapping_runs:
-                        run_first = run[5]
-                        run_last = run[6]
-                        if run_first < range_start:
-                            left_sessions = [
-                                session
-                                for session in feature_sessions
-                                if run_first <= session < range_start and session <= run_last
-                            ]
-                            if left_sessions:
-                                retained_runs.append(
-                                    retained_fragment(run, left_sessions[0], left_sessions[-1])
-                                )
-                        if run_last > range_end:
-                            right_sessions = [
-                                session
-                                for session in feature_sessions
-                                if run_first <= session <= run_last and session > range_end
-                            ]
-                            if right_sessions:
-                                retained_runs.append(
-                                    retained_fragment(run, right_sessions[0], right_sessions[-1])
-                                )
-                    with profile(connection, "rle_overlap_delete"):
-                        connection.execute(
-                            f"""
-                        DELETE FROM feature_ineligibility_run
-                        WHERE listing_id = ? AND catalog_hash = ?
-                          AND factor_id IN ({rebuilt_factor_marks})
-                          AND first_session <= ? AND last_session >= ?
-                        """,
-                            [
-                                listing_id,
-                                catalog_hash,
-                                *rebuilt_factor_ids,
-                                range_end,
-                                range_start,
-                            ],
-                        )
-                fact_sessions, fact_factors, fact_reasons, fact_observations = _ineligibility_facts(
-                    ineligibility,
-                    range_start=range_start,
-                    range_end=range_end,
-                    rebuilt_factor_ids=rebuilt_factor_ids,
-                )
-                facts = len(fact_sessions)
-                input_positions = {
-                    session: index for index, session in enumerate(sorted(row_sessions))
-                }
-                new_runs = self._compress_ineligibility_rows(
-                    {
-                        "listing_id": [listing_id] * facts,
-                        "session_date": fact_sessions,
-                        "catalog_hash": [catalog_hash] * facts,
-                        "factor_id": fact_factors,
-                        "reason": fact_reasons,
-                        "observation_count": fact_observations,
-                        "materialization_receipt_hash": [receipt_hash] * facts,
-                        "updated_at": [observed] * facts,
-                    },
-                    input_positions,
-                )
-                runs = [*retained_runs, *new_runs]
-                record("rle_prepare", started)
-                if runs and _batch is not None and _batch.runs is not None:
-                    _batch.runs.extend(runs)
-                elif runs:
-                    run_columns = _INELIGIBILITY_RUN_COLUMNS
-                    started = time.perf_counter()
-                    run_stage = "feature_ineligibility_run_stage"
-                    connection.register(run_stage, _staged_rows(run_columns, runs))
-                    with profile(connection, "rle_write"):
-                        connection.execute(
-                            f"""
-                        INSERT INTO feature_ineligibility_run
-                        SELECT * FROM {run_stage}
-                        ON CONFLICT (run_id) DO NOTHING
-                        """
-                        )
-                    connection.unregister(run_stage)
-                    record("rle_write", started)
-                if has_verification:
-                    # Every row at these sessions carries the verification: an inserted
-                    # canonical row already does; each other row is stamped here.
-                    inserted = {cell[0] for cell in staged_cells}
-                    unstamped = [session for session in row_sessions if session not in inserted]
-                    if unstamped:
-                        connection.execute(
-                            """UPDATE feature_daily_current SET source_verification_receipt_hash = ?
-                           WHERE listing_id = ? AND catalog_hash = ?
-                             AND session_date IN (SELECT unnest(?))""",
-                            [verified_receipt, listing_id, catalog_hash, unstamped],
-                        )
-                        self._clear_feature_year_seals(connection, unstamped, batch=_batch)
-        finally:
-            if owns_connection:
-                started = time.perf_counter()
-                connection.close()
-                record("close", started)
-        return receipt_hash
-
-    def upsert_feature_materialization_batch(
-        self,
-        writes: Sequence[FeatureMaterializationWrite],
-        *,
-        timing_sink: FeaturePersistenceTimingSink | None = None,
-        sql_profiler: FeaturePersistenceSqlProfiler | None = None,
-        _connection: duckdb.DuckDBPyConnection | None = None,
-    ) -> tuple[str, ...]:
-        """Atomically persist a bounded batch while retaining listing receipts."""
-
-        bounded = tuple(writes)
-        if not bounded:
-            raise ValueError("feature materialization batch is empty")
-        width = min(
-            len(self._feature_factor_ids(catalog_hash))
-            for catalog_hash in {write.catalog_hash for write in bounded}
-        )
-        if not group_admitted(bounded, width):
-            raise ValueError("feature materialization batch exceeds the bounded desktop limit")
-
-        def record(stage: str, started: float) -> None:
-            if timing_sink is not None:
-                timing_sink(stage, time.perf_counter() - started)
-
-        owns_connection = _connection is None
-        if owns_connection:
-            started = time.perf_counter()
-            connection = self._connect()
-            record("batch_connect", started)
-        else:
-            connection = _connection
-        assert connection is not None
-        try:
-            started = time.perf_counter()
-            with storage.transaction(connection):
-                record("batch_begin", started)
-                storage_layout, has_verification = _storage_shape(connection)
-                if storage_layout == "CURRENT_BY_ROW_CATALOG":
-                    assert_current_catalog(
-                        connection,
-                        catalog_hash=self._resolve_catalog_layer().catalog.binding.catalog_hash,
-                    )
-                listing_ids = [write.listing_id for write in bounded]
-                batch = _FeatureWriteBatch(
-                    storage_layout=storage_layout,
-                    has_verification=has_verification,
-                    offered_cutoff_sets=set(),
-                    receipts=[],
-                    runs=[] if len(set(listing_ids)) == len(listing_ids) else None,
-                    changed_years=set(),
-                )
-                receipts = tuple(
-                    self.upsert_feature_materialization(
-                        listing_id=write.listing_id,
-                        catalog_hash=write.catalog_hash,
-                        rows=write.rows,
-                        ineligibility=write.ineligibility,
-                        raw_input_hash=write.raw_input_hash,
-                        action_set_hash_value=write.action_set_hash_value,
-                        market_reference_revision=write.market_reference_revision,
-                        idempotency_key=write.idempotency_key,
-                        revision_reason=write.revision_reason,
-                        observed_at=write.observed_at,
-                        factor_ids=write.factor_ids,
-                        rows_are_canonical=write.rows_are_canonical,
-                        source_window=write.source_window,
-                        row_identities=write.row_identities,
-                        existing_rows=write.existing_rows,
-                        timing_sink=timing_sink,
-                        sql_profiler=sql_profiler,
-                        _connection=connection,
-                        _manage_transaction=False,
-                        _batch=batch,
-                    )
-                    for write in bounded
-                )
-                self._write_batch_rows(connection, batch, record=record)
-                if batch.changed_years:
-                    forget_year_facts(connection, FEATURE_YEAR, years=batch.changed_years)
-                started = time.perf_counter()
-            record("batch_commit", started)
-        finally:
-            if owns_connection:
-                started = time.perf_counter()
-                connection.close()
-                record("batch_close", started)
-        return receipts
-
-    @staticmethod
-    def _write_batch_rows(
-        connection: duckdb.DuckDBPyConnection,
-        batch: _FeatureWriteBatch,
-        *,
-        record: Callable[[str, float], None],
-    ) -> None:
-        """Insert what the batch's writes gathered: their receipts, and their runs if deferred.
-
-        Each row once, the first offered kept, as the conflict clause keeps the first written.
-        """
-        if batch.receipts:
-            started = time.perf_counter()
-            connection.register(
-                "feature_receipt_stage",
-                _staged_rows(_RECEIPT_STAGE_COLUMNS, _first_by_identity(batch.receipts)),
-            )
-            try:
-                connection.execute(
-                    """
-                    INSERT INTO feature_materialization_receipt
-                    SELECT receipt_hash, listing_id, range_start, range_end, catalog_hash,
-                           raw_input_hash, action_set_hash, market_reference_revision,
-                           idempotency_key, 'COMPLETED', coverage_summary_json, observed_at
-                    FROM feature_receipt_stage
-                    ON CONFLICT (receipt_hash) DO NOTHING
-                    """
-                )
-            finally:
-                connection.unregister("feature_receipt_stage")
-            record("receipt_write", started)
-        if batch.runs:
-            started = time.perf_counter()
-            connection.register(
-                "feature_ineligibility_run_stage",
-                _staged_rows(_INELIGIBILITY_RUN_COLUMNS, _first_by_identity(batch.runs)),
-            )
-            try:
-                connection.execute(
-                    """
-                    INSERT INTO feature_ineligibility_run
-                    SELECT * FROM feature_ineligibility_run_stage
-                    ON CONFLICT (run_id) DO NOTHING
-                    """
-                )
-            finally:
-                connection.unregister("feature_ineligibility_run_stage")
-            record("rle_write", started)
-
-    def find_feature_ineligibility_runs(
-        self,
-        *,
-        listing_ids: Sequence[str],
-        factor_ids: Sequence[str],
-        start: date,
-        end: date,
-    ) -> pa.Table:
-        """Read physical interval columns without expanding the compatibility view."""
-        import pyarrow as pa  # lazy: this reader only needs an empty table for an empty scope
-
-        listing_scope = tuple(sorted(set(listing_ids)))
-        factor_scope = tuple(sorted(set(factor_ids)))
-        if not listing_scope or not factor_scope:
-            return pa.table({})
-        if start > end:
-            raise ValueError("feature ineligibility range start is after end")
-        listing_placeholders = ", ".join("?" for _ in listing_scope)
-        factor_placeholders = ", ".join("?" for _ in factor_scope)
-        connection = self._connect(read_only=True)
-        try:
-            return connection.sql(
-                f"""
-                SELECT run_id, listing_id, catalog_hash, factor_id, reason,
-                       first_session, last_session, first_observation_count,
-                       observation_cap, materialization_receipt_hash, updated_at
-                FROM feature_ineligibility_run
-                WHERE listing_id IN ({listing_placeholders})
-                  AND factor_id IN ({factor_placeholders})
-                  AND first_session <= ? AND last_session >= ?
-                ORDER BY listing_id, factor_id, first_session
-                """,
-                params=[*listing_scope, *factor_scope, end, start],
-            ).to_arrow_table()
-        finally:
-            connection.close()
-
     @overload
     def feature_rows(self, *, stream: Literal[False] = False, **selection: Any) -> pa.Table: ...
 
@@ -2195,16 +816,20 @@ class FeatureStateRepository(WorkspaceRepository):
     def feature_rows(
         self, *, stream: bool = False, **selection: Any
     ) -> pa.Table | Iterator[pa.RecordBatch]:
-        """Read the Feature projection as a table or a bounded stream of batches."""
+        """The factor rows a workspace reads (`_feature_row_query`), as a table or a bounded
+        stream of batches; no column at all where no build wrote any."""
         import pyarrow as pa  # lazy: only an empty read needs a table constructor
 
         if stream:
             return self._feature_row_batches(**selection)
         with self._feature_row_query(**selection) as relation:
-            return pa.table({}) if relation is None else relation.to_arrow_table()
+            table = pa.table({}) if relation is None else relation.to_arrow_table()
+        if "row_hash" not in table.column_names:
+            return table
+        return _composed_row_hashes(table, selection["catalog_hash"])
 
     def _feature_row_batches(self, **selection: Any) -> Iterator[pa.RecordBatch]:
-        """Stream the same ordered projection with the query connection held for the read."""
+        """Stream the same ordered projection with the look at the lake held for the read."""
         with self._feature_row_query(**selection) as relation:
             if relation is not None:
                 with relation.to_arrow_reader(_FEATURE_READ_BATCH_ROWS) as reader:
@@ -2219,53 +844,37 @@ class FeatureStateRepository(WorkspaceRepository):
         start: date,
         end: date,
         factor_ids: Sequence[str] | None = None,
-        include_lineage: bool = True,
         include_values: bool = True,
-        include_verification: bool = False,
-        _connection: duckdb.DuckDBPyConnection | None = None,
+        row_hashes: bool = False,
+        cutoffs: bool = False,
         _order_rows: bool = True,
     ) -> Iterator[duckdb.DuckDBPyRelation | None]:
-        """The trusted read-back projection and the lifetime of its connection."""
-        if not listing_ids:
-            yield None
-            return
+        """The rows of these listings in a span of sessions, `listing_id`, `session_date` and
+        `input_digest` first; `row_hashes` adds a row's hash under its `catalog_hash`, `cutoffs`
+        the text of its input cutoffs, of one part's rows."""
         catalog_factors = self._feature_factor_ids(catalog_hash)
         factors = tuple(factor_ids) if factor_ids is not None else catalog_factors
         if not factors or not set(factors).issubset(catalog_factors):
             raise ValueError("feature row projection contains an unknown factor")
-        columns = ", ".join(f'"{factor}"' for factor in factors)
-        if not include_values:
-            columns = ""
-        leading_columns = (
-            "listing_id, session_date, catalog_hash, raw_input_hash, action_set_hash, "
-            "market_reference_revision, input_cutoffs_json, row_hash"
-            if include_lineage
-            else "listing_id, session_date"
-        )
-        marks = ", ".join("?" for _ in listing_ids)
-        ordering = "ORDER BY session_date, listing_id" if _order_rows else ""
-        with (
-            nullcontext(_connection)
-            if _connection is not None
-            else self._connect(read_only=True) as connection,
-            interruptible(connection.interrupt),
-        ):
-            if include_verification:
-                names = {name for _, name, *_ in table_info(connection, "feature_daily_runtime")}
-                verification = (
-                    "source_verification_receipt_hash"
-                    if "source_verification_receipt_hash" in names
-                    else "NULL"
+        with self.values.reading() as rows:
+            query = (
+                None
+                if rows is None
+                else rows.relation(
+                    catalog_hash,
+                    listing_ids,
+                    (start, end),
+                    factors if include_values else (),
+                    row_hash=row_hashes,
+                    cutoffs=cutoffs,
                 )
-                leading_columns += f", {verification} AS source_verification_receipt_hash"
-            query = f"""
-                SELECT {leading_columns}{(", " + columns) if columns else ""}
-                FROM feature_daily_runtime
-                WHERE listing_id IN ({marks}) AND catalog_hash = ?
-                  AND session_date BETWEEN ? AND ?
-                {ordering}
-                """
-            yield connection.sql(query, params=[*listing_ids, catalog_hash, start, end])
+            )
+            if rows is None or query is None:
+                yield None
+                return
+            ordering = " ORDER BY session_date, listing_id" if _order_rows else ""
+            named = f"'{catalog_hash}' AS catalog_hash, " if row_hashes else ""
+            yield rows.cursor.sql(f"SELECT {named}* FROM ({query}){ordering}")
 
     def feature_source_prefix_proof(
         self,
@@ -2275,38 +884,14 @@ class FeatureStateRepository(WorkspaceRepository):
         start: date,
         end: date,
         factor_ids: Sequence[str],
-        _connection: duckdb.DuckDBPyConnection | None = None,
     ) -> str:
-        """Prove actual selected Feature values over an exact historical source scope.
-
-        This is the bounded row selection of ``feature_rows``, hashed from the
-        live keys, selected values and actual cutoff/source-verification lineage
-        rather than trusting stored row hashes or lineage counters. Separate
-        null bits distinguish a null cell from a valid NaN;
-        actual row keys distinguish a missing row from an all-null observation.
-        Numerical bits, including negative zero, are retained in canonical Arrow.
-
-        Args:
-            listing_ids: Nonempty unique listing scope, normalized to sorted order.
-            catalog_hash: Exact installed computing catalog.
-            start: First included session.
-            end: Last included session.
-            factor_ids: Nonempty unique stored factor selection, normalized to sorted order.
-            _connection: Optional connection already held in a consistent read snapshot.
-
-        Returns:
-            SHA256 binding request scope and exact current selected keys, values and nulls.
-
-        Raises:
-            ValueError: The request or selected catalog factors are invalid.
-        """
+        """The proof of one prefix (`feature_source_prefix_proofs`)."""
         return self.feature_source_prefix_proofs(
             listing_ids=listing_ids,
             catalog_hash=catalog_hash,
             start=start,
             ends=(end,),
             factor_ids=factor_ids,
-            _connection=_connection,
         )[0]
 
     def feature_source_prefix_proofs(
@@ -2317,16 +902,14 @@ class FeatureStateRepository(WorkspaceRepository):
         start: date,
         ends: Sequence[date],
         factor_ids: Sequence[str],
-        _connection: duckdb.DuckDBPyConnection | None = None,
     ) -> tuple[str, ...]:
-        """Prove selected Feature prefixes from their year seals and one read of the open year.
+        """Prove which factor rows a scope reads over each prefix of its history.
 
-        Each proof (``FeatureSourcePrefixProofV2``) binds its scope and selection, the seal of
-        every calendar year before its cutoff's (`_feature_year_seals`), and the open year's
-        selected rows from its first session (or ``start``) to the cutoff, hashed as canonical
-        Arrow from one read (`_prefix_arrow_hashes`). A seal covers every listing and factor of
-        its year, and every write to a year's rows removes it, so a change anywhere in the prefix
-        moves the proof; only the open year is read each time.
+        Each proof (``FeatureSourcePrefixProofV3``) binds its scope and selection and, for every
+        calendar year up to its cutoff, the fold of the digests the scope's choices name there
+        (`FeatureValueStore.prefix_folds`). A digest is of what a row was worked out from and one
+        value row stands under it, so a restated, added or missing row moves the proof, and no
+        value is read for it.
 
         Args:
             listing_ids: Nonempty unique listing scope, normalized to sorted order.
@@ -2334,7 +917,6 @@ class FeatureStateRepository(WorkspaceRepository):
             start: First included session.
             ends: Nonempty requested cutoff sequence; duplicate cutoffs are allowed.
             factor_ids: Nonempty unique stored factor selection, normalized to sorted order.
-            _connection: Optional connection already held in a consistent read snapshot.
 
         Returns:
             Exact source proofs in the requested cutoff order.
@@ -2356,348 +938,93 @@ class FeatureStateRepository(WorkspaceRepository):
         scope, factors = tuple(sorted(scope)), tuple(sorted(factors))
         if not set(factors) <= set(self._feature_factor_ids(catalog_hash)):
             raise ValueError("feature row projection contains an unknown factor")
-        boundary = (
-            self.database.read_transaction() if _connection is None else nullcontext(_connection)
-        )
-        with boundary as connection:
-            statement = self._feature_prefix_statement(connection, factors, scoped=True)
-            # The open year of each cutoff is read whole from its first session (or `start`);
-            # every earlier year answers by its seal.
-            opens: dict[date, list[date]] = {}
-            for end in dict.fromkeys(cutoffs):
-                opens.setdefault(max(start, date(end.year, 1, 1)), []).append(end)
-            open_values: dict[date, str] = {}
-            for open_start, open_ends in opens.items():
-                open_values.update(
-                    self._prefix_arrow_hashes(
-                        connection, statement, [scope, catalog_hash], open_start, open_ends
-                    )
-                )
-            seals = self._feature_year_seals(
-                connection, catalog_hash, range(start.year, max(cutoffs).year)
-            )
+        folds = self.values.prefix_folds(catalog_hash, scope, start, cutoffs)
         return tuple(
             _canonical_hash(
                 {
-                    "kind": "FeatureSourcePrefixProofV2",
+                    "kind": "FeatureSourcePrefixProofV3",
                     "listing_ids": scope,
                     "catalog_hash": catalog_hash,
                     "start": start,
                     "end": end,
                     "factor_ids": factors,
-                    "closed_years": [[year, seals[year]] for year in range(start.year, end.year)],
-                    "open_values": open_values[end],
+                    "closed_years": [
+                        [year, folds[date(year, 12, 31)]] for year in range(start.year, end.year)
+                    ],
+                    "open_year": folds[end],
                 }
             )
             for end in cutoffs
         )
 
-    def _feature_prefix_statement(
-        self,
-        connection: duckdb.DuckDBPyConnection,
-        factors: Sequence[str],
-        *,
-        scoped: bool,
-    ) -> str:
-        """The proved projection of the runtime rows, its listing scope first when ``scoped``.
-
-        Parameters: the scope (when ``scoped``), the catalog, the first and the last session.
-        """
-        if not factors:
-            raise ValueError("feature.source_prefix_catalog_empty")
-        projection = ", ".join(
-            f'COALESCE("{factor}", 0::DOUBLE) AS value_{index}, "{factor}" IS NULL AS null_{index}'
-            for index, factor in enumerate(factors)
-        )
-        columns = {name for _, name, *_ in table_info(connection, "feature_daily_runtime")}
-        verification = (
-            "source_verification_receipt_hash"
-            if "source_verification_receipt_hash" in columns
-            else "NULL::VARCHAR"
-        )
-        listing_filter = "listing_id IN (SELECT unnest(?)) AND " if scoped else ""
-        return f"""
-            SELECT listing_id, session_date, catalog_hash,
-                   COALESCE(raw_input_hash, '') AS raw_input_hash,
-                   raw_input_hash IS NULL AS raw_input_is_null,
-                   COALESCE(action_set_hash, '') AS action_set_hash,
-                   action_set_hash IS NULL AS action_set_is_null,
-                   COALESCE(market_reference_revision, '') AS market_reference_revision,
-                   market_reference_revision IS NULL AS market_reference_is_null,
-                   COALESCE(input_cutoffs_json, '') AS input_cutoffs_json,
-                   input_cutoffs_json IS NULL AS cutoffs_is_null,
-                   COALESCE({verification}, '') AS source_verification_receipt_hash,
-                   {verification} IS NULL AS verification_is_null,
-                   {projection}
-            FROM feature_daily_runtime
-            WHERE {listing_filter}catalog_hash = ?
-              AND session_date BETWEEN ? AND ?
-            ORDER BY session_date, listing_id
-            """
-
-    @staticmethod
-    def _prefix_arrow_hashes(
-        connection: duckdb.DuckDBPyConnection,
-        statement: str,
-        leading: list[object],
-        start: date,
-        ends: Sequence[date],
-    ) -> dict[date, str]:
-        """Each cutoff's rows from ``start``, hashed as canonical Arrow from one read.
-
-        The largest prefix uses the original SQL projection. Earlier prefixes are exported
-        through the same connection to preserve the original Arrow bytes, including null flags
-        and negative zero; slicing or taking Arrow rows alone does not preserve that encoding. A
-        prefix that still spans multiple original chunks uses their original buffers before
-        normalization. A single-chunk prefix of a multi-chunk export retains per-cutoff SQL,
-        including its original Boolean padding. Prefixes are hashed and released in turn,
-        retaining only the full table and one earlier prefix. Arrow and IPC buffers are not
-        automatically bounded by DuckDB's memory limit.
-        """
-        import numpy as np  # lazy: only the prefix reader searches the NumPy session axis
-
-        latest = max(ends)
-        rows = connection.sql(statement, params=[*leading, start, latest]).to_arrow_table()
-        multiple_chunks = any(column.num_chunks > 1 for column in rows.columns)
-        session_axis = None
-        if multiple_chunks:
-            session_axis = rows.column("session_date").to_numpy(zero_copy_only=False)
-            if not np.issubdtype(session_axis.dtype, np.datetime64):
-                raise ValueError("feature.source_prefix_session_axis_invalid")
-        hashes: dict[date, str] = {}
-        for end in dict.fromkeys(ends):
-            if end == latest:
-                prefix = rows
-            elif session_axis is not None:
-                stop = int(np.searchsorted(session_axis, np.datetime64(end), side="right"))
-                bounded = rows.slice(0, stop)
-                if all(column.num_chunks > 1 for column in bounded.columns):
-                    prefix = bounded
-                else:
-                    prefix = connection.sql(
-                        statement, params=[*leading, start, end]
-                    ).to_arrow_table()
-            else:
-                prefix = (
-                    connection.from_arrow(rows)
-                    .filter(f"session_date <= DATE '{end.isoformat()}'")
-                    .order("session_date, listing_id")
-                    .to_arrow_table()
-                )
-            hashes[end] = arrow_table_content_hash(prefix)
-            del prefix
-        return hashes
-
-    def _feature_year_seals(
-        self, connection: duckdb.DuckDBPyConnection, catalog_hash: str, years: Iterable[int]
-    ) -> dict[int, str]:
-        """Each year's seal digest: a stored seal that still vouches, else computed now.
-
-        A seal vouches under the runtime view it was made under and in the store's current
-        seal epoch (`WorkspaceDatabase.seal_epoch`); a write to a year's rows removed it in the
-        write's own transaction. One computed here is not stored: it is only slower.
-        """
-        wanted = tuple(years)
-        stored = year_facts(
-            connection,
-            kind=FEATURE_YEAR,
-            scope=catalog_hash,
-            basis=runtime_view_hash(connection),
-            epoch=self.database.seal_epoch(),
-            years=wanted,
-        )
-        return {
-            year: stored[year]
-            if year in stored
-            else self._feature_year_digest(connection, catalog_hash, year)
-            for year in wanted
-        }
-
-    def _feature_year_digest(
-        self, connection: duckdb.DuckDBPyConnection, catalog_hash: str, year: int
-    ) -> str:
-        """One calendar year of the catalog's rows: every listing and stored factor, hashed.
-
-        A superset of any proof's scope and selection, so a change outside them can only cost
-        a rebuild, never pass unseen.
-        """
-        factors = tuple(sorted(self._feature_factor_ids(catalog_hash)))
-        statement = self._feature_prefix_statement(connection, factors, scoped=False)
-        params = [catalog_hash, date(year, 1, 1), date(year + 1, 1, 1) - timedelta(days=1)]
-        with (
-            interruptible(connection.interrupt),
-            connection.sql(statement, params=params).to_arrow_reader() as reader,
-        ):
-            rows = reader.read_all()
-        return arrow_table_content_hash(rows)
-
-    def seal_closed_feature_years(
-        self, catalog_hash: str, *, _connection: duckdb.DuckDBPyConnection
-    ) -> tuple[int, ...]:
-        """Seal each closed year of the catalog's rows that no seal of this epoch vouches for.
-
-        A year is closed once a later year holds a row: a daily write no longer reaches it, so
-        its seal holds until a correction's write removes it. Runs in its own transaction on
-        the build's connection.
-
-        Returns:
-            The years sealed now.
-        """
-        connection = _connection
-        with storage.transaction(connection):
-            bounds = storage.first(
-                connection.execute(
-                    "SELECT min(session_date), max(session_date) FROM feature_daily_runtime "
-                    "WHERE catalog_hash = ?",
-                    [catalog_hash],
-                )
-            )
-            sealed: list[int] = []
-            if bounds is not None and bounds[0] is not None:
-                fact = {
-                    "kind": FEATURE_YEAR,
-                    "scope": catalog_hash,
-                    "basis": runtime_view_hash(connection),
-                    "epoch": self.database.seal_epoch(),
-                }
-                closed = range(bounds[0].year, bounds[1].year)
-                held = year_facts(connection, **fact, years=closed)
-                sealed = [year for year in closed if year not in held]
-                record_year_facts(
-                    connection,
-                    **fact,
-                    values={
-                        year: self._feature_year_digest(connection, catalog_hash, year)
-                        for year in sealed
-                    },
-                )
-        return tuple(sealed)
-
-    @staticmethod
-    def _clear_feature_year_seals(
-        connection: duckdb.DuckDBPyConnection,
-        sessions: Iterable[date] | None = None,
-        *,
-        batch: _FeatureWriteBatch | None = None,
-    ) -> None:
-        """A write ends its years' seals for every catalog in the writer's transaction."""
-        if sessions is None:
-            forget_year_facts(connection, FEATURE_YEAR)
-            return
-        years = {session.year for session in sessions}
-        if batch is None:
-            forget_year_facts(connection, FEATURE_YEAR, years=years)
-        else:
-            batch.changed_years.update(years)
-
-    def materialization_source_windows(
-        self,
-        *,
-        listing_id: str,
-        catalog_hash: str,
-        receipt_hashes: Sequence[str],
-        partial: bool = False,
-        _connection: duckdb.DuckDBPyConnection | None = None,
-    ) -> dict[str, tuple[FeatureSourceWindow, date, date]]:
-        """Verify existing receipts before a caller compares their numerical inputs. With
-        `partial`, also of builds that kept the factors a correction does not reach: a caller
-        that works whole rows out needs their windows alone."""
-
-        if not receipt_hashes:
-            return {}
-        connection = _connection or self._connect(read_only=True)
-        try:
-            rows = connection.execute(
-                """SELECT receipt_hash, range_start, range_end, raw_input_hash, action_set_hash,
-                          market_reference_revision, idempotency_key,
-                          coverage_summary_json, work_status
-                   FROM feature_materialization_receipt WHERE listing_id = ? AND catalog_hash = ?
-                     AND receipt_hash IN (SELECT unnest(?))""",
-                [listing_id, catalog_hash, tuple(receipt_hashes)],
-            ).fetchall()
-        finally:
-            if _connection is None:
-                connection.close()
-        result = {}
-        factor_count = len(self._feature_factor_ids(catalog_hash))
-        for identity, start, end, raw, actions, market, key, encoded, status in rows:
-            coverage = json.loads(encoded)
-            if not isinstance(coverage, dict):
-                raise ValueError("feature.source_verification_receipt_invalid")
-            expected = feature_materialization_receipt_hash(
-                listing_id=listing_id,
-                range_start=start,
-                range_end=end,
-                catalog_hash=catalog_hash,
-                raw_input_hash=raw,
-                action_set_hash=actions,
-                market_reference_revision=market,
-                idempotency_key=key,
-                coverage=coverage,
-            )
-            if (
-                expected != identity
-                or status != "COMPLETED"
-                or (
-                    coverage.get("factor_count") != factor_count
-                    or not isinstance(rebuilt := coverage.get("rebuilt_factor_count"), int)
-                    or not (1 if partial else factor_count) <= rebuilt <= factor_count
-                )
-                or not isinstance(coverage.get("source_window"), dict)
-            ):
-                raise ValueError("feature.source_verification_receipt_invalid")
-            window = FeatureSourceWindow.from_payload(coverage["source_window"])
-            if not window.first_output_session <= start <= end <= window.input_end:
-                raise ValueError("feature.source_verification_receipt_invalid")
-            result[str(identity)] = (window, start, end)
-        if result.keys() != set(receipt_hashes):
-            raise ValueError("feature.source_verification_receipt_absent")
-        return result
-
     def feature_sessions(
+        self, *, listing_ids: Sequence[str], catalog_hash: str, start: date, end: date
+    ) -> list[date]:
+        """Return the bounded panel schedule without loading a feature matrix."""
+        with self.values.reading() as rows:
+            query = None if rows is None else rows.relation(catalog_hash, listing_ids, (start, end))
+            if rows is None or query is None:
+                return []
+            found = rows.cursor.sql(
+                f"SELECT DISTINCT session_date FROM ({query}) ORDER BY session_date"
+            ).fetchnumpy()
+        return [day.item() for day in found["session_date"].astype("datetime64[D]")]
+
+    def panel_source_state_hash(
         self,
         *,
         listing_ids: Sequence[str],
         catalog_hash: str,
-        start: date,
-        end: date,
-        _connection: duckdb.DuckDBPyConnection | None = None,
-    ) -> list[date]:
-        """Return the bounded panel schedule without loading a feature matrix."""
-        if not listing_ids:
-            return []
-        marks = ", ".join("?" for _ in listing_ids)
-        connection = _connection or self._connect(read_only=True)
-        owns_connection = _connection is None
-        try:
-            rows = connection.execute(
-                f"""
-                SELECT DISTINCT session_date FROM feature_daily_runtime
-                WHERE listing_id IN ({marks}) AND catalog_hash = ?
-                  AND session_date BETWEEN ? AND ?
-                ORDER BY session_date
-                """,
-                [*listing_ids, catalog_hash, start, end],
-            ).fetchall()
-        finally:
-            if owns_connection:
-                connection.close()
-        return [row[0] for row in rows]
+        as_of_session: date,
+        allow_missing_market_observations: bool = False,
+    ) -> str:
+        """Hash current base rows and, when admitted, confirmed source absences.
 
-    def feature_revision_count(self, listing_id: str) -> int:
-        """Count persisted Feature revisions for one listing."""
-        connection = self._connect(read_only=True)
-        try:
-            return int(
-                storage.first(
-                    connection.execute(
-                        "SELECT count(*) FROM feature_daily_revision WHERE listing_id = ?",
-                        [listing_id],
-                    )
-                )[0]
+        Missing Feature computation is never evidence of missing market data.
+        Only the current partial-coverage policy may carry an absent raw bar as
+        an absent Feature row; its kernel still enforces the nominal coverage
+        denominator. A recovered source changes this commitment before reuse.
+        """
+        if not listing_ids:
+            raise ValueError("panel source state requires active listings")
+        held = self.feature_rows(
+            listing_ids=listing_ids,
+            catalog_hash=catalog_hash,
+            start=as_of_session,
+            end=as_of_session,
+            include_values=False,
+            row_hashes=True,
+        )
+        rows: list[tuple[str, str | None]] = []
+        if held.num_rows:
+            named = (
+                held[name].to_numpy(zero_copy_only=False) for name in ("listing_id", "row_hash")
             )
-        finally:
-            connection.close()
+            rows = sorted(zip(*named, strict=True))
+        missing = tuple(sorted(set(listing_ids) - {listing for listing, _ in rows}))
+        if missing and allow_missing_market_observations:
+            with self._market_data.market_reads(listings=missing) as (reading, tables):
+                has_source = reading.execute(
+                    f"""
+                    SELECT DISTINCT listing_id FROM {tables["bars"]}
+                    WHERE session_date = ? AND listing_id IN (SELECT unnest(?))
+                    """,
+                    [as_of_session, missing],
+                ).fetchall()
+            if has_source:
+                raise ValueError("feature.panel_member_row_not_materialized")
+            rows = sorted([*rows, *((listing_id, None) for listing_id in missing)])
+        if len(rows) != len(set(listing_ids)):
+            raise ValueError("panel source state is missing an active as-of feature row")
+        return _canonical_hash(
+            {
+                "catalog_hash": catalog_hash,
+                "as_of_session": as_of_session.isoformat(),
+                "rows": [
+                    (str(row[0]), str(row[1]) if row[1] is not None else None) for row in rows
+                ],
+            }
+        )
 
     def upsert_market_reference(
         self,
@@ -2711,48 +1038,36 @@ class FeatureStateRepository(WorkspaceRepository):
         latest_session: date | None,
         observed_at: datetime,
     ) -> None:
-        """Store the current market reference and its source revision."""
-        connection = self._connect()
-        try:
-            connection.execute(
-                """
-                INSERT INTO market_reference_current VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT (reference_id) DO UPDATE SET
-                    listing_id = excluded.listing_id, provider = excluded.provider,
-                    symbol = excluded.symbol, revision_hash = excluded.revision_hash,
-                    action_audit_receipt_hash = excluded.action_audit_receipt_hash,
-                    latest_session = excluded.latest_session, updated_at = excluded.updated_at
-                """,
-                [
-                    reference_id,
-                    listing_id,
-                    provider,
-                    symbol,
-                    revision_hash,
-                    action_audit_receipt_hash,
-                    latest_session,
-                    _utc_naive(observed_at),
-                ],
-            )
-        finally:
-            connection.close()
+        """Keep what an update read of the market reference; the newest reading is in use."""
+        reading = {
+            "reference_id": reference_id,
+            "listing_id": listing_id,
+            "provider": provider,
+            "symbol": symbol,
+            "revision_hash": revision_hash,
+            "action_audit_receipt_hash": action_audit_receipt_hash,
+            "latest_session": latest_session,
+            "updated_at": observed_at,
+        }
+        with self._market_data.writing():
+            connection = self._connect()
+            try:
+                own_records.record(connection, own_records.REFERENCE, [reading])
+            finally:
+                connection.close()
 
     def market_reference(self, reference_id: str = "SPY") -> dict[str, object] | None:
         """Return the current market reference record, if present."""
         connection = self._connect(read_only=True)
         try:
-            result = connection.execute(
-                """
-                SELECT reference_id, listing_id, provider, symbol, revision_hash,
-                       action_audit_receipt_hash, latest_session, updated_at
-                FROM market_reference_current WHERE reference_id = ?
-                """,
-                [reference_id],
-            )
-            row = storage.first(result)
-            if row is None:
-                return None
-            return dict(zip((item[0] for item in result.description), row, strict=True))
+            with own_records.placed(
+                connection, self.path, own_records.REFERENCE, "reference_id = ?", [reference_id]
+            ) as readings:
+                result = connection.execute(f"SELECT * FROM {readings}")
+                row = storage.first(result)
+                if row is None:
+                    return None
+                return dict(zip((item[0] for item in result.description), row, strict=True))
         finally:
             connection.close()
 
@@ -2762,6 +1077,7 @@ class FeatureStateRepository(WorkspaceRepository):
         *,
         reference_id: str,
         requested_as_of: date,
+        listing_id: str | None = None,
     ) -> dict[str, object] | None:
         """Read back an already-published market reference without a TTL fetch.
 
@@ -2774,36 +1090,28 @@ class FeatureStateRepository(WorkspaceRepository):
         """
         import numpy as np  # lazy: only audit verification compares market columns
 
-        if len(manifest.listings) != 1:
-            raise ValueError("market-reference verification requires one listing")
-        listing_id = manifest.listings[0].listing_id
+        if listing_id is None:
+            if len(manifest.listings) != 1:
+                raise ValueError("market-reference verification requires one listing")
+            listing_id = manifest.listings[0].listing_id
+        elif not any(item.listing_id == listing_id for item in manifest.listings):
+            raise ValueError("market-reference listing is outside its manifest")
         connection = self._market_data._connect(read_only=True)
         try:
-            result = connection.execute(
-                """
-                SELECT reference.reference_id, reference.listing_id, reference.provider,
-                       reference.symbol, reference.revision_hash,
-                       reference.action_audit_receipt_hash,
-                       reference.latest_session, reference.updated_at,
-                       receipt.receipt_hash, receipt.listing_id, receipt.provider,
-                       receipt.manifest_revision, receipt.mapping_revision,
-                       receipt.requested_as_of, receipt.history_start, receipt.history_end,
-                       receipt.raw_evidence_hash, receipt.action_set_hash,
-                       receipt.action_evidence_hash,
-                       receipt.provider_adjusted_close_evidence_hash,
-                       receipt.max_adjusted_close_difference_bps,
-                       receipt.adjusted_close_mismatch_count,
-                       receipt.first_adjusted_close_mismatch_session,
-                       receipt.diagnostic_policy_hash, receipt.observed_at
-                FROM market_reference_current AS reference
-                LEFT JOIN action_audit_receipt AS receipt
-                  ON receipt.receipt_hash = reference.action_audit_receipt_hash
-                WHERE reference.reference_id = ?
-                """,
-                [reference_id],
-            )
-            row = storage.first(result)
-            if row is None or row[8] is None:
+            with own_records.placed(
+                connection, self.path, own_records.REFERENCE, "reference_id = ?", [reference_id]
+            ) as readings:
+                result = connection.execute(
+                    f"""
+                    SELECT reference.reference_id, reference.listing_id, reference.provider,
+                           reference.symbol, reference.revision_hash,
+                           reference.action_audit_receipt_hash,
+                           reference.latest_session, reference.updated_at
+                    FROM {readings} AS reference
+                    """
+                )
+                row = storage.first(result)
+            if row is None or row[5] is None:
                 return None
             current = dict(
                 zip(
@@ -2817,11 +1125,14 @@ class FeatureStateRepository(WorkspaceRepository):
                         "latest_session",
                         "updated_at",
                     ),
-                    row[:8],
+                    row,
                     strict=True,
                 )
             )
-            receipt = ActionAuditReceipt(*row[8:])
+            named = self._market_data.audits.named([str(current["action_audit_receipt_hash"])])
+            if not named:
+                return None
+            receipt = named[0]
             provider = str(current["provider"])
             if (
                 str(current["listing_id"]) != listing_id
@@ -2943,164 +1254,27 @@ class FeatureStateRepository(WorkspaceRepository):
         finally:
             connection.close()
 
-    def consume_workspace_tokens(
-        self,
-        *,
-        bucket_id: str,
-        requested: int,
-        now: datetime,
-        capacity: int = 20,
-        refill_every_seconds: int = 2,
-    ) -> tuple[bool, datetime]:
-        """Consume a serial provider budget without sleeping or queues."""
-        if requested != 1 or capacity != 20 or refill_every_seconds != 2:
-            raise ValueError(
-                "sector token policy is fixed at 20 tokens and one token per two seconds"
-            )
-        observed = _utc_naive(now)
-        connection = self._connect()
-        try:
-            with storage.transaction(connection):
-                row = storage.first(
-                    connection.execute(
-                        """
-                SELECT available_tokens, last_refilled_at FROM workspace_token_bucket
-                WHERE bucket_id = ?
-                """,
-                        [bucket_id],
-                    )
-                )
-                if row is None:
-                    available = float(capacity)
-                    last = observed
-                    connection.execute(
-                        """
-                    INSERT INTO workspace_token_bucket VALUES (?, ?, ?, ?, ?, ?)
-                    """,
-                        [bucket_id, capacity, available, refill_every_seconds, last, observed],
-                    )
-                else:
-                    available = float(row[0])
-                    last = row[1]
-                    elapsed = max(0.0, (observed - last).total_seconds())
-                    added = math.floor(elapsed / refill_every_seconds)
-                    if added:
-                        available = min(float(capacity), available + added)
-                        last = last + timedelta(seconds=added * refill_every_seconds)
-                if available >= 1.0:
-                    available -= 1.0
-                    granted = True
-                else:
-                    granted = False
-                connection.execute(
-                    """
-                UPDATE workspace_token_bucket
-                SET available_tokens = ?, last_refilled_at = ?, updated_at = ?
-                WHERE bucket_id = ?
-                """,
-                    [available, last, observed, bucket_id],
-                )
-        finally:
-            connection.close()
-        retry_after = now if granted else (last.replace(tzinfo=UTC) + timedelta(seconds=2))
-        return granted, retry_after
-
     def save_sector_progress(
         self,
         *,
         manifest_revision: str,
-        cursor_listing_id: str | None,
         status: str,
-        deferred_retry_id: str | None,
         retry_after_at: datetime | None,
+        failure_code: str | None,
         observed_at: datetime,
-        failure_code: str | None = None,
-        observed_workers: int | None = None,
-        next_workers: int | None = None,
-        transport_policy_hash: str | None = None,
     ) -> None:
-        """Persist the resumable sector-reference cursor and transport state."""
-        connection = self._connect()
-        try:
-            connection.execute(
-                """
-                INSERT INTO sector_reference_progress (
-                    manifest_revision, cursor_listing_id, status, deferred_retry_id,
-                    retry_after_at, failure_code, observed_workers, next_workers,
-                    transport_policy_hash, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT (manifest_revision) DO UPDATE SET
-                    cursor_listing_id = excluded.cursor_listing_id, status = excluded.status,
-                    deferred_retry_id = excluded.deferred_retry_id,
-                    retry_after_at = excluded.retry_after_at,
-                    failure_code = excluded.failure_code,
-                    observed_workers = excluded.observed_workers,
-                    next_workers = excluded.next_workers,
-                    transport_policy_hash = excluded.transport_policy_hash,
-                    updated_at = excluded.updated_at
-                """,
-                [
-                    manifest_revision,
-                    cursor_listing_id,
-                    status,
-                    deferred_retry_id,
-                    _utc_naive(retry_after_at) if retry_after_at else None,
-                    failure_code,
-                    observed_workers,
-                    next_workers,
-                    transport_policy_hash,
-                    _utc_naive(observed_at),
-                ],
-            )
-        finally:
-            connection.close()
+        """Tell how a refresh of a list's sectors was put off or stopped, with why."""
+        retry_us = None if retry_after_at is None else sector_readings.us(retry_after_at)
+        sector_readings.defer(
+            self.path,
+            manifest_revision,
+            {"status": status, "failure_code": failure_code, "retry_us": retry_us},
+            sector_readings.us(observed_at),
+        )
 
     def sector_progress(self, manifest_revision: str) -> dict[str, object] | None:
-        """Return persisted sector-reference progress for a manifest revision."""
-        connection = self._connect(read_only=True)
-        try:
-            result = connection.execute(
-                "SELECT * FROM sector_reference_progress WHERE manifest_revision = ?",
-                [manifest_revision],
-            )
-            row = storage.first(result)
-            return (
-                dict(zip((item[0] for item in result.description), row, strict=True))
-                if row is not None
-                else None
-            )
-        finally:
-            connection.close()
-
-    def stage_sector_observation(
-        self,
-        *,
-        manifest_revision: str,
-        listing_id: str,
-        provider: str,
-        provider_symbol: str,
-        sector_name: str,
-        sector_key: str | None,
-        payload_hash: str,
-        evidence_hash: str,
-        observed_at: datetime,
-    ) -> None:
-        """Persist one accepted fetch so a rate-limit resume continues at its cursor."""
-        self.stage_sector_observations(
-            manifest_revision=manifest_revision,
-            observations=(
-                {
-                    "listing_id": listing_id,
-                    "provider": provider,
-                    "provider_symbol": provider_symbol,
-                    "sector_name": sector_name,
-                    "sector_key": sector_key,
-                    "payload_hash": payload_hash,
-                    "evidence_hash": evidence_hash,
-                },
-            ),
-            observed_at=observed_at,
-        )
+        """How the newest refresh of a list's sectors stands."""
+        return sector_readings.progress(self.path, manifest_revision)
 
     def stage_sector_observations(
         self,
@@ -3109,96 +1283,22 @@ class FeatureStateRepository(WorkspaceRepository):
         observations: Sequence[Mapping[str, object]],
         observed_at: datetime,
     ) -> None:
-        """Persist a validated sector fan-in without one connection per listing."""
-        import pyarrow as pa  # lazy: only a sector write builds these Arrow columns
-
-        prepared = tuple(
-            (
+        """Keep the answers a stopped refresh got, so the next one asks for the others alone."""
+        if observations:
+            names = (*sector_readings.Taken._fields[:6], "listing_id")
+            sector_readings.wait(
+                self.path,
                 manifest_revision,
-                str(item["listing_id"]),
-                str(item["provider"]),
-                str(item["provider_symbol"]),
-                str(item["sector_name"]),
-                str(item["sector_key"]) if item.get("sector_key") else None,
-                str(item["payload_hash"]),
-                str(item["evidence_hash"]),
-                _utc_naive(_retrieved_at(item, observed_at)),
+                [
+                    {name: item.get(name) for name in names}
+                    | {"retrieved_at": _retrieved_at(item, observed_at)}
+                    for item in observations
+                ],
             )
-            for item in observations
-        )
-        if not prepared:
-            return
-
-        connection = self._connect()
-        try:
-            with storage.transaction(connection):
-                # One statement per listing means one index probe per listing for the
-                # conflict clause. The rows are offered once instead; `DO UPDATE`
-                # cannot resolve the same key twice inside a single statement, so a
-                # repeated listing keeps its last observation, which is what the
-                # per-row loop left behind.
-                collapsed: dict[tuple[object, object], tuple[object, ...]] = {}
-                for row in prepared:
-                    collapsed[(row[0], row[1])] = row
-                staged = list(collapsed.values())
-                stage_name = "sector_reference_staging_stage"
-                connection.register(
-                    stage_name,
-                    pa.table(
-                        {
-                            "manifest_revision": pa.array([str(r[0]) for r in staged]),
-                            "listing_id": pa.array([str(r[1]) for r in staged]),
-                            "provider": pa.array([str(r[2]) for r in staged]),
-                            "provider_symbol": pa.array([str(r[3]) for r in staged]),
-                            "sector_name": pa.array([str(r[4]) for r in staged]),
-                            "sector_key": pa.array(
-                                [None if r[5] is None else str(r[5]) for r in staged]
-                            ),
-                            "payload_hash": pa.array([str(r[6]) for r in staged]),
-                            "evidence_hash": pa.array([str(r[7]) for r in staged]),
-                            "retrieved_at": pa.array([r[8] for r in staged], pa.timestamp("us")),
-                        }
-                    ),
-                )
-                try:
-                    connection.execute(
-                        f"""
-                    INSERT INTO sector_reference_staging
-                    SELECT manifest_revision, listing_id, provider, provider_symbol,
-                           sector_name, sector_key, payload_hash, evidence_hash, retrieved_at
-                    FROM {stage_name}
-                    ON CONFLICT (manifest_revision, listing_id) DO UPDATE SET
-                        provider = excluded.provider,
-                        provider_symbol = excluded.provider_symbol,
-                        sector_name = excluded.sector_name, sector_key = excluded.sector_key,
-                        payload_hash = excluded.payload_hash,
-                        evidence_hash = excluded.evidence_hash,
-                        retrieved_at = excluded.retrieved_at
-                    WHERE excluded.retrieved_at >= sector_reference_staging.retrieved_at
-                    """
-                    )
-                finally:
-                    connection.unregister(stage_name)
-        finally:
-            connection.close()
 
     def staged_sector_observations(self, manifest_revision: str) -> list[dict[str, object]]:
-        """Return staged sector observations by listing identifier, each with its own time."""
-        connection = self._connect(read_only=True)
-        try:
-            result = connection.execute(
-                """
-                SELECT listing_id, provider, provider_symbol, sector_name, sector_key,
-                       payload_hash, evidence_hash, retrieved_at
-                FROM sector_reference_staging WHERE manifest_revision = ? ORDER BY listing_id
-                """,
-                [manifest_revision],
-            )
-            names = [column[0] for column in result.description]
-            rows = [dict(zip(names, row, strict=True)) for row in result.fetchall()]
-            return [{**row, "retrieved_at": _utc_aware(row["retrieved_at"])} for row in rows]
-        finally:
-            connection.close()
+        """The answers that wait for a list, by listing identifier, each with its own time."""
+        return [*sector_readings.waiting(self.path, manifest_revision).values()]
 
     def reusable_current_sector_observations(
         self,
@@ -3220,75 +1320,39 @@ class FeatureStateRepository(WorkspaceRepository):
         observed_at: datetime,
         every_days: int = _SECTOR_OBSERVATION_MAX_AGE_DAYS,
     ) -> tuple[list[dict[str, object]], bool]:
-        """Read fresh answers and whether any listing needs a fetch or a staged activation.
+        """Read fresh answers and whether any listing needs a fetch or an activation.
 
-        A Sector stays research evidence only in the activated revision. The next refresh
-        considers all the workspace's staging revisions and prefers the activated row at
-        the same retrieval time.
+        Of the answer in use, one that waits and one another workspace of this computer was given
+        since, the newest is carried; at the same time of retrieval the one in use.
         """
         if every_days < 1:
             raise ValueError("sector reuse interval must be positive")
         symbols = {item.listing_id: item.provider_symbol for item in manifest.listings}
-        cutoff = _utc_naive(observed_at) - timedelta(days=every_days)
-        connection = self._connect(read_only=True)
-        try:
-            result = connection.execute(
-                """
-                WITH expected AS (
-                    SELECT named.listing_id, named.provider_symbol
-                    FROM (
-                        SELECT unnest(?::VARCHAR[]) AS listing_id,
-                               unnest(?::VARCHAR[]) AS provider_symbol
-                    ) AS named
-                    JOIN universe_manifest_listing AS member USING (listing_id)
-                    WHERE member.manifest_id = ?
-                ), observations AS (
-                    SELECT listing_id, provider, provider_symbol, sector_name, sector_key,
-                           payload_hash, evidence_hash, retrieved_at, NULL AS staging_revision
-                    FROM sector_classification_current
-                    UNION ALL
-                    SELECT listing_id, provider, provider_symbol, sector_name, sector_key,
-                           payload_hash, evidence_hash, retrieved_at, manifest_revision
-                    FROM sector_reference_staging
-                )
-                SELECT listing_id, provider, provider_symbol, sector_name, sector_key,
-                       payload_hash, evidence_hash, retrieved_at,
-                       staging_revision IS NOT NULL AS needs_activation
-                FROM observations JOIN expected USING (listing_id, provider_symbol)
-                WHERE provider = ? AND retrieved_at > ?
-                QUALIFY row_number() OVER (
-                    PARTITION BY listing_id
-                    ORDER BY retrieved_at DESC, staging_revision ASC NULLS FIRST
-                ) = 1
-                ORDER BY listing_id
-                """,
-                [
-                    list(symbols),
-                    list(symbols.values()),
-                    manifest.manifest_id,
-                    manifest.profile.provider,
-                    cutoff,
-                ],
-            )
-            names = [column[0] for column in result.description[:-1]]
-            rows = result.fetchall()
-        finally:
-            connection.close()
-        recorded = [dict(zip(names, row[:-1], strict=True)) for row in rows]
-        for row in recorded:
-            row["retrieved_at"] = _utc_aware(row["retrieved_at"])
-        return recorded, len(rows) < len(symbols) or any(row[-1] for row in rows)
+        cutoff = _utc_aware(observed_at) - timedelta(days=every_days)
+        in_use = {
+            listing: one.observation(listing) | {"retrieved_at": one.retrieved_at}
+            for listing, one in sector_readings.taken(self.path, symbols).items()
+        }
+        waiting = sector_readings.waiting(self.path)
+        recorded, activation = list[dict[str, object]](), False
+        for listing, symbol in sorted(symbols.items()):
+            fresh = [
+                (one, one is not in_use.get(listing))
+                for one in (in_use.get(listing), waiting.get(listing))
+                if one is not None
+                and (one["provider"], one["provider_symbol"]) == (manifest.profile.provider, symbol)
+                and one["retrieved_at"] > cutoff
+            ]
+            if fresh:
+                one, new = max(fresh, key=lambda two: (two[0]["retrieved_at"], not two[1]))
+                recorded.append(one)
+                activation |= new
+        return recorded, len(recorded) < len(symbols) or activation
 
     def clear_sector_staging(self, manifest_revision: str) -> None:
-        """Remove one consumed staging scope after a governed manifest transition."""
-        connection = self._connect()
-        try:
-            connection.execute(
-                "DELETE FROM sector_reference_staging WHERE manifest_revision = ?",
-                [manifest_revision],
-            )
-        finally:
-            connection.close()
+        """Say that no answer of this list waits any more, after its membership moved on."""
+        if sector_readings.waiting(self.path, manifest_revision):
+            sector_readings.wait(self.path, manifest_revision, ())
 
     def activate_sector_revision(
         self,
@@ -3297,31 +1361,16 @@ class FeatureStateRepository(WorkspaceRepository):
         observations: Sequence[Mapping[str, object]],
         observed_at: datetime,
     ) -> tuple[str, bool, str, date | None]:
-        """Activate a revision while its writer reads the workspace, then admit it to world."""
-        with world_reads.writing(
-            self.path,
-            lambda workspace_id: world.admit_sectors(self.path, workspace_id),
-            dataset="sector",
-        ):
-            return self._activate_sector_revision(
-                manifest=manifest, observations=observations, observed_at=observed_at
-            )
-
-    def _activate_sector_revision(
-        self,
-        *,
-        manifest: UniverseManifest,
-        observations: Sequence[Mapping[str, object]],
-        observed_at: datetime,
-    ) -> tuple[str, bool, str, date | None]:
-        """Atomically publish a complete Yahoo-current-sector revision only.
+        """Take a complete set of sectors into use for a list: what is new in it is written to the
+        machine's catalog, then one event names what the list took.
 
         An observation that carries its own ``retrieved_at`` keeps it; the others were
         retrieved at ``observed_at``.
 
         A listing whose Sector changed is recorded as a reclassification in force from the
         session its update observed it, never on a session the active Panel published;
-        with no Panel published yet the new classification is the backfill.
+        with no Panel published yet the new classification is the backfill. What another
+        workspace of this computer was told before stays in force up to that session.
 
         Returns:
             The revision, whether a listing's payload changed, the store receipt and the
@@ -3331,378 +1380,175 @@ class FeatureStateRepository(WorkspaceRepository):
             sector_effective_session,
         )
 
-        expected = {item.listing_id: item for item in manifest.listings}
-        if {str(item.get("listing_id")) for item in observations} != set(expected):
+        given = {str(item["listing_id"]): item for item in observations}
+        if given.keys() != {item.listing_id for item in manifest.listings}:
             raise ValueError("sector revision must be complete for the active manifest")
-        safe_records = tuple(
-            {
-                "listing_id": str(item["listing_id"]),
-                "provider": str(item["provider"]),
-                "provider_symbol": str(item["provider_symbol"]),
-                "sector_name": str(item["sector_name"]),
-                "sector_key": str(item["sector_key"]) if item.get("sector_key") else None,
-                "payload_hash": str(item["payload_hash"]),
-                "evidence_hash": str(item["evidence_hash"]),
-            }
-            for item in sorted(observations, key=lambda row: str(row["listing_id"]))
-        )
-        revision = sector_revision_hash(
-            manifest_revision=manifest.revision_sha256,
-            observations=safe_records,
-        )
-        receipt_hash = _canonical_hash(
-            {
-                "manifest": manifest.revision_sha256,
-                "sector_revision": revision,
-                "items": len(safe_records),
-            }
-        )
-        observed = _utc_naive(observed_at)
-        retrieved = {
-            str(item["listing_id"]): _utc_naive(_retrieved_at(item, observed_at))
-            for item in observations
+        answers = {
+            listing: company_sectors.Answer(
+                listing,
+                str(item["sector_name"]),
+                str(item["sector_key"]) if item.get("sector_key") else None,
+                str(item["provider_symbol"]),
+                str(item["payload_hash"]),
+                str(item["evidence_hash"]),
+            )
+            for listing, item in sorted(given.items())
         }
-        connection = self._connect()
-        changed = False
-        try:
-            with storage.transaction(connection):
-                prior_rows = connection.execute(
-                    """
-                SELECT listing_id, payload_hash, sector_revision, sector_name
-                FROM sector_classification_current
-                WHERE listing_id IN (
-                    SELECT listing_id FROM universe_manifest_listing WHERE manifest_id = ?
+        provider = manifest.profile.provider
+        evidence = _sector_evidence(
+            manifest, {listing: (provider, one) for listing, one in answers.items()}
+        )
+        prior = sector_readings.taken(self.path, answers)
+        changed = bool(prior) and any(
+            listing not in prior or prior[listing].payload_hash != one.payload_hash
+            for listing, one in answers.items()
+        )
+        reclassified = {
+            listing for listing, one in prior.items() if one.sector_name != answers[listing].sector
+        }
+        published = self._published_session(manifest) if reclassified else None
+        effective = None
+        if published is not None:
+            effective = sector_effective_session(
+                _utc_aware(observed_at), first_unpublished=published + timedelta(days=1)
+            )
+        from_session = {} if effective is None else dict.fromkeys(reclassified, effective)
+        if unseen := answers.keys() - prior.keys():
+            today = sector_effective_session(_utc_aware(observed_at), first_unpublished=date.min)
+            from_session |= dict.fromkeys(unseen, today)
+        if changed:
+            self._require_sector_rebuild(
+                manifest, next(iter(prior.values())).sector_revision, evidence, observed_at
+            )
+        said_at = _utc_aware(observed_at)
+        named = company_sectors.tell(
+            self.path, provider, [*answers.values()], said_at=said_at, from_session=from_session
+        )
+        self._take_sectors(
+            manifest,
+            evidence,
+            {
+                listing: sector_readings.Named(
+                    *named[listing], sector_readings.us(_retrieved_at(item, observed_at))
                 )
-                """,
-                    [manifest.manifest_id],
-                ).fetchall()
-                prior_by_listing = {
-                    str(row[0]): (str(row[1]), str(row[2]), str(row[3])) for row in prior_rows
-                }
-                changed = bool(prior_rows) and any(
-                    prior_by_listing.get(item["listing_id"], (None, None, None))[0]
-                    != item["payload_hash"]
-                    for item in safe_records
-                )
-                reclassified = {
-                    item["listing_id"]
-                    for item in safe_records
-                    if item["listing_id"] in prior_by_listing
-                    and prior_by_listing[item["listing_id"]][2] != item["sector_name"]
-                }
-                effective_session: date | None = None
-                if reclassified:
-                    published = storage.first(
-                        connection.execute(
-                            "SELECT as_of_session FROM active_feature_panel_binding "
-                            "WHERE market_profile_id = ?",
-                            [manifest.profile.market_profile_id],
-                        )
-                    )
-                    if published is not None and published[0] is not None:
-                        effective_session = sector_effective_session(
-                            _utc_aware(observed_at),
-                            first_unpublished=published[0] + timedelta(days=1),
-                        )
-                # one statement per table: a statement per listing cost ~50 ms each, ~1,000 a
-                # first use
-                current = [
-                    (
-                        item["listing_id"],
-                        item["provider"],
-                        item["provider_symbol"],
-                        item["sector_name"],
-                        item["sector_key"],
-                        item["payload_hash"],
-                        item["evidence_hash"],
-                        revision,
-                        retrieved[item["listing_id"]],
-                    )
-                    for item in safe_records
-                ]
-                revised = [
-                    (
-                        _canonical_hash(
-                            [
-                                item["listing_id"],
-                                item["provider"],
-                                prior[0] if prior else None,
-                                item["payload_hash"],
-                                revision,
-                            ]
-                        ),
-                        item["listing_id"],
-                        item["provider"],
-                        prior[0] if prior else None,
-                        item["payload_hash"],
-                        revision,
-                        "INSERTED" if prior is None else "CORRECTED",
-                        observed,
-                        prior[2] if prior else None,
-                        item["sector_name"],
-                        effective_session if item["listing_id"] in reclassified else None,
-                    )
-                    for item in safe_records
-                    if (prior := prior_by_listing.get(item["listing_id"])) is None
-                    or prior[0] != item["payload_hash"]
-                ]
-                if current:
-                    connection.register(
-                        "sector_current_stage", _staged_rows(_SECTOR_CURRENT, current)
-                    )
-                    try:
-                        connection.execute(
-                            f"""
-                        INSERT INTO sector_classification_current
-                        SELECT {", ".join(_SECTOR_CURRENT)} FROM sector_current_stage
-                        ON CONFLICT (listing_id, provider) DO UPDATE SET
-                            provider_symbol = excluded.provider_symbol,
-                            sector_name = excluded.sector_name,
-                            sector_key = excluded.sector_key,
-                            payload_hash = excluded.payload_hash,
-                            evidence_hash = excluded.evidence_hash,
-                            sector_revision = excluded.sector_revision,
-                            retrieved_at = excluded.retrieved_at
-                        """
-                        )
-                    finally:
-                        connection.unregister("sector_current_stage")
-                if revised:
-                    stage = _staged_rows(_SECTOR_REVISION, revised)
-                    connection.register("sector_revision_stage", stage)
-                    try:
-                        connection.execute(
-                            f"""
-                        INSERT INTO sector_classification_revision ({", ".join(_SECTOR_REVISION)})
-                        SELECT {", ".join(_SECTOR_REVISION)} FROM sector_revision_stage
-                        ON CONFLICT DO NOTHING
-                        """
-                        )
-                    finally:
-                        connection.unregister("sector_revision_stage")
-                connection.execute(
-                    """
-                INSERT INTO sector_reference_receipt VALUES (?, ?, ?, ?, 'COMPLETED', NULL, ?)
-                ON CONFLICT (receipt_hash) DO NOTHING
-                """,
-                    [receipt_hash, manifest.revision_sha256, revision, len(safe_records), observed],
-                )
-                if changed:
-                    requirement_id = _canonical_hash(
-                        [
-                            manifest.revision_sha256,
-                            prior_rows[0][2] if prior_rows else None,
-                            revision,
-                        ]
-                    )
-                    connection.execute(
-                        """
-                    INSERT INTO sector_panel_rebuild_requirement VALUES (?, ?, ?, ?, 'REQUIRED', ?)
-                    ON CONFLICT DO NOTHING
-                    """,
-                        [
-                            requirement_id,
-                            manifest.revision_sha256,
-                            prior_rows[0][2] if prior_rows else None,
-                            revision,
-                            observed,
-                        ],
-                    )
-                connection.execute(
-                    "DELETE FROM sector_reference_staging WHERE listing_id IN "
-                    "(SELECT unnest(?::VARCHAR[]))",
-                    [list(expected)],
-                )
-                connection.execute(
-                    """
-                INSERT INTO sector_reference_progress (
-                    manifest_revision, cursor_listing_id, status, deferred_retry_id,
-                    retry_after_at, failure_code, observed_workers, next_workers,
-                    transport_policy_hash, updated_at
-                ) VALUES (?, NULL, 'COMPLETED', NULL, NULL, NULL, NULL, NULL, NULL, ?)
-                ON CONFLICT (manifest_revision) DO UPDATE SET
-                    cursor_listing_id = NULL, status = 'COMPLETED', deferred_retry_id = NULL,
-                    retry_after_at = NULL, failure_code = NULL, observed_workers = NULL,
-                    next_workers = NULL, transport_policy_hash = NULL,
-                    updated_at = excluded.updated_at
-                """,
-                    [manifest.revision_sha256, observed],
-                )
-        finally:
-            connection.close()
-        return revision, changed, receipt_hash, effective_session
+                for listing, item in given.items()
+            },
+            read_us=sector_readings.us(said_at),
+            occurred_us=sector_readings.us(said_at),
+        )
+        return evidence.sector_revision, changed, evidence.receipt_hash, effective
 
-    def bindable_sector_evidence(
+    def _take_sectors(
         self,
         manifest: UniverseManifest,
+        evidence: BindableSectorEvidence,
+        named: Mapping[str, sector_readings.Named],
         *,
-        _connection: duckdb.DuckDBPyConnection | None = None,
-    ) -> BindableSectorEvidence | None:
+        read_us: int,
+        occurred_us: int,
+    ) -> None:
+        sector_readings.take(
+            self.path,
+            manifest.revision_sha256,
+            {
+                "sector_revision": evidence.sector_revision,
+                "receipt_hash": evidence.receipt_hash,
+                "read_us": read_us,
+            },
+            named,
+            occurred_us,
+        )
+
+    def _published_session(self, manifest: UniverseManifest) -> date | None:
+        """The last session the active Panel published."""
+        in_use = world_reads.panels(self.database.path).in_use(manifest.profile.market_profile_id)
+        return _as_day((in_use or {}).get("as_of_session"))
+
+    def _require_sector_rebuild(
+        self,
+        manifest: UniverseManifest,
+        prior_revision: str,
+        evidence: BindableSectorEvidence,
+        observed_at: datetime,
+    ) -> None:
+        key = [manifest.revision_sha256, prior_revision, evidence.sector_revision]
+        connection = self._connect()
+        try:
+            connection.execute(
+                """
+                INSERT INTO sector_panel_rebuild_requirement VALUES (?, ?, ?, ?, 'REQUIRED', ?)
+                ON CONFLICT DO NOTHING
+                """,
+                [_canonical_hash(key), *key, _utc_naive(observed_at)],
+            )
+        finally:
+            connection.close()
+
+    def bindable_sector_evidence(self, manifest: UniverseManifest) -> BindableSectorEvidence | None:
         """Return exactly what a rebinding would carry over, without mutating.
 
         The closure ledger must publish a derived sector map *before* the
         rebinding activates its revision, and it can only do that honestly from
-        the same rows under the same construction. Reading them through a
-        second query would let the published map and the activated revision
-        disagree while both looked well formed.
+        the same answers under the same construction.
         """
-
         expected = {item.listing_id: item.provider_symbol for item in manifest.listings}
-        connection = _connection or self._connect(read_only=True)
-        try:
-            rows = connection.execute(
-                """
-                SELECT current.listing_id, current.provider,
-                       current.provider_symbol, current.sector_name,
-                       current.sector_key, current.payload_hash,
-                       current.evidence_hash, current.retrieved_at
-                FROM sector_classification_current AS current
-                JOIN universe_manifest_listing AS member USING (listing_id)
-                WHERE member.manifest_id = ? AND current.provider = ?
-                ORDER BY current.listing_id
-                """,
-                [manifest.manifest_id, manifest.profile.provider],
-            ).fetchall()
-        finally:
-            if _connection is None:
-                connection.close()
-        if len(rows) != len(expected):
-            return None
-        if any(
-            expected.get(str(row[0])) != str(row[2])
-            or not str(row[3]).strip()
-            or row[5] is None
-            or row[6] is None
-            for row in rows
+        held = sector_readings.taken(self.path, expected)
+        if len(held) != len(expected) or any(
+            (one.provider, one.provider_symbol) != (manifest.profile.provider, expected[listing])
+            or not one.sector_name.strip()
+            for listing, one in held.items()
         ):
             return None
-        safe_records = tuple(
+        return _sector_evidence(
+            manifest,
             {
-                "listing_id": str(row[0]),
-                "provider": str(row[1]),
-                "provider_symbol": str(row[2]),
-                "sector_name": str(row[3]),
-                "sector_key": str(row[4]) if row[4] is not None else None,
-                "payload_hash": str(row[5]),
-                "evidence_hash": str(row[6]),
-            }
-            for row in rows
-        )
-        revision = sector_revision_hash(
-            manifest_revision=manifest.revision_sha256,
-            observations=safe_records,
-        )
-        return BindableSectorEvidence(
-            observations=safe_records,
-            sector_revision=revision,
-            receipt_hash=_canonical_hash(
-                {
-                    "manifest": manifest.revision_sha256,
-                    "sector_revision": revision,
-                    "items": len(safe_records),
-                }
-            ),
-            source_observed_at=max(row[7] for row in rows),
+                listing: (
+                    one.provider,
+                    company_sectors.Answer(
+                        listing,
+                        *(one.sector_name, one.sector_key, one.provider_symbol),
+                        *(one.payload_hash, one.evidence_hash),
+                    ),
+                )
+                for listing, one in held.items()
+            },
+            max(one.retrieved_at for one in held.values()),
         )
 
     def bind_current_sector_evidence_to_manifest(
         self,
         manifest: UniverseManifest,
+        observed_at: datetime,
     ) -> tuple[str, str] | None:
         """Bind unchanged current-sector evidence to one derived manifest.
 
         A quality-governance child changes membership authority, not the
-        provider observation time.  Reusing the current rows must therefore
-        preserve every ``retrieved_at`` value and publish the child receipt at
-        the original evidence time.  This method never records classification
-        revisions or resets the sector freshness clock.
+        provider observation time. Taking the same answers again therefore
+        preserves every ``retrieved_at`` value and the moment they are read at,
+        writes nothing to the catalog and never resets the sector freshness clock. The list takes
+        them at ``observed_at``, its update's hour, as all else that update decides.
 
         The revision it activates is bound to manifest identity, so the closure
         ledger needs a sector map for it. Reach this through
         ``SectorRevisionMapActivationCoordinator.bind_to_manifest`` rather than
         directly, or the ledger will hold no map for the activated revision.
         """
-        connection = self._connect()
-        try:
-            evidence = self.bindable_sector_evidence(manifest, _connection=connection)
-            if evidence is None:
-                return None
-            safe_records = evidence.observations
-            revision = evidence.sector_revision
-            receipt_hash = evidence.receipt_hash
-            source_observed_at = evidence.source_observed_at
-            existing = storage.first(
-                connection.execute(
-                    """
-                SELECT 1 FROM sector_reference_receipt
-                WHERE receipt_hash = ? AND manifest_revision = ?
-                  AND sector_revision = ? AND status = 'COMPLETED'
-                """,
-                    [receipt_hash, manifest.revision_sha256, revision],
-                )
+        evidence = self.bindable_sector_evidence(manifest)
+        if evidence is None:
+            return None
+        held = sector_readings.taken(self.path, [one.listing_id for one in manifest.listings])
+        progress = self.sector_progress(manifest.revision_sha256)
+        if {one.sector_revision for one in held.values()} != {evidence.sector_revision} or (
+            progress is None or progress["status"] != "COMPLETED"
+        ):
+            self._take_sectors(
+                manifest,
+                evidence,
+                {listing: one.named for listing, one in held.items()},
+                read_us=max(one.read_us for one in held.values()),
+                occurred_us=sector_readings.us(_utc_aware(observed_at)),
             )
-            current_revisions = {
-                str(row[0])
-                for row in connection.execute(
-                    """
-                    SELECT DISTINCT current.sector_revision
-                    FROM sector_classification_current AS current
-                    JOIN universe_manifest_listing AS member USING (listing_id)
-                    WHERE member.manifest_id = ? AND current.provider = ?
-                    """,
-                    [manifest.manifest_id, manifest.profile.provider],
-                ).fetchall()
-            }
-            if existing is not None and current_revisions == {revision}:
-                return revision, receipt_hash
-
-            with storage.transaction(connection):
-                connection.execute(
-                    """
-                UPDATE sector_classification_current AS current
-                SET sector_revision = ?
-                FROM universe_manifest_listing AS member
-                WHERE member.manifest_id = ?
-                  AND current.listing_id = member.listing_id
-                  AND current.provider = ?
-                """,
-                    [revision, manifest.manifest_id, manifest.profile.provider],
-                )
-                connection.execute(
-                    """
-                INSERT INTO sector_reference_receipt
-                VALUES (?, ?, ?, ?, 'COMPLETED', NULL, ?)
-                ON CONFLICT (receipt_hash) DO NOTHING
-                """,
-                    [
-                        receipt_hash,
-                        manifest.revision_sha256,
-                        revision,
-                        len(safe_records),
-                        source_observed_at,
-                    ],
-                )
-                connection.execute(
-                    """
-                INSERT INTO sector_reference_progress (
-                    manifest_revision, cursor_listing_id, status,
-                    deferred_retry_id, retry_after_at, failure_code,
-                    observed_workers, next_workers, transport_policy_hash,
-                    updated_at
-                ) VALUES (?, NULL, 'COMPLETED', NULL, NULL, NULL,
-                          NULL, NULL, NULL, ?)
-                ON CONFLICT (manifest_revision) DO UPDATE SET
-                    cursor_listing_id = NULL, status = 'COMPLETED',
-                    deferred_retry_id = NULL, retry_after_at = NULL,
-                    failure_code = NULL, observed_workers = NULL,
-                    next_workers = NULL, transport_policy_hash = NULL,
-                    updated_at = excluded.updated_at
-                """,
-                    [manifest.revision_sha256, source_observed_at],
-                )
-        finally:
-            connection.close()
-        return revision, receipt_hash
+        return evidence.sector_revision, evidence.receipt_hash
 
     def current_sector_revision(
         self, manifest: UniverseManifest
@@ -3713,65 +1559,24 @@ class FeatureStateRepository(WorkspaceRepository):
             return None
         return state.sector_revision, state.sector_by_listing_id
 
-    def current_sector_state(
-        self,
-        manifest: UniverseManifest,
-        *,
-        _connection: duckdb.DuckDBPyConnection | None = None,
-        cutoff_us: int | None = None,
-    ) -> SectorReferenceState | None:
+    def current_sector_state(self, manifest: UniverseManifest) -> SectorReferenceState | None:
         """Return sector state only when every manifest listing shares one revision."""
-
-        owns_connection = _connection is None
-        connection = _connection or self._connect(read_only=True)
-        try:
-            rows = connection.execute(
-                """
-                SELECT current.listing_id, current.sector_name, current.sector_revision,
-                       current.retrieved_at
-                FROM sector_classification_current AS current
-                JOIN universe_manifest_listing AS members
-                  ON current.listing_id = members.listing_id
-                WHERE members.manifest_id = ?
-                ORDER BY current.listing_id
-                """,
-                [manifest.manifest_id],
-            ).fetchall()
-        finally:
-            if owns_connection:
-                connection.close()
-        if len(rows) != len(manifest.listings):
+        held = sector_readings.taken(self.path, [one.listing_id for one in manifest.listings])
+        if len(held) != len(manifest.listings):
             return None
-        revisions = {str(row[2]) for row in rows}
+        revisions = {one.sector_revision for one in held.values()}
         if len(revisions) != 1:
             return None
-        sector_by_listing = {str(row[0]): str(row[1]) for row in rows}
-        with world_reads.reading(self.path) as cursor:
-            if cursor is not None:
-                named = world.sector_map(
-                    tuple(sector_by_listing),
-                    session=date.max,
-                    cutoff_us=world_reads.LATEST if cutoff_us is None else cutoff_us,
-                    cursor=cursor,
-                )
-                if named == sector_by_listing:
-                    sector_by_listing = named
-        distribution: dict[str, int] = {}
-        for sector in sector_by_listing.values():
-            distribution[sector] = distribution.get(sector, 0) + 1
+        sectors = {listing: one.sector_name for listing, one in held.items()}
         return SectorReferenceState(
-            sector_revision=next(iter(revisions)),
-            sector_by_listing_id=sector_by_listing,
-            sector_observed_at=_utc_aware(max(row[3] for row in rows)),
-            sector_distribution=dict(sorted(distribution.items())),
+            sector_revision=revisions.pop(),
+            sector_by_listing_id=sectors,
+            sector_observed_at=max(one.retrieved_at for one in held.values()),
+            sector_distribution=dict(sorted(Counter(sectors.values()).items())),
         )
 
     def sector_history(
-        self,
-        manifest: UniverseManifest,
-        *,
-        listing_ids: Sequence[str] = (),
-        cutoff_us: int | None = None,
+        self, manifest: UniverseManifest, *, listing_ids: Sequence[str] = ()
     ) -> SectorHistory | None:
         """The Sector each session reads, for a manifest's members and these listings.
 
@@ -3782,110 +1587,32 @@ class FeatureStateRepository(WorkspaceRepository):
         Returns:
             The history, or None when the manifest has no complete current classification.
         """
-        connection = self._connect(read_only=True)
-        try:
-            state = self.current_sector_state(manifest, _connection=connection, cutoff_us=cutoff_us)
-            if state is None:
-                return None
-            current = dict(state.sector_by_listing_id)
-            missing = [listing_id for listing_id in listing_ids if listing_id not in current]
-            if missing:
-                current.update(self.sector_classifications(missing, cutoff_us=cutoff_us))
-            with world_reads.reading(self.path) as cursor:
-                if cursor is not None:
-                    cutoff = world_reads.LATEST if cutoff_us is None else cutoff_us
-                    if (
-                        world.sector_map(
-                            tuple(current), session=date.max, cutoff_us=cutoff, cursor=cursor
-                        )
-                        == current
-                    ):
-                        transitions = world.sector_transitions(
-                            tuple(current), cutoff_us=cutoff, cursor=cursor
-                        )
-                        return SectorHistory(
-                            current_revision=state.sector_revision,
-                            current=current,
-                            reclassifications=transitions,
-                        )
-            # A store sealed before the forward rule (a research input's read-only copy) lacks
-            # the columns its writer adds on open; it holds no forward reclassification, as a
-            # row written before the rule does (LS1's acceptance).
-            columns = {
-                name for name, _ in table_columns(connection, "sector_classification_revision")
-            }
-            reclassifications: tuple[SectorReclassification, ...] = ()
-            if current and {"effective_session", "prior_sector_name", "sector_name"} <= columns:
-                marks = ", ".join("?" for _ in current)
-                result = connection.sql(
-                    f"""
-                    SELECT listing_id, effective_session, prior_sector_name, sector_name
-                    FROM sector_classification_revision
-                    WHERE effective_session IS NOT NULL
-                      AND listing_id IN ({marks})
-                    ORDER BY effective_session, listing_id, retrieved_at
-                    """,
-                    params=list(current),
-                )
-                with result.to_arrow_reader(_FEATURE_READ_BATCH_ROWS) as batches:
-                    reclassifications = tuple(
-                        SectorReclassification(
-                            listing_id=str(listing),
-                            effective_session=cast(date, effective.item()),
-                            prior_sector=str(prior),
-                            sector=str(sector),
-                        )
-                        for batch in batches
-                        for listing, effective, prior, sector in zip(
-                            *(column.to_numpy(zero_copy_only=False) for column in batch.columns),
-                            strict=True,
-                        )
-                    )
-        finally:
-            connection.close()
+        state = self.current_sector_state(manifest)
+        if state is None:
+            return None
+        members = sector_readings.taken(self.path, state.sector_by_listing_id)
+        read_us = max(one.read_us for one in members.values())
+        names = tuple(dict.fromkeys((*state.sector_by_listing_id, *listing_ids)))
+        read = company_sectors.at(self.path, names, [read_us])[read_us]
         return SectorHistory(
             current_revision=state.sector_revision,
-            current=current,
-            reclassifications=reclassifications,
+            current=read.current,
+            reclassifications=tuple(read.changes),
         )
 
-    def sector_classifications(
-        self, listing_ids: Sequence[str], *, cutoff_us: int | None = None
-    ) -> dict[str, str]:
+    def sector_classifications(self, listing_ids: Sequence[str]) -> dict[str, str]:
         """Return the current sector of listings outside the manifest's own state.
 
         A Panel's calculation axis holds every listing that is a member of
         some session of its history, and a listing that has left the manifest
         keeps its last observed classification here: the current
         classification applied across history, exactly as for a member. An
-        axis listing with no row, or with rows from more than one provider,
+        axis listing with no answer, or with answers from more than one provider,
         is reported absent and the caller refuses rather than guesses.
         """
-        if not listing_ids:
-            return {}
-        with world_reads.reading(self.path) as cursor:
-            if cursor is not None:
-                return world.sector_map(
-                    listing_ids,
-                    session=date.max,
-                    cutoff_us=world_reads.LATEST if cutoff_us is None else cutoff_us,
-                    cursor=cursor,
-                )
-        marks = ", ".join("?" for _ in listing_ids)
-        connection = self._connect(read_only=True)
-        try:
-            rows = connection.execute(
-                f"""
-                SELECT listing_id, sector_name, count(*) OVER (PARTITION BY listing_id)
-                FROM sector_classification_current
-                WHERE listing_id IN ({marks})
-                ORDER BY listing_id
-                """,
-                list(listing_ids),
-            ).fetchall()
-        finally:
-            connection.close()
-        return {str(row[0]): str(row[1]) for row in rows if int(row[2]) == 1}
+        latest = world_reads.LATEST
+        found = company_sectors.at(self.path, listing_ids, [latest])[latest].current
+        return dict(sorted(found.items()))
 
     def sector_revision_refresh_due(
         self,
@@ -3913,33 +1640,48 @@ def _retrieved_at(observation: Mapping[str, object], observed_at: datetime) -> d
     return own if isinstance(own, datetime) else observed_at
 
 
-def _supersede_unbound_snapshots(
-    connection: duckdb.DuckDBPyConnection, *, observed_at: datetime, keeping: str | None = None
-) -> None:
-    """When a Panel is stale, the one rule: an ACTIVE snapshot no active binding names.
+def _as_day(text: str | None) -> date | None:
+    return None if text is None else date.fromisoformat(text)
 
-    Registration runs it for the snapshots beside the one it registers (``keeping``), and a
-    Feature build after Market Data's bootstrap for all of them.
-    """
-    connection.execute(
-        """
-        UPDATE feature_panel_snapshot_manifest AS snapshot
-        SET lifecycle = 'SUPERSEDED',
-            lifecycle_reason = 'not_current_active_panel',
-            lifecycle_updated_at = ?
-        WHERE snapshot.snapshot_hash IS DISTINCT FROM ?
-          AND COALESCE(snapshot.lifecycle, 'ACTIVE') = 'ACTIVE'
-          AND NOT EXISTS (
-              SELECT 1 FROM active_feature_panel_binding AS panel
-              WHERE panel.panel_binding_hash = snapshot.panel_binding_hash
-                AND panel.panel_content_hash = snapshot.panel_content_hash
-                AND panel.as_of_session = snapshot.as_of_session
-                AND panel.knowledge_cutoff_at = snapshot.knowledge_cutoff_at
-                AND panel.temporal_identity_hash = snapshot.temporal_identity_hash
-          )
-        """,
-        [_utc_naive(observed_at), keeping],
+
+def _sector_evidence(
+    manifest: UniverseManifest,
+    answers: Mapping[str, tuple[str, company_sectors.Answer]],
+    source_observed_at: datetime | None = None,
+) -> BindableSectorEvidence:
+    """What a list takes when it takes these answers, each with its source: the revision and the
+    receipt that name them, over the same words as every release before."""
+    records = tuple(
+        {
+            "listing_id": listing,
+            "provider": source,
+            "provider_symbol": one.source_symbol,
+            "sector_name": one.sector,
+            "sector_key": one.sector_key,
+            "payload_hash": one.payload_hash,
+            "evidence_hash": one.evidence_hash,
+        }
+        for listing, (source, one) in sorted(answers.items())
     )
+    revision = sector_revision_hash(
+        manifest_revision=manifest.revision_sha256, observations=records
+    )
+    receipt = {"manifest": manifest.revision_sha256, "sector_revision": revision}
+    return BindableSectorEvidence(
+        observations=records,
+        sector_revision=revision,
+        receipt_hash=_canonical_hash({**receipt, "items": len(records)}),
+        source_observed_at=source_observed_at or datetime.min.replace(tzinfo=UTC),
+    )
+
+
+_PANEL_MADE_FROM: Final = (
+    *("manifest_revision", "sector_revision", "catalog_hash", "spy_revision", "policy_hash"),
+)
+_PANEL_PROVED_BY: Final = (
+    *("materialization_receipt_hash", "admission_summary_hash", "temporal_risk_hash"),
+    *("temporal_identity_hash", "source_state_hash"),
+)
 
 
 class PanelStateRepository(WorkspaceRepository):
@@ -3955,103 +1697,29 @@ class PanelStateRepository(WorkspaceRepository):
         super().__init__(workspace)
         self._market_data = market_data or MarketDataRepository(self.database)
 
-    @contextmanager
-    def panel_write_connection(self):
-        """Reuse one trusted connection while retaining per-chunk transactions. The panel writes
-        work under their instance's memory limit, which its opener sets (`reader_threads`)."""
-        connection = self._connect()
-        try:
-            yield connection
-            checkpoint_workspace_database(connection)
-        finally:
-            connection.close()
+    @property
+    def _panels(self) -> Panels:
+        """The workspace's Panels on the log; for a research input's copy, as it knew them."""
+        return world_reads.panels(self._market_data.path)
 
-    @contextmanager
-    def feature_panel_read_transaction(self):
-        """Hold one consistent DuckDB snapshot while immutable chunks are encoded."""
-        with self.database.read_transaction() as connection:
-            yield connection
-
-    def active_feature_panel(
-        self,
-        market_profile_id: str,
-        *,
-        _connection: duckdb.DuckDBPyConnection | None = None,
-    ) -> dict[str, object] | None:
+    def active_feature_panel(self, market_profile_id: str) -> dict[str, object] | None:
         """Return the active Feature Panel binding for a market profile."""
-        owns_connection = _connection is None
-        connection = _connection or self._connect(read_only=True)
-        try:
-            result = connection.execute(
-                "SELECT * FROM active_feature_panel_binding WHERE market_profile_id = ?",
-                [market_profile_id],
-            )
-            row = storage.first(result)
-            return (
-                dict(zip((column[0] for column in result.description), row, strict=True))
-                if row is not None
-                else None
-            )
-        finally:
-            if owns_connection:
-                connection.close()
-
-    def panel_source_state_hash(
-        self,
-        *,
-        listing_ids: Sequence[str],
-        catalog_hash: str,
-        as_of_session: date,
-        allow_missing_market_observations: bool = False,
-    ) -> str:
-        """Hash current base rows and, when admitted, confirmed source absences.
-
-        Missing Feature computation is never evidence of missing market data.
-        Only the current partial-coverage policy may carry an absent raw bar as
-        an absent Feature row; its kernel still enforces the nominal coverage
-        denominator. A recovered source changes this commitment before reuse.
-        """
-        if not listing_ids:
-            raise ValueError("panel source state requires active listings")
-        connection = self._connect(read_only=True)
-        try:
-            placeholders = ", ".join("?" for _ in listing_ids)
-            rows = connection.execute(
-                f"""
-                SELECT listing_id, row_hash
-                FROM feature_daily_runtime
-                WHERE catalog_hash = ? AND session_date = ?
-                  AND listing_id IN ({placeholders})
-                ORDER BY listing_id
-                """,
-                [catalog_hash, as_of_session, *listing_ids],
-            ).fetchall()
-            missing = tuple(sorted(set(listing_ids) - {str(row[0]) for row in rows}))
-            if missing and allow_missing_market_observations:
-                with self._market_data.market_reads(listings=missing) as (reading, tables):
-                    has_source = reading.execute(
-                        f"""
-                        SELECT DISTINCT listing_id FROM {tables["bars"]}
-                        WHERE session_date = ? AND listing_id IN (SELECT unnest(?))
-                        """,
-                        [as_of_session, missing],
-                    ).fetchall()
-                if has_source:
-                    raise ValueError("feature.panel_member_row_not_materialized")
-                rows = sorted([*rows, *((listing_id, None) for listing_id in missing)])
-        finally:
-            connection.close()
-        if len(rows) != len(set(listing_ids)):
-            raise ValueError("panel source state is missing an active as-of feature row")
-        return _canonical_hash(
-            {
-                "catalog_hash": catalog_hash,
-                "as_of_session": as_of_session.isoformat(),
-                "rows": [
-                    (str(row[0]), str(row[1]) if row[1] is not None else None) for row in rows
-                ],
-            }
-        )
+        told = self._panels.in_use(market_profile_id)
+        if told is None:
+            return None
+        binding = told.get("panel_binding_hash")
+        return {
+            "market_profile_id": market_profile_id,
+            **{name: str(told[name]) for name in _PANEL_MADE_FROM},
+            "panel_hash": told.get("panel_hash", binding),
+            "panel_binding_hash": binding,
+            "panel_content_hash": told.get("panel_content_hash"),
+            "history_start": _as_day(told.get("history_start")),
+            "as_of_session": _as_day(told.get("as_of_session")),
+            **{name: told.get(name) for name in _PANEL_PROVED_BY},
+            "knowledge_cutoff_at": panel_moment(told.get("knowledge_cutoff_us")),
+            "activated_at": panel_moment(told["activated_us"]),
+        }
 
     def record_panel_materialization(
         self,
@@ -4065,6 +1733,7 @@ class PanelStateRepository(WorkspaceRepository):
         policy_hash: str,
         panel_binding_hash: str,
         content: PanelContentIdentity,
+        availability: pa.Table,
         admission_summary: Mapping[str, object],
         temporal_risk: Mapping[str, object],
         source_state_hash: str,
@@ -4072,133 +1741,57 @@ class PanelStateRepository(WorkspaceRepository):
         knowledge_cutoff_at: datetime,
         observed_at: datetime,
     ) -> None:
-        """Persist a Panel materialization receipt and its content identity."""
-        connection = self._connect()
-        try:
-            connection.execute(
-                """
-                INSERT INTO panel_materialization_receipt (
-                    receipt_hash, market_profile_id, manifest_revision, sector_revision,
-                    catalog_hash, spy_revision, policy_hash, panel_binding_hash,
-                    panel_content_hash, history_start, as_of_session, row_count,
-                    availability_count, admission_summary_json, temporal_risk_json,
-                    source_state_hash, temporal_identity_hash, knowledge_cutoff_at, observed_at
-                ) VALUES (
-                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-                ) ON CONFLICT (receipt_hash) DO NOTHING
-                """,
-                [
-                    receipt_hash,
-                    market_profile_id,
-                    manifest_revision,
-                    sector_revision,
-                    catalog_hash,
-                    spy_revision,
-                    policy_hash,
-                    panel_binding_hash,
-                    content.panel_content_hash,
-                    content.history_start,
-                    content.as_of_session,
-                    content.row_count,
-                    content.availability_count,
-                    json.dumps(
-                        admission_summary,
-                        sort_keys=True,
-                        separators=(",", ":"),
-                        default=str,
-                    ),
-                    json.dumps(temporal_risk, sort_keys=True, separators=(",", ":"), default=str),
-                    source_state_hash,
-                    temporal_identity_hash,
-                    _utc_naive(knowledge_cutoff_at),
-                    _utc_naive(observed_at),
-                ],
-            )
-        finally:
-            connection.close()
+        """Admit what the build measured of the Panel's factors, `availability`, in the commit that
+        names the Panel: what it was made from and what proves it."""
+        panels = self._panels
+        named = panels.named(
+            receipt_hash,
+            {
+                "market_profile": market_profile_id,
+                "manifest_revision": manifest_revision,
+                "sector_revision": sector_revision,
+                "catalog_hash": catalog_hash,
+                "spy_revision": spy_revision,
+                "policy_hash": policy_hash,
+                "panel_binding_hash": panel_binding_hash,
+                "panel_content_hash": content.panel_content_hash,
+                "history_start": content.history_start,
+                "as_of_session": content.as_of_session,
+                "row_count": content.row_count,
+                "availability_count": content.availability_count,
+                "admission": json.loads(json.dumps(admission_summary, default=str)),
+                "temporal_risk": json.loads(json.dumps(temporal_risk, default=str)),
+                "source_state_hash": source_state_hash,
+                "temporal_identity_hash": temporal_identity_hash,
+                "knowledge_cutoff_at": knowledge_cutoff_at,
+            },
+            began=observed_at,
+        )
+        panel_availability.keep(str(panels.workspace_id), availability, observed_at, named=named)
 
     def panel_availability_rows(
         self,
         *,
-        catalog_hash: str,
+        catalogs: Sequence[str],
         policy_hash: str,
         start: date,
         end: date,
-        cross_sections: Sequence[PanelCrossSectionRange] | None = None,
-        manifest_revision: str | None = None,
-        sector_revision: str | None = None,
-        _connection: duckdb.DuckDBPyConnection | None = None,
+        cross_sections: Sequence[PanelCrossSectionRange],
     ) -> pa.Table:
-        """Availability rows of one Panel, under the key its rows were computed with.
+        """What was measured of a Panel's factors on its sessions.
 
-        ``cross_sections`` names, per range of sessions, the cross-section
-        identity a Panel under the session-cross-section rule holds there;
-        rows are read from the cross-section table. A binding-keyed Panel
-        passes its manifest and sector revisions instead and reads the table
-        it recorded into. Exactly one key is accepted.
+        ``cross_sections`` names, per range of sessions, the cross-section identity the Panel holds
+        there. The first of ``catalogs`` is the Panel's own; the others are those it only adds
+        columns to, whose rows it reads where it has none.
         """
-        import pyarrow as pa  # lazy: Panel availability leaves the connection as columns
-
-        by_cross_section = cross_sections is not None
-        by_binding = manifest_revision is not None or sector_revision is not None
-        if by_cross_section == by_binding:
-            raise ValueError("Panel availability needs exactly one key: cross-sections or binding")
-        owns_connection = _connection is None
-        connection = _connection or self._connect(read_only=True)
-        try:
-            if cross_sections is not None:
-                if not cross_sections:
-                    return pa.table({})
-                predicate = " OR ".join(
-                    "(cross_section_identity = ? AND session_date BETWEEN ? AND ?)"
-                    for _ in cross_sections
-                )
-                parameters: list[object] = [catalog_hash, policy_hash, start, end]
-                for item in cross_sections:
-                    parameters.extend(
-                        [item.cross_section_identity, item.first_session, item.last_session]
-                    )
-                result = connection.sql(
-                    f"""
-                    SELECT session_date, factor_id, universe_size, computed_count, coverage,
-                           sector_counts_json, status, reason, small_sector_warning,
-                           small_sector_names_json, availability_hash,
-                           panel_binding_hash, materialization_receipt_hash,
-                           cross_section_identity
-                    FROM panel_cross_section_availability
-                    WHERE catalog_hash = ? AND policy_hash = ?
-                      AND session_date BETWEEN ? AND ? AND ({predicate})
-                    ORDER BY session_date, factor_id
-                    """,
-                    params=parameters,
-                )
-            else:
-                if manifest_revision is None or sector_revision is None:
-                    raise ValueError("binding-keyed Panel availability needs both revisions")
-                result = connection.sql(
-                    """
-                    SELECT session_date, factor_id, universe_size, computed_count, coverage,
-                           sector_counts_json, status, reason, small_sector_warning,
-                           small_sector_names_json, availability_hash,
-                           panel_binding_hash, materialization_receipt_hash
-                    FROM panel_factor_availability
-                    WHERE manifest_revision = ? AND sector_revision = ? AND catalog_hash = ?
-                      AND policy_hash = ? AND session_date BETWEEN ? AND ?
-                    ORDER BY session_date, factor_id
-                    """,
-                    params=[
-                        manifest_revision,
-                        sector_revision,
-                        catalog_hash,
-                        policy_hash,
-                        start,
-                        end,
-                    ],
-                )
-            return result.to_arrow_table()
-        finally:
-            if owns_connection:
-                connection.close()
+        return panel_availability.standing(
+            self._panels.workspace_id,
+            catalogs=catalogs,
+            policy_hash=policy_hash,
+            cross_sections=cross_sections,
+            start=start,
+            end=end,
+        )
 
     def register_feature_panel_snapshot(
         self,
@@ -4216,172 +1809,88 @@ class PanelStateRepository(WorkspaceRepository):
         chunk_count: int,
         observed_at: datetime,
     ) -> None:
-        """Register an available Feature Panel snapshot by content hash."""
+        """Register an available Feature Panel snapshot by content hash.
 
+        Every other snapshot is judged against the Panels in use in the same unit, not at the next
+        workspace open: what the reader admits by says what stands. A snapshot under yesterday's
+        binding is no current one once today's is registered; its bytes and manifest stay readable
+        to closure, recovery and retention, which never consult lifecycle for that.
+        """
+        panels = self._panels
+        with panels.telling() as telling:
+            telling.publish(
+                snapshot_hash,
+                {
+                    "panel_binding_hash": panel_binding_hash,
+                    "panel_content_hash": panel_content_hash,
+                    "manifest_uri": manifest_uri,
+                    "metadata_hash": metadata_hash,
+                    "history_start": history_start,
+                    "as_of_session": as_of_session,
+                    "knowledge_cutoff_at": knowledge_cutoff_at,
+                    "temporal_identity_hash": temporal_identity_hash,
+                    "active_listing_count": active_listing_count,
+                    "chunk_count": chunk_count,
+                },
+                observed_at,
+            )
+        self._tell_readiness(
+            WorkspaceReadinessRepository.research_ready_for_snapshot,
+            panels,
+            snapshot_hash,
+            observed_at,
+        )
+
+    def _tell_readiness(
+        self,
+        moves: Callable[..., None],
+        panels: Panels,
+        snapshot_hash: str,
+        observed_at: datetime,
+    ) -> None:
+        """Move the readiness of the markets whose Panel in use this snapshot is of, where it
+        stands as `moves` says: to be read, or not any more."""
+        serves = moves is WorkspaceReadinessRepository.research_ready_for_snapshot
+        markets = panels.served_by(snapshot_hash, to_be_read=serves)
+        if not markets:
+            return
         connection = self._connect()
         try:
-            connection.execute(
-                """
-                INSERT INTO feature_panel_snapshot_manifest (
-                    snapshot_hash, panel_binding_hash, panel_content_hash,
-                    manifest_uri, metadata_hash,
-                    history_start, as_of_session, knowledge_cutoff_at, temporal_identity_hash,
-                    active_listing_count, chunk_count, lifecycle, lifecycle_reason,
-                    lifecycle_updated_at, physical_availability, eviction_plan_hash, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', NULL, ?, 'AVAILABLE', NULL, ?)
-                ON CONFLICT (snapshot_hash) DO UPDATE SET
-                    panel_binding_hash = COALESCE(
-                        feature_panel_snapshot_manifest.panel_binding_hash,
-                        excluded.panel_binding_hash
-                    ),
-                    physical_availability = 'AVAILABLE',
-                    eviction_plan_hash = NULL
-                """,
-                [
-                    snapshot_hash,
-                    panel_binding_hash,
-                    panel_content_hash,
-                    manifest_uri,
-                    metadata_hash,
-                    history_start,
-                    as_of_session,
-                    _utc_naive(knowledge_cutoff_at),
-                    temporal_identity_hash,
-                    active_listing_count,
-                    chunk_count,
-                    _utc_naive(observed_at),
-                    _utc_naive(observed_at),
-                ],
-            )
-            connection.execute(
-                """
-                UPDATE feature_panel_snapshot_manifest
-                SET lifecycle = 'SUPERSEDED',
-                    lifecycle_reason = 'replaced_by_newer_snapshot',
-                    lifecycle_updated_at = ?
-                WHERE snapshot_hash <> ? AND panel_binding_hash = ?
-                  AND lifecycle <> 'QUARANTINED'
-                """,
-                [_utc_naive(observed_at), snapshot_hash, panel_binding_hash],
-            )
-            # Every other snapshot still ACTIVE is judged against the active
-            # bindings now, not at the next workspace open: the projection
-            # published right after this registration is what the reader
-            # admits by, and it must say what the database says. A snapshot
-            # under yesterday's binding is not the current active Panel once
-            # today's is registered; its bytes and manifest stay readable to
-            # closure, recovery and retention, which never consult lifecycle
-            # for that.
-            _supersede_unbound_snapshots(connection, observed_at=observed_at, keeping=snapshot_hash)
-            connection.execute(
-                """
-                UPDATE feature_panel_snapshot_manifest AS snapshot
-                SET lifecycle = CASE
-                        WHEN EXISTS (
-                            SELECT 1 FROM active_feature_panel_binding AS panel
-                            WHERE panel.panel_binding_hash = snapshot.panel_binding_hash
-                              AND panel.panel_content_hash = snapshot.panel_content_hash
-                              AND panel.as_of_session = snapshot.as_of_session
-                              AND panel.knowledge_cutoff_at = snapshot.knowledge_cutoff_at
-                              AND panel.temporal_identity_hash = snapshot.temporal_identity_hash
-                        ) THEN 'ACTIVE'
-                        ELSE 'SUPERSEDED'
-                    END,
-                    lifecycle_reason = CASE
-                        WHEN EXISTS (
-                            SELECT 1 FROM active_feature_panel_binding AS panel
-                            WHERE panel.panel_binding_hash = snapshot.panel_binding_hash
-                              AND panel.panel_content_hash = snapshot.panel_content_hash
-                              AND panel.as_of_session = snapshot.as_of_session
-                              AND panel.knowledge_cutoff_at = snapshot.knowledge_cutoff_at
-                              AND panel.temporal_identity_hash = snapshot.temporal_identity_hash
-                        ) THEN NULL
-                        ELSE 'not_current_active_panel'
-                    END,
-                    lifecycle_updated_at = ?
-                WHERE snapshot.snapshot_hash = ? AND snapshot.lifecycle <> 'QUARANTINED'
-                """,
-                [_utc_naive(observed_at), snapshot_hash],
-            )
-            WorkspaceReadinessRepository.research_ready_for_snapshot(
-                connection, snapshot_hash=snapshot_hash, observed_at=observed_at
-            )
+            for market in markets:
+                moves(connection, market_profile_id=market, observed_at=observed_at)
         finally:
             connection.close()
 
     def feature_panel_snapshot_for_active(self, market_profile_id: str) -> dict[str, object] | None:
         """Resolve the immutable snapshot that exactly matches the active panel."""
-        connection = self._connect(read_only=True)
-        try:
-            result = connection.execute(
-                """
-                SELECT snapshot.snapshot_hash, snapshot.manifest_uri,
-                       snapshot.metadata_hash, snapshot.panel_content_hash,
-                       snapshot.as_of_session, snapshot.knowledge_cutoff_at,
-                       snapshot.temporal_identity_hash,
-                       panel.manifest_revision, panel.sector_revision,
-                       panel.catalog_hash, panel.spy_revision, panel.policy_hash,
-                       panel.panel_binding_hash, panel.temporal_risk_hash
-                FROM active_feature_panel_binding AS panel
-                JOIN feature_panel_snapshot_manifest AS snapshot
-                  ON snapshot.panel_binding_hash = panel.panel_binding_hash
-                 AND snapshot.panel_content_hash = panel.panel_content_hash
-                 AND snapshot.as_of_session = panel.as_of_session
-                 AND snapshot.knowledge_cutoff_at = panel.knowledge_cutoff_at
-                 AND snapshot.temporal_identity_hash = panel.temporal_identity_hash
-                WHERE panel.market_profile_id = ?
-                  AND snapshot.lifecycle = 'ACTIVE'
-                ORDER BY snapshot.created_at DESC, snapshot.snapshot_hash DESC
-                LIMIT 1
-                """,
-                [market_profile_id],
-            )
-            row = storage.first(result)
-            if row is None:
-                return None
-            names = [column[0] for column in result.description]
-            return dict(zip(names, row, strict=True))
-        finally:
-            connection.close()
+        panels = self._panels
+        told = panels.in_use(market_profile_id)
+        found = None if told is None else panels.of_the_one_in_use(told)
+        if told is None or found is None:
+            return None
+        return {
+            **{name: found[name] for name in ("snapshot_hash", "manifest_uri", "metadata_hash")},
+            "panel_content_hash": found["panel_content_hash"],
+            "as_of_session": _as_day(found["as_of_session"]),
+            "knowledge_cutoff_at": panel_moment(found["knowledge_cutoff_us"]),
+            "temporal_identity_hash": found["temporal_identity_hash"],
+            **{name: str(told[name]) for name in _PANEL_MADE_FROM},
+            "panel_binding_hash": told["panel_binding_hash"],
+            "temporal_risk_hash": told.get("temporal_risk_hash"),
+        }
 
     def supersede_unbound_feature_panel_snapshots(self, *, observed_at: datetime) -> None:
         """Supersede every ACTIVE snapshot no active binding names: Feature's one rule.
 
         Args:
-            observed_at: When the rule ran, recorded on each row it moves.
+            observed_at: When the rule ran, recorded with each snapshot it moves.
         """
-        connection = self._connect()
-        try:
-            _supersede_unbound_snapshots(connection, observed_at=observed_at)
-        finally:
-            connection.close()
+        with self._panels.telling() as telling:
+            telling.retire_unused(observed_at)
 
     def feature_panel_snapshot_lifecycles(self) -> tuple[dict[str, object], ...]:
-        """Return the bounded lifecycle projection maintained for read admission."""
-        connection = self._connect(read_only=True)
-        try:
-            rows = connection.execute(
-                """
-                SELECT snapshot_hash, lifecycle, lifecycle_reason,
-                       physical_availability, eviction_plan_hash
-                FROM feature_panel_snapshot_manifest
-                ORDER BY snapshot_hash
-                """
-            ).fetchall()
-        finally:
-            connection.close()
-        return tuple(
-            {
-                "snapshot_hash": str(snapshot_hash),
-                "lifecycle": str(lifecycle),
-                "reason": str(reason) if reason is not None else None,
-                "physical_availability": str(physical_availability),
-                "eviction_plan_hash": (
-                    str(eviction_plan_hash) if eviction_plan_hash is not None else None
-                ),
-            }
-            for snapshot_hash, lifecycle, reason, physical_availability, eviction_plan_hash in rows
-        )
+        """How every published snapshot stands, by its hash."""
+        return lifecycles(self._panels.snapshots())
 
     def set_feature_panel_snapshot_lifecycle(
         self,
@@ -4397,90 +1906,48 @@ class PanelStateRepository(WorkspaceRepository):
             raise ValueError("snapshot lifecycle maintenance cannot activate a snapshot")
         if not reason.strip():
             raise ValueError("snapshot lifecycle maintenance requires a reason")
-        connection = self._connect()
-        try:
-            result = storage.first(
-                connection.execute(
-                    """
-                UPDATE feature_panel_snapshot_manifest
-                SET lifecycle = ?, lifecycle_reason = ?, lifecycle_updated_at = ?
-                WHERE snapshot_hash = ?
-                  AND NOT (lifecycle = 'QUARANTINED' AND ? = 'SUPERSEDED')
-                RETURNING snapshot_hash
-                """,
-                    [
-                        lifecycle,
-                        reason,
-                        _utc_naive(observed_at),
-                        snapshot_hash,
-                        lifecycle,
-                    ],
-                )
-            )
-            if result is None:
-                exists = storage.first(
-                    connection.execute(
-                        "SELECT lifecycle FROM feature_panel_snapshot_manifest "
-                        "WHERE snapshot_hash = ?",
-                        [snapshot_hash],
-                    )
-                )
-                if exists is None:
-                    raise KeyError(f"unknown feature panel snapshot: {snapshot_hash}")
-                raise ValueError("a quarantined snapshot cannot be downgraded to superseded")
-            WorkspaceReadinessRepository.blocked_by_inactive_snapshot(
-                connection, snapshot_hash=snapshot_hash, observed_at=observed_at
-            )
-        finally:
-            connection.close()
+        panels = self._panels
+        with panels.telling() as telling:
+            telling.move(snapshot_hash, lifecycle, reason, observed_at)
+        self._tell_readiness(
+            WorkspaceReadinessRepository.blocked_by_inactive_snapshot,
+            panels,
+            snapshot_hash,
+            observed_at,
+        )
 
     def feature_input_quality_disclosure(
         self, *, result_manifest_revision: str
     ) -> dict[str, object]:
         """Return a safe quality-universe disclosure for a panel snapshot."""
+        found = world_reads.decisions(self._market_data.path).admissions(
+            manifest_revision=result_manifest_revision
+        )
+        read = [(one, json.loads(one.document)) for one in found]
+        # One revision can hold admissions of two scopes: a Sector-only
+        # exclusion derives the revision, and the Gateway's full-quality
+        # admission re-satisfies it as the same manifest (the obligations
+        # already name the Gateway's policy). A full-quality admission is
+        # what qualifies the revision, whichever was recorded last.
+        whole = [
+            item for item in read if item[1].get("evidence_scope", "FULL_QUALITY") == "FULL_QUALITY"
+        ]
+        if read:
+            admission, payload = (whole or read)[0]
+            return {
+                "gateway_qualified": bool(whole),
+                "quality_admission_hash": admission.admission_hash,
+                "candidate_listing_count": admission.admitted + admission.set_aside,
+                "admitted_listing_count": admission.admitted,
+                "quality_exclusion_count": admission.set_aside,
+                "quarantine_reason_counts": dict(
+                    sorted(payload.get("quarantine_reason_counts", {}).items())
+                ),
+                "caveated_listing_count": len(payload.get("caveat_receipts", [])),
+                "caveat_receipts": payload.get("caveat_receipts", []),
+            }
         connection = self._connect(read_only=True)
         try:
-            rows = connection.execute(
-                """
-                SELECT admission_hash, admitted_listing_count, quarantined_listing_count,
-                       admission_json
-                FROM feature_input_admission
-                WHERE research_manifest_revision = ?
-                ORDER BY created_at DESC
-                """,
-                [result_manifest_revision],
-            ).fetchall()
-            # One revision can hold admissions of two scopes: a Sector-only
-            # exclusion derives the revision, and the Gateway's full-quality
-            # admission re-satisfies it as the same manifest (the obligations
-            # already name the Gateway's policy). A full-quality admission is
-            # what qualifies the revision, whichever was recorded last.
-            row = next(
-                (
-                    item
-                    for item in rows
-                    if json.loads(str(item[3])).get("evidence_scope", "FULL_QUALITY")
-                    == "FULL_QUALITY"
-                ),
-                rows[0] if rows else None,
-            )
-            if row is not None:
-                payload = json.loads(str(row[3]))
-                admitted = int(row[1])
-                excluded = int(row[2])
-                return {
-                    "gateway_qualified": payload.get("evidence_scope", "FULL_QUALITY")
-                    == "FULL_QUALITY",
-                    "quality_admission_hash": str(row[0]),
-                    "candidate_listing_count": admitted + excluded,
-                    "admitted_listing_count": admitted,
-                    "quality_exclusion_count": excluded,
-                    "quarantine_reason_counts": dict(
-                        sorted(payload.get("quarantine_reason_counts", {}).items())
-                    ),
-                    "caveated_listing_count": len(payload.get("caveat_receipts", [])),
-                    "caveat_receipts": payload.get("caveat_receipts", []),
-                }
             count_row = storage.first(
                 connection.execute(
                     """
@@ -4503,35 +1970,31 @@ class PanelStateRepository(WorkspaceRepository):
         }
 
     def _lineage_admissions(
-        self, *, candidate_revision: str, result_revision: str, as_of_session: date
+        self,
+        *,
+        candidate_revision: str | None,
+        result_revision: str,
+        as_of_session: date,
+        recorded_at: datetime | None = None,
     ) -> list[tuple[str, dict[str, object]]]:
         """Read the verified admissions deriving ``result_revision`` at a session.
 
         They are reached through the gateway's own chain of admissions from
         ``candidate_revision``; a stored admission whose identity does not verify is refused.
         """
-        connection = self._connect(read_only=True)
-        try:
-            rows = connection.execute(
-                """WITH RECURSIVE lineage(revision) AS (
-                    SELECT ? UNION SELECT a.research_manifest_revision
-                    FROM feature_input_admission a JOIN lineage l
-                      ON a.candidate_manifest_revision = l.revision
-                )
-                SELECT admission_hash, admission_json FROM feature_input_admission
-                WHERE candidate_manifest_revision IN (SELECT revision FROM lineage)
-                  AND research_manifest_revision = ? AND market_as_of_session = ?""",
-                [candidate_revision, result_revision, as_of_session],
-            ).fetchall()
-        finally:
-            connection.close()
         verified = []
-        for expected, document in rows:
-            payload = json.loads(document)
+        for one in world_reads.decisions(self._market_data.path).admissions(
+            manifest_revision=result_revision,
+            candidate_revision=candidate_revision,
+            market_session=as_of_session.isoformat(),
+        ):
+            if recorded_at is not None and one.created_us != _us(recorded_at):
+                continue
+            payload = json.loads(one.document)
             actual = payload.pop("admission_hash")
-            if actual != expected or _canonical_hash(payload) != expected:
+            if actual != one.admission_hash or _canonical_hash(payload) != one.admission_hash:
                 raise ValueError("feature.baseline_admission_identity_mismatch")
-            verified.append((str(expected), payload))
+            verified.append((one.admission_hash, payload))
         return verified
 
     def deriving_admission(
@@ -4601,17 +2064,11 @@ class PanelStateRepository(WorkspaceRepository):
                 for nested in value:
                     collect(nested)
 
+        roots.update(
+            str(one["manifest_uri"]) for one in self._panels.snapshots() if one["state"] == ACTIVE
+        )
         connection = self._connect(read_only=True)
         try:
-            roots.update(
-                str(row[0])
-                for row in connection.execute(
-                    """
-                    SELECT manifest_uri FROM feature_panel_snapshot_manifest
-                    WHERE lifecycle = 'ACTIVE'
-                    """
-                ).fetchall()
-            )
             table_names = {
                 str(row[0])
                 for row in connection.execute(
@@ -4666,67 +2123,37 @@ class PanelStateRepository(WorkspaceRepository):
         knowledge_cutoff_at: datetime,
         observed_at: datetime,
     ) -> None:
-        """Publish one complete panel binding, then and only then mark readiness."""
-
-        observed = _utc_naive(observed_at)
+        """Put one complete Panel in use. Readiness says its features are building before that, so
+        a stop between the two leaves nothing that says it is ready."""
         connection = self._connect()
         try:
-            with storage.transaction(connection):
-                connection.execute(
-                    """
-                INSERT INTO active_feature_panel_binding (
-                    market_profile_id, manifest_revision, sector_revision, catalog_hash,
-                    spy_revision, policy_hash, panel_hash, panel_binding_hash,
-                    panel_content_hash, history_start, as_of_session,
-                    materialization_receipt_hash, admission_summary_hash,
-                    temporal_risk_hash, temporal_identity_hash, source_state_hash,
-                    knowledge_cutoff_at, activated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT (market_profile_id) DO UPDATE SET
-                    manifest_revision = excluded.manifest_revision,
-                    sector_revision = excluded.sector_revision,
-                    catalog_hash = excluded.catalog_hash,
-                    spy_revision = excluded.spy_revision,
-                    policy_hash = excluded.policy_hash,
-                    panel_hash = excluded.panel_hash,
-                    panel_binding_hash = excluded.panel_binding_hash,
-                    panel_content_hash = excluded.panel_content_hash,
-                    history_start = excluded.history_start,
-                    as_of_session = excluded.as_of_session,
-                    materialization_receipt_hash = excluded.materialization_receipt_hash,
-                    admission_summary_hash = excluded.admission_summary_hash,
-                    temporal_risk_hash = excluded.temporal_risk_hash,
-                    temporal_identity_hash = excluded.temporal_identity_hash,
-                    source_state_hash = excluded.source_state_hash,
-                    knowledge_cutoff_at = excluded.knowledge_cutoff_at,
-                    activated_at = excluded.activated_at
-                """,
-                    [
-                        market_profile_id,
-                        manifest_revision,
-                        sector_revision,
-                        catalog_hash,
-                        spy_revision,
-                        policy_hash,
-                        panel_binding_hash,
-                        panel_binding_hash,
-                        panel_content_hash,
-                        history_start,
-                        as_of_session,
-                        materialization_receipt_hash,
-                        admission_summary_hash,
-                        temporal_risk_hash,
-                        temporal_identity_hash,
-                        source_state_hash,
-                        _utc_naive(knowledge_cutoff_at),
-                        observed,
-                    ],
-                )
-                WorkspaceReadinessRepository.feature_building(
-                    connection, market_profile_id=market_profile_id, observed_at=observed
-                )
+            WorkspaceReadinessRepository.feature_building(
+                connection, market_profile_id=market_profile_id, observed_at=observed_at
+            )
         finally:
             connection.close()
+        with self._panels.telling() as telling:
+            telling.activate(
+                market_profile_id,
+                {
+                    "manifest_revision": manifest_revision,
+                    "sector_revision": sector_revision,
+                    "catalog_hash": catalog_hash,
+                    "spy_revision": spy_revision,
+                    "policy_hash": policy_hash,
+                    "panel_binding_hash": panel_binding_hash,
+                    "panel_content_hash": panel_content_hash,
+                    "history_start": history_start,
+                    "as_of_session": as_of_session,
+                    "materialization_receipt_hash": materialization_receipt_hash,
+                    "admission_summary_hash": admission_summary_hash,
+                    "temporal_risk_hash": temporal_risk_hash,
+                    "temporal_identity_hash": temporal_identity_hash,
+                    "source_state_hash": source_state_hash,
+                    "knowledge_cutoff_at": knowledge_cutoff_at,
+                },
+                observed_at,
+            )
 
     def freeze_snapshot(
         self,
@@ -4921,14 +2348,14 @@ class PanelStateRepository(WorkspaceRepository):
         observed_at: datetime,
         still_waiting: Collection[str] = (),
     ) -> None:
-        """Persist only typed Gateway identities and safe summaries.
+        """Persist only typed Gateway identities and safe summaries, all in one decision.
 
         `still_waiting` names the earlier cases no longer asked whose choice may still have its
         effect; no reader of open questions counts them.
 
         The method intentionally accepts the playpen contract as ``object`` so
         this low-level store does not own the Feature Input policy module.  It
-        validates the exact expected types locally before opening a transaction.
+        validates the exact expected types locally before anything is written.
         """
         if not isinstance(result, _FeatureInputGatewayResultLike):
             raise TypeError("result is not a FeatureInputGatewayResult")
@@ -4939,286 +2366,183 @@ class PanelStateRepository(WorkspaceRepository):
         self._market_data.bootstrap(candidate_manifest)
         if result.research_manifest is not None:
             self._market_data.bootstrap(result.research_manifest)
-        connection = self._connect()
-        try:
-            with storage.transaction(connection):
-                # A continued row is recorded with its continuation record by
-                # ``record_quarantine_continuation`` before the result is assessed; the
-                # result only carries it forward.
-                self._write_listing_quarantines(
-                    connection,
-                    candidate_manifest.revision_sha256,
-                    [
-                        (quarantine, None)
-                        for quarantine in result.quarantines
-                        if quarantine.continued_from_quarantine_hash is None
-                    ],
-                    observed_at=observed_at,
-                    effective_session=temporal_boundary.market_as_of_session,
-                )
-                if result.deferred is not None:
-                    deferred = result.deferred
-                    connection.execute(
-                        """UPDATE feature_input_provider_deferred
-                       SET lifecycle = 'SUPERSEDED', resolved_at = ?
-                       WHERE manifest_revision = ? AND lifecycle = 'ACTIVE'
-                       AND deferred_retry_id != ?""",
-                        [
-                            _utc_naive(observed_at),
-                            candidate_manifest.revision_sha256,
-                            deferred.deferred_retry_id,
-                        ],
-                    )
-                    connection.execute(
-                        """
-                    INSERT INTO feature_input_provider_deferred VALUES (
-                        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, NULL
-                    ) ON CONFLICT (deferred_retry_id) DO NOTHING
-                    """,
-                        [
-                            deferred.deferred_retry_id,
-                            candidate_manifest.revision_sha256,
-                            deferred.provider,
-                            deferred.failure_code,
-                            json.dumps(deferred.affected_listing_ids, separators=(",", ":")),
-                            _utc_naive(deferred.retry_after_at),
-                            deferred.observed_workers,
-                            deferred.next_workers,
-                            deferred.evidence_hash,
-                            deferred.policy_hash,
-                            _utc_naive(observed_at),
-                        ],
-                    )
-                if result.agent_cases:
-                    # the first of a token is kept, as the conflict clause keeps it
-                    cases: dict[str, list[object]] = {}
-                    for case in result.agent_cases:
-                        cases.setdefault(
-                            case.case_token,
-                            [
-                                case.case_token,
-                                case.manifest_revision,
-                                case.case_kind,
-                                case.failure_code,
-                                case.evidence_hash,
-                                json.dumps(case.listing_ids, separators=(",", ":")),
-                                _canonical_hash(
-                                    [
-                                        (option.option_id, option.option_hash)
-                                        for option in case.options
-                                    ]
-                                ),
-                                case.rediagnosis_count,
-                                _utc_naive(observed_at),
-                                json.dumps(case.document(), sort_keys=True, separators=(",", ":")),
-                                _canonical_hash(case.document()),
-                            ],
+        at, revision = _us(observed_at), candidate_manifest.revision_sha256
+        with world_reads.decisions(self._market_data.path).deciding() as decided:
+            # A continued row is recorded with its continuation record by
+            # ``record_quarantine_continuation`` before the result is assessed; the
+            # result only carries it forward.
+            for quarantine in result.quarantines:
+                if quarantine.continued_from_quarantine_hash is None:
+                    decided.set_aside(
+                        _set_aside(
+                            quarantine,
+                            revision,
+                            candidate_manifest.profile.market_profile_id,
+                            at_us=at,
+                            first_session=temporal_boundary.market_as_of_session,
                         )
-                    connection.register(
-                        "feature_input_agent_case_stage",
-                        _staged_rows(_AGENT_CASE_COLUMNS, list(cases.values())),
                     )
-                    connection.execute(
-                        """
-                    INSERT INTO feature_input_agent_case (
-                        case_token, manifest_revision, case_kind, failure_code, evidence_hash,
-                        listing_ids_json, option_catalog_hash, rediagnosis_count, lifecycle,
-                        created_at, case_json, case_record_hash
-                    ) SELECT case_token, manifest_revision, case_kind, failure_code, evidence_hash,
-                        listing_ids_json, option_catalog_hash, rediagnosis_count, 'OPEN',
-                        created_at, case_json, case_record_hash
-                    FROM feature_input_agent_case_stage ON CONFLICT (case_token) DO NOTHING
-                    """
+            if result.deferred is not None:
+                deferred = result.deferred
+                decided.put_off(
+                    deferred.deferred_retry_id,
+                    revision,
+                    {
+                        "provider": deferred.provider,
+                        "failure_code": deferred.failure_code,
+                        "retry_us": _us(deferred.retry_after_at),
+                        "observed_workers": deferred.observed_workers,
+                        "next_workers": deferred.next_workers,
+                        "evidence_hash": deferred.evidence_hash,
+                        "policy_hash": deferred.policy_hash,
+                    },
+                    at,
+                    deferred.affected_listing_ids,
+                )
+            for case in result.agent_cases:
+                decided.ask(
+                    case.case_token,
+                    {
+                        "manifest_revision": case.manifest_revision,
+                        "case_kind": case.case_kind,
+                        "failure_code": case.failure_code,
+                        "evidence_hash": case.evidence_hash,
+                        "option_catalog_hash": _canonical_hash(
+                            [(option.option_id, option.option_hash) for option in case.options]
+                        ),
+                        "rediagnosis_count": case.rediagnosis_count,
+                        "case_hash": _canonical_hash(case.document()),
+                    },
+                    at,
+                    json.dumps(case.document(), sort_keys=True, separators=(",", ":")),
+                )
+            # Open cases are cleared by evidence whenever the result names no
+            # case for them: an admission, or a refusal on grounds other than
+            # a listing's failure (Panel impact, incomplete Sector evidence
+            # over failures that are gone).
+            cleared_by_refusal = result.deferred is None and bool(result.failure_reasons)
+            if (
+                result.agent_cases
+                or cleared_by_refusal
+                or (
+                    result.admission is not None
+                    and result.admission.evidence_scope == "FULL_QUALITY"
+                )
+            ):
+                asked = [case.case_token for case in result.agent_cases]
+                decided.settle(
+                    revision,
+                    at,
+                    asked=asked,
+                    waiting=still_waiting,
+                    otherwise="superseded" if asked else "cleared_by_evidence",
+                )
+            if result.admission is not None:
+                if result.research_manifest is None:
+                    raise ValueError("feature-input admission has no research manifest")
+                admission = result.admission
+                admission_payload = {
+                    "candidate_manifest_revision": admission.candidate_manifest_revision,
+                    "admitted_listing_ids": admission.admitted_listing_ids,
+                    "quarantined_listing_ids": admission.quarantined_listing_ids,
+                    "quarantine_reason_counts": admission.quarantine_reason_counts,
+                    "quality_policy_hash": admission.quality_policy_hash,
+                    "temporal_identity_hash": admission.temporal_identity_hash,
+                    "knowledge_cutoff_at": admission.knowledge_cutoff_at.isoformat(),
+                    "admission_hash": admission.admission_hash,
+                }
+                if admission.evidence_scope != "FULL_QUALITY":
+                    admission_payload["evidence_scope"] = admission.evidence_scope
+                if admission.caveat_receipts:
+                    admission_payload["caveat_receipts"] = admission.caveat_receipts
+                if admission.feature_qualification_hash is not None:
+                    admission_payload["feature_qualification_hash"] = (
+                        admission.feature_qualification_hash
                     )
-                    connection.unregister("feature_input_agent_case_stage")
-                # Open cases are cleared by evidence whenever the result names no
-                # case for them: an admission, or a refusal on grounds other than
-                # a listing's failure (Panel impact, incomplete Sector evidence
-                # over failures that are gone).
-                cleared_by_refusal = result.deferred is None and bool(result.failure_reasons)
-                if (
-                    result.agent_cases
-                    or cleared_by_refusal
-                    or (
-                        result.admission is not None
-                        and result.admission.evidence_scope == "FULL_QUALITY"
-                    )
-                ):
-                    asked = [case.case_token for case in result.agent_cases]
-                    connection.execute(
-                        """UPDATE feature_input_agent_case SET lifecycle = CASE
-                         WHEN case_token IN (SELECT unnest(?::VARCHAR[])) THEN 'OPEN'
-                         WHEN case_token IN (SELECT unnest(?::VARCHAR[])) THEN 'WAITING'
-                         ELSE ? END
-                       WHERE manifest_revision = ? AND lifecycle IN ('OPEN', 'WAITING')""",
-                        [
-                            asked,
-                            list(still_waiting),
-                            "SUPERSEDED" if asked else "CLEARED_BY_EVIDENCE",
-                            candidate_manifest.revision_sha256,
-                        ],
-                    )
-                    connection.execute(
-                        """UPDATE feature_input_provider_deferred
-                       SET lifecycle = 'RESOLVED', resolved_at = ?
-                       WHERE manifest_revision = ? AND lifecycle = 'ACTIVE'""",
-                        [_utc_naive(observed_at), candidate_manifest.revision_sha256],
-                    )
-                if result.admission is not None:
-                    if result.research_manifest is None:
-                        raise ValueError("feature-input admission has no research manifest")
-                    admission = result.admission
-                    admission_payload = {
-                        "candidate_manifest_revision": admission.candidate_manifest_revision,
-                        "admitted_listing_ids": admission.admitted_listing_ids,
-                        "quarantined_listing_ids": admission.quarantined_listing_ids,
-                        "quarantine_reason_counts": admission.quarantine_reason_counts,
+                if admission.nominal_membership_hash is not None:
+                    admission_payload["nominal_membership_hash"] = admission.nominal_membership_hash
+                decided.admit(
+                    admission.admission_hash,
+                    {
+                        "candidate_revision": admission.candidate_manifest_revision,
+                        "manifest_id": result.research_manifest.manifest_id,
+                        "manifest_revision": result.research_manifest.revision_sha256,
                         "quality_policy_hash": admission.quality_policy_hash,
                         "temporal_identity_hash": admission.temporal_identity_hash,
-                        "knowledge_cutoff_at": admission.knowledge_cutoff_at.isoformat(),
-                        "admission_hash": admission.admission_hash,
-                    }
-                    if admission.evidence_scope != "FULL_QUALITY":
-                        admission_payload["evidence_scope"] = admission.evidence_scope
-                    if admission.caveat_receipts:
-                        admission_payload["caveat_receipts"] = admission.caveat_receipts
-                    if admission.feature_qualification_hash is not None:
-                        admission_payload["feature_qualification_hash"] = (
-                            admission.feature_qualification_hash
-                        )
-                    if admission.nominal_membership_hash is not None:
-                        admission_payload["nominal_membership_hash"] = (
-                            admission.nominal_membership_hash
-                        )
-                    connection.execute(
-                        """
-                    INSERT INTO feature_input_admission VALUES (
-                        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-                    ) ON CONFLICT (admission_hash) DO NOTHING
-                    """,
-                        [
-                            admission.admission_hash,
-                            admission.candidate_manifest_revision,
-                            result.research_manifest.manifest_id,
-                            result.research_manifest.revision_sha256,
-                            admission.quality_policy_hash,
-                            admission.temporal_identity_hash,
-                            temporal_boundary.market_as_of_session,
-                            _utc_naive(admission.knowledge_cutoff_at),
-                            len(admission.admitted_listing_ids),
-                            len(admission.quarantined_listing_ids),
-                            json.dumps(
-                                admission_payload,
-                                sort_keys=True,
-                                separators=(",", ":"),
-                                default=str,
-                            ),
-                            _utc_naive(observed_at),
-                        ],
-                    )
-        finally:
-            connection.close()
+                        "market_session": temporal_boundary.market_as_of_session.isoformat(),
+                        "knowledge_us": _us(admission.knowledge_cutoff_at),
+                        "admitted": len(admission.admitted_listing_ids),
+                        "set_aside": len(admission.quarantined_listing_ids),
+                    },
+                    at,
+                    json.dumps(
+                        admission_payload, sort_keys=True, separators=(",", ":"), default=str
+                    ),
+                )
 
     def record_feature_input_delegation(self, document: dict[str, object]) -> None:
         """Persist a Human-issued grant through the Data decision owner.
 
         Only the same-origin Human operation calls this writer. The hash detects
-        accidental record changes; it is not an authorization supplied by a caller.
+        accidental record changes; it is not an authorization supplied by a caller. The log keeps
+        the digest of the folder the grant names, never the folder.
         """
         grant_hash = str(document["grant_hash"])
         body = {key: value for key, value in document.items() if key != "grant_hash"}
         if _canonical_hash(body) != grant_hash:
             raise ValueError("feature_input.delegation_invalid")
-        encoded = json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-        connection = self._connect()
-        try:
-            with storage.transaction(connection):
-                _ensure_delegation_schema(connection)
-                previous = storage.first(
-                    connection.execute(
-                        "SELECT document_json FROM feature_input_delegation WHERE grant_hash = ?",
-                        [grant_hash],
-                    )
-                )
-                if previous is None:
-                    connection.execute(
-                        """INSERT INTO feature_input_delegation
-                    (grant_hash, case_token, preparation_task_id, document_json, document_hash)
-                    VALUES (?, ?, ?, ?, ?)""",
-                        [
-                            grant_hash,
-                            document["case_token"],
-                            document["preparation_task_id"],
-                            encoded,
-                            _canonical_hash(document),
-                        ],
-                    )
-                elif previous[0] != encoded:
-                    raise ValueError("feature_input.delegation_conflict")
-        finally:
-            connection.close()
+        told = {key: value for key, value in document.items() if key != "workspace"}
+        grant = Grant(
+            grant_hash,
+            str(document["case_token"]),
+            str(document["preparation_task_id"]),
+            json.dumps(told, sort_keys=True, separators=(",", ":"), ensure_ascii=False),
+            _canonical_hash(document),
+            blake3_digest(str(document.get("workspace")).encode()),
+            revoked=False,
+        )
+        with world_reads.decisions(self._market_data.path).deciding() as decided:
+            previous = decided.granted(grant_hash)
+            if previous is None:
+                decided.grant(grant, _us(datetime.fromisoformat(str(document["issued_at"]))))
+            elif previous._replace(revoked=False) != grant:
+                raise ValueError("feature_input.delegation_conflict")
 
     def feature_input_delegation_documents(
         self, grant_hash: str | None = None
     ) -> tuple[tuple[dict[str, object], bool], ...]:
-        """Read stored grants and revocation state; no external manifest is accepted."""
+        """Read stored grants and revocation state; no external manifest is accepted. A grant given
+        in another folder names none here, so its owner refuses it."""
         if not self.path.is_file():
             return ()
-        connection = self._connect(read_only=True)
-        try:
-            exists = storage.first(
-                connection.execute(
-                    """SELECT 1 FROM information_schema.tables
-                   WHERE table_name = 'feature_input_delegation' LIMIT 1"""
-                )
-            )
-            if exists is None:
-                return ()
-            query = """SELECT grant_hash, case_token, preparation_task_id,
-                              document_json, document_hash, revoked_at
-                       FROM feature_input_delegation"""
-            values: list[object] = []
-            if grant_hash is not None:
-                query += " WHERE grant_hash = ?"
-                values.append(grant_hash)
-            query += " ORDER BY grant_hash"
-            rows = connection.execute(query, values).fetchall()
-        finally:
-            connection.close()
+        here = str(self.workspace.resolve())
+        named = {blake3_digest(here.encode()): here}
         documents = []
-        for stored_hash, case_token, task_id, encoded, record_hash, revoked_at in rows:
-            document = json.loads(encoded)
+        for stored in world_reads.decisions(self._market_data.path).grants(grant_hash):
+            document = json.loads(stored.document)
             if not isinstance(document, dict):
                 raise ValueError("feature_input.delegation_record_tampered")
+            if stored.workspace_digest not in named:
+                documents.append((document, stored.revoked))
+                continue
+            document["workspace"] = named[stored.workspace_digest]
             body = {key: value for key, value in document.items() if key != "grant_hash"}
             if (
-                document.get("grant_hash") != stored_hash
-                or document.get("case_token") != case_token
-                or document.get("preparation_task_id") != task_id
-                or _canonical_hash(body) != stored_hash
-                or _canonical_hash(document) != record_hash
+                document.get("grant_hash") != stored.grant_hash
+                or document.get("case_token") != stored.case_token
+                or document.get("preparation_task_id") != stored.task_id
+                or _canonical_hash(body) != stored.grant_hash
+                or _canonical_hash(document) != stored.document_hash
             ):
                 raise ValueError("feature_input.delegation_record_tampered")
-            documents.append((document, revoked_at is not None))
+            documents.append((document, stored.revoked))
         return tuple(documents)
 
     def revoke_feature_input_delegation(self, grant_hash: str, at: datetime) -> None:
         """Revoke a Feature input delegation, failing if its grant is absent."""
-        connection = self._connect()
-        try:
-            with storage.transaction(connection):
-                result = storage.first(
-                    connection.execute(
-                        """UPDATE feature_input_delegation
-                   SET revoked_at = COALESCE(revoked_at, ?)
-                   WHERE grant_hash = ? RETURNING grant_hash""",
-                        [_utc_naive(at), grant_hash],
-                    )
-                )
-                if result is None:
-                    raise ValueError("feature_input.delegation_not_found")
-        finally:
-            connection.close()
+        with world_reads.decisions(self._market_data.path).deciding() as decided:
+            if not decided.revoke(grant_hash, _us(at)):
+                raise ValueError("feature_input.delegation_not_found")
 
     def feature_input_case_documents(
         self,
@@ -5229,37 +2553,24 @@ class PanelStateRepository(WorkspaceRepository):
         after_token: str | None = None,
     ) -> tuple[str, ...]:
         """Exact stored catalogs; legacy summary-only cases require a fresh assessment."""
-        with self._catalog_read("feature_input.case_store_unavailable") as connection:
-            columns = {name for _, name, *_ in table_info(connection, "feature_input_agent_case")}
-            if "case_json" not in columns:
-                return ()
-            if limit is not None and not 1 <= limit <= 51:
-                raise ValueError("feature_input.case_limit_invalid")
-            query = """SELECT case_json, case_record_hash, case_token FROM feature_input_agent_case
-                       WHERE lifecycle = ? AND case_json IS NOT NULL"""
-            values: list[object] = [lifecycle]
-            if manifest_revision is not None:
-                query += " AND manifest_revision = ?"
-                values.append(manifest_revision)
-            if after_token is not None:
-                query += " AND case_token > ?"
-                values.append(after_token)
-            query += (
-                " ORDER BY created_at DESC, case_token"
-                if lifecycle == "RESOLVED"
-                else " ORDER BY case_token"
+        if limit is not None and not 1 <= limit <= 51:
+            raise ValueError("feature_input.case_limit_invalid")
+        newest = lifecycle == "RESOLVED"
+        with _case_store():
+            found = world_reads.decisions(self._market_data.path).questions(
+                manifest_revision=manifest_revision,
+                status=lifecycle.lower(),
+                after_token=after_token,
+                order="created_us DESC, case_token" if newest else "case_token",
+                limit=limit,
             )
-            if limit is not None:
-                query += " LIMIT ?"
-                values.append(limit)
-            rows = connection.execute(query, values).fetchall()
-        documents = []
-        for document, record_hash, case_token in rows:
-            payload = json.loads(document)
-            if _canonical_hash(payload) != record_hash or payload.get("case_token") != case_token:
+        for one in found:
+            payload = json.loads(one.case)
+            if _canonical_hash(payload) != one.case_hash or (
+                payload.get("case_token") != one.case_token
+            ):
                 raise ValueError("feature_input.case_record_tampered")
-            documents.append(str(document))
-        return tuple(documents)
+        return tuple(one.case for one in found)
 
     def feature_input_decision_for_receipt(
         self, execution_receipt_hash: str
@@ -5270,74 +2581,42 @@ class PanelStateRepository(WorkspaceRepository):
         this is the way back from the row to the decision, verified by the
         same record hashes every other reader checks.
         """
-        with self._catalog_read("feature_input.case_store_unavailable") as connection:
-            columns = {name for _, name, *_ in table_info(connection, "feature_input_agent_case")}
-            if "resolution_json" not in columns:
-                return None
-            row = storage.first(
-                connection.execute(
-                    "SELECT case_json, case_record_hash, case_token, "
-                    """resolution_json, resolution_hash
-                   FROM feature_input_agent_case
-                   WHERE case_json IS NOT NULL AND resolution_json IS NOT NULL
-                     AND json_extract_string(resolution_json, '$.effect.execution_receipt_hash') = ?
-                   ORDER BY created_at, case_token LIMIT 1""",
-                    [execution_receipt_hash],
-                )
+        with _case_store():
+            found = world_reads.decisions(self._market_data.path).questions(
+                execution_receipt_hash=execution_receipt_hash, decided=True, limit=1
             )
-        if row is None:
-            return None
-        return self._verified_feature_input_decision(row)
+        return self._verified_feature_input_decision(found[0]) if found else None
 
     @staticmethod
-    def _verified_feature_input_decision(row) -> tuple[str, dict[str, object]]:
+    def _verified_feature_input_decision(found: Question) -> tuple[str, dict[str, object]]:
         """One seal check for both exact receipt lookup and the joined decision list."""
-        case_payload = json.loads(row[0])
-        if _canonical_hash(case_payload) != row[1] or case_payload.get("case_token") != row[2]:
+        case_payload = json.loads(found.case)
+        if (
+            _canonical_hash(case_payload) != found.case_hash
+            or case_payload.get("case_token") != found.case_token
+        ):
             raise ValueError("feature_input.case_record_tampered")
-        resolution = json.loads(row[3])
-        if _canonical_hash(resolution) != row[4]:
-            raise ValueError("feature_input.resolution_tampered")
-        return str(row[0]), dict(resolution)
+        return found.case, _resolution(found)
 
     def feature_input_decisions(
         self, *, effect_status: str | None = None
     ) -> tuple[tuple[str, dict[str, object]], ...]:
         """Read verified case/resolution pairs, optionally limited to one effect status."""
-        # A workspace before data preparation holds no retention decisions. Existing
-        # stores still cross the normal strict read and verification boundary.
-        if not self.path.exists() or awaits_first_data(self, "feature_input_agent_case"):
+        # A workspace before data preparation holds no retention decisions.
+        if not self.path.exists():
             return ()
-        with self._catalog_read("feature_input.case_store_unavailable") as connection:
-            rows = connection.execute(
-                """SELECT case_json, case_record_hash, case_token, resolution_json, resolution_hash
-                   FROM feature_input_agent_case
-                   WHERE case_json IS NOT NULL AND resolution_json IS NOT NULL
-                     AND (? IS NULL OR json_extract_string(resolution_json, '$.effect.status') = ?)
-                   ORDER BY created_at, case_token""",
-                [effect_status, effect_status],
-            ).fetchall()
-        return tuple(self._verified_feature_input_decision(row) for row in rows)
+        with _case_store():
+            found = world_reads.decisions(self._market_data.path).questions(
+                effect_status=effect_status, decided=True
+            )
+        return tuple(self._verified_feature_input_decision(one) for one in found)
 
     def feature_input_resolution(self, case_token: str) -> dict[str, object] | None:
         """Return a hash-verified resolution for a Feature input case."""
-        connection = self._connect(read_only=True)
-        try:
-            row = storage.first(
-                connection.execute(
-                    """SELECT resolution_json, resolution_hash FROM feature_input_agent_case
-                   WHERE case_token = ?""",
-                    [case_token],
-                )
-            )
-        finally:
-            connection.close()
-        if row is None or row[0] is None:
-            return None
-        payload = json.loads(row[0])
-        if _canonical_hash(payload) != row[1]:
-            raise ValueError("feature_input.resolution_tampered")
-        return dict(payload)
+        found = world_reads.decisions(self._market_data.path).questions(
+            case_token=case_token, decided=True
+        )
+        return _resolution(found[0]) if found else None
 
     def record_feature_input_resolution(self, case_token: str, receipt: dict[str, object]) -> None:
         """Store the Host-sealed choice, not a claim that its effect has run."""
@@ -5350,117 +2629,76 @@ class PanelStateRepository(WorkspaceRepository):
     def _record_feature_input_resolution(
         self, case_token: str, field: Literal["receipt", "effect"], value: dict[str, object]
     ) -> None:
-        connection = self._connect()
-        try:
-            with storage.transaction(connection):
-                row = storage.first(
-                    connection.execute(
-                        """SELECT lifecycle, resolution_json, resolution_hash"""
-                        """ FROM feature_input_agent_case
-                   WHERE case_token = ? AND case_json IS NOT NULL""",
-                        [case_token],
-                    )
+        with world_reads.decisions(self._market_data.path).deciding() as decided:
+            asked = decided.decided(case_token)
+            if asked is None:
+                raise ValueError("feature_input.case_not_available")
+            status, answer, answer_hash = asked
+            payload = json.loads(answer) if answer is not None else {}
+            if answer is not None and _canonical_hash(payload) != answer_hash:
+                raise ValueError("feature_input.resolution_tampered")
+            # A refused option and an elapsed wait are decisions that ran
+            # their course without resolving the case; a new choice archives
+            # them, it does not conflict with them. (Whether a wait has
+            # elapsed is the application's to judge before it records.)
+            if (
+                field == "receipt"
+                and payload.get("receipt") != value
+                and (
+                    payload.get("effect", {}).get("failure_reasons")
+                    or payload.get("effect", {}).get("retry_after_at")
                 )
-                if row is None:
-                    raise ValueError("feature_input.case_not_available")
-                payload = json.loads(row[1]) if row[1] is not None else {}
-                if row[1] is not None and _canonical_hash(payload) != row[2]:
-                    raise ValueError("feature_input.resolution_tampered")
-                # A refused option and an elapsed wait are decisions that ran
-                # their course without resolving the case; a new choice archives
-                # them, it does not conflict with them. (Whether a wait has
-                # elapsed is the application's to judge before it records.)
-                if (
-                    field == "receipt"
-                    and payload.get("receipt") != value
-                    and (
-                        payload.get("effect", {}).get("failure_reasons")
-                        or payload.get("effect", {}).get("retry_after_at")
-                    )
-                ):
-                    payload.setdefault("prior_decisions", []).append(
-                        {"receipt": payload.pop("receipt"), "effect": payload.pop("effect")}
-                    )
-                elif (
-                    field == "receipt"
-                    and _actor(value) == "HUMAN"
-                    and _actor(payload.get("receipt")) == "HOST_FALLBACK"
-                    and "effect" not in payload
-                ):
-                    # The person's own choice stands over the Host rule's that is not in effect.
-                    payload.setdefault("prior_decisions", []).append(
-                        {"receipt": payload.pop("receipt")}
-                    )
-                if field in payload and payload[field] != value:
-                    raise ValueError("feature_input.resolution_conflict:" + field)
-                if field == "effect" and "receipt" not in payload:
-                    raise ValueError("feature_input.resolution_absent")
-                if field == "receipt" and field not in payload and row[0] != "OPEN":
-                    raise ValueError("feature_input.case_no_longer_pending")
-                if field not in payload:
-                    payload[field] = value
-                    connection.execute(
-                        """UPDATE feature_input_agent_case
-                       SET resolution_json = ?, resolution_hash = ?, lifecycle = ?
-                       WHERE case_token = ?""",
-                        [
-                            json.dumps(payload, sort_keys=True, separators=(",", ":")),
-                            _canonical_hash(payload),
-                            "RESOLVED"
-                            if field == "effect"
-                            and value.get("status")
-                            in {
-                                "raw_value_retained_with_caveat",
-                                "quarantine_ready",
-                                "requalification_ready",
-                            }
-                            and not value.get("failure_reasons")
-                            else "OPEN",
-                            case_token,
-                        ],
-                    )
-        finally:
-            connection.close()
+            ):
+                payload.setdefault("prior_decisions", []).append(
+                    {"receipt": payload.pop("receipt"), "effect": payload.pop("effect")}
+                )
+            elif (
+                field == "receipt"
+                and _actor(value) == "HUMAN"
+                and _actor(payload.get("receipt")) == "HOST_FALLBACK"
+                and "effect" not in payload
+            ):
+                # The person's own choice stands over the Host rule's that is not in effect.
+                payload.setdefault("prior_decisions", []).append(
+                    {"receipt": payload.pop("receipt")}
+                )
+            if field in payload and payload[field] != value:
+                raise ValueError("feature_input.resolution_conflict:" + field)
+            if field == "effect" and "receipt" not in payload:
+                raise ValueError("feature_input.resolution_absent")
+            if field == "receipt" and field not in payload and status != "open":
+                raise ValueError("feature_input.case_no_longer_pending")
+            if field not in payload:
+                payload[field] = value
+                ended = {
+                    "raw_value_retained_with_caveat",
+                    "quarantine_ready",
+                    "requalification_ready",
+                }
+                decided.decide(
+                    case_token,
+                    json.dumps(payload, sort_keys=True, separators=(",", ":")),
+                    _canonical_hash(payload),
+                    _us(utc_now()),
+                    resolved=field == "effect"
+                    and value.get("status") in ended
+                    and not value.get("failure_reasons"),
+                )
 
     def feature_input_effect_documents(self, manifest_revision: str) -> tuple[str, ...]:
         """Return verified effect documents for a manifest revision."""
-        connection = self._connect(read_only=True)
-        try:
-            rows = connection.execute(
-                """SELECT resolution_json, resolution_hash FROM feature_input_agent_case
-                   WHERE manifest_revision = ? AND resolution_json IS NOT NULL
-                   ORDER BY created_at, case_token""",
-                [manifest_revision],
-            ).fetchall()
-        finally:
-            connection.close()
         effects = []
-        for document, record_hash in rows:
-            payload = json.loads(document)
-            if _canonical_hash(payload) != record_hash:
-                raise ValueError("feature_input.resolution_tampered")
+        for one in world_reads.decisions(self._market_data.path).questions(
+            manifest_revision=manifest_revision, decided=True
+        ):
+            payload = _resolution(one)
             if payload.get("effect") is not None:
                 effects.append(json.dumps(payload["effect"], sort_keys=True, separators=(",", ":")))
         return tuple(effects)
 
     def has_unresolved_feature_input(self, manifest_revision: str) -> bool:
         """Check for an unresolved incident despite any previous admission."""
-        connection = self._connect(read_only=True)
-        try:
-            return (
-                storage.first(
-                    connection.execute(
-                        """SELECT 1 FROM feature_input_agent_case
-                   WHERE manifest_revision = ? AND lifecycle = 'OPEN'
-                   UNION ALL SELECT 1 FROM feature_input_provider_deferred
-                   WHERE manifest_revision = ? AND lifecycle = 'ACTIVE' LIMIT 1""",
-                        [manifest_revision, manifest_revision],
-                    )
-                )
-                is not None
-            )
-        finally:
-            connection.close()
+        return world_reads.decisions(self._market_data.path).unresolved(manifest_revision)
 
     def active_listing_quarantines(
         self,
@@ -5469,58 +2707,20 @@ class PanelStateRepository(WorkspaceRepository):
         include_profile_history: bool = False,
         qualification_domain: QualificationDomain | None = None,
     ) -> tuple[ListingQuarantine, ...]:
-        """Return recoverable quarantine contracts without exposing SQL upstream."""
-        connection = self._connect(read_only=True)
-        try:
-            chained = self._quarantine_continuation_columns(connection)
-            rows = connection.execute(
-                f"""
-                SELECT listing_id, reason_codes_json, evidence_hash, agent_proposal_hash,
-                       execution_receipt_hash, recheck_after_at, quarantine_hash,
-                       {"continued_from_quarantine_hash" if chained else "NULL"}
-                FROM listing_quarantine
-                WHERE (candidate_manifest_revision = ? OR (? AND candidate_manifest_revision IN (
-                    SELECT old.revision_sha256 FROM universe_manifest old
-                    JOIN universe_manifest current USING (market_profile_id)
-                    WHERE current.revision_sha256 = ?
-                ))) AND lifecycle = 'ACTIVE'
-                ORDER BY listing_id, created_at DESC, quarantine_hash DESC
-                """,
-                [candidate_manifest_revision, include_profile_history, candidate_manifest_revision],
-            ).fetchall()
-        finally:
-            connection.close()
-        latest: dict[str, ListingQuarantine] = {}
-        for row in rows:
-            listing_id = str(row[0])
-            reasons = tuple(json.loads(row[1]))
-            if (
-                qualification_domain is not None
-                and quarantine_qualification_domain(reasons) != qualification_domain
-            ):
-                continue
-            if listing_id in latest:
-                continue
-            latest[listing_id] = self._quarantine_from_row(row)
-        return tuple(latest[key] for key in sorted(latest))
-
-    @staticmethod
-    def _quarantine_continuation_columns(connection: duckdb.DuckDBPyConnection) -> bool:
-        columns = {name for _, name, *_ in table_info(connection, "listing_quarantine")}
-        return "continued_from_quarantine_hash" in columns and "continuation_json" in columns
-
-    @staticmethod
-    def _quarantine_from_row(row: tuple[Any, ...]) -> ListingQuarantine:
-        return ListingQuarantine(
-            listing_id=str(row[0]),
-            reason_codes=tuple(json.loads(row[1])),
-            evidence_hash=str(row[2]),
-            agent_proposal_hash=str(row[3]) if row[3] is not None else None,
-            execution_receipt_hash=str(row[4]),
-            recheck_after_at=_utc_aware(row[5]),
-            quarantine_hash=str(row[6]),
-            continued_from_quarantine_hash=str(row[7]) if row[7] is not None else None,
+        """Return recoverable quarantine contracts, each company's newest."""
+        profile = (
+            self._list_market(candidate_manifest_revision) if include_profile_history else None
         )
+        latest: dict[str, ListingQuarantine] = {}
+        for one in world_reads.decisions(self._market_data.path).set_aside(
+            manifest_revision=candidate_manifest_revision, market_profile=profile
+        ):
+            if one.cleared_us is None and qualification_domain in {
+                None,
+                quarantine_qualification_domain(tuple(json.loads(one.reasons))),
+            }:
+                latest[one.listing_id] = _quarantine(one)
+        return tuple(latest[key] for key in sorted(latest))
 
     def quarantine_lineage(
         self, *, market_profile_id: str, listing_id: str
@@ -5532,31 +2732,11 @@ class PanelStateRepository(WorkspaceRepository):
         Gateway's record reads back and verifies). The readback chains them by
         ``continued_from_quarantine_hash``.
         """
-        connection = self._connect(read_only=True)
-        try:
-            chained = self._quarantine_continuation_columns(connection)
-            rows = connection.execute(
-                f"""
-                SELECT listing_id, reason_codes_json, evidence_hash, agent_proposal_hash,
-                       execution_receipt_hash, recheck_after_at, quarantine_hash,
-                       {"continued_from_quarantine_hash" if chained else "NULL"},
-                       lifecycle, {"continuation_json" if chained else "NULL"}
-                FROM listing_quarantine
-                WHERE listing_id = ? AND candidate_manifest_revision IN (
-                    SELECT revision_sha256 FROM universe_manifest WHERE market_profile_id = ?)
-                ORDER BY created_at, quarantine_hash
-                """,
-                [listing_id, market_profile_id],
-            ).fetchall()
-        finally:
-            connection.close()
         return tuple(
-            (
-                self._quarantine_from_row(row),
-                str(row[8]),
-                str(row[9]) if row[9] is not None else None,
+            (_quarantine(one), _LIFECYCLE[one.cleared_by], one.continuation)
+            for one in world_reads.decisions(self._market_data.path).set_aside(
+                market_profile=market_profile_id, listing_ids=(listing_id,)
             )
-            for row in rows
         )
 
     def panel_source_exclusions(
@@ -5565,127 +2745,31 @@ class PanelStateRepository(WorkspaceRepository):
         """Freeze the dated quality projection, independently of nominal membership."""
         if not sessions or not listing_ids:
             return ()
-        connection = self._connect(read_only=True)
-        try:
-            columns = {name for _, name, *_ in table_info(connection, "listing_quarantine")}
-            dated = "effective_session" in columns
-            effective = "q.effective_session" if dated else "NULL::DATE"
-            cleared = "q.cleared_effective_session" if dated else "NULL::DATE"
-            exclusions = connection.sql(
-                f"""
-                WITH source AS (
-                    SELECT q.listing_id, q.reason_codes_json, q.quarantine_hash, q.lifecycle,
-                           {effective} AS effective, {cleared} AS cleared, q.cleared_at,
-                           q.created_at
-                    FROM listing_quarantine q
-                    WHERE q.listing_id IN (SELECT unnest(?))
-                      AND q.candidate_manifest_revision IN (
-                          SELECT revision_sha256 FROM universe_manifest WHERE market_profile_id = ?)
-                ), scoped AS (
-                    SELECT *, greatest(coalesce(effective, ?::DATE), ?::DATE) AS first_session,
-                           least(
-                               ?::DATE,
-                               coalesce(cleared, CAST(cleared_at AS DATE)) - 1
-                           ) AS last_session
-                    FROM source
-                    WHERE effective IS NOT NULL OR lifecycle IN ('ACTIVE', 'WITHDRAWN')
-                )
-                SELECT listing_id, first_session, last_session, quarantine_hash AS evidence_hash,
-                       list_concat(
-                           CAST(CAST(reason_codes_json AS JSON) AS VARCHAR[]),
-                           CASE WHEN effective IS NULL THEN ['LEGACY_UNDATED_QUALITY_SCOPE']
-                                ELSE []::VARCHAR[] END,
-                           CASE WHEN cleared IS NULL AND cleared_at IS NOT NULL
-                                THEN ['LEGACY_QUALITY_CLEARANCE_DATE'] ELSE []::VARCHAR[] END
-                       ) AS reason_codes
-                FROM scoped
-                WHERE first_session <= last_session
-                ORDER BY created_at, quarantine_hash
-                """,
-                params=[
-                    tuple(listing_ids),
-                    market_profile_id,
-                    sessions[-1],
-                    sessions[0],
-                    sessions[-1],
-                ],
-            ).to_arrow_table()
-        finally:
-            connection.close()
-        # Read the clipped columns directly into the typed membership contract.
-        scalar_value = methodcaller("as_py")
-        return tuple(
-            map(
-                PanelSourceExclusion,
-                map(scalar_value, exclusions["listing_id"]),
-                map(scalar_value, exclusions["first_session"]),
-                map(scalar_value, exclusions["last_session"]),
-                map(scalar_value, exclusions["evidence_hash"]),
-                (
-                    tuple(map(str, reasons))
-                    for reasons in map(scalar_value, exclusions["reason_codes"])
-                ),
-            )
-        )
-
-    @staticmethod
-    def _write_listing_quarantines(
-        connection: duckdb.DuckDBPyConnection,
-        candidate_manifest_revision: str,
-        items: Sequence[tuple[ListingQuarantine, str | None]],
-        *,
-        observed_at: datetime,
-        effective_session: date | None,
-    ) -> None:
-        """Each (quarantine, its continuation record or None) as one statement, in order."""
-        if any(
-            (item.continued_from_quarantine_hash is None) != (continuation_json is None)
-            for item, continuation_json in items
+        exclusions = []
+        for one in world_reads.decisions(self._market_data.path).set_aside(
+            market_profile=market_profile_id, listing_ids=listing_ids
         ):
-            raise ValueError("a continued quarantine carries its continuation record")
-        if not items:
-            return
-        # a repeated hash's later rows change nothing: they carry the same session
-        rows: dict[str, list[object]] = {}
-        for item, continuation_json in items:
-            rows.setdefault(
-                item.quarantine_hash,
-                [
-                    item.quarantine_hash,
-                    candidate_manifest_revision,
-                    item.listing_id,
-                    json.dumps(item.reason_codes, separators=(",", ":")),
-                    item.evidence_hash,
-                    item.agent_proposal_hash,
-                    item.execution_receipt_hash,
-                    _utc_naive(item.recheck_after_at),
-                    _utc_naive(observed_at),
-                    effective_session,
-                    item.continued_from_quarantine_hash,
-                    continuation_json,
-                ],
-            )
-        connection.register(
-            "listing_quarantine_stage", _staged_rows(_QUARANTINE_COLUMNS, list(rows.values()))
-        )
-        connection.execute(
-            """INSERT INTO listing_quarantine (
-                quarantine_hash, candidate_manifest_revision, listing_id, reason_codes_json,
-                evidence_hash, agent_proposal_hash, execution_receipt_hash, recheck_after_at,
-                lifecycle, created_at, cleared_at, qualification_receipt_hash,
-                effective_session, cleared_effective_session,
-                continued_from_quarantine_hash, continuation_json
-            ) SELECT quarantine_hash, candidate_manifest_revision, listing_id, reason_codes_json,
-                evidence_hash, agent_proposal_hash, execution_receipt_hash, recheck_after_at,
-                'ACTIVE', created_at, NULL, NULL, effective_session, NULL,
-                continued_from_quarantine_hash, continuation_json
-            FROM listing_quarantine_stage
-            ON CONFLICT (quarantine_hash) DO UPDATE SET
-                effective_session = coalesce(
-                    listing_quarantine.effective_session, excluded.effective_session)
-            """
-        )
-        connection.unregister("listing_quarantine_stage")
+            reasons, last = [*map(str, json.loads(one.reasons))], sessions[-1]
+            if one.first_session is None:
+                if one.cleared_by == "evidence":
+                    continue
+                reasons.append("LEGACY_UNDATED_QUALITY_SCOPE")
+            if one.cleared_us is not None:
+                if one.cleared_session is None:
+                    reasons.append("LEGACY_QUALITY_CLEARANCE_DATE")
+                    cleared = _at(one.cleared_us).date()
+                else:
+                    cleared = date.fromisoformat(one.cleared_session)
+                last = min(last, cleared - timedelta(days=1))
+            effective = date.fromisoformat(one.first_session or sessions[-1].isoformat())
+            first = max(effective, sessions[0])
+            if first <= last:
+                exclusions.append(
+                    PanelSourceExclusion(
+                        one.listing_id, first, last, one.quarantine_hash, tuple(reasons)
+                    )
+                )
+        return tuple(exclusions)
 
     def record_quarantine_continuation(
         self,
@@ -5712,33 +2796,26 @@ class PanelStateRepository(WorkspaceRepository):
             or not is_blake3(continuation.continuation_hash)
         ):
             raise ValueError("feature_input.continuation_identity_mismatch")
-        connection = self._connect()
-        try:
-            with storage.transaction(connection):
-                previous = storage.first(
-                    connection.execute(
-                        "SELECT lifecycle, listing_id, execution_receipt_hash "
-                        """FROM listing_quarantine
-                   WHERE quarantine_hash = ?""",
-                        [continuation.continued_from_quarantine_hash],
-                    )
-                )
-                if (
-                    previous is None
-                    or previous[0] != "ACTIVE"
-                    or previous[1] != item.listing_id
-                    or previous[2] != item.execution_receipt_hash
-                ):
-                    raise ValueError("feature_input.continuation_source_not_active")
-                self._write_listing_quarantines(
-                    connection,
+        profile = self._list_market(candidate_manifest_revision)
+        with world_reads.decisions(self._market_data.path).deciding() as decided:
+            previous = decided.one_aside(continuation.continued_from_quarantine_hash)
+            if (
+                previous is None
+                or previous.cleared_us is not None
+                or previous.listing_id != item.listing_id
+                or previous.execution_receipt_hash != item.execution_receipt_hash
+            ):
+                raise ValueError("feature_input.continuation_source_not_active")
+            decided.set_aside(
+                _set_aside(
+                    item,
                     candidate_manifest_revision,
-                    [(item, json.dumps(document, sort_keys=True, separators=(",", ":")))],
-                    observed_at=observed_at,
-                    effective_session=effective_session,
+                    profile,
+                    at_us=_us(observed_at),
+                    first_session=effective_session,
+                    continuation=json.dumps(document, sort_keys=True, separators=(",", ":")),
                 )
-        finally:
-            connection.close()
+            )
 
     def record_listing_quarantines(
         self,
@@ -5751,65 +2828,19 @@ class PanelStateRepository(WorkspaceRepository):
         """Append recoverable quarantine facts; never alter manifest membership."""
         if not quarantines or any(not isinstance(item, ListingQuarantine) for item in quarantines):
             raise ValueError("listing quarantine write requires typed non-empty input")
-        connection = self._connect()
-        try:
-            with storage.transaction(connection):
-                self._write_listing_quarantines(
-                    connection,
-                    candidate_manifest_revision,
-                    [(item, None) for item in quarantines if isinstance(item, ListingQuarantine)],
-                    observed_at=observed_at,
-                    effective_session=effective_session,
-                )
-        finally:
-            connection.close()
-
-    def _withdraw_listing_quarantine(
-        self,
-        connection: duckdb.DuckDBPyConnection,
-        quarantine_hash: str,
-        withdrawal_id: str,
-        withdrawn_at: datetime,
-        effective_session: date,
-    ) -> bool:
-        """Keep the person's withdrawal record with the choice it ends."""
-        withdrawal = json.dumps(
-            {
-                "withdrawal_id": withdrawal_id,
-                "quarantine_hash": quarantine_hash,
-                "reason": "PERSON_WITHDREW",
-                "withdrawn_at": withdrawn_at.isoformat(),
-                "effective_session": effective_session.isoformat(),
-            }
-        )
-        with storage.transaction(connection):
-            if "withdrawal_json" not in dict(table_columns(connection, "listing_quarantine")):
-                declare_quarantine_withdrawals(connection)
-            ended = storage.first(
-                connection.execute(
-                    """UPDATE listing_quarantine AS held
-                       SET lifecycle = 'WITHDRAWN', cleared_at = ?, cleared_effective_session = ?,
-                           withdrawal_json = CASE WHEN held.quarantine_hash = ? THEN ? END
-                       FROM listing_quarantine AS chosen
-                       WHERE chosen.quarantine_hash = ? AND chosen.lifecycle = 'ACTIVE'
-                         AND held.lifecycle = 'ACTIVE'
-                         AND held.listing_id = chosen.listing_id
-                         AND held.execution_receipt_hash = chosen.execution_receipt_hash
-                         AND held.created_at <= ?
-                         AND (held.effective_session IS NULL OR held.effective_session <= ?)
-                       RETURNING held.quarantine_hash""",
-                    [
-                        _utc_naive(withdrawn_at),
-                        effective_session,
-                        quarantine_hash,
-                        withdrawal,
-                        quarantine_hash,
-                        _utc_naive(withdrawn_at),
-                        effective_session,
-                    ],
-                )
-            )
-        return ended is not None
+        profile = self._list_market(candidate_manifest_revision)
+        with world_reads.decisions(self._market_data.path).deciding() as decided:
+            for item in quarantines:
+                if isinstance(item, ListingQuarantine):
+                    decided.set_aside(
+                        _set_aside(
+                            item,
+                            candidate_manifest_revision,
+                            profile,
+                            at_us=_us(observed_at),
+                            first_session=effective_session,
+                        )
+                    )
 
     def clear_listing_quarantine(
         self,
@@ -5827,6 +2858,7 @@ class PanelStateRepository(WorkspaceRepository):
         `taken_back` undoes a clearance whose update was cancelled before any Panel held it.
         Returns whether the quarantine changed.
         """
+        at = _us(cleared_at)
         if person_withdrawal_id is not None and (
             effective_session is None
             or qualification_receipt_hash is not None
@@ -5834,121 +2866,107 @@ class PanelStateRepository(WorkspaceRepository):
             or taken_back
         ):
             raise ValueError("a person's withdrawal requires its own dated ending")
-        connection = self._connect()
-        try:
-            if person_withdrawal_id is not None:
-                assert effective_session is not None
-                return self._withdraw_listing_quarantine(
-                    connection, quarantine_hash, person_withdrawal_id, cleared_at, effective_session
-                )
+        with world_reads.decisions(self._market_data.path).deciding() as decided:
+            if person_withdrawal_id is not None and effective_session is not None:
+                first = effective_session.isoformat()
+                return decided.withdraw(quarantine_hash, person_withdrawal_id, at, session=first)
+            one = decided.one_aside(quarantine_hash)
             if taken_back:
-                return self._take_back_clearance(
-                    connection, quarantine_hash, qualification_receipt_hash, cleared_at
-                )
-            row = storage.first(
-                connection.execute(
-                    "SELECT lifecycle, listing_id, candidate_manifest_revision, "
-                    "effective_session, created_at, reason_codes_json "
-                    "FROM listing_quarantine WHERE quarantine_hash = ?",
-                    [quarantine_hash],
-                )
-            )
-            if row is None:
+                return _take_back_clearance(decided, one, qualification_receipt_hash, at)
+            if one is None:
                 raise ValueError("listing quarantine does not exist")
-            if row[0] != "ACTIVE":
+            if one.cleared_us is not None:
                 return False
             if (
                 qualification_domain is not None
-                and quarantine_qualification_domain(tuple(json.loads(row[5])))
+                and quarantine_qualification_domain(tuple(json.loads(one.reasons)))
                 != qualification_domain
             ):
                 raise ValueError("feature.quarantine_clearance_domain_mismatch")
-            if _utc_naive(cleared_at) < row[4]:
+            if at < one.created_us:
                 raise ValueError("quality clearance precedes its observed quarantine")
-            clear_session = effective_session or _utc_aware(cleared_at).date()
-            if row[3] is not None and clear_session < row[3]:
+            session = (effective_session or _at(at).date()).isoformat()
+            if one.first_session is not None and session < one.first_session:
                 raise ValueError("quality clearance precedes the exclusion session")
-            candidates = connection.execute(
-                """SELECT quarantine_hash, reason_codes_json FROM listing_quarantine
-                WHERE listing_id = ? AND lifecycle = 'ACTIVE'
-                  AND created_at <= ?
-                  AND (effective_session IS NULL OR effective_session <= ?)
-                  AND candidate_manifest_revision IN (
-                    SELECT prior.revision_sha256 FROM universe_manifest prior
-                    JOIN universe_manifest current USING (market_profile_id)
-                    WHERE current.revision_sha256 = ?)
-                """,
-                [
-                    row[1],
-                    _utc_naive(cleared_at),
-                    clear_session,
-                    row[2],
-                ],
-            ).fetchall()
-            hashes = [
-                str(value[0])
-                for value in candidates
-                if qualification_domain is None
-                or quarantine_qualification_domain(tuple(json.loads(value[1])))
-                == qualification_domain
-            ]
-            connection.execute(
-                """UPDATE listing_quarantine SET lifecycle = 'CLEARED', cleared_at = ?,
-                          qualification_receipt_hash = ?, cleared_effective_session = ?
-                   WHERE lifecycle = 'ACTIVE' AND quarantine_hash IN (SELECT unnest(?))""",
-                [_utc_naive(cleared_at), qualification_receipt_hash, clear_session, hashes],
-            )
+            for other in decided.aside_of(one.listing_id):
+                if (
+                    other.cleared_us is None
+                    and other.market_profile == one.market_profile is not None
+                    and other.created_us <= at
+                    and (other.first_session is None or other.first_session <= session)
+                    and qualification_domain
+                    in {None, quarantine_qualification_domain(tuple(json.loads(other.reasons)))}
+                ):
+                    decided.take_back(
+                        other.quarantine_hash,
+                        at,
+                        session=session,
+                        receipt=qualification_receipt_hash,
+                    )
             return True
-        finally:
-            connection.close()
 
-    @staticmethod
-    def _take_back_clearance(
-        connection: duckdb.DuckDBPyConnection,
-        quarantine_hash: str,
-        receipt: str | None,
-        cleared_at: datetime,
-    ) -> bool:
-        """Undo the one clearance this row was in: every row of its listing that ended at that
-        instant under that receipt is set aside again, and due as it was."""
-        taken = connection.execute(
-            """UPDATE listing_quarantine SET lifecycle = 'ACTIVE', cleared_at = NULL,
-                      qualification_receipt_hash = NULL, cleared_effective_session = NULL
-               FROM (SELECT listing_id AS listing, cleared_at AS ended,
-                            qualification_receipt_hash AS receipt
-                     FROM listing_quarantine
-                     WHERE quarantine_hash = ? AND lifecycle = 'CLEARED' AND cleared_at = ?
-                       AND (? IS NULL OR qualification_receipt_hash = ?)) AS one
-               WHERE lifecycle = 'CLEARED' AND listing_id = one.listing
-                 AND cleared_at = one.ended AND qualification_receipt_hash = one.receipt""",
-            [quarantine_hash, _utc_naive(cleared_at), receipt, receipt],
+    def _list_market(self, manifest_revision: str) -> str | None:
+        """The market a list held here is of; None for a list this workspace never held."""
+        with closing(self._connect(read_only=True)) as connection:
+            (market,) = storage.first(
+                connection.execute(
+                    "SELECT min(market_profile_id) FROM universe_manifest"
+                    " WHERE revision_sha256 = ?",
+                    [manifest_revision],
+                )
+            )
+        return None if market is None else str(market)
+
+    def _display_symbols(self, listing_ids: Collection[str]) -> dict[str, str]:
+        """The symbol each of these companies is shown by; one not held here has none."""
+        if not listing_ids:
+            return {}
+        with closing(self._connect(read_only=True)) as connection:
+            found = connection.execute(
+                "SELECT listing_id, display_symbol FROM listing"
+                " WHERE listing_id IN (SELECT unnest(?::VARCHAR[]))",
+                [sorted(listing_ids)],
+            ).fetchnumpy()
+        return dict(
+            zip(found["listing_id"].tolist(), found["display_symbol"].tolist(), strict=True)
         )
-        return bool(storage.first(taken)[0])
 
     def front_desk_quarantine_projections(self) -> dict[str, tuple[tuple[str, ...], datetime]]:
         """Project active quarantine reason/time by symbol without evidence details."""
         if not self.path.exists():
             return {}
-        connection = self._connect(read_only=True)
-        try:
-            rows = connection.execute(
-                """
-                SELECT listing.display_symbol, quarantine.reason_codes_json,
-                       quarantine.recheck_after_at, quarantine.created_at
-                FROM listing_quarantine AS quarantine
-                JOIN listing ON listing.listing_id = quarantine.listing_id
-                WHERE quarantine.lifecycle = 'ACTIVE'
-                ORDER BY listing.display_symbol, quarantine.created_at DESC
-                """
-            ).fetchall()
-        finally:
-            connection.close()
+        standing = world_reads.decisions(self._market_data.path).standing()
+        symbols = self._display_symbols({one.listing_id for one in standing})
         projections: dict[str, tuple[tuple[str, ...], datetime]] = {}
-        for symbol, reasons, recheck, _ in rows:
-            normalized = str(symbol)
-            if normalized not in projections:
-                projections[normalized] = (tuple(json.loads(reasons)), _utc_aware(recheck))
-        return projections
+        for one in standing:
+            if (symbol := symbols.get(one.listing_id)) is not None:
+                known = (tuple(json.loads(one.reasons)), _at(one.recheck_us))
+                projections.setdefault(symbol, known)
+        return dict(sorted(projections.items()))
+
+
+def read_sector_exclusions(
+    market: MarketDataRepository, *, result_revision: str, session: date, recorded_at: datetime
+) -> dict[str, str]:
+    """Name the listings set aside by the dated Sector admission a cycle made active."""
+    panels = PanelStateRepository(market.database, market_data=market)
+    names = {}
+    for _, payload in panels._lineage_admissions(
+        candidate_revision=None,
+        result_revision=result_revision,
+        as_of_session=session,
+        recorded_at=recorded_at,
+    ):
+        if payload.get("evidence_scope") != "SECTOR_ONLY":
+            continue
+        parent = market.load_universe_manifest_revision(str(payload["candidate_manifest_revision"]))
+        excluded = cast("list[str]", payload["quarantined_listing_ids"])
+        names.update(
+            (listing.listing_id, listing.provider_symbol)
+            for listing in parent.listings
+            if listing.listing_id in excluded
+        )
+    return names
 
 
 __all__ = [
@@ -5956,4 +2974,5 @@ __all__ = [
     "FeatureStateRepository",
     "PanelStateRepository",
     "projected_feature_rows",
+    "read_sector_exclusions",
 ]

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shlex
 import subprocess
@@ -18,7 +19,7 @@ import pytest
 
 from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts.project_layout import command_prefix
-from alphalattice.interface.local_application import cli, client
+from alphalattice.interface.local_application import cli, client, tool_lines
 from alphalattice.interface.local_application.cli import request_of
 from alphalattice.interface.local_application.cli_contract import (
     BOUND_WORKSPACE,
@@ -26,6 +27,7 @@ from alphalattice.interface.local_application.cli_contract import (
     command,
     command_table,
     entry,
+    model_judgment_fields,
 )
 from alphalattice.interface.local_application.portfolio_research import full_request_document
 from tests.portfolio_strategy_lab.cli_support import _assert_commands_parse
@@ -160,7 +162,7 @@ def test_every_refusal_and_answer_template_command_parses(
             head = match["full"] or match["plain"]
             parser = cli.command_parser(cli._named(head.split()))
             terminal = next(
-                part for part in cli._commands_of(parser) if part.prog == f"alphalattice {head}"
+                part for part in cli.command_parsers(parser) if part.prog == f"alphalattice {head}"
             )
             options = {
                 option: action for action in terminal._actions for option in action.option_strings
@@ -266,13 +268,21 @@ def test_a_door_refusal_filled_with_its_subject_reads_in_chinese(
     set_network_access(tmp_path, enabled=False, now=now)
     keys = [key for key in cli_contract._zh() if key.count("{subject}") >= 2]
     assert keys, "no door sentence takes two subjects"
+    # The door's own words are English: one with a message id reads in the answer's language.
+    worded = {}
+    for code in templated:
+        refusal = fill_subject(code + ":{subject}", "2026-09-10")
+        worded[code] = refusal, cli_contract.refusal_words(refusal, workspace=tmp_path, now=now)
     token = cli_contract.ANSWER_LANGUAGE.set("zh")
     try:
-        for code in templated:
-            detail = cli_contract.refusal_words(
-                fill_subject(code + ":{subject}", "2026-09-10"), workspace=tmp_path, now=now
+        for code, (refusal, words) in worded.items():
+            detail = words["detail"]
+            chinese = cli_contract.envelope(
+                operation="PORTFOLIO_UPDATE",
+                outcome="REFUSED",
+                body={"status": "REFUSED", "failure_code": refusal, "detail": detail},
+                elapsed_seconds=0,
             )["detail"]
-            chinese = cli_contract.worded(detail)
             assert chinese != detail and "2026-09-10" in str(chinese), (code, chinese)
         session = "2026-09-14"
         unkeyed = "an unkeyed provider need"
@@ -384,7 +394,12 @@ def test_every_printed_command_reads_back_as_the_request_it_came_from(
             arguments[arguments.index(placeholder)] = str(declaration)
         read += 1
         back = request_of(arguments[1:])
-        if _same(back) != _same(request):
+        expected = (
+            model_judgment_fields(request)
+            if request["operation"] == "STRATEGY_JUDGE" and request.get("file_kind") == "model"
+            else request
+        )
+        if _same(back) != _same(expected):
             misread.append((line, back))
         for group in table["alternatives"].get(request["operation"], []):
             if all(request.get(field) is not None for field in group):
@@ -421,9 +436,17 @@ def test_every_printed_command_reads_back_as_the_request_it_came_from(
     powershell = command(
         request, prefix=("C:/My Tools/python.exe", *prefix[1:]), quoting="powershell"
     )
-    assert powershell is not None and powershell.startswith("& 'C:/My Tools/python.exe' ")
-    assert "'" + str(workspace.resolve()).replace("'", "''") + "'" in powershell
-    assert powershell.endswith("--after '@@file'")
+    assert powershell is not None
+    if os.name == "nt":  # one line for each of its shells, whichever was asked for
+        assert powershell == command(
+            request, prefix=("C:/My Tools/python.exe", *prefix[1:]), quoting="posix"
+        )
+        assert powershell.startswith('C":/My Tools/python.exe" ')
+        assert f'"{workspace.resolve()}"' in powershell and powershell.endswith('--after "@@file"')
+    else:
+        assert powershell.startswith("& 'C:/My Tools/python.exe' ")
+        assert "'" + str(workspace.resolve()).replace("'", "''") + "'" in powershell
+        assert powershell.endswith("--after '@@file'")
 
     assert request_of(["network", "set", "--enabled", "true"])["network_enabled"] is True
     assert request_of(["network", "set", "--enabled", "False"])["network_enabled"] is False
@@ -437,6 +460,14 @@ def test_every_printed_command_reads_back_as_the_request_it_came_from(
     assert (
         request_of(["bundle", "prepare", "--role", "@@home", "--dir", "B"])["agent_role"] == "@home"
     )
+    for said in ('Use $USD, a "unit" of `mine`; 100%', "@Ana agreed"):  # whole, by file or by call
+        (tmp_path / "said.txt").write_text(f"{said}\n", encoding="utf-8")
+        by_file = [f"{one}=@{tmp_path / 'said.txt'}" for one in ("--person-said", "--asked")]
+        yes = {"person_confirmation": {"words": said, "question": said}}
+        by_call = tool_lines.line_of("strategy deactivate", yes, None)
+        for line in (["strategy", "deactivate", *by_file], by_call):
+            relayed = request_of([*line, "momentum"])["person_confirmation"]
+            assert (relayed["words"], relayed["question"]) == (said, said)
     listed = tmp_path / "items.yaml"
     listed.write_text("- a\n- b\n", encoding="utf-8")
     assert request_of(["automation", "set", "--enabled", "false", "--packages", "@" + str(listed)])[
@@ -669,7 +700,6 @@ def test_a_command_printed_for_powershell_sends_the_request_it_came_from(
     prefix = (sys.executable, str(echo), "--workspace", str(tmp_path / "workspace"))
     lines = [command(request, prefix=prefix, quoting="powershell") for request in requests]
     assert all(line is not None for line in lines)
-    assert sum(" | " in str(line) for line in lines) == 2
     script = tmp_path / "lines.ps1"
     encoding = "$true" if emit_bom else "$false"
     script.write_text(
@@ -692,11 +722,8 @@ def test_a_command_printed_for_powershell_sends_the_request_it_came_from(
     received = [json.loads(row) for row in ran.stdout.splitlines() if row.startswith("{")]
     assert len(received) == len(requests)
     for request, got in zip(requests, received, strict=True):
-        if got["stdin"].strip():
-            assert got["argv"][-3:] == ["request", "--file", "-"]
-            assert json.loads(got["stdin"]) == request
-        else:
-            assert request_of(got["argv"]) == request
+        assert not got["stdin"]
+        assert request_of(got["argv"]) == request
     # A wake's read_command is this join over its rerun: its output path keeps every backslash.
     output = str(tmp_path / "answer.wake1.json")
     considered = '["two words"]'

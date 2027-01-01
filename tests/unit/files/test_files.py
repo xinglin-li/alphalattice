@@ -2,14 +2,43 @@
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from alphalattice.kernel import files
+from alphalattice.kernel.resources.cpu_budget import (
+    CPU_BUDGET_FILE,
+    read_cpu_budget,
+    write_cpu_budget,
+)
 
 TEST_SOURCE = "src/alphalattice/kernel/files/__init__.py"
+
+
+@pytest.mark.proves("files.a_held_reader_delays_a_replace_never_refuses_it")
+def test_the_cpu_budget_is_read_after_its_atomic_replacement(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A transient sharing refusal leaves the saved setting, and a lasting one is named."""
+    write_cpu_budget(tmp_path, '{"cpu_budget": 3}')
+    target = tmp_path / CPU_BUDGET_FILE
+    original = Path.open
+    refusals = iter((True, False))
+
+    def while_replacing(path, *args, **kwargs):
+        if path == target and next(refusals, True):
+            raise PermissionError("being replaced")
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", while_replacing)
+    monkeypatch.setattr(files, "pause", lambda _: None)
+    assert read_cpu_budget(tmp_path, dict, json.loads) == {"cpu_budget": 3}
+    with pytest.raises(ValueError, match=r"^execution\.cpu_budget_unreadable$"):
+        read_cpu_budget(tmp_path, dict, json.loads)
 
 
 @pytest.mark.proves("files.a_held_reader_delays_a_replace_never_refuses_it")
@@ -65,6 +94,47 @@ def test_a_replace_held_past_every_retry_refuses_by_name_and_leaves_the_target(
     assert raised.value.__cause__ is refusal and isinstance(raised.value, PermissionError)
     assert len(attempts) == len(files.QUICK_REPLACE_DELAYS) + 1
     assert target.read_text(encoding="utf-8") == "old"
+
+
+@pytest.mark.proves("files.a_held_file_delays_its_removal")
+@pytest.mark.parametrize(
+    ("winerror", "releases"),
+    [
+        pytest.param(32, True, id="released"),
+        pytest.param(32, False, id="still-held"),
+        pytest.param(5, False, id="access-denied"),
+    ],
+)
+def test_unlink_only_waits_for_a_windows_sharing_violation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, winerror: int, releases: bool
+) -> None:
+    """Only a sharing violation retries, and expiry keeps the original error and file."""
+    target = tmp_path / "held"
+    target.write_bytes(b"kept")
+    refusal = PermissionError(13, "refused", str(target))
+    refusal.winerror = winerror
+    unlink = Path.unlink
+    delays: list[float] = []
+
+    def held(path: Path, *, missing_ok: bool = False) -> None:
+        if path == target and not (releases and delays):
+            raise refusal
+        unlink(path, missing_ok=missing_ok)
+
+    monkeypatch.setattr(files, "os", SimpleNamespace(name="nt"))
+    monkeypatch.setattr(files, "pause", delays.append)
+    with monkeypatch.context() as scoped:
+        scoped.setattr(Path, "unlink", held)
+        if releases:
+            files.unlink_with_retry(target)
+            assert not target.exists()
+            assert delays == [files.DURABLE_REPLACE_DELAYS[0]]
+            return
+        with pytest.raises(PermissionError) as caught:
+            files.unlink_with_retry(target)
+    assert caught.value is refusal
+    assert target.read_bytes() == b"kept"
+    assert delays == list(files.DURABLE_REPLACE_DELAYS if winerror == 32 else ())
 
 
 @pytest.mark.proves("files.a_held_reader_delays_a_replace_never_refuses_it")

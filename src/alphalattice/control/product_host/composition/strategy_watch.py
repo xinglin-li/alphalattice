@@ -10,6 +10,7 @@ price that comes or changes later moves it.
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
@@ -21,19 +22,19 @@ from typing import TYPE_CHECKING, Any, Final
 import numpy as np
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.validation.chance import TOGETHER
 from alphalattice.control.product_host.composition import strategy_documents
-from alphalattice.control.product_host.composition.day_facts import (
-    book_cost,
-    held_list_returns,
-    index_returns,
-    replayed_days,
-)
+from alphalattice.control.product_host.composition.day_facts import book_cost, held_list_returns
 from alphalattice.control.product_host.composition.plain_refusals import refused
+from alphalattice.control.product_host.verdicts.index_days import index_returns, replayed_days
 from alphalattice.control.task_control.file_list import read_list
+from alphalattice.control.task_control.strategy_file import STRATEGY
+from alphalattice.control.workspace_runtime.paths import resolve_confined
 from alphalattice.foundation.data_layer.history_file_results import file_result
 from alphalattice.foundation.data_layer.history_file_tries import ledger
-from alphalattice.interface.local_application.cli_contract import refusal_words
+from alphalattice.interface.local_application.cli_contract import entry, refusal_words, worded
 from alphalattice.interface.local_application.failure_codes import public_failure
+from alphalattice.interface.local_application.request_offers import join, shell
 from alphalattice.investment.portfolio_strategy_lab.application import strategy_trial
 from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
     PortfolioDecisionCheckpoint,
@@ -54,6 +55,8 @@ from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_watch imp
 )
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from alphalattice.capabilities.portfolio_backtesting.contracts import FloatArray
 
     from .operation_route_families import WorkspaceOperationCall
@@ -85,18 +88,51 @@ def route(call: WorkspaceOperationCall[_PortfolioOperationsCore]) -> dict[str, A
     operations, named = call.operations, call.request.strategy_package_id
     activations = operations.activations
     running = () if activations is None else activations.running()
-    if named is not None and named not in running:
-        return refused("strategy_watch.not_at_work")
+    if named is not None and not (at_work := _at_work(named, running)):
+        return _not_at_work(operations.workspace_session.workspace, named)
     if activations is None or not running:
         return {"status": "WATCHED", "strategies": []}
     record = operations._research_history().forward_record()
-    asked = running if named is None else (named,)
+    asked = running if named is None else at_work
     strategies = [
         _watched(operations, row, record, course=named is not None)
         for row in activations.manifest().decision_updates or ()
         if row.strategy_package_id in asked
     ]
-    return {"status": "WATCHED", "strategies": strategies}
+    return {
+        "status": "WATCHED",
+        "strategies": strategies,
+        "in_words": [
+            worded("workbench.page.watch_warning_evidence"),
+            worded("workbench.page.watch_estimate_evidence"),
+        ],
+    }
+
+
+def _at_work(named: str, running: Sequence[str]) -> tuple[str, ...]:
+    """The running strategies a name is of: its id, or the name it was given, which its id has
+    before the start of its bytes' hash."""
+    if named in running:
+        return (named,)
+    its = re.compile(re.escape(_stem(named)) + "-[0-9a-f]{12}")
+    return tuple(one for one in running if its.fullmatch(one))
+
+
+def _stem(named: str) -> str:
+    return named.removeprefix(f"{STRATEGY.folder}/").removesuffix(".py")
+
+
+def _not_at_work(workspace: Path, named: str) -> dict[str, Any]:
+    """That no strategy of this name runs; where it is a file of the workspace's, how it would."""
+    stem = _stem(named)
+    if not re.fullmatch(r"[\w-]+", stem) or not (
+        resolve_confined(workspace, STRATEGY.shown(stem)).is_file()
+    ):
+        return refused("strategy_watch.not_at_work")
+    deploy = join([*entry(workspace), "strategy", "deploy", stem], shell())
+    return refused(f"strategy_watch.file_not_at_work:{stem}") | {
+        "next_commands": {"put_to_work": deploy}
+    }
 
 
 def seal_promise(operations: _PortfolioOperationsCore, package_id: str) -> None:
@@ -140,6 +176,10 @@ def _watched(
         counted, not_counted = _forward(chains.get(book.history_hash, ()), measured)
     except _UNREADABLE as error:
         return said | _not_readable(public_failure(error, "strategy_watch.history_unreadable"))
+    told = read_watch(kept.promise, counted, course=course)
+    if told["state"] == State.BELOW:
+        told["warning"] = _warning_words(told)
+
     return (
         said
         | {
@@ -156,8 +196,24 @@ def _watched(
                 "not_counted": not_counted,
             },
         }
-        | read_watch(kept.promise, counted, course=course)
+        | told
     )
+
+
+def _warning_words(told: Mapping[str, Any]) -> dict[str, str]:
+    """The active warning's dates and what the latest complete month shows."""
+    raised, start = told["alarm"]["spoke_on"], told["below_since"]
+    warning = {
+        "raised": str(worded("workbench.page.watch_below", slots={"day": raised})),
+        "estimated_start": str(
+            worded("workbench.page.watch_estimated_start", slots={"day": start})
+        ),
+    }
+    month = told["last_month"]
+    bounds, excess = month["usual"], month["excess"]
+    if month["days"] == TOGETHER and bounds["low"] <= excess <= bounds["high"]:
+        warning["recent_range"] = str(worded("workbench.page.watch_recent_in_range"))
+    return warning
 
 
 def _not_readable(code: str) -> dict[str, Any]:

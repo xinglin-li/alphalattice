@@ -7,17 +7,54 @@
   "en": [
    "benchmark",
    "index",
-   "relative return"
+   "relative return",
+   "benchmark choice",
+   "choice of benchmark"
   ],
   "zh": [
    "业绩基准",
    "对比基准",
-   "相对收益"
+   "相对收益",
+   "基准选择"
+  ]
+ },
+ "asks": {
+  "en": [
+   "Which index is the fair one to hold my portfolio against?",
+   "I own small companies, is an index of large ones the right comparison?",
+   "My fund beat its benchmark, but is it the right benchmark?",
+   "What is a good yardstick for a portfolio of European stocks?",
+   "I compare myself to the best known index, does that make sense?",
+   "What should a mix of stocks and bonds be measured against?",
+   "Against what do I measure my results?"
+  ],
+  "zh": [
+   "我的组合该跟哪个指数比？",
+   "持有小盘股，跟大盘指数比合适吗？",
+   "股债混合的组合该拿什么当参照？",
+   "我买的都是高股息股票，跟科技股指数比公平吗？",
+   "衡量业绩应该用哪个标准？"
+  ]
+ },
+ "lookups": {
+  "en": [
+   "Compare my portfolio with the index this year.",
+   "How did the fund do against the market?",
+   "Show my return next to that of the index.",
+   "By how much did it beat the index last year?",
+   "Why did my portfolio trail the index this month?",
+   "Which funds follow the small-company index?"
+  ],
+  "zh": [
+   "我的组合今年和指数比怎么样？",
+   "基金今年跑赢指数多少？",
+   "把我的收益和指数放在一起看。",
+   "这个月为什么跑输指数？"
   ]
  },
  "claim": {
-  "en": "A lead says only as much as its benchmark. Almost a third of US stock funds named one that did not match the style they held.",
-  "zh": "超额的意义取决于基准。近三分之一的美国股票型基金，其披露的基准与实际风格不符。",
+  "en": "A lead says only as much as its benchmark. Almost a third of the actively managed US stock funds in one study named one that did not match the style they held.",
+  "zh": "超额的意义取决于基准。一项研究中，近三分之一的主动管理型美国股票基金披露的基准与实际风格不符。",
   "by": [
    "sensoy"
   ]
@@ -38,9 +75,23 @@
   "en": "An equal-weight benchmark has a tilt of its own, to the smaller companies of the universe, so beating it and beating the index are two answers.",
   "zh": "等权基准自身也有偏向，即偏向股票池中较小的公司，因此跑赢等权与跑赢指数是两个结论。"
  },
+ "enough": {
+  "en": "A benchmark is fit where it is what the money would else be in: total return with dividends, the same currency, days and costs, the same kind of asset and about the same market beta. For a steady beta b other than 1, set the rule against b parts of the market and 1 − b of cash, at a rate one could really lend or borrow at. For a rule that picks from a list, it is that list held equally. The lead over it is then judged by the bar for the tries made (best-of-many); under the bar it is undecided.",
+  "zh": "合适的基准，是这笔钱原本会投向的对象：含分红的总收益，币种、日期和成本口径一致，资产类别相同，市场 beta 相近。若 beta 稳定且为 b 而非 1，应与 b 份市场加 1 − b 份现金的组合比较，现金利率须是实际能够借入或贷出的利率。从名单中选股的规则，基准是等权持有该名单。相对基准的超额收益，再按尝试次数的临界值判断（见 best-of-many）；低于临界值属尚无定论。"
+ },
  "use": [
+  "analyze compare",
   "strategy judge",
   "analyze look"
  ],
+ "call": {
+  "command": "analyze compare",
+  "fields": {
+   "names": [
+    "RSP",
+    "SPY"
+   ]
+  }
+ },
  "checked": "2026-12-25"
 }

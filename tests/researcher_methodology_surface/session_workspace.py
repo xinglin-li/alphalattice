@@ -26,6 +26,7 @@ import portalocker
 import pytest
 
 from alphalattice.control.task_control.upgrade import carry_tasks
+from alphalattice.foundation.data_layer import carried_record
 from alphalattice.foundation.data_layer.backup import backup_data_root, restore_data_root
 from alphalattice.foundation.data_layer.history import carry_arrays, carry_research_inputs, own_root
 from alphalattice.foundation.data_layer.root import DATA_ROOT_ENV
@@ -42,7 +43,9 @@ from devtools.evaluation.golden_workspaces import (
     verified_payload,
 )
 from tests import pytest_environment as environment
+from tests._support.sector_tables import bring_at_open, write_back
 from tests.pytest_environment import RUNNING_TEST, golden_runtime
+from tests.workspace_maintenance.registries import carry_list_updates, read_kept_workspaces
 
 
 def _files(root: Path) -> dict[str, str]:
@@ -89,6 +92,7 @@ def session_workspace(
     """
     if not name.isidentifier():
         raise ValueError("session workspace name must be an identifier")
+    read_kept_workspaces()
     input_hash = hashlib.sha256(
         json.dumps(inputs, sort_keys=True, allow_nan=False, separators=(",", ":")).encode("utf-8")
     ).hexdigest()
@@ -300,6 +304,7 @@ def session_workspace(
                     carry_tasks(target / "workspace", target / "workspace")
                     carry_arrays(target / "workspace", target / "workspace")
                     carry_research_inputs(target / "workspace", target / "workspace")
+                    carry_list_updates(target / "workspace", target / "workspace")
                 # and its machine, whose catalog alone holds the outcome bodies it names.
                 if (machine / "machine/log.sqlite").is_file():
                     carried = backup_data_root(machine, target / "machine").relative_to(target)
@@ -421,6 +426,7 @@ def carry_market(workspace: Path, root: Path) -> None:
 
     database = workspace / "market-data.duckdb"
     if database.is_file():
+        write_back(database)
         world.carry_workspace(root, database)
 
 
@@ -478,6 +484,12 @@ def copy_workspace(
         link_data = True
 
     def copy_file(src: str, dst: str) -> str:
+        if Path(src).is_relative_to(Path(source) / carried_record.FOLDER.parent):
+            shutil.copy2(
+                src, dst
+            )  # what is held beside a copy, its first open takes in and lets go
+            os.chmod(dst, os.stat(dst).st_mode | stat.S_IWRITE)
+            return dst
         data = _shared_data(Path(src))
         if link_data and data:
             refuse_writers(src)
@@ -507,6 +519,8 @@ def copy_workspace(
     carry_tasks(Path(source), target)  # the copy opens with its source's Tasks
     carry_arrays(Path(source), target)  # and its lanes
     carry_research_inputs(Path(source), target)
+    carry_list_updates(Path(source), target)
+    bring_at_open()
     return target
 
 

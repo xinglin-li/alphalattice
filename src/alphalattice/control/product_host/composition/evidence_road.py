@@ -69,6 +69,7 @@ from alphalattice.interface.local_application.client import (
     ReviewPreparation,
     ReviewSubject,
     _Chain,
+    answered_book,
     book_of,
     delegated_preparation,
     file_answers,
@@ -215,7 +216,7 @@ class _HostChain(_Chain):
             if task is not None
             else body.get("review_publication_hash")
         )
-        book = self.offered(body, "book") or {}
+        book = answered_book(body) or {}
         view = (
             self.send("publication_read", {**book, "review_publication_hash": published})
             if book and published
@@ -246,6 +247,7 @@ class _HostChain(_Chain):
             **view,
             **refs,
             "status": "REVIEW_PUBLISHED",
+            "summary": _daily_review_summary(view),
             "publication": {
                 "review_publication_hash": published,
                 "subject": {key: value for key, value in book.items() if key != "operation"},
@@ -584,7 +586,7 @@ def _publication(walk: RoadWalk) -> dict[str, Any] | None:
         final["cro_bundle"] = cro
         final["book"] = walk.held.get("book")
     elif final.get("status") == "REVIEW_PUBLISHED":
-        final["publication"] = _published(walk, str(folder), final.get("receipts") or [])
+        final.update(_published(walk, str(folder), final.get("receipts") or []))
     return final
 
 
@@ -631,9 +633,44 @@ def _published(walk: RoadWalk, folder: str, receipts: list[dict[str, Any]]) -> d
         {"operation": "EVIDENCE_CRO", **subject, "review_publication_hash": published},
     )
     return {
-        "review_publication_hash": published,
-        "subject": subject,
-        **({"state": view["state"]} if "state" in view else {}),
+        "publication": {
+            "review_publication_hash": published,
+            "subject": subject,
+            **({"state": view["state"]} if "state" in view else {}),
+        },
+        "summary": _daily_review_summary(view),
+    }
+
+
+def _daily_review_summary(view: Mapping[str, Any]) -> dict[str, Any]:
+    """Keep the published day's verdict and the figures already in its review view."""
+    book = view.get("book") or {}
+    verdict = view.get("disposition")
+    if view.get("state") != "REVIEW_PUBLISHED" or not book.get("update_subject") or not verdict:
+        return {}
+    limits = (*view.get("claim_limits", ()), *view.get("limitations", ()))
+    coverage = view.get("coverage") or {}
+    return {
+        "verdict": verdict,
+        "limits": " ".join(" ".join(limits).split()),
+        "coverage": {
+            key: coverage[key]
+            for key in (
+                "reviewed_ending_weight",
+                "accounted_ending_weight",
+                "nothing_filed_ending_weight",
+                "unreached_ending_weight",
+            )
+            if coverage.get(key) is not None
+        },
+        "positions_count": book.get("held_count"),
+        "top_holdings": [
+            {
+                "name": row.get("name") or row.get("ticker") or row["listing_id"],
+                "weight": row["ending_weight"],
+            }
+            for row in (book.get("largest_holdings") or ())[:5]
+        ],
     }
 
 
@@ -990,7 +1027,7 @@ def _briefs(walk: RoadWalk) -> dict[str, Any] | None:
     published (`_early_date`): one pool of Analysts, the date's marked as the date's."""
     if not _first_use(walk):
         final = _carried_briefs(walk) or _prepared(walk, _root(walk))
-        nothing = final.get("next_action") == "READ_EVIDENCE"
+        nothing = final.get("status") == "EVIDENCE_PREPARED"
         return _review_by_what_stands(walk, _root(walk)) if nothing else final
     ready: ReviewPreparation = walk.state["ready"]
     issuers = _issuer_listings(ready.preview).values()
@@ -1092,7 +1129,7 @@ def _date_read(
     finally:
         CARRIED_LISTINGS.reset(token)
     marked = {"date_again": True} if again else {}
-    if final.get("next_action") == "READ_EVIDENCE":
+    if ask and final.get("status") == "EVIDENCE_PREPARED":  # briefed early, it has no CRO yet
         final = _review_by_what_stands(walk, root)
     return {**final, **marked}
 
@@ -1119,8 +1156,7 @@ def _review_by_what_stands(walk: RoadWalk, root: Path) -> dict[str, Any]:
             return {**evidence, **subject, "status": "REVIEW_PUBLISHED", "publication": publication}
         prepared = walk.state["ready"].prepared
         if prepared.get("disposition") == "NOTHING_FILED":
-            words = {"next_action": "READ_EVIDENCE", "detail": prepared.get("detail")}
-            return {**subject, "status": "EVIDENCE_PREPARED", **words}
+            return {**subject, "status": "EVIDENCE_PREPARED", "detail": prepared.get("detail")}
         read = review_read(
             walk.chain,
             walk.inputs["strategy_package_id"],
@@ -1309,6 +1345,10 @@ def _refs(final: Mapping[str, Any]) -> dict[str, Any]:
         refs["corrections"] = [_correction(c) for c in corrections]
     if isinstance(published := final.get("publication"), dict) and published:
         refs["publication"] = published
+        if final.get("status") == "REVIEW_PUBLISHED":
+            summary = final.get("summary") or _daily_review_summary(final)
+            if summary:
+                refs["summary"] = summary
     if isinstance(stop := final.get("evidence_review"), dict):
         refs["stopped_at"] = stop.get("stopped_at")
     return refs

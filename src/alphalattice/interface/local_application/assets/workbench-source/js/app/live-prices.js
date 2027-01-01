@@ -27,9 +27,9 @@ const LivePrices = (() => {
     const cells = [
       {name: say('stands'), value: v.through.slice(5), tip: v.through, note: say('closed', {day: v.closed.slice(5)})},
       {name: say('used'), value: count(v.used), note: say('listed', {n: count(listed(v))})},
-      {name: say('history'), value: many(Math.round(years(v.sessions)), 'years'), note: say('since', {day: v.since})},
+      {name: say('history'), value: many(Math.round(years(v.sessions)), 'years'), note: togetherWords(say('since', {day: v.since}))},
       {name: say('issues'), value: waits === null ? undefined : count(waits), note: settled ? say('issues_settled', {n: count(settled)}) : ''},
-      {name: say('kind_filings'), value: count(v.filings), note: filed ? aged(filed, say('filings_to', {day: ago(filed)})) : say('filings_none')},
+      {name: say('kind_filings'), value: count(v.filings), note: filed ? aged(filed, togetherWords(say('filings_to', {day: ago(filed)}))) : say('filings_none')},
     ];
     return Board.strip(cells, t(dockWord('data')));
   }
@@ -67,7 +67,7 @@ const LivePrices = (() => {
     const span = count(Math.round(years(v.sessions)));
     const group = (why) => {
       const held = out(v).filter((x) => x.why === why), word = say('why_' + why, {years: span}), young = why === 'young', fresh = why === 'new';
-      const columns = [{key: 'name', word: t('workbench.page.review_company'), say: LiveToday.company, by: (x) => x.name},
+      const columns = [{key: 'name', word: t('workbench.page.review_company'), say: (x) => html`${LiveToday.company(x)}${x.former ? html` <small>${say('former', {name: x.former})}</small>` : ''}`, by: (x) => x.name},
         young && {key: 'years', word: say('years_held'), width: 'number', say: (x) => fmt(x.years, 1), by: (x) => x.years},
         fresh && {key: 'sessions', word: say('sessions_held'), width: 'number', say: (x) => count(x.sessions), by: (x) => x.sessions},
         fresh && {key: 'ranked', word: say('ranked_from'), say: (x) => x.ranked_from, by: (x) => x.ranked_from}].filter(Boolean);

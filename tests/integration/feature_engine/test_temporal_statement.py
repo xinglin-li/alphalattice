@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from alphalattice.control.product_host.research_authoring.timing import temporal_scope
+from alphalattice.control.product_host.research_authoring import timing
 from alphalattice.foundation.feature_engine.publication.temporal_statement import (
     TemporalStatement,
 )
@@ -112,16 +112,29 @@ def test_every_mark_value_generates_its_statement_and_an_unknown_one_is_named() 
     assert "the sessions after T0" not in legacy.statements[2]
 
 
-def test_the_host_states_a_panel_with_the_installed_price_basis() -> None:
-    """Requirement: the Host's statement reads the installed market profile's price
-    basis, so a readback names it without a carrier writing it."""
-
-    scope = temporal_scope(
+@pytest.mark.parametrize(
+    ("basis", "price_statement"),
+    [
+        pytest.param("split_adjusted", "current share basis", id="installed-split-adjusted"),
+        pytest.param(
+            "unadjusted",
+            "The adjustment indices include splits effective through each session.",
+            id="as-traded",
+        ),
+    ],
+)
+def test_the_host_states_a_panel_with_the_installed_price_basis(
+    basis: str, price_statement: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each readback says what its price basis supports, to the dates the data records."""
+    if basis == "unadjusted":
+        monkeypatch.setattr(timing, "installed_price_basis", lambda: basis)
+    scope = timing.temporal_scope(
         {"safe_summary": _summary()},
         window_start="2021-01-04",
         window_end="2026-08-17",
         data_start="2016-09-12",
     )
     assert scope["status"] == "RECORDED"
-    assert (scope["price_basis"], scope["t0_session"]) == ("split_adjusted", "2026-08-14")
-    assert "current share basis" in scope["statements"][-1]
+    assert (scope["price_basis"], scope["t0_session"]) == (basis, "2026-08-14")
+    assert price_statement in scope["statements"][-1]

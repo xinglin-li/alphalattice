@@ -75,12 +75,16 @@ def _declared() -> tuple[str, dict[str, Any]]:
     """The tables one file each declares: as StorePort makes them, and what their files say in the
     registry's own words. A day is a market's and a moment is UTC's, by the column's type."""
     from alphalattice.foundation.data_layer.world_tables import TYPES, WORLD, creation
-    from alphalattice.protocols.research_authoring.selection import load_safe_yaml_document
+    from alphalattice.protocols.research_authoring.selection import (
+        load_safe_yaml_document,
+        load_shipped_document,
+    )
 
     made, entries = [], {}
     for path in sorted((SCHEMA / "tables").glob("*.yaml")):
         table = WORLD[path.stem]
         document = load_safe_yaml_document(path.read_text(encoding="utf-8"))
+        assert load_shipped_document(path.read_text(encoding="utf-8")) == document
         says = document["schema"][0]["properties"]
         own = {
             one["name"]: {p["property"]: p["value"] for p in one.get("customProperties", ())}
@@ -519,6 +523,56 @@ def _check_proposed_observation_forms() -> None:
         file = folder.joinpath(f"{name}.draft.yaml")
         with pytest.raises(DataError, match="proposed form and has no admitted source"):
             world_tables.declare(file.name, file.read_text(encoding="utf-8"))
+
+
+@pytest.mark.proves("data_layer.the_schema_meets_its_contract")
+def test_a_folder_the_last_release_wrote_opens(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A table it declares moves only under a higher version, and one of its log or its catalog not
+    at all: a person's Host would refuse the folder at its first start after the upgrade."""
+    from alphalattice.control.product_host.publication import goals
+    from alphalattice.foundation.data_layer import project, world_tables
+    from devtools.architecture import released_stores
+
+    kept, now = json.loads((ROOT / released_stores.KEPT).read_bytes()), released_stores.stands(ROOT)
+    assert list(released_stores.refused(kept, now)) == []
+    known = {one: goals.session_work_named(f"Session work: {one}") for one in kept["commands"]}
+    assert known == kept["commands"], "a goal a renamed command opened is known by its old name"
+    assert kept["release"] == now["release"], (
+        "a release was cut: run `python -m devtools.architecture.released_stores`"
+    )
+    text = (SCHEMA / "tables" / "filing_notice.yaml").read_text(encoding="utf-8")
+    needed = "      - {name: gauge, physicalType: VARCHAR, required: true, description: A gauge.}\n"
+    # as if the release held version 1 and judged its rows by another check
+    kept["tables"]["filing_notice"] |= {"version": 1, "checks": {}}
+    for version, more, why in (("1", "", "under version 1"), ("9", needed, "gained gauge")):
+        moved = re.sub(r'(?m)^version: "\d+"', f'version: "{version}"', text)
+        moved = moved.replace("    quality:\n", f"{more}    quality:\n", 1)
+        table = world_tables.read("filing_notice.yaml", moved)
+        monkeypatch.setitem(world_tables.WORLD, "filing_notice", table)
+        (told,) = released_stores.refused(kept, now)
+        assert "the declared table filing_notice" in told and why in told
+    monkeypatch.undo()
+    # as if the release had none of the tables a log is given later
+    for name, table_name, _ in released_stores._log():
+        if table_name in project.LATER_TABLES:
+            kept["log"].pop(name, None)
+    # a log that has the table already is given no guard that came to it since
+    kept["log"]["maintenance_cycle"] = now["log"]["maintenance_cycle"]
+    (told,) = released_stores.refused(kept, now)
+    assert "log.sql makes maintenance_cycle_status_moves another way" in told
+    del kept["log"]["maintenance_cycle"]
+    kept["log_version"] = 16
+    now["log"] |= {
+        "event": "made another way",
+        "unheard_of": "new, and given to no log that stands",
+    }
+    now["catalog"]["CREATE TABLE world.tide"] = "new, and made in no catalog that stands"
+    assert [told.partition(":")[0] for told in released_stores.refused(kept, now)] == [
+        "a log at version 16, the release's, is no longer read",
+        "log.sql makes event another way",
+        "log.sql makes unheard_of another way",
+        "catalog.sql makes CREATE TABLE world.tide another way",
+    ]
 
 
 @pytest.mark.proves("data_layer.the_schema_meets_its_contract")

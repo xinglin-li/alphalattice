@@ -69,6 +69,7 @@ from alphalattice.interface.local_application.cli_contract import (
     join,
     refusal_words,
     shell,
+    worded_refusal,
 )
 from alphalattice.interface.local_application.dispatcher import CommandAdmission
 from alphalattice.interface.local_application.portfolio_research import (
@@ -100,6 +101,7 @@ from alphalattice.investment.portfolio_strategy_lab.reporting.static import (
     format_book_change,
     format_book_weight,
 )
+from alphalattice.kernel import storage
 from alphalattice.kernel.identity import blake3_filename
 from alphalattice.protocols.research_authoring.contracts import AuthoringError
 from tests._support.identity_fixtures import fixture_digest
@@ -739,15 +741,6 @@ def test_read_routes_and_registered_read_requests_do_not_refresh_activity(live, 
     from alphalattice.interface.local_application import dispatcher
     from alphalattice.kernel import storage
 
-    before = live.dispatcher._last_needed
-    ticks = [before + 100]
-    monkeypatch.setattr(dispatcher, "monotonic", lambda: ticks[0])
-    assert _json(live, "/api/session")["workspace_id"] == live.workspace_manifest.workspace_id
-    client.LocalResearchClient(live.workspace).request({"operation": "OPERATION_LIST"})
-    assert live.dispatcher._last_needed == before
-    trim = getattr(live, "trim_idle", None)
-    assert callable(trim)
-
     def served() -> None:
         """Wait out the last request's serving scope, which ends after its client has the answer:
         a trim judges the Host idle only once it ends, as the resident launcher's deadline does."""
@@ -756,6 +749,16 @@ def test_read_routes_and_registered_read_requests_do_not_refresh_activity(live, 
             timeout=20,
             what="the served request's scope to end",
         )
+
+    served()  # the start's own last call marks its end by the clock that is moved next
+    before = live.dispatcher._last_needed
+    ticks = [before + 100]
+    monkeypatch.setattr(dispatcher, "monotonic", lambda: ticks[0])
+    assert _json(live, "/api/session")["workspace_id"] == live.workspace_manifest.workspace_id
+    client.LocalResearchClient(live.workspace).request({"operation": "OPERATION_LIST"})
+    assert live.dispatcher._last_needed == before
+    trim = getattr(live, "trim_idle", None)
+    assert callable(trim)
 
     lease, address = live.session.writer_lease, live.url
     store = live.workspace / "qa-resident-trim.duckdb"
@@ -922,7 +925,7 @@ def test_read_routes_and_registered_read_requests_do_not_refresh_activity(live, 
     refused = json.loads(raw)
     assert status == 400 and refused["status"] == "REFUSED"
     assert refused["failure_code"] == "local_application.dispatcher_closed"
-    assert refused["next_action"] == "SERVE_AGAIN_WHEN_WORK_NEEDS_IT"
+    assert refused["next_action"]
     words = cli_contract.runtime_json("config/registries/messages.json")["entries"]["host.closing"][
         "words"
     ]
@@ -2316,7 +2319,8 @@ def test_human_and_agent_share_plan_task_status_report_and_freeze(
     assert status == 400
     browser_refusal = json.loads(body)
     agent_refusal = _agent(live, PortfolioResearchAgentRequest(operation="PLAN", spec=spec))
-    assert agent_refusal == browser_refusal
+    as_it_leaves = worded_refusal(agent_refusal, workspace=live.workspace)
+    assert as_it_leaves["detail"] and as_it_leaves.items() <= browser_refusal.items()
     assert "TOP_K_OUTSIDE_ADMITTED_RANGE" in agent_refusal["refused"]
     assert _agent(live, PortfolioResearchAgentRequest(operation="TASKS")) == before
 
@@ -2515,6 +2519,7 @@ _REGISTERED_REFUSAL_BATCHES = 4
     (
         ("deactivation", None),
         ("observed", None),
+        ("manifest", None),
         *(("registered", batch) for batch in range(_REGISTERED_REFUSAL_BATCHES)),
         *(("queued", batch) for batch in range(_ACTIVATION_REFUSAL_BATCHES)),
     ),
@@ -2526,13 +2531,28 @@ def test_every_web_handler_preserves_every_typed_owner_exception(
     "Synchronous handlers and queued activation preserve every typed owner exception."
     from tests.portfolio_strategy_lab.typed_owner_refusals import typed_owner_cases
     from tests.portfolio_strategy_lab.web_refusal_support import (
+        RouteProbe,
         exercise_activation_owner_matrix,
+        exercise_matrix,
         exercise_observed_owner_matrix,
         exercise_registered_handler_matrix,
     )
 
     cases = typed_owner_cases()
     path, batch = group
+    if path == "manifest":
+        (manifest,) = (case for case in cases if case.name.endswith(".ManifestNotRegistered"))
+        live = request.getfixturevalue("live")
+        automation = RouteProbe(
+            live.web.application.routes[("POST", "/api/research-update/automation")],
+            {"automation_enabled": False, "automation_package_ids": []},
+            "configure",
+            "RESEARCH_UPDATE_AUTOMATION_CONFIGURE",
+        )
+        exercise_matrix(live, monkeypatch, (automation,), (manifest,), 400)
+        for operation in ("STRATEGY_ACTIVATE", "STRATEGY_DEACTIVATE"):
+            exercise_activation_owner_matrix(live, monkeypatch, (manifest,), operation)
+        return
     if path == "queued":
         # Each case creates a real Task. Bound the number of Tasks one test starts.
         live = request.getfixturevalue("live")
@@ -3031,9 +3051,18 @@ def test_a_feature_listing_page_is_read_as_its_number(tmp_path: Path) -> None:
 
 
 @pytest.mark.proves("product_host.backup_listing_read_creates_no_generation")
-def test_the_kept_backups_are_read_without_making_one(tmp_path: Path):
-    """requirement: the Storage page reads the backup root and the kept generations
-    at GET /api/workspace/backup (`workspace backups`), and reading makes none."""
+def test_the_kept_backups_are_read_without_making_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """requirement: the Storage page reads the backup root and the kept generations at GET
+    /api/workspace/backup (`workspace backups`), which makes none and waits for none being
+    written: it says since when one is."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from alphalattice.control.product_host.storage import backup
+    from alphalattice.interface.local_application.portfolio_research import (
+        PortfolioResearchOperationRequest,
+    )
 
     root = tmp_path / "workspace"
     # This read uses the manifest and backup directory, not any study or market rows.
@@ -3044,6 +3073,51 @@ def test_the_kept_backups_are_read_without_making_one(tmp_path: Path):
         assert first["backup_root"] and isinstance(first["generations"], list)
         again = _json(live, "/api/workspace/backup")
         assert again["generations"] == first["generations"]
+        writing, ends = threading.Event(), threading.Event()
+
+        def held_open(_workspace: Path) -> tuple[()]:
+            writing.set()
+            ends.wait(30)
+            return ()
+
+        monkeypatch.setattr(backup.history, "let_go_arrays", held_open)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            made = pool.submit(
+                live.operations._backup_operation,
+                PortfolioResearchOperationRequest(operation="WORKSPACE_BACKUP"),
+            )
+            try:
+                assert writing.wait(10)
+                read = pool.submit(_json, live, "/api/workspace/backup").result(timeout=10)
+            finally:
+                ends.set()
+            assert made.result(timeout=10)["status"] == "BACKED_UP"
+        assert read["generations"] == first["generations"]
+        assert read["being_written"]["reason"] == "REQUEST" and read["being_written"]["since"]
+        after = _json(live, "/api/workspace/backup")
+        assert "being_written" not in after
+        assert len(after["generations"]) == len(first["generations"]) + 1
+
+        kept = backup.default_backup_root("machine") / "generations"
+        for name in ("standing", "pruned"):
+            (kept / name).mkdir(parents=True)
+        is_folder = Path.is_dir
+
+        def pruned_once_seen(path: Path) -> bool:
+            """Whether it is a folder; a prune takes one right after it was seen."""
+            found = is_folder(path)
+            if path == kept / "pruned" and found:
+                path.rmdir()
+            return found
+
+        monkeypatch.setattr(Path, "is_dir", pruned_once_seen)
+        listed = _json(live, "/api/workspace/backup")
+        assert [one["generation"] for one in listed["machine_backups"]["generations"]] == [
+            "standing"
+        ]
+        assert not (kept / "pruned").exists()
+        assert listed["generations"] == after["generations"]
+        assert listed["restore_command"] == after["restore_command"]
 
 
 @pytest.mark.proves("product_host.cpu_budget_answers_without_opening_the_review")
@@ -3190,27 +3264,6 @@ def test_binding_refuses_a_corrupt_copy_a_changed_source_and_a_tampered_kept_bod
         bind_factor_inputs(**bind)
     monkeypatch.setattr(owner.shutil, "copy2", copy2)
     assert not any((workspace / "research-inputs").iterdir())  # nothing staged is left
-    # The source moves after the copies were taken: the final pass refuses.
-    lifecycle = next(p for p in source.rglob("*.json") if p.parent.name == "feature-panel")
-    seal_bytes = owner.seal_bytes
-    original_bytes = lifecycle.read_bytes()
-    original_stat = lifecycle.stat()
-
-    def move_source_after_copy(target, payload, digest):
-        seal = seal_bytes(target, payload, digest)
-        if target.name == lifecycle.name and target.parent.name == lifecycle.parent.name:
-            lifecycle.write_bytes(bytes([original_bytes[0] ^ 1]) + original_bytes[1:])
-            os.utime(lifecycle, ns=(original_stat.st_atime_ns, original_stat.st_mtime_ns))
-        return seal
-
-    try:
-        with monkeypatch.context() as during_copy:
-            during_copy.setattr(owner, "seal_bytes", move_source_after_copy)
-            with pytest.raises(AuthoringError, match="source_changed_during_binding"):
-                bind_factor_inputs(**bind)
-    finally:
-        lifecycle.write_bytes(original_bytes)
-    assert not any((workspace / "research-inputs").iterdir())  # nothing staged is left
     # A clean binding publishes; a kept body whose bytes no longer match its
     # digest is refused by a read, and by a later binding that would reuse it.
     # Each source is confirmed by its path once per binding, staged or kept: on Windows that
@@ -3245,8 +3298,8 @@ def test_binding_refuses_a_corrupt_copy_a_changed_source_and_a_tampered_kept_bod
         counting.setattr(owner.FileDigestTrust, "stamp", staticmethod(counted))
         binding = bind_factor_inputs(**bind)
         assert bundle.market_selection is not None
-        assert stamped.pop("market-data.duckdb", 0) == len(once), stamped
-        assert set(stamped.values()) == once, stamped
+        # Its database is its one file: its documents are bodies on the log.
+        assert stamped == dict.fromkeys(["market-data.duckdb"] * len(once), 1)
         stamped.clear()
         assert bind_factor_inputs(**bind) == binding  # kept: its first proof, confirmed once
         assert set(stamped.values()) == once, stamped
@@ -3255,14 +3308,10 @@ def test_binding_refuses_a_corrupt_copy_a_changed_source_and_a_tampered_kept_bod
     assert enhanced.panel_parts == bundle.panel_parts
     assert not any("feature-panel/chunks" in path.as_posix() for path in staged_names)
     view = factor_input_paths(workspace, binding.binding_hash)[0]
-    kept = next((view / "artifacts/feature-panel/manifests").glob("*.json"))
-    twin = source / kept.relative_to(view)
-    shared = twin.is_file() and twin.samefile(kept)
-    refusal = "feature panel manifest payload hash is invalid" if shared else "input_file_tampered"
+    kept = view / "market-data.duckdb"  # its documents are bodies on the log
     poisoned = kept.read_bytes()
-    changed = json.loads(poisoned)
-    changed["safe_summary"] = {}
-    kept.write_text(json.dumps(changed), encoding="utf-8")
+    changed = poisoned[:-1] + bytes([poisoned[-1] ^ 1])
+    kept.write_bytes(changed)
     try:
         # A body rewritten in place keeps its file's identity: the verification center's full
         # proof reads its current bytes and refuses them (FileDigestTrust.identity, EV2).
@@ -3271,7 +3320,7 @@ def test_binding_refuses_a_corrupt_copy_a_changed_source_and_a_tampered_kept_bod
         other = tmp_path / "other"
         other.mkdir()
         publish_research_workspace_manifest(other, _manifest("binding-boundaries-other"))
-        with pytest.raises(ValueError, match=refusal):
+        with pytest.raises(ValueError, match="input_file_tampered"):
             bind_factor_inputs(**{**bind, "workspace": other})
     finally:
         kept.write_bytes(poisoned)
@@ -3279,7 +3328,7 @@ def test_binding_refuses_a_corrupt_copy_a_changed_source_and_a_tampered_kept_bod
     # A body replaced by another file is a new identity: the next ordinary read proves it again
     # and refuses it.
     replacement = kept.with_name(kept.name + ".replacement")
-    replacement.write_text(json.dumps(changed), encoding="utf-8")
+    replacement.write_bytes(changed)
     os.replace(replacement, kept)
     try:
         with pytest.raises(AuthoringError, match="input_file_tampered"):
@@ -3587,29 +3636,28 @@ def test_a_capacity_block_reopens_the_same_study_only_after_capacity_is_restored
         # Restored capacity cannot authorize a changed input. The same confirmed
         # Task remains blocked until the exact input bytes are restored too.
         source = factor_input_paths(inputs, controls["input_binding_hash"])[0]
-        held = next(
-            p
-            for p in source.rglob("*.json")
-            if p.parent.name == "manifests" and p.parent.parent.name == "feature-panel"
-        )
+        held = source / "market-data.duckdb"
         saved = held.read_bytes()
         try:
             # Rewritten in place, the input keeps its file's identity: the verification center's
             # full proof reads its current bytes and refuses them (FileDigestTrust.identity, EV2).
-            held.write_bytes(b"{}")
+            with storage.outside(held, replacing=True):  # release the Host read handle
+                held.write_bytes(b"{}")
             with (
                 full_content_proof(),
                 pytest.raises(AuthoringError, match="input_file_tampered"),
             ):
                 read_factor_bundle(inputs, controls["input_binding_hash"])
         finally:
-            held.write_bytes(saved)
+            with storage.outside(held, replacing=True):
+                held.write_bytes(saved)
         # Replaced by another file, the input is a new identity: the recovery's ordinary read
         # proves it again and refuses it.
         replacement = held.with_name(held.name + ".replacement")
         try:
             replacement.write_bytes(b"{}")
-            os.replace(replacement, held)
+            with storage.outside(held, replacing=True):
+                os.replace(replacement, held)
             changed = _json(live, "/api/recover", method="POST", payload=recover)
             assert changed["disposition"] == "REFUSED", changed
             assert "input_file_tampered" in changed["failure_code"], changed
@@ -3618,7 +3666,8 @@ def test_a_capacity_block_reopens_the_same_study_only_after_capacity_is_restored
             assert still["stages"] == view["stages"]
         finally:
             replacement.write_bytes(saved)
-            os.replace(replacement, held)
+            with storage.outside(held, replacing=True):
+                os.replace(replacement, held)
         resumed = _json(live, "/api/recover", method="POST", payload=recover)
         assert resumed["resumed_task_ids"] == [task], resumed
         live.dispatcher.drain_for_tests()

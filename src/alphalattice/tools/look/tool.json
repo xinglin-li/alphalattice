@@ -9,14 +9,24 @@
   },
   "says": {
     "en": [
-      "How much is Nvidia up this year?",
       "If I had put $10,000 in Microsoft three months ago, what is it worth?",
-      "Is Nvidia more volatile than usual?"
+      "What was the last close of a share listed in Hong Kong?",
+      "Here is my account's statement: how has it done, with my deposits left out?",
+      "Is Nvidia more volatile than usual?",
+      "What would $25,000 put in the Utilities sector at the close on 2024-04-01 have been worth at the close on 2024-09-30?",
+      "Is a day like today's rare for this share?",
+      "Show gold and crude oil side by side.",
+      "How much has my own portfolio made this year?"
     ],
     "zh": [
-      "英伟达今年涨了多少？",
       "三个月前买一万美元微软，现在值多少？",
-      "英伟达最近的波动比平时大吗？"
+      "某只港股上一个交易日收盘价是多少？",
+      "这是我的账户对账单，扣除存款后收益怎么样？",
+      "英伟达最近的波动比平时大吗？",
+      "若于 2024 年 4 月 1 日收盘时在公用事业行业组合投入 25,000 美元，至 9 月 30 日收盘的价值是多少，其间最大回撤是多少？",
+      "今天的涨幅对它来说罕见吗？",
+      "把黄金和原油放在一起看看走势。",
+      "我自己的组合今年赚了多少？"
     ]
   },
   "takes": [
@@ -24,7 +34,8 @@
     "INDEX",
     "SECTOR",
     "STRATEGY",
-    "BOOK"
+    "BOOK",
+    "FILE"
   ],
   "input_schema": {
     "type": "object",
@@ -39,7 +50,7 @@
         },
         "minItems": 1,
         "maxItems": 5,
-        "description": "One to five: a company's symbol or name, `SPY`, `book` (the strategy at work), `strategy:<name>`, `sector:<name>`. A name is read once the SEC's file of companies is here. A company no index list here holds is fetched from Yahoo as it is asked about, where the workspace's network allows it."
+        "description": "1-5 symbols, company names, `SPY`, `book` (your latest research positions), `strategy:<name>`, `sector:<name>` or your own CSV or Parquet file: an account's `statement.csv`, money paid in and out left aside, or `prices.csv:close`. A name is read once the SEC's file of companies is here. A company no index list here holds is fetched from Yahoo where the workspace's network allows it. If Yahoo is unavailable, Market History can answer for a recent window of US prices alone, and the answer says so."
       },
       "since": {
         "type": "string",
@@ -50,6 +61,11 @@
         "type": "number",
         "exclusiveMinimum": 0,
         "description": "Dollars put in at that close, to say what they are worth now."
+      },
+      "until": {
+        "type": "string",
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+        "description": "The ending close, inclusive (YYYY-MM-DD). Leave it out to use the newest close. If the market was closed that day, the answer uses the previous close and names it."
       }
     }
   },
@@ -90,6 +106,10 @@
     "last_day_stands": {
       "unit": "fraction",
       "meaning": "The part of all its days that returned less than the last one"
+    },
+    "last_day_in_swings": {
+      "unit": "ratio",
+      "meaning": "The size of its last session's return divided by the spread of its daily returns, one standard deviation, over the 21 sessions before"
     },
     "volatility_annualized": {
       "unit": "fraction",
@@ -157,6 +177,10 @@
     }
   },
   "facts": {
+    "own_file": {
+      "type": "object",
+      "description": "Of a file of your own: the `column` read, what it was `read_as`, how far apart its rows stand (`a_row_is`), its days, each column `left_out` with why, and what is `not_in_it`."
+    },
     "sector": {
       "type": "string",
       "description": "A share's Sector."
@@ -167,7 +191,7 @@
     },
     "in_the_book": {
       "type": "object",
-      "description": "Its `weight` in the book, its `rank` by weight and `of` how many; absent when the book does not hold it."
+      "description": "Its observed `weight` and `rank` by weight in the running strategy's book, and `of` how many positions."
     },
     "largest": {
       "type": "string",
@@ -177,21 +201,50 @@
       "type": "string",
       "description": "The session the book's positions are for."
     },
+    "positions_strategy": {
+      "type": "string",
+      "description": "The strategy whose delivered positions are being described."
+    },
+    "positions_in_use": {
+      "type": "boolean",
+      "description": "Whether that strategy was at work when the holdings were requested."
+    },
+    "other_running_strategies": {
+      "type": "array",
+      "description": "The other strategies running alongside the one whose holdings are shown."
+    },
+    "strategies_at_work": {
+      "type": "array",
+      "description": "Each of several at work: its day, `holdings` and what it `waits` for."
+    },
+    "stopped_on": {
+      "type": "string",
+      "description": "The recorded day the strategy stopped."
+    },
+    "position_basis": {
+      "type": "string",
+      "description": "The delivery's basis: a conditional estimate for the next entry or an observed research entry."
+    },
     "volatility_history": {
       "type": "object",
       "description": "Complete and omitted earlier 21-session windows, with counts above and below the recent one when available."
+    },
+    "market_quote": {
+      "type": "object",
+      "description": "One local daily quote with its market, day, UTC exchange close or midnight boundary, currency, quote unit and scale, and price basis."
     }
   },
   "readers": [
     "book_now",
     "courses",
-    "last_filings"
+    "last_filings",
+    "market_quote"
   ],
-  "listed": "Use for a stock, fund or index in daily market data: its last price quote, return, volatility and falls in its history.",
+  "listed": "Use for a US stock or fund in daily market data: price quote, return, volatility, falls; of a Hong Kong one, its quote.",
   "shelf": {
     "does": {
-      "en": "Returns, volatility and drawdown of a stock, sector, index or strategy.",
-      "zh": "查看股票、行业、指数或策略的涨跌、波动与回撤。"
+      "en": "Returns, volatility and drawdown of a stock, sector, index, strategy or your own account's statement.",
+      "zh": "查看股票、行业、指数、策略或自己账户对账单的涨跌、波动与回撤。"
     },
     "unfit": {
       "en": "It does not forecast. For how far a price may move next, use Range forecast.",
@@ -226,6 +279,7 @@
       {
         "id": "usual-volatility",
         "of": [
+          "last_day_in_swings",
           "volatility_21_sessions",
           "usual_volatility_21_sessions",
           "volatility_21_sessions_q25",

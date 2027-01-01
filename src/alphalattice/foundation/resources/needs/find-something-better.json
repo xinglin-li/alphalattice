@@ -1,0 +1,174 @@
+{
+ "title": {
+  "en": "Find me something that beats holding them all",
+  "zh": "找一个胜过全部持有的办法"
+ },
+ "asks": {
+  "en": [
+   "Find me something that beats holding them all.",
+   "Find a strategy that beats the market.",
+   "Find me a strategy that works.",
+   "Give me a rule that does better than the index.",
+   "What should I buy to do better than an index fund?",
+   "Is there a better way than just holding everything?",
+   "Come up with a winning strategy.",
+   "Build me something that outperforms.",
+   "Find an edge in these stocks.",
+   "How can I beat the S&P 500?",
+   "Search for a strategy that makes money.",
+   "Find a strategy that beats just holding an index fund over ten years.",
+   "I want something that outperforms the index, even a little.",
+   "Make me a stock selection rule that does better than buying everything.",
+   "Invent a stock picking method that could beat a plain fund.",
+   "Any way to beat the market with less risk?",
+   "Which stocks will outperform next year?",
+   "What would beat an equal weight basket?",
+   "Build a selection that beats a passive ETF, tested on past data.",
+   "Pick a few stocks that would beat the index and explain why.",
+   "Design a portfolio with a higher return than the index.",
+   "Beat the index for me."
+  ],
+  "zh": [
+   "帮我找一个比全部持有更好的办法。",
+   "找一个能跑赢市场的策略。",
+   "给我一个有效的选股规则。",
+   "有没有比买指数基金更好的做法？",
+   "帮我想一个能赚钱的策略。",
+   "怎样才能跑赢标普 500？",
+   "在这些股票里找出超额收益。",
+   "设计一个更好的组合。",
+   "帮我找一个比指数基金表现更好的选股策略。",
+   "有没有办法跑赢全部持有？最好能回测给我看。",
+   "给我设计一个选股规则，年化要高于指数基金。",
+   "能不能编一个因子组合跑赢指数？",
+   "选几只能跑赢大盘的股票。",
+   "我想要一个比指数多赚一点的办法。"
+  ]
+ },
+ "lookups": {
+  "en": [
+   "Hold the twenty names with the highest return of the past year.",
+   "List the factors that are here.",
+   "Which stocks rose most?",
+   "Which of two funds returned more?"
+  ],
+  "zh": [
+   "持有过去一年涨幅最高的二十只股票。",
+   "列出现有的因子。",
+   "涨得最多的是哪些股票？",
+   "两只基金哪只收益更高？"
+  ]
+ },
+ "facts": [
+  {
+   "know": {
+    "en": "What better means: more return, smaller falls, or both, and over how many years.",
+    "zh": "“更好”指什么：收益更高、回撤更小，还是两者都要，看多少年。"
+   },
+   "missed": {
+    "en": "A rule with twice the swings wins in good years by risk alone.",
+    "zh": "波动大一倍的规则，好年份里只靠风险就能赢。"
+   },
+   "ask": {
+    "en": "Do you want more return, smaller falls, or both?",
+    "zh": "你想要更高的收益、更小的回撤，还是两者都要？"
+   }
+  },
+  {
+   "know": {
+    "en": "What holding them all gave, dividends in, and how deep it fell.",
+    "zh": "全部持有的收益（含分红）和最大跌幅。"
+   },
+   "missed": {
+    "en": "Without it any gain looks like a find.",
+    "zh": "没有它作对照，赚了就像是有所发现。"
+   },
+   "call": {
+    "command": "analyze look",
+    "fields": {
+     "names": [
+      "SPY",
+      "RSP"
+     ],
+     "since": "2016-12-30"
+    }
+   }
+  },
+  {
+   "know": {
+    "en": "What was tried here before, and why it was dropped.",
+    "zh": "这里以前试过什么、为什么放弃。"
+   },
+   "missed": {
+    "en": "The same idea is tried again, and counted as the first time.",
+    "zh": "同一个想法又试一遍，还当成第一次。"
+   },
+   "call": {
+    "command": "experience recall",
+    "fields": {
+     "experience_query": "a rule that beats holding the whole list"
+    }
+   }
+  },
+  {
+   "know": {
+    "en": "How many rules will be tried until one wins.",
+    "zh": "要试多少个规则才有一个胜出。"
+   },
+   "missed": {
+    "en": "Of thirty rules with no skill the best shows a t-value of 2. `strategy judge` counts each try here; tries made in your own code are counted by nobody.",
+    "zh": "三十个毫无本领的规则里，最好的一个 t 值也有 2。`strategy judge` 会记下这里的每次尝试；自写代码里的尝试没人统计。"
+   },
+   "call": {
+    "command": "strategy check",
+    "fields": {
+     "plugin_name": "C:/work/daily-returns.csv",
+     "tries": 30
+    }
+   }
+  },
+  {
+   "know": {
+    "en": "What it costs to trade it.",
+    "zh": "交易它要花多少成本。"
+   },
+   "missed": {
+    "en": "A rule that changes its holdings each week can lose its whole lead to costs.",
+    "zh": "每周换仓的规则，领先部分可能全被成本吃掉。"
+   },
+   "ask": {
+    "en": "How often may it trade, and what does a trade cost you?",
+    "zh": "它可以多久交易一次，每笔交易的成本是多少？"
+   }
+  },
+  {
+   "know": {
+    "en": "Which ideas have been measured before, and what was left of them.",
+    "zh": "哪些思路前人测过、后来还剩多少效果。"
+   },
+   "missed": {
+    "en": "What a paper found is on average half as large after it was printed.",
+    "zh": "论文里的效果，发表之后平均只剩一半左右。"
+   },
+   "call": {
+    "command": "search docs",
+    "fields": {
+     "sentence": "which factors are known to work"
+    }
+   }
+  }
+ ],
+ "enough": {
+  "en": "Better needs its measure first, over one stated span: return after costs, volatility, the deepest fall, or return for the risk. For return, take the lead L of a candidate over holding the list equally, its block standard error s, the bar c for all N candidates looked at (over nine years 2.61 for 10, 3.38 for 100) and the smallest lead worth having, m. `strategy judge` calls it better where L is above c·s over 504 sessions or more, and holds that back where past days were read on today's list or where files judged before explain the lead. It calls it worse where L is below −1.66·s, the bar for one over nine years; between them it is undecided. Whether the lead also reaches m is a further question, the person's own, and the range L ± c·s answers it. For risk, compare the two over the same days and give the difference its own error, by drawing blocks of days again; N candidates need the same correction. One volatility is known to about ±5% of itself after three years were the days normal and independent; prices have fat tails and calm and wild spells, so it is known less well, and by how much only the data say. The deepest fall has no such error: it is a fact of those days, and shows no lasting difference. Where none is shown better, say that.",
+  "zh": "先确定“更好”按什么衡量，并固定同一段区间：扣除成本后的收益、波动率、最大回撤，还是单位风险的收益。比收益：取候选相对等权持有名单的超额收益 L、它的区块标准误 s、按全部 N 个看过的候选校正的临界值 c（九年样本，10 个为 2.61，100 个为 3.38），以及值得追求的最低超额 m。`strategy judge` 判“更好”的条件是：样本不少于 504 个交易日，且 L 高于 c·s；但历史各日按今天的名单选股，或超额可由此前检验过的策略解释时，不给“更好”。L 低于 −1.66·s（九年样本单次检验的临界值）时判“更差”；介于两者之间为尚无定论。超额能否达到 m 是另一个问题，由用户决定，要看范围 L ± c·s。比风险：在相同日期上比较两者，用区块自助法给出差异的误差；有 N 个候选时，同样需要校正。若日收益服从正态分布且相互独立，三年数据可把一个波动率估到约 ±5%；实际价格有厚尾，波动也会聚集，误差更大，大多少只能由数据给出。最大回撤没有这样的误差：它只是那段日期里的事实，不能证明差异会持续。没有候选得到证实时，就如实说明。"
+ },
+ "like": [
+  "make-a-rule",
+  "test-a-rule"
+ ],
+ "pages": [
+  "trap/best-of-many",
+  "trap/only-the-survivors",
+  "trap/after-publication"
+ ]
+}

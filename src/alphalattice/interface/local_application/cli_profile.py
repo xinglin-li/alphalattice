@@ -27,7 +27,42 @@ STRATEGY_FILE_NAME: Final = (
     "The strategy: its file's name in the workspace's strategies/, without .py."
 )
 STRATEGY_FILE_ARGUMENTS: Final = {
-    ("strategy", "check"): {"<name>": STRATEGY_FILE_NAME},
+    ("strategy", "check"): {
+        "--file": (
+            "The file of the strategy, by its full path: the same as giving it as NAME. A CSV "
+            "needs no workspace named."
+        ),
+        "<name>": (
+            f"{STRATEGY_FILE_NAME} Or the full path of a CSV with a day and what each day, week or "
+            "month returned, or what the account was worth, from code of your own: what it made, "
+            "and how that stands to cash, to an index and to luck, is answered at once; with a "
+            "column for each version you tried, how the best of them does. Of any other file "
+            "somebody handed over, what kind of strategy it is and what to "
+            "bring for it; left out, every kind's."
+        ),
+        "--beside": "With a CSV of returns, the symbol it is set beside; SPY when omitted.",
+        "--pool": (
+            "With a CSV of returns, the column of what it chose from or would be held instead of: "
+            "it is set beside that column too, which counts as no version."
+        ),
+        "--cash": (
+            "With a CSV of returns, what cash paid, in per cent a year, as 4. Left out, it is what "
+            "a fund of Treasury bills paid on the same days."
+        ),
+        "--as": (
+            "With a CSV of returns, what its columns hold: share, where a gain of 1.2 per cent is "
+            "0.012; percent, where it is 1.2; or worth. Needed only where the numbers could be "
+            "either; the answer says how they were read."
+        ),
+        "--tries": (
+            "With a CSV of returns, how many versions this one was chosen from, itself counted; "
+            "the most ever told of a file is what counts. One with a column for each counts them."
+        ),
+        "--kept": (
+            "With a CSV of several versions, the column of the one that was kept; the one that "
+            "earned the most for its swings when omitted."
+        ),
+    },
     ("strategy", "new"): {
         "<name>": STRATEGY_FILE_NAME,
         "--like": (
@@ -38,8 +73,13 @@ STRATEGY_FILE_ARGUMENTS: Final = {
             "(momentum), or a ridge over every factor that learns each quarter (slow-ridge)."
         ),
         "--from-table": (
-            "Write the file from a rule instead: hold the names a kept table's column puts first. "
-            "This names the table, and --score its column."
+            "Write the file over a kept table instead: hold the names its --score column puts "
+            "first, or the shares its --weight column gives for each day."
+        ),
+        "--weight": (
+            "With --from-table, the column of shares by day: positions somebody handed over, once "
+            "`analyze table` laid them out with its `positions` step. The file holds just those, "
+            "and no other option of a rule goes with it."
         ),
         "--score": "With --from-table, the column to rank by, the highest first.",
         "--names": "With --from-table, how many names it holds; 20 when omitted.",
@@ -60,6 +100,7 @@ STRATEGY_FILE_ARGUMENTS: Final = {
 }
 RULE_OPTIONS: Final[Mapping[str, Mapping[str, Any]]] = {
     "--from-table": {"dest": "from_table", "metavar": "TABLE"},
+    "--weight": {"metavar": "COLUMN"},
     "--score": {"metavar": "COLUMN"},
     "--names": {"type": int, "metavar": "N"},
     "--keep": {"type": int, "metavar": "N"},
@@ -71,13 +112,18 @@ RULE_OPTIONS: Final[Mapping[str, Mapping[str, Any]]] = {
 
 
 def rule_asked(args: argparse.Namespace) -> dict[str, Any] | None:
-    """The rule `strategy new` was asked to write, by its parts; None where it was asked for none.
+    """The rule `strategy new` was asked to write, by its parts, or the table and its column of
+    shares; None where it was asked for neither.
 
     Raises:
         ValueError: `strategy_new.score_needed`.
     """
     named = ("score", "names", "keep", "days", "largest", "cash")
     given = {name: said for name in named if (said := getattr(args, name)) is not None}
+    if args.weight is not None:
+        if args.from_table is None or given or args.start is not None:
+            raise ValueError("strategy_new.score_needed")
+        return {"table": args.from_table, "weight": args.weight}
     if args.from_table is None and not given:
         return None
     if args.from_table is None or "score" not in given or args.start is not None:
@@ -102,6 +148,11 @@ def option_conditions(
     return {tuple(flags): guide["options"][need][language] for need, flags in rules.items()}
 
 
+def when_words(guide: Mapping[str, Any], language: Language) -> str:
+    """When a command is the one, at length, under its reader's label."""
+    return f"{'Use it' if language == 'en' else '适用情形'} — {guide['when'][language]}"
+
+
 def reference_words(guide: Mapping[str, Any], language: Language) -> list[str]:
     """Project the command's guidance in the reader's language."""
     headings = (
@@ -115,10 +166,9 @@ def reference_words(guide: Mapping[str, Any], language: Language) -> list[str]:
     ]
 
 
-def example_line(guide: Mapping[str, Any], language: Language) -> str:
+def example_line(line: str, language: Language) -> str:
     """Give the executable line using the reader's label."""
-    heading = "Example" if language == "en" else "示例"
-    return f"{heading} — {guide['example']['line']}"
+    return f"{'Example' if language == 'en' else '示例'} — {line}"
 
 
 def answer_excerpt(command: str, language: Language) -> str:
@@ -128,16 +178,19 @@ def answer_excerpt(command: str, language: Language) -> str:
     return f"{heading} — {json.dumps(answer, ensure_ascii=False)}"
 
 
-def command_reference(command: str, language: Language) -> list[str]:
-    """Read the command's example only for a reader who asks for its guidance."""
-    guide = runtime_json(REQUESTS_RESOURCE)["commands"].get(command, {}).get("reference")
-    if guide is None:
-        return []
-    return [
-        *reference_words(guide, language),
-        example_line(guide, language),
-        answer_excerpt(command, language),
-    ]
+def first_line(name: str, language: Language) -> str:
+    """What one gets by a command, in a sentence; empty for a command that declares none."""
+    row = runtime_json(REQUESTS_RESOURCE)["commands"].get(name, {})
+    said: str = row.get("line", {}).get(language, "")
+    return said
+
+
+def guidance(name: str, language: Language) -> list[str]:
+    """When another command is the one and what comes next, each under its reader's label."""
+    row = runtime_json(REQUESTS_RESOURCE)["commands"].get(name, {})
+    labels = {"en": ("Other cases", "Next"), "zh": ("其他情形", "后续步骤")}[language]
+    parts = zip(labels, ("instead", "next"), strict=True)
+    return [f"{label} — {row[part][language]}" for label, part in parts if part in row]
 
 
 class LocalCommand(NamedTuple):
@@ -172,8 +225,8 @@ LOCAL_COMMANDS = (
     ),
     LocalCommand(
         ("schema", "show"),
-        "A command's request schema (each branch of a two-operation command), "
-        "its answer's and a YAML template.",
+        "Prints the operation map, one command's request and answer schema, or the goal schemas "
+        "and starter declaration.",
         offline=True,
         effect="reads",
     ),
@@ -298,8 +351,7 @@ LOCAL_COMMANDS = (
     ),
     LocalCommand(
         ("backup", "restore"),
-        "Restore a backup generation of the held state onto a new "
-        "directory, from the backup root alone.",
+        "Restore a workspace's backup onto a new directory, from the backup root alone.",
         offline=True,
     ),
     LocalCommand(
@@ -319,6 +371,12 @@ LOCAL_COMMANDS = (
         "Run a model's file on a few made-up days in its own guarded process, or an installed "
         "model's contract: it passes, or what is wrong is named with what to change.",
         offline=True,
+    ),
+    LocalCommand(
+        ("model", "show"),
+        "Read the tuning settings kept for a judged model's trial.",
+        effect="reads",
+        follows=False,
     ),
     LocalCommand(
         ("plugin", "new"),
@@ -353,7 +411,9 @@ LOCAL_COMMANDS = (
     LocalCommand(
         ("strategy", "check"),
         "Run a strategy's file on a few made-up days in its own guarded process: it passes, or "
-        "the first fault names what is wrong and what to change.",
+        "the first fault names what is wrong and what to change. Of a CSV of daily returns from a "
+        "backtest of your own, say how they stand to what luck gives; of another strategy seen "
+        "elsewhere, what to bring.",
         offline=True,
     ),
     LocalCommand(
@@ -390,23 +450,36 @@ LOCAL_COMMANDS = (
     ),
 )
 
-ALIASES = {
-    ("committee", "verdict"): ("committee", "submit"),
-    ("model", "judge"): ("strategy", "judge"),
+ALIASES: Final[dict[tuple[str, str], tuple[str, str]]] = {}
+RETIRED_MODEL_JUDGE: Final = "model judge"
+RETIRED_SELECTORS: Final = frozenset({"operation list", RETIRED_MODEL_JUDGE})
+RETIRED_COMMANDS: Final = {
+    "committee verdict": "committee submit",
+    "evidence refresh": "bundle prepare",
+    "goal schema": "schema show",
+    RETIRED_MODEL_JUDGE: "strategy judge",
+    "operation": "schema show",
+    "operation list": "schema show",
+    "request": "tool:run",
+    "review request": "bundle prepare",
+    "storage pin": "storage show",
+    "storage rebuild": "storage show",
+}
+"""Public spellings refused during the 0.3.4 upgrade, until 0.3.6."""
+RETIRED_BUNDLE_ROLES: Final = {"evidence refresh": "ANALYST", "review request": "CRO"}
+RETIRED_SCHEMA_FIELDS: Final[dict[str, dict[str, Any]]] = {
+    "goal schema": {"operation_name": ["goal"]},
+    "operation": {},
 }
 SENTENCE_CHARACTERS: Final = 512
 """The longest sentence `search_docs` takes, as recall's own query."""
 ROOT_COMMANDS = {
     "serve": "Start the Local Web Host on this workspace.",
-    "request": "Send one whole request document, or one next request of a saved answer.",
     "demo": "Open a finished example of the Workbench: no data, no agent and nothing to answer.",
     "search docs": "Say in a sentence what you want to do or know: the section of the "
     "documentation, the commands, the way out of a refusal or the knowledge nearest to it. It "
     "needs no Host or workspace and changes nothing.",
 }
-
-ROOT_NEEDS: Final = {"request": "--file or --from --action"}
-"""What a root command asks for though its parser marks each way as optional."""
 
 
 class CliProfile(NamedTuple):

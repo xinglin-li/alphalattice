@@ -408,3 +408,39 @@ def test_a_file_whose_way_leaves_this_machine_is_refused_and_never_opened(
         pass
 
     assert not any("server" in str(one) for one in looked)
+
+
+@pytest.mark.proves("task_control.database_source_declares_one_endpoint")
+def test_database_source_declares_one_endpoint_and_its_encryption() -> None:
+    """The declaration names one target and a remote connection requires verified TLS by default."""
+    endpoint = {
+        "engine": "postgres",
+        "host": "rates.example.org",
+        "port": 5434,
+        "database": "figures",
+        "select": "SELECT * FROM source.public.rates WHERE name = ANY($names)",
+    }
+    remote = _source(reach=[], terms=None, database=endpoint)
+    assert remote.database is not None and remote.database.tls and remote.asks_network
+    assert remote.database.endpoint == "rates.example.org:5434/figures"
+    loopback = _source(reach=[], terms=None, database=endpoint | {"host": "::1"})
+    assert loopback.database is not None and not loopback.database.tls and loopback.asks_network
+    assert loopback.database.endpoint == "[::1]:5434/figures"
+    with pytest.raises(ValueError, match="one host, port and database"):
+        _source(reach=[], terms=None, database=endpoint | {"file": "/tmp/second.sqlite"})
+    with pytest.raises(ValueError, match="database host is localhost"):
+        _source(
+            reach=[],
+            terms=None,
+            database=endpoint | {"host": "host1.example.org,host2.example.org"},
+        )
+    with pytest.raises(ValueError, match="database supplies one JSON row set"):
+        _source(database=endpoint)
+
+
+@pytest.mark.proves("task_control.database_source_timeout_names_its_progress")
+def test_database_reader_timeout_names_the_limit_and_received_rows() -> None:
+    """The timeout refusal states the declared deadline and the last observed row count."""
+    stopped = source_run.database_limit_refused("seconds", 10, 2048)
+    assert stopped.code == "task_control.source_database_limit"
+    assert stopped.next_step.startswith("its seconds limit is 10. 2048 rows received")

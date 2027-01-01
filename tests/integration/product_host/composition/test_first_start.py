@@ -8,23 +8,16 @@ import shutil
 import sqlite3
 from collections.abc import Callable
 from contextlib import closing
+from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Never
 
-import duckdb
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.environment import package_versions
-from alphalattice.control.data_platform.maintenance.contracts import (
-    MaintenanceTrigger,
-    WorkspaceMaintenanceRequest,
-)
-from alphalattice.control.data_platform.maintenance.registry import (
-    DuckDbWorkspaceMaintenanceRegistry,
-)
 from alphalattice.control.product_host.composition import day_facts, first_start
 from alphalattice.control.product_host.composition.local_web_session import (
     LocalPortfolioWebSession,
@@ -35,16 +28,22 @@ from alphalattice.control.product_host.composition.research_workspace import (
     publish_research_workspace_manifest,
     read_research_workspace_manifest,
 )
+from alphalattice.control.product_host.storage import backup as workspace_backup
 from alphalattice.control.product_host.storage.backup import WorkspaceBackups
-from alphalattice.control.workspace_runtime.database import WorkspaceDatabase
-from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
+from alphalattice.control.product_host.upgrades import owed
+from alphalattice.control.product_host.verdicts import index_days
+from alphalattice.control.workspace_runtime.database import (
+    WorkspaceDatabase,
+    open_workspace_database,
+)
 from alphalattice.foundation.data_layer import (
     history,
     history_execution_outcomes,
     history_startup,
     risk_history,
 )
-from alphalattice.foundation.data_layer.upgrade import PROGRESS, Family, UpgradeRunner
+from alphalattice.foundation.data_layer.backup import UPGRADE
+from alphalattice.foundation.data_layer.upgrade import PROGRESS, Family, UpgradeEnded, UpgradeRunner
 from alphalattice.foundation.feature_engine.storage.repositories import PanelStateRepository
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
     MarketDataRepository,
@@ -139,17 +138,149 @@ def _started(workspace: Path) -> LocalPortfolioWebSession:
 
 
 @pytest.mark.proves("product_host.first_start_upgrades_every_old_workspace")
+@pytest.mark.parametrize(
+    "case",
+    [
+        "upgrade",
+        "file held, then free",
+        "file free, then held",
+        "stop",
+        "backup-refusal",
+        "started-refusal",
+    ],
+)
 def test_the_first_start_upgrades_every_old_workspace_on_one_plan(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], case: str
 ) -> None:
-    """requirement: the first 0.2.8 start upgrades every old workspace on one acknowledged plan."""
-    _upgrades_on_one_plan(tmp_path, monkeypatch, capsys)
+    """The Host can stop while waiting, and only upgrades on acknowledgement."""
+    if case == "stop":
+        _stop_an_idle_upgrade(tmp_path, monkeypatch, capsys)
+    elif case == "upgrade" or case.startswith("file"):
+        held = {"file held, then free": 1, "file free, then held": 2}.get(case)
+        _upgrades_on_one_plan(tmp_path, monkeypatch, capsys, held=held)
+    else:
+        _reads_a_named_end_before_retry(
+            tmp_path, monkeypatch, before_backup=case == "backup-refusal"
+        )
+
+
+def _reads_a_named_end_before_retry(tmp_path, monkeypatch, *, before_backup):
+    """The original acknowledged plan and its refusal survive a new Host process."""
+    monkeypatch.setenv("ALPHALATTICE_BACKUP_ROOT", str(tmp_path / "backups"))
+    workspace = tmp_path / "first"
+    _old(workspace, "first")
+    name, code = (
+        "The retained pre-upgrade generation is unreadable.",
+        "data_layer.backup_unreadable",
+    )
+    old = _held_family([])()
+    refusing = True
+    writing = []
+
+    if before_backup:
+        backup = owed.backup_data_root
+
+        def named_backup(*args, **kwargs):
+            if refusing:
+                kwargs["written"](4096)
+                writing.append(_json(host, "/api/upgrade")["first_start"])
+                raise DataError(name, code=code)
+            return backup(*args, **kwargs)
+
+        monkeypatch.setattr(owed, "backup_data_root", named_backup)
+        monkeypatch.setattr(first_start, "FAMILIES", (lambda: old,))
+    else:
+
+        def named_step(runner):
+            if refusing:
+                raise UpgradeEnded(name, code=code)
+            old.step(runner)
+
+        monkeypatch.setattr(first_start, "FAMILIES", (lambda: replace(old, step=named_step),))
+
+    host = _started(workspace)
+    try:
+        offered = _json(host, "/api/upgrade")
+        acknowledge = offered["next_requests"]["acknowledge"]
+        _json(host, "/api/upgrade/acknowledge", method="POST", payload=acknowledge)
+        assert not host.upgraded(timeout=600)
+    finally:
+        host.stop()
+    subject = offered["first_start"]["subject"]
+    before = _progress(subject)
+    assert before[0]["kind"] == "accepted" and before[0]["plan"] == acknowledge["upgrade_set_hash"]
+    assert any(e["kind"] == "started" for e in before) is not before_backup
+    assert before[-1] == {"kind": "ended", "reason": name, "failure_code": code}
+    if before_backup:
+        [booking] = writing
+        assert booking["active"]["stage"] == "backup"
+        assert booking["active"]["backup"] == "machine"
+        assert booking["active"]["since"] >= booking["started_at"]
+        [current] = [row for row in booking["backups"] if row.get("writing")]
+        assert (current["kind"], current["written_bytes"]) == ("machine", 4096)
+
+    refusing = False
+    host = _started(workspace)
+    try:
+        shown = _json(host, "/api/upgrade")
+        kept = shown["first_start"]
+        assert (kept["state"], kept["refusal"], kept["failure_code"]) == ("ENDED", name, code)
+        assert shown["next_requests"]["acknowledge"] == acknowledge
+        assert _progress(subject) == before
+        _json(host, "/api/upgrade/acknowledge", method="POST", payload=acknowledge)
+        assert host.upgraded(timeout=600)
+        assert _request(host, "/api/tasks")[0] == 200
+    finally:
+        host.stop()
+    assert _progress(subject)[-1]["kind"] == "completed"
+
+
+def _stop_an_idle_upgrade(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(first_start, "FAMILIES", (_held_family([]),))
+    workspace = tmp_path / "first"
+    _old(workspace, "first")
+    host = _started(workspace)
+    try:
+        stops = []
+
+        def stopping():
+            stops.append(True)
+            return {"status": "HOST_STOPPING", "finishing_task_ids": []}
+
+        host.stop_host = stopping
+        client = LocalResearchClient(workspace)
+        assert host.first_start is not None
+        for state in ("PENDING", "ENDED"):
+            host.first_start.state = state
+            assert client.request({"operation": "HOST_STOP"})["status"] == "HOST_STOPPING"
+        host.first_start.state = "RUNNING"
+        code, refused = _cli(capsys, workspace, "host", "stop")
+        assert code != 0 and refused["failure_code"] == "upgrade.in_progress"
+        assert refused["upgrade"]["state"] == "RUNNING" and refused["detail"]
+        assert refused["next_requests"]["upgrade"] == {"operation": "UPGRADE_OVERVIEW"}
+        assert stops == [True, True]
+    finally:
+        host.stop()
 
 
 def _upgrades_on_one_plan(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    *,
+    held: int | None = None,
 ) -> None:
-    """Upgrade three held old workspaces on one plan: two at the first start, one later."""
+    """Upgrade three held old workspaces on one plan: two at the first start, one later. At start
+    `held` another program holds the backups' files, so they take no mark: that is told, and no
+    start is refused for it."""
+    renamed, starts = workspace_backup.replace_durably, 0
+
+    def rename(source: Path, target: Path) -> None:
+        if starts == held and target.name.startswith(UPGRADE):
+            raise PermissionError(13, "in use", str(source))
+        renamed(source, target)
+
+    monkeypatch.setattr(workspace_backup, "replace_durably", rename)
     monkeypatch.setenv("ALPHALATTICE_BACKUP_ROOT", str(tmp_path / "backups"))
     stops = ["stopped mid-family"]
     monkeypatch.setattr(first_start, "FAMILIES", (_held_family(stops),))
@@ -161,22 +292,13 @@ def _upgrades_on_one_plan(
     _old(second, "second")
     # Second is from before the kept bound, its store holding a row stamped after the wall reads.
     ahead = utc_now() + timedelta(hours=2)
-    DuckDbWorkspaceMaintenanceRegistry(
-        second / "market-data.duckdb", gate=WorkspaceMutationGate()
-    ).admit(
-        WorkspaceMaintenanceRequest.create(
-            market_profile_id="earlier-release",
-            target_market_session=date(2026, 7, 31),
-            knowledge_cutoff_at=ahead,
-            trigger=MaintenanceTrigger.STARTUP,
-            membership_revision=fixture_digest("membership"),
-            data_policy_hash=fixture_digest("data-policy"),
-            feature_policy_hash=fixture_digest("feature-policy"),
-        ),
-        observed_at=ahead,
-    )
+    with closing(open_workspace_database(second / "market-data.duckdb", read_only=False)) as store:
+        store.execute("CREATE TABLE workspace_maintenance_cycle (updated_at TIMESTAMP)")
+        stamp = ahead.replace(tzinfo=None)
+        store.execute("INSERT INTO workspace_maintenance_cycle VALUES (?)", [stamp])
     (second / ".alphalattice-writer.lock").write_bytes(b"0")  # the lock byte alone
 
+    starts = 1
     # The first start shows its plan and serves nothing else; nothing moves before acknowledgement.
     host = _started(first)
     try:
@@ -244,6 +366,8 @@ def _upgrades_on_one_plan(
         assert not host.upgraded(timeout=600)
         stopped = _json(host, "/api/upgrade")["first_start"]
         assert stopped["state"] == "FAILED" and stopped["family_failed"] == "held"
+        told = [row.get("kept_for_good", True) for row in stopped["backups"]]
+        assert told == [True, held != 1, held != 1]
         assert _request(host, "/api/tasks")[0] == 503
     finally:
         host.stop()
@@ -258,6 +382,7 @@ def _upgrades_on_one_plan(
     )
     assert [generation.created_at > ahead for generation in kept.generations()] == [True]
 
+    starts = 2
     # The next start resumes the recorded plan with no new acknowledgement, then serves in full.
     host = _started(first)
     try:
@@ -274,6 +399,9 @@ def _upgrades_on_one_plan(
         (name, "ALL EQUAL") for name in families
     ]
     assert progress[-1]["kind"] == "completed"
+
+    marked = [path.name.startswith(UPGRADE) for path in (kept.root / "generations").iterdir()]
+    assert marked == [True], "made at the first start or at the next, and never undone"
 
     # A third old workspace that appears afterwards is upgraded alone at its open.
     _old(later, "later")
@@ -357,7 +485,6 @@ def test_a_workspace_holding_no_old_data_is_asked_once_per_folder(
 def test_first_start_reuses_only_the_recorded_family_inputs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, witness: str
 ) -> None:
-    from alphalattice.capabilities.data.errors import DataError
     from alphalattice.foundation.data_layer import create_data_root
     from alphalattice.foundation.data_layer.log import HostLog
 
@@ -491,9 +618,9 @@ def test_first_start_reuses_only_the_recorded_family_inputs(
 def test_a_new_workspace_read_before_its_first_data_starts_again(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A question about its data update, or its index, leaves maintenance tables and no market in a
-    new workspace: its next start stands, and so does the one after its first market. One that
-    holds a part of an older release's market tables is still refused."""
+    """A question about its data update, or its index, makes no market store in a new workspace.
+    One an earlier release left there, with its maintenance table and no market, stands at the
+    next start and after its first market; a part of its market tables is still refused."""
     workspace = tmp_path / "workspace"
     initialize_research_workspace(workspace)
     host = _started(workspace)
@@ -508,12 +635,22 @@ def test_a_new_workspace_read_before_its_first_data_starts_again(
         for operation in ("WORKSPACE_PREPARE_READBACK", "WORKSPACE_PREPARE_PLAN"):
             prepared = json.dumps(client.request({"operation": operation}))
             assert "PREVIEW_EXISTING_DATA_REUSE" not in prepared, prepared
+        # Too few names, no ticker and two markets: each is told what a list to prepare is.
+        two_markets = ", ".join(["NVDA", *(f"{n:04d}.HK" for n in range(1, 31))])
+        for names in ("0700.HK, 0005.HK", "Coca-Cola", two_markets):
+            asked = {"operation": "WORKSPACE_PREPARE_PLAN", "table_names": names}
+            answer = client.request(asked)
+            assert answer["failure_code"] == "workspace_preparation.named_market_missing", names
+            assert not answer.get("next_requests"), "the same names are refused again"
+            assert answer["next_commands"]["form"].endswith("schema show WORKSPACE_PREPARE_PLAN")
         for operation in ("DATA_ISSUES", "PENDING_DECISIONS"):  # nothing waits, and it says so
             assert client.request({"operation": operation}).get("status") != "REFUSED", operation
     finally:
         host.stop()
     store = MarketDataRepository(workspace)
-    assert store.path.is_file()
+    assert not store.path.exists()
+    with closing(open_workspace_database(store.path, read_only=False)) as earlier:
+        earlier.execute("CREATE TABLE workspace_maintenance_cycle (updated_at TIMESTAMP)")
     assert store.source_admission_manifest(market_profile_id="no-market") is None
     assert not holds_market(store)
     # A restored workspace's kept Risk covariances wait for its listings, which such a file has not.
@@ -529,16 +666,9 @@ def test_a_new_workspace_read_before_its_first_data_starts_again(
         patch.setattr(risk_history, "unregistered_risk_listings", lambda axis: [axis])
         assert waits(workspace)
     restored.unlink()
-    # A decision table that cannot be read is never taken for none.
     panel = PanelStateRepository(store.database, market_data=store)
     assert panel.feature_input_decisions() == ()
-    with store.database.connect(read_only=False) as broken:
-        broken.execute("CREATE TABLE feature_input_agent_case (case_token VARCHAR)")
-    with pytest.raises(duckdb.BinderException, match="case_json"):
-        panel.feature_input_decisions()
-    with store.database.connect(read_only=False) as mended:
-        mended.execute("DROP TABLE feature_input_agent_case")
-    assert day_facts.index_listing(workspace) is None
+    assert index_days.index_listing(workspace) is None
     span = date(2026, 12, 1), date(2026, 12, 24)
     assert day_facts.listing_prices(workspace, ["one"], *span, asked_for=()) == {}
 
@@ -550,8 +680,12 @@ def test_a_new_workspace_read_before_its_first_data_starts_again(
     with store.database.connect(read_only=False) as broken:
         broken.execute("COMMENT ON TABLE market_profile IS NULL")
         broken.execute("DROP TABLE raw_daily_bar_current")
-    with pytest.raises(DataError, match="complete market tables"):
-        _started(workspace)
+    host = _started(workspace)
+    try:
+        assert host.first_start is not None and host.first_start.plan is not None
+        assert "raw_daily_bar_current are missing" in str(host.first_start.plan.refusal)
+    finally:
+        host.stop()
 
 
 @pytest.mark.proves("product_host.first_start_asks_a_clean_workspace_once")
@@ -601,7 +735,6 @@ def test_a_committed_chunk_with_no_file_is_upgraded_only_if_the_catalog_lacks_it
 
     import pyarrow as pa
 
-    from alphalattice.capabilities.data.errors import DataError
     from alphalattice.capabilities.domain_contracts.identity import canonical_hash
     from alphalattice.foundation.causal_outcomes.execution.contracts import (
         CausalExecutionOutcomeChunk,

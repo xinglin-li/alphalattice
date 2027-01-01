@@ -38,6 +38,7 @@ from alphalattice.kernel.egress import (
     require_address,
 )
 from alphalattice.protocols.plugin_contract.data_source import (
+    ASKS_DATABASE,
     ASKS_FILE,
     ASKS_LIBRARY,
     DataSource,
@@ -88,6 +89,41 @@ NEXT: Final = {
         "ask.last_day"
     ),
     "task_control.source_file_unread": "name in `file` a CSV that stands here, by its whole path",
+    "task_control.source_database_file": "name a local SQLite file by its full path",
+    "task_control.source_database_format": "give a valid, standalone SQLite database",
+    "task_control.source_database_snapshot": (
+        "close the writer or use the standalone copy from the export"
+    ),
+    "task_control.source_database_copy_limit": (
+        "export the tables this source asks into a file up to 4 GiB"
+    ),
+    "task_control.source_database_parameters": "bind only $names, $first_day and $last_day",
+    "task_control.source_database_whole": "bind names or days, or declare whole: true",
+    "task_control.source_database_statement": "give one SELECT statement in database.select",
+    "task_control.source_database_surface": (
+        "read tables of the source catalog with ordinary SELECT expressions and conversions"
+    ),
+    "task_control.source_database_password": "check the database login in the Host key variable",
+    "task_control.source_database_tls": (
+        "check that the server presents a trusted certificate for this host"
+    ),
+    "task_control.source_database_table": "check the table and its schema in the declared database",
+    "task_control.source_database_column": (
+        "check the SELECT's column names and the declared columns map"
+    ),
+    "task_control.source_database_types": "return dates, numbers and text in the SELECT",
+    "task_control.source_database_naive": (
+        "return CAST(clock AS DATE) for an existing market day, or assign its actual zone "
+        "with clock AT TIME ZONE 'America/New_York' using the clock's zone"
+    ),
+    "task_control.source_database_day_zone": (
+        "declare the series zone or return DATE from the SELECT"
+    ),
+    "task_control.source_database_secret_result": "omit confidential columns from the SELECT",
+    "task_control.source_database_limit": "ask for fewer names or days",
+    "task_control.source_database_read": (
+        "check the declared database and SELECT, then run it again"
+    ),
     "task_control.source_market_unknown": (
         "give `market.calendar` a code the exchange_calendars package has: XNYS, XSHG, 24/7"
     ),
@@ -98,6 +134,16 @@ NEXT: Final = {
 def refused(code: str, detail: str) -> StagingRefused:
     """A run's named end, with what met it and what to do."""
     return StagingRefused(code, f"{detail}; {NEXT[code]}")
+
+
+def database_limit_refused(
+    bound: str, limit: int, rows: int, *, column: str | None = None
+) -> StagingRefused:
+    """Name the database limit and the number of result rows received before it ended."""
+    label = "row" if bound == "rows" else bound
+    exceeded = f"column {column} exceeds its {label} limit" if column else f"its {label} limit is"
+    detail = f"{exceeded} {limit}. {rows} rows received"
+    return refused("task_control.source_database_limit", detail)
 
 
 @dataclass(frozen=True, slots=True)
@@ -153,6 +199,7 @@ class Live:
         allowed: Callable[[], bool],
         *,
         transport: object | None = None,
+        count_retry: Callable[[], None] | None = None,
     ) -> None:
         """Open the one session of a run. `allowed`, whether the network is open now, is asked as
         each request leaves; a transport can be supplied for offline tests."""
@@ -163,6 +210,7 @@ class Live:
             transport=transport,
             key=key,
             admitted=allowed,
+            count_retry=count_retry,
         )
 
     @contextmanager
@@ -258,8 +306,10 @@ class Recorded:
 
     def __init__(self, name: str, source: DataSource, answers: Sequence[Mapping[str, Any]]) -> None:
         """Hold what `plugin record` wrote."""
-        self._policy, self._library = policy(name, source), source.library is not None
+        self._policy = None if source.database is not None else policy(name, source)
+        self._library = source.library is not None
         self._file = source.file is not None
+        self._database = source.database is not None
         self._answers: dict[str, deque[Mapping[str, Any]]] = {}
         for one in answers:
             self._answers.setdefault(str(one["address"]), deque()).append(one)
@@ -268,7 +318,13 @@ class Recorded:
     def ask(self, address: str) -> Iterator[Answered]:
         """Answer from the recording; an address outside `reach` is refused as it is live."""
         its_own = address == ASKS_FILE if self._file else address.startswith(f"{ASKS_LIBRARY}?")
-        if not (its_own and (self._file or self._library)):
+        if self._database:
+            if address != ASKS_DATABASE:
+                raise refused(
+                    "task_control.source_request_invalid", "ask only the declared database"
+                )
+        elif not (its_own and (self._file or self._library)):
+            assert self._policy is not None
             require_address(self._policy, address)
         left = self._answers.get(address)
         if not left:

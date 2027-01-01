@@ -14,6 +14,7 @@ import time
 from copy import deepcopy
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from unittest.mock import Mock
 from uuid import UUID
 
 import pytest
@@ -29,12 +30,21 @@ from alphalattice.control.product_host.composition.research_workspace import (
     publish_research_workspace_manifest,
     read_research_workspace_manifest,
 )
-from alphalattice.control.product_host.composition.task_kinds import VERIFICATION_LEDGER_DIRECTORY
+from alphalattice.control.product_host.composition.task_kinds import (
+    VERIFICATION_LEDGER_DIRECTORY,
+    admission_waits_for,
+    begun_by_host,
+)
+from alphalattice.control.product_host.composition.verification_sweep import (
+    StudyVerificationSweepCommand,
+)
 from alphalattice.control.product_host.research_authoring.factor_inputs import (
     bind_factor_inputs,
     factor_input_paths,
     read_factor_bundle,
 )
+from alphalattice.control.task_control.child import ChildStopDeadline
+from alphalattice.control.task_control.contracts import TaskLifecycle
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer import inputs as kept_inputs
 from alphalattice.foundation.data_layer.panel_storage import (
@@ -51,6 +61,7 @@ from alphalattice.interface.local_application.portfolio_research import (
 from alphalattice.kernel.identity import blake3_filename
 from alphalattice.protocols.actor_execution.contracts import AgentExecutionBinding
 from alphalattice.protocols.research_authoring.contracts import AuthoringError
+from devtools.architecture.answer_continuations import saved_request_line
 from tests._support.alternative_evidence_desk_fixtures import (
     review_on_the_store as review_on_the_store,
 )
@@ -142,8 +153,10 @@ def _lightgbm_parameters(seed=1729):
     )
 
 
-# The fixed F120 book supplies exact zero turnover on the embargo HOLDs.
-@pytest.mark.parametrize("input_seed", ["f120"], indirect=True)
+RANKS = {"top_k": 17, "exit_rank": 18}
+"""Fixed tranche ranks for the risk-linked study fixtures."""
+
+
 @pytest.mark.usefixtures("review_on_the_store")
 def test_completed_alpha_hands_off_to_portfolio_without_refitting(
     completed_alpha_case, monkeypatch, tmp_path
@@ -191,11 +204,17 @@ def test_completed_alpha_hands_off_to_portfolio_without_refitting(
         )
         assert draft["status"] == "PORTFOLIO_DRAFT_READY", draft
         assert draft["numerical_call_count"] == 0
+        assert yaml.safe_load(draft["yaml"]) == draft["document"]
+        portfolio = draft["document"]["portfolio"]
+        assert (portfolio["top_k"], portfolio["exit_rank"]) == (20, 20)
         request = {"experiment_document": draft["document"]}
         plan = _json(live, "/api/experiments/plan", method="POST", payload=request)
         assert plan["status"] == "PLANNED", plan
         yaml_plan = _json(
-            live, "/api/experiments/plan", method="POST", payload={"experiment_yaml": draft["yaml"]}
+            live,
+            "/api/experiments/plan",
+            method="POST",
+            payload={"experiment_yaml": yaml.safe_dump(draft["document"])},
         )
         assert yaml_plan == plan
         bridge = InstalledAgent(live.operations)
@@ -206,6 +225,13 @@ def test_completed_alpha_hands_off_to_portfolio_without_refitting(
             == plan
         )
         assert len(live.session.task_control_registry.tasks()) == before
+        # Keep the holdings and turnover assertions on the book they were written for.
+        execution = deepcopy(draft["document"])
+        execution["portfolio"].update(RANKS)
+        plan = _json(
+            live, "/api/experiments/plan", method="POST", payload={"experiment_document": execution}
+        )
+        assert plan["status"] == "PLANNED", plan
         sent = _json(
             live,
             "/api/experiments/run",
@@ -968,6 +994,8 @@ def test_pending_task_damage_keeps_curation_for_a_readable_factor_study(inputs, 
         }
 
 
+# An exploration samples at least the hundred names an Alpha study ranks in a session.
+@pytest.mark.parametrize("input_seed", ["sufficient"], indirect=True)
 def test_pending_task_damage_withholds_absence_based_preview_and_promotion_offers(
     sampled_alpha_case,
 ):
@@ -2166,19 +2194,16 @@ def test_factor_curation_and_alpha_handoff_are_durable_actor_neutral_and_never_t
             payload={**selector, "experiment_yaml": preview["yaml"]},
         )
         assert replay == preview
-        # The decision remains historical evidence if an enhanced input breaks;
-        # fresh downstream preparation must not silently reuse earlier success.
-        target = factor_input_paths(inputs, enhanced.binding_hash)[0]
-        mapping = (
-            target
-            / "artifacts/feature-panel/closure/logical/operational/snapshot-mappings"
-            / f"{blake3_filename(bundle.panel_snapshot_hash)}.json"
-        )
-        saved = mapping.read_bytes()
-        try:
-            mapping.write_bytes(saved + b" ")
+    # The decision stays as evidence if an enhanced input breaks; fresh downstream preparation must
+    # not reuse the earlier success. A Host holds the input's sealed index open while it serves.
+    held = factor_input_paths(inputs, enhanced.binding_hash)[0] / "market-data.duckdb"
+    saved, mode = held.read_bytes(), held.stat().st_mode
+    held.chmod(0o644)
+    try:
+        held.write_bytes(saved + b" ")
+        with _session(inputs) as broken:
             refused = _json(
-                restarted,
+                broken,
                 "/api/experiments/handoff",
                 method="POST",
                 payload={**selector, "experiment_yaml": preview["yaml"]},
@@ -2186,10 +2211,11 @@ def test_factor_curation_and_alpha_handoff_are_durable_actor_neutral_and_never_t
             assert refused["status"] == "REFUSED" and "tampered" in refused["failure_code"]
             assert (
                 human["decision"]
-                in _json(restarted, f"/api/experiments/curation?task_id={task_id}")["decisions"]
+                in _json(broken, f"/api/experiments/curation?task_id={task_id}")["decisions"]
             )
-        finally:
-            mapping.write_bytes(saved)
+    finally:
+        held.write_bytes(saved)
+        held.chmod(mode)
 
 
 def test_agent_and_yaml_use_the_same_program_but_cannot_claim_provenance(inputs: Path) -> None:
@@ -2294,10 +2320,10 @@ def test_input_tamper_refuses_a_replay_without_losing_historical_readback(
         # The binding names its Panel parts by proof; the first part's body is the one Data
         # resolves for the input's manifest, so the tamper reaches what the replay reads.
         view = factor_input_paths(inputs, binding.binding_hash)[0] / "artifacts"
-        manifest = next((view / "feature-panel/manifests").glob("*.json"))
-        first = json.loads(manifest.read_text(encoding="utf-8"))["chunks"][0]
+        panels = PanelArtifactResolver(view)
+        first = json.loads(panels.panel_manifest_bytes(bundle.panel_snapshot_hash))["chunks"][0]
         assert bundle.panel_parts and bundle.panel_parts[0][0] == first["chunk_hash"]
-        chunk = open_panel_manifest_part(PanelArtifactResolver(view), first).path
+        chunk = open_panel_manifest_part(panels, first).path
         original = chunk.read_bytes()
         try:
             chunk.write_bytes(original + b"tampered")
@@ -2467,6 +2493,23 @@ def test_the_sweep_is_due_after_a_week_or_an_upgrade_and_takes_up_what_it_left(
         monkeypatch.setattr(sweep, "clock", lambda: week_on)
         monkeypatch.setattr(sweep, "installed", lambda: fixture_digest("new installed study code"))
         assert sweep.due()  # the installed study code moved
+        # One the Host began and a stop cut holds up nothing and nobody: its record names the
+        # Host, and where it can no longer go on it is ended and the next one is due.
+        registry = live.session.task_control_registry
+        with monkeypatch.context() as stopping:
+            stopping.setattr(sweep, "execute_stage", Mock(side_effect=ChildStopDeadline(())))
+            task_id = live.dispatcher.begin(StudyVerificationSweepCommand(sweep)).task_id
+            live.dispatcher.drain_for_tests()
+        cut = registry.task(task_id)
+        assert cut.lifecycle is TaskLifecycle.RECOVERY_REQUIRED and begun_by_host(registry, cut)
+        assert not sweep.due() and not admission_waits_for(registry, cut)
+        with monkeypatch.context() as moved:
+            refused = Mock(return_value="task_control.execution_compatibility_changed")
+            moved.setattr(LocalPortfolioWebSession, "resume_refusal", refused)
+            assert live.resume(cut.task_id) == ()  # one named is its asker's to end
+            assert registry.task(cut.task_id).lifecycle is TaskLifecycle.RECOVERY_REQUIRED
+            assert live.resume() == () and refused.call_count == 2
+        assert registry.task(cut.task_id).lifecycle is TaskLifecycle.CANCELLED
         assert all(
             path.stem
             == blake3_filename(canonical_hash(json.loads(path.read_text(encoding="utf-8"))))
@@ -3325,6 +3368,7 @@ def risk_seed(completed_alpha_seed, tmp_path_factory):
             )
             assert draft["status"] == "PORTFOLIO_DRAFT_READY", draft
             document = draft["document"]
+            document["portfolio"].update(RANKS)
             window = document["experiment"]["sessions"]
 
             binding = alpha_case[1]
@@ -3397,6 +3441,9 @@ def _planned(link, **portfolio):
     from copy import deepcopy
 
     request = deepcopy(link.document)
+    if "policy" in portfolio:  # it stands in place of the book's own ranks
+        for rank in RANKS:
+            del request["portfolio"][rank]
     request["portfolio"].update(portfolio)
     return _json(
         link.live, "/api/experiments/plan", method="POST", payload={"experiment_document": request}
@@ -3420,51 +3467,6 @@ def _published(link, plan):
         link.live.dispatcher.failure(UUID(task_id)) or body
     )
     return body
-
-
-def _retain_sizing_sector_map(workspace, input_binding_hash):
-    """Retain the bound input's Sector map in the writable test workspace."""
-    from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
-    from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
-        PanelClosureArtifactStore,
-    )
-    from alphalattice.foundation.feature_engine.panels.closure_contracts import (
-        SectorRevisionEntry,
-        SectorRevisionMap,
-    )
-    from alphalattice.foundation.feature_engine.panels.feature_closure_ledger import (
-        FeatureClosureLedger,
-        identified,
-    )
-    from alphalattice.foundation.feature_engine.storage.repositories import FeatureStateRepository
-    from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
-
-    bundle = read_factor_bundle(workspace, input_binding_hash)
-    source, artifacts = factor_input_paths(workspace, input_binding_hash)
-    resolver = ArtifactResolver(artifacts)
-    panel = resolver.load_feature_panel_manifest(
-        resolver.feature_panel_manifest_uri(bundle.panel_snapshot_hash)
-    )
-    lineage = panel["safe_summary"]["lineage"]
-    market = MarketDataRepository(source)
-    manifest = market.load_universe_manifest_revision(lineage["manifest_revision"])
-    evidence = FeatureStateRepository(market.database, market_data=market).bindable_sector_evidence(
-        manifest
-    )
-    assert evidence is not None and evidence.sector_revision == lineage["sector_revision"]
-    sector_map = identified(
-        SectorRevisionMap,
-        {
-            "manifest_revision": manifest.revision_sha256,
-            "sector_revision": evidence.sector_revision,
-            "entries": tuple(SectorRevisionEntry(**entry) for entry in evidence.observations),
-        },
-        "map_hash",
-    )
-    ledger = FeatureClosureLedger(
-        PanelClosureArtifactStore(ArtifactResolver(workspace / "artifacts"))
-    )
-    ledger.publish_sector_map(sector_map)
 
 
 def _install_book_for_sizing_replay(live, book, portfolio_inputs, sessions, monkeypatch):
@@ -3571,7 +3573,6 @@ def _install_book_for_sizing_replay(live, book, portfolio_inputs, sessions, monk
         publish_research_workspace_manifest(
             workspace, manifest.with_bindings(model_training_inputs=(admission,))
         )
-        _retain_sizing_sector_map(workspace, book.input_binding_hash)
     with monkeypatch.context() as fixture:
         fixture.setattr(
             owner,
@@ -3721,7 +3722,7 @@ def test_a_portfolio_study_runs_a_catalog_policy_on_a_linked_risk_studys_covaria
     import numpy as np
 
     link, task = risk_link, risk_link.risk_task
-    minimum = {"family": "TOP_K_MINIMUM_VARIANCE", "top_k": 20, "maximum_weight": 0.1}
+    minimum = {"family": "TOP_K_MINIMUM_VARIANCE", "top_k": 10, "maximum_weight": 0.2}
     conflict = _planned(link, policy=minimum, weight_rule="iv1", risk_task_id=task)
     assert conflict["failure_code"] == "portfolio_research.policy_book_conflict", conflict
     assert conflict["fields"] == [["portfolio", "policy"]]
@@ -3746,15 +3747,15 @@ def test_a_portfolio_study_runs_a_catalog_policy_on_a_linked_risk_studys_covaria
     tranche = {"top_k", "tranches", "exit_rank", "weight_rule"}
     assert not tranche & set(variance["receipt"]["spec"]), variance["receipt"]["spec"]
     held = [w for w in variance["position"]["weights"] if w > 1e-9]
-    assert 0 < len(held) <= 20 and max(held) <= 0.1 + 1e-6
+    assert 0 < len(held) <= 10 and max(held) <= 0.2 + 1e-6
     costed = _published(
         link,
         _planned(
             link,
             policy={
                 "family": "TOP_K_SCORE_RISK_COST",
-                "top_k": 20,
-                "maximum_weight": 0.1,
+                "top_k": 10,
+                "maximum_weight": 0.2,
                 "risk_aversion": 10.0,
                 "turnover_regularization": 0.001,
             },
@@ -3984,9 +3985,7 @@ def test_cli_wait_reads_a_real_alpha_task_whose_child_cannot_start(
                     str(root),
                     "--view",
                     "full",
-                    "request",
-                    "--file",
-                    str(request),
+                    *saved_request_line(request),
                     "--wait",
                     "--max-wait",
                     "30",
@@ -4007,10 +4006,7 @@ def test_cli_wait_reads_a_real_alpha_task_whose_child_cannot_start(
         assert shown["data"]["lifecycle"] == "RECOVERY_REQUIRED"
         assert shown["data"]["latest_failure_code"] == "task_control.child_start_failed"
         request.write_text(json.dumps(answer["next_requests"]["recovery"]), encoding="utf-8")
-        assert (
-            main(["--workspace", str(root), "--view", "full", "request", "--file", str(request)])
-            == 3
-        )
+        assert main(["--workspace", str(root), "--view", "full", *saved_request_line(request)]) == 3
         recovery = json.loads(capsys.readouterr().out)["data"]
         assert recovery["stop"]["code"] == "task_control.child_start_failed"
         assert "operating system" in recovery["stop"]["detail"]

@@ -13,7 +13,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import suppress
 from contextvars import ContextVar
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from itertools import chain, dropwhile
 from pathlib import Path
 from sys import getsizeof
@@ -24,6 +24,7 @@ import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.data.calendar import calendar_read_scope
+from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash, schema_structure
 from alphalattice.capabilities.domain_contracts.identity_successors import is_current
 from alphalattice.capabilities.domain_contracts.project_layout import (
@@ -47,7 +48,7 @@ from alphalattice.control.data_platform.maintenance.contracts import (
     WorkspaceDataUpdatePlan,
     WorkspaceDataUpdateReceipt,
 )
-from alphalattice.control.data_platform.readiness import latest_settled_us_session
+from alphalattice.control.data_platform.readiness import latest_settled_session
 from alphalattice.control.product_host.composition.portfolio_application import (
     PLAN_FIELDS as PORTFOLIO_PLAN_FIELDS,
 )
@@ -128,6 +129,7 @@ from alphalattice.control.task_control.contracts import (
     START_REFUSALS,
     ResearchGoal,
     ResearchPlan,
+    StageFailureCause,
     TaskEvidence,
     TaskExecution,
     TaskExecutionCompatibility,
@@ -165,6 +167,7 @@ from alphalattice.foundation.causal_outcomes.execution.readers import (
 from alphalattice.foundation.data_layer.history_alpha_scores import ScoreStagePublication
 from alphalattice.foundation.data_layer.history_runtime import opened_log
 from alphalattice.foundation.data_layer.owner_limits import OwnerLimits
+from alphalattice.foundation.feature_engine.storage.repositories import read_sector_exclusions
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.interface.local_application.cli_contract import worded
 from alphalattice.interface.local_application.dispatcher import CommandAdmission
@@ -211,6 +214,9 @@ from alphalattice.investment.portfolio_strategy_lab.publication.advancement_ledg
     AdvancementLedgerStore,
 )
 from alphalattice.investment.portfolio_strategy_lab.reporting.static import render_decision_update
+from alphalattice.markets import MARKETS, Market
+
+from .portfolio_updates import running_venue
 
 if TYPE_CHECKING:
     from .strategy_file_daily import StrategyFileDays
@@ -606,10 +612,19 @@ def _days_replaced(
     branch: tuple[PortfolioUpdatePublication, ...],
     history: tuple[PortfolioUpdatePublication, ...],
 ) -> dict[str, object]:
-    """Where one update published several days' books and `value` is the newest, the day it enters
-    on and the ones it replaced, which no review reads; nothing for any other."""
-    if len(branch) < 2 or value.content_hash != branch[-1].content_hash:
+    """Name the newest entry and the earlier entries it replaced in this update.
+
+    A read of an earlier publication carries only its own replacement. A publication from
+    outside this update has no replacement here.
+    """
+    if len(branch) < 2:
         return {}
+    newest = branch[-1]
+    earlier = branch[:-1]
+    if value.content_hash != newest.content_hash:
+        earlier = tuple(prior for prior in earlier if prior.content_hash == value.content_hash)
+        if not earlier:
+            return {}
 
     def day(v: PortfolioUpdatePublication) -> dict[str, object]:
         at = next(i for i, held in enumerate(history) if held.content_hash == v.content_hash)
@@ -622,8 +637,7 @@ def _days_replaced(
         entry = positions.schedule.entry_session.isoformat()
         return {"entry_session": entry, "review_selector": selector}
 
-    earlier = [day(v) for v in branch[:-1]]
-    return {"entry_session": day(value)["entry_session"], "replaced": earlier}
+    return {"entry_session": day(newest)["entry_session"], "replaced": [day(v) for v in earlier]}
 
 
 def _record_key(plan: DecisionAdvancementPlan, part: str | int) -> str:
@@ -818,7 +832,8 @@ class DecisionAdvancementApplication:
         )
         root = self.updates.running(plan.package_id, current=False)
         if (
-            plan.workspace_manifest_hash != self._bound_fields(plan if captured else None)
+            plan.workspace_manifest_hash
+            != self._bound_fields(plan if captured else None, of=running_venue(checkpoint))
             # what the owner says once the inputs are captured is the next plan's
             or (not captured and (plan.limits, plan.opened_again) != bound_now(plan.package_id))
             or plan.catalog_hash != self.updates.application.resolver.strategy_catalog_hash
@@ -901,15 +916,15 @@ class DecisionAdvancementApplication:
         finally:
             _REQUEST_SOURCE.reset(source)
 
-    def _source_now(self, *, recheck: bool = False) -> str:
+    def _source_now(self, *, recheck: bool = False, of: Market | None = None) -> str:
         """The workspace's score source: read whole once per plan request and carried in it,
         rechecked by its revisions where a decision rests on it now (`recheck`), or read whole
         for a caller outside a plan request."""
         held = _REQUEST_SOURCE.get()
         if held is None:
-            return workspace_input_status(self.session.workspace).source_identity
+            return workspace_input_status(self.session.workspace, of=of).source_identity
         if not held:
-            held.append(workspace_input_status(self.session.workspace))
+            held.append(workspace_input_status(self.session.workspace, of=of))
         elif recheck:
             held[0] = held[0].recheck()
         return held[0].source_identity
@@ -927,12 +942,15 @@ class DecisionAdvancementApplication:
         as `seen` where they were read before. It begins `anew` after a stopped update was ended
         or its day changed, `BEGINS_ANEW` times at most, and is then refused by name."""
         checkpoint = self.updates.running(package_id)
-        latest = latest_settled_us_session(self.clock())
+        venue = running_venue(checkpoint)
+        latest = latest_settled_session(self.clock(), of=venue)
         undated = target is None
         target = target or latest
         if target > latest:
             raise ValueError("research_update.target_not_completed")
-        if target not in {p.formation_session for p in planned_local_qa_schedule(target, target)}:
+        if target not in {
+            p.formation_session for p in planned_local_qa_schedule(target, target, of=venue)
+        }:
             raise ValueError("research_update.target_not_session")
         # Exact results come first, then pending requests; both keep their original identity
         # despite changed preparation timestamps or the branch they themselves published.
@@ -951,11 +969,11 @@ class DecisionAdvancementApplication:
                 if (
                     not self._rules_stand(prior)
                     or prior.checkpoint_hash != checkpoint.content_hash
-                    or prior.workspace_manifest_hash != self._bound_fields()
+                    or prior.workspace_manifest_hash != self._bound_fields(of=venue)
                 ):
                     continue
                 sealed = self._step(prior, STAGES[2])
-                if sealed is not None and sealed.source_hash != self._source_now():
+                if sealed is not None and sealed.source_hash != self._source_now(of=venue):
                     continue
                 if self.reusable(prior):
                     return self._plan_body(prior, True)
@@ -1013,7 +1031,7 @@ class DecisionAdvancementApplication:
             raise ValueError("research_update.model_epoch_unavailable")
         decisions = tuple(
             p.formation_session
-            for p in planned_local_qa_schedule(first, target)
+            for p in planned_local_qa_schedule(first, target, of=venue)
             if first <= p.formation_session <= min(target, decides_to)
         )
         # Asked only where no session is owed: features a dead worker left half built name no
@@ -1021,7 +1039,8 @@ class DecisionAdvancementApplication:
         source_changed = (
             not decisions
             and previous is not None
-            and self.updates._load_plan(previous.plan_hash).source_hash != self._source_now()
+            and self.updates._load_plan(previous.plan_hash).source_hash
+            != self._source_now(of=venue)
             and self.updates.revision_impact(self.updates._market(checkpoint, target), previous)
             is not None
         )
@@ -1051,7 +1070,11 @@ class DecisionAdvancementApplication:
         )
         score_days = tuple(sorted({d for _, d in work.requests}))
         # Seal this Task's own data plan.
-        state = self.data.plan(fresh=True)
+        state = (
+            self.data.plan(fresh=True)
+            if venue is None
+            else self.data.plan(fresh=True, of=venue, through=target)
+        )
         change = cast("dict[str, object]", state.get("change") or {})
         if state["status"] == "PLANNED" and change.get("taken_under"):
             # The index's own change is taken by an update of its own, and the day is then planned
@@ -1100,7 +1123,7 @@ class DecisionAdvancementApplication:
                 "file_hash": checkpoint.runs_bytes,
             }
         plan = DecisionAdvancementPlan.create(
-            workspace_manifest_hash=self._bound_fields(),
+            workspace_manifest_hash=self._bound_fields(of=venue),
             catalog_hash=self.updates.application.resolver.strategy_catalog_hash,
             package_id=package_id,
             score_binding=bindings[0] if len(bindings) == 1 else None,
@@ -1861,11 +1884,15 @@ class DecisionAdvancementApplication:
         return plan
 
     def _resume_checkpoint(self, plan: DecisionAdvancementPlan, task: TaskRecord) -> None:
-        """Revalidate a stopped Task's last bind and record only a new checkpoint."""
+        """Revalidate a stopped Task's last bind and record only a new checkpoint. Where no list
+        was ever bound, as for another market's alone, nothing moved what it was planned on."""
         moved = self._moves(plan)
         last = moved[-1] if moved else None
         binds = self.data._registry().working_binds()
         latest_bind = binds[-1] if binds else None
+        if latest_bind is None and last is None:
+            self._require(plan)
+            return
         if latest_bind is None or (
             last is not None
             and (latest_bind.cycle_id, latest_bind.owner_task) != (last.cycle_id, last.owner_task)
@@ -2109,6 +2136,23 @@ class DecisionAdvancementApplication:
             return StageExecutionResult(StageDisposition.CANCELLED)
         except _DataStopped as stopped:
             return stopped.result
+        except DataError as error:
+            if stage != STAGES[5] or error.failure.code != "data.snapshot_incomplete":
+                raise
+            recovery = (
+                "Refresh that market's settlement calendar, then resume from the last kept book."
+            )
+            return StageExecutionResult(
+                StageDisposition.BLOCKED,
+                failure_code=error.failure.code,
+                failure_cause=StageFailureCause.from_facts(
+                    {
+                        "exception_type": type(error).__name__,
+                        "step": stage,
+                        "detail": f"{error.failure.message} {recovery}",
+                    }
+                ),
+            )
         except ValueError as error:
             return StageExecutionResult(
                 StageDisposition.BLOCKED, failure_code=failure_code_from(error)
@@ -2129,7 +2173,9 @@ class DecisionAdvancementApplication:
             self.data.verify_step(plan.data_plan, DATA_STAGES[0], result.evidence)
             return self._commit(plan, stage, (), plan.data_plan.content_hash)
         if stage == STAGES[1]:
-            if self.data.historical_inputs_cover(plan.data_plan):
+            if self.data.historical_inputs_cover(plan.data_plan) and not self.data.workbook_pending(
+                plan.data_plan
+            ):
                 if (
                     read_workspace_inputs(self.session.workspace, plan.data_plan.binding)
                     != plan.data_plan.before
@@ -2177,19 +2223,22 @@ class DecisionAdvancementApplication:
                 plan,
                 stage,
                 (str(result.evidence[0].content_hash),),
-                workspace_score_source_identity(self.session.workspace),
+                workspace_score_source_identity(
+                    self.session.workspace, of=MARKETS.get(plan.data_plan.binding.market_profile_id)
+                ),
             )
         source = self._need(plan, STAGES[1]).source_hash
         if stage == STAGES[2]:
             self._fresh(plan)
             # The stage's one whole read: every later check rechecks its recorded revisions.
-            carried = workspace_input_status(self.session.workspace)
+            running = self.updates.running(plan.package_id)
+            venue = running_venue(running)
+            carried = workspace_input_status(self.session.workspace, of=venue)
             if carried.source_identity != source:
                 raise ValueError("research_update.source_changed_before_seal")
-            running = self.updates.running(plan.package_id)
             market = MarketDataRepository(self.session.workspace)
             manifest = market.current_quality_filtered_research_manifest(
-                market_profile_id="us-current-index-research"
+                market_profile_id="us-current-index-research" if venue is None else venue.id
             )
             assert manifest is not None
             covered = market.manifest_raw_range(manifest)
@@ -2203,7 +2252,8 @@ class DecisionAdvancementApplication:
                 )
                 first_input = seed.formation_sessions[0]
             calendar = tuple(
-                p.formation_session for p in planned_local_qa_schedule(covered[0], first_input)
+                p.formation_session
+                for p in planned_local_qa_schedule(covered[0], first_input, of=venue)
             )
             if first_input not in calendar:
                 raise ValueError("research_update.calibration_seed_history_unavailable")
@@ -2224,6 +2274,7 @@ class DecisionAdvancementApplication:
                     listing_ids=running.ordered_listing_ids,
                     observed_at=observed_at,
                     retained_listing_ids=running.ordered_listing_ids,
+                    of=venue,
                 )
             if not set(plan.decision_sessions) <= {v.session_date for v in snapshot.bars}:
                 raise ValueError("research_update.session_observations_missing")
@@ -2522,6 +2573,7 @@ class DecisionAdvancementApplication:
             history = self.updates.history(plan.checkpoint_hash)
             products = []
             day_input, open_book = self._day_inputs(plan, running, source)
+            sector_exclusions = self._sector_exclusions(plan, task)
             days = list(plan.decision_sessions)
             if not days or days[-1] < plan.target:
                 days.append(plan.target)
@@ -2535,6 +2587,12 @@ class DecisionAdvancementApplication:
                     if orphan is not None:
                         held = self._commit(plan, key, (orphan.content_hash,), source)
                 if held is None:
+                    excluded = (
+                        sector_exclusions
+                        if day == plan.data_plan.request.target_market_session
+                        else {}
+                    )
+                    do_not_trade = frozenset(excluded)
                     raw = local_qa_prefix(
                         market_snapshot,
                         through=day,
@@ -2550,6 +2608,7 @@ class DecisionAdvancementApplication:
                             observed=prefix,
                             previous_checkpoint=self.updates.prior_checkpoint(previous, running),
                             open_selected_book=open_book,
+                            do_not_trade=do_not_trade,
                         )
                     prepared = day_input(day, previous, line, prefix)
                     dp = PortfolioUpdatePlan.create(
@@ -2584,6 +2643,7 @@ class DecisionAdvancementApplication:
                             plan_hash=dp.plan_hash,
                             published_at=self.clock(),
                             line=line,
+                            do_not_trade=do_not_trade,
                             rules=day_rules(
                                 MarketDataRepository(self.session.workspace),
                                 Bound(plan.limits, plan.opened_again),
@@ -2607,6 +2667,7 @@ class DecisionAdvancementApplication:
                                 running,
                                 (value,),
                                 stands=old_answer(running, chain((value,), reversed(history))),
+                                sector_exclusions=excluded,
                             )
                         )
                     value = PortfolioUpdatePublication.create(
@@ -2654,6 +2715,38 @@ class DecisionAdvancementApplication:
                 )
             return self._commit(plan, stage, tuple(v.content_hash for v in branch), source)
         raise ValueError("research_update.stage_unknown")
+
+    def _sector_exclusions(self, plan: DecisionAdvancementPlan, task: TaskRecord) -> dict[str, str]:
+        """Read the dated admission of the Sector reduction this update's data stage committed."""
+        products = self._need(plan, STAGES[1]).products
+        if products == (plan.data_plan.before.content_hash,):
+            return {}
+        receipt = self.data._receipt(plan.data_plan.content_hash)
+        if receipt is None or products != (receipt.content_hash,):
+            raise ValueError("research_update.input_readback_evidence_invalid")
+        bound = next(
+            (
+                bind
+                for bind in reversed(self.data._registry().working_binds(receipt.cycle_id))
+                if bind.owner_task == str(task.task_id)
+                and bind.authority == "sector_partial_exclusion"
+            ),
+            None,
+        )
+        if bound is None:
+            return {}
+        market = MarketDataRepository(self.session.workspace)
+        excluded: dict[str, str] = read_sector_exclusions(
+            market,
+            result_revision=bound.manifest_revision,
+            session=receipt.target_session,
+            recorded_at=bound.recorded_at.replace(tzinfo=UTC),
+        )
+        if bound.manifest_revision == receipt.after.manifest_revision:
+            return excluded
+        final = market.load_universe_manifest_revision(receipt.after.manifest_revision)
+        admitted = {item.listing_id for item in final.listings}
+        return {listing: name for listing, name in excluded.items() if listing not in admitted}
 
     def _day_inputs(
         self, plan: DecisionAdvancementPlan, running: RunningBook, source: str
@@ -2720,13 +2813,19 @@ class DecisionAdvancementApplication:
             held = self._commit(plan, key, (answer.content_hash,), source)
         return self._load("file-days", held.products[0], FileDayAnswer)
 
-    def _bound_fields(self, captured: DecisionAdvancementPlan | None = None) -> str:
+    def _bound_fields(
+        self, captured: DecisionAdvancementPlan | None = None, *, of: Market | None = None
+    ) -> str:
         """The manifest fields this update's plan binds (`PLAN_FIELDS`), as it seals them and as
         `_require` and a reuse compare them.
 
         Once its inputs are `captured`, a file's update reads the data update's binding from its
         own plan: a factor turned on or off since is the next update's, and does not refuse it.
         """
+        if of is not None:
+            return self._owner_fields(
+                tuple(field for field in PLAN_FIELDS if field != "data_update")
+            )
         if captured is None or captured.file_hash is None:
             return self._owner_fields(PLAN_FIELDS)
         begun = self.updates.manifest.with_bindings(data_update=captured.data_plan.binding)
@@ -3102,7 +3201,9 @@ class DecisionAdvancementApplication:
             )
             # Another strategy's start or stop moves the fields this update bound: a finished one
             # is then read by those it ran with, as its own sealed step holds them.
-            stands = plan.workspace_manifest_hash == self._bound_fields()
+            stands = plan.workspace_manifest_hash == self._bound_fields(
+                of=MARKETS.get(plan.data_plan.binding.market_profile_id)
+            )
             for (index, day), v, sp in zip(plan.requests, feature_steps, score_plans, strict=True):
                 fields = None if stands else sp.workspace_manifest_hash
                 if (
@@ -3292,7 +3393,8 @@ class DecisionAdvancementApplication:
                 break
         else:
             return None
-        if self._source_now(recheck=True) != self._need(plan, STAGES[2]).source_hash:
+        venue = MARKETS.get(plan.data_plan.binding.market_profile_id)
+        if self._source_now(recheck=True, of=venue) != self._need(plan, STAGES[2]).source_hash:
             raise ValueError("research_update.source_changed_requires_new_plan")
         return cast(UUID, task.task_id)
 
@@ -3472,11 +3574,20 @@ class DecisionAdvancementApplication:
             value = self._parent(plan)
         if publication_hash is not None and (value is None or not value.names(publication_hash)):
             raise ValueError("research_update.publication_not_bound_to_task")
+        failure: dict[str, object] = {"failure_code": task.failure_code}
+        if (
+            task.lifecycle is TaskLifecycle.BLOCKED
+            and task.failure_code == "data.snapshot_incomplete"
+        ):
+            for item in self.session.task_control_registry.work_items(task.task_id):
+                if item.stage_id == STAGES[5] and item.failure_cause is not None:
+                    failure["failure_cause"] = item.failure_cause.model_dump(mode="json")
+                    break
         if value is None:
             return {
                 "status": task.lifecycle.value,
                 "task_id": str(task.task_id),
-                "failure_code": task.failure_code,
+                **failure,
             }
         checkpoint = self.updates.store.load_running_book(
             value.input_checkpoint_hash or value.checkpoint_hash
@@ -3536,7 +3647,7 @@ class DecisionAdvancementApplication:
                 )
             ]
         if not completed:
-            body["failure_code"] = task.failure_code
+            body.update(failure)
         return body
 
 

@@ -247,15 +247,9 @@ class WorkspaceReadinessRepository(WorkspaceRepository):
 
     @staticmethod
     def reconcile_incomplete_panel_identity(
-        connection: duckdb.DuckDBPyConnection,
-        *,
-        market_profile_id: str,
-        observed_at: datetime,
+        connection: duckdb.DuckDBPyConnection, *, market_profile_id: str, observed_at: datetime
     ) -> None:
-        """Demote research-ready records whose active panel binding lacks required identities.
-
-        Only matching RESEARCH_READY rows with an incomplete active panel binding move to
-        FEATURE_BUILDING with the content-identity refusal code.
+        """Demotes a research-ready profile whose Panel in use lacks the digests it is read by.
 
         Args:
             connection: Open workspace database connection used for this operation.
@@ -270,75 +264,37 @@ class WorkspaceReadinessRepository(WorkspaceRepository):
                 failure_code = 'workspace_readiness.feature_panel_content_identity_required',
                 updated_at = ?
             WHERE market_profile_id = ? AND status = 'RESEARCH_READY'
-              AND EXISTS (
-                  SELECT 1 FROM active_feature_panel_binding AS binding
-                  WHERE binding.market_profile_id = workspace_readiness.market_profile_id
-                    AND (
-                        binding.panel_binding_hash IS NULL
-                        OR binding.panel_content_hash IS NULL
-                        OR binding.materialization_receipt_hash IS NULL
-                    )
-              )
             """,
             [_utc_naive(observed_at), market_profile_id],
         )
 
     @staticmethod
     def research_ready_for_snapshot(
-        connection: duckdb.DuckDBPyConnection, *, snapshot_hash: str, observed_at: datetime
+        connection: duckdb.DuckDBPyConnection, *, market_profile_id: str, observed_at: datetime
     ) -> None:
-        """Marks research-ready the profile whose active Panel the snapshot publishes.
+        """Marks research-ready the profile whose Panel in use is published.
 
-        The Feature repository runs it on the connection that registers the snapshot.
+        The Feature repository runs it once the log says so.
         """
         connection.execute(
-            """
-            UPDATE workspace_readiness AS readiness
-            SET status = 'RESEARCH_READY', failure_code = NULL, updated_at = ?
-            WHERE EXISTS (
-                SELECT 1
-                FROM active_feature_panel_binding AS panel
-                JOIN feature_panel_snapshot_manifest AS snapshot
-                  ON snapshot.panel_content_hash = panel.panel_content_hash
-                 AND snapshot.as_of_session = panel.as_of_session
-                 AND snapshot.knowledge_cutoff_at = panel.knowledge_cutoff_at
-                 AND snapshot.temporal_identity_hash = panel.temporal_identity_hash
-                WHERE panel.market_profile_id = readiness.market_profile_id
-                  AND snapshot.snapshot_hash = ?
-                  AND snapshot.lifecycle = 'ACTIVE'
-            )
-            """,
-            [_utc_naive(observed_at), snapshot_hash],
+            "UPDATE workspace_readiness SET status = 'RESEARCH_READY', failure_code = NULL,"
+            " updated_at = ? WHERE market_profile_id = ?",
+            [_utc_naive(observed_at), market_profile_id],
         )
 
     @staticmethod
     def blocked_by_inactive_snapshot(
-        connection: duckdb.DuckDBPyConnection, *, snapshot_hash: str, observed_at: datetime
+        connection: duckdb.DuckDBPyConnection, *, market_profile_id: str, observed_at: datetime
     ) -> None:
-        """Blocks the profile whose active Panel's snapshot was retired or quarantined.
+        """Blocks the profile whose Panel in use was retired or refused.
 
-        The Feature repository runs it on the connection that changes the snapshot's lifecycle.
+        The Feature repository runs it once the log says so.
         """
         connection.execute(
-            """
-            UPDATE workspace_readiness AS readiness
-            SET status = 'BLOCKED', failure_code = 'feature_panel.snapshot_not_active',
-                updated_at = ?
-            WHERE EXISTS (
-                SELECT 1
-                FROM active_feature_panel_binding AS panel
-                JOIN feature_panel_snapshot_manifest AS snapshot
-                  ON snapshot.panel_binding_hash = panel.panel_binding_hash
-                 AND snapshot.panel_content_hash = panel.panel_content_hash
-                 AND snapshot.as_of_session = panel.as_of_session
-                 AND snapshot.knowledge_cutoff_at = panel.knowledge_cutoff_at
-                 AND snapshot.temporal_identity_hash = panel.temporal_identity_hash
-                WHERE panel.market_profile_id = readiness.market_profile_id
-                  AND snapshot.snapshot_hash = ?
-                  AND snapshot.lifecycle <> 'ACTIVE'
-            )
-            """,
-            [_utc_naive(observed_at), snapshot_hash],
+            "UPDATE workspace_readiness SET status = 'BLOCKED',"
+            " failure_code = 'feature_panel.snapshot_not_active', updated_at = ?"
+            " WHERE market_profile_id = ?",
+            [_utc_naive(observed_at), market_profile_id],
         )
 
     @staticmethod

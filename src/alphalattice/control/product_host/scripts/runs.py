@@ -5,12 +5,16 @@ The run belongs to the goal its session works for, or else to the session, as a 
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Protocol
 
 from alphalattice.foundation.data_layer import history, scripts
 from alphalattice.interface.local_application.call_span import REQUEST_CALL
-from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE, SCRIPT_PATH
+from alphalattice.interface.local_application.cli_contract import (
+    REQUEST_PROVENANCE,
+    SCRIPT_PATH,
+    worded,
+)
 
 if TYPE_CHECKING:
     from alphalattice.interface.local_application.web import LocalWebApplication
@@ -30,12 +34,44 @@ def work_of(host: _Host) -> tuple[str | None, str]:
     return None if goal is None else str(goal.goal_id), session
 
 
-def asks() -> bool:
-    """Whether the request is a call a script made: its run is what the call stands under."""
+def asking() -> str | None:
+    """The run whose call the request is, which stands under it; None of any other request."""
     call, opened = REQUEST_CALL.get(), history.opened_log()
     if call is None or call.parent is None or opened is None:
-        return False
-    return scripts.begun(*opened, call.parent)
+        return None
+    return call.parent if scripts.begun(*opened, call.parent) else None
+
+
+def asks() -> bool:
+    """Whether the request is a call a script made."""
+    return asking() is not None
+
+
+def said(host: _Host, request: Any, chose: str) -> scripts.Said | None:
+    """How many versions the request says its scripts compared, and whose, before they `chose` the
+    file or the set it names; None of one that says none."""
+    if request.tried_in_scripts is None:
+        return None
+    another = bool(request.another_comparison)
+    return scripts.Said(*work_of(host), request.tried_in_scripts, chose, asking(), another)
+
+
+def warning(code: str, said: scripts.Said) -> dict[str, str]:
+    """A warning of the number that was said."""
+    return {"code": code, "detail": str(worded(code, slots={"tried": f"{said.tried:,}"}))}
+
+
+def taken(said: scripts.Said | None, spoken: scripts.Spoken | None) -> list[dict[str, str]]:
+    """The warning that the ledger took a number for one said before, and how to say that it is not,
+    where something rests on it: a number to count, or a run that is still owed one."""
+    if said is None or spoken is None or not spoken.again or not (said.tried or spoken.owed):
+        return []
+    return [warning("strategy_judge.same_comparison", said)]
+
+
+def warned(answer: dict[str, Any], warnings: Sequence[Mapping[str, str]]) -> dict[str, Any]:
+    """An answer with these warnings beside its own."""
+    return answer | {"warnings": [*answer.get("warnings", ()), *warnings]} if warnings else answer
 
 
 def serve_script_runs(web: LocalWebApplication, host: _Host) -> None:
@@ -68,4 +104,4 @@ def told(host: _Host, payload: Mapping[str, Any]) -> dict[str, object]:
     return {"status": "RECORDED"}
 
 
-__all__ = ["asks", "serve_script_runs", "told", "work_of"]
+__all__ = ["asking", "asks", "said", "serve_script_runs", "told", "work_of"]

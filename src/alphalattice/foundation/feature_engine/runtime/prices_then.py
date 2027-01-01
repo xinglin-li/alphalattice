@@ -10,6 +10,8 @@ from typing import TYPE_CHECKING, NamedTuple
 import numpy as np
 
 from alphalattice.control.task_control.file_list import read_list
+from alphalattice.foundation.data_layer.list_updates import published_hours
+from alphalattice.foundation.feature_engine.catalog.layer import FeatureCatalogLayer
 from alphalattice.foundation.feature_engine.runtime.past_rows import Builds, builds
 from alphalattice.foundation.feature_engine.runtime.strategy_days import (
     LIST,
@@ -17,6 +19,7 @@ from alphalattice.foundation.feature_engine.runtime.strategy_days import (
     named_list,
     workspace_manifest,
 )
+from alphalattice.foundation.market_data_ops.storage import world_reads
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 
 if TYPE_CHECKING:
@@ -55,8 +58,10 @@ def moved_since(
     `last` at the moment: by the builds of the companies on the list then, on any of those days. A
     build no record shows done, begun by the moment, counts as published then."""
     market = MarketDataRepository(workspace)
-    sessions = closed_sessions(first, last, known_us=at_us)
-    if (named := read_list(universe)) is not None:
+    named = read_list(universe)
+    venue = None if named is None else named.venue
+    sessions = closed_sessions(first, last, known_us=at_us, of=venue)
+    if named is not None:
         listings = named_list(workspace, named, sessions, now_us=at_us, lived={}).union
     else:
         manifest = workspace_manifest(market)
@@ -69,9 +74,15 @@ def moved_since(
             )
             .union
         )
-    of = catalog.binding.catalog_hash, listings
-    with market.database.read_transaction(bind_relations=False) as read:
-        return moved(builds(read, at_us, of=of), at_us, first, last)
+    of = FeatureCatalogLayer.over(catalog).part_hashes, listings
+    made = builds(
+        market.database.path,
+        at_us,
+        published=published_hours(workspace),
+        panels=world_reads.panels(market.path).begun_hours(),
+        of=of,
+    )
+    return moved(made, at_us, first, last)
 
 
 __all__ = ["Moved", "moved", "moved_since"]

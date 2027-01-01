@@ -537,8 +537,8 @@ class OperationObserver(Protocol):
         """Record a request before dispatch and return its correlation span."""
         ...
 
-    def returned(self, span: OperationSpan, body: Mapping[str, Any]) -> None:
-        """Record the owner's answer against the entry span."""
+    def returned(self, span: OperationSpan, body: Mapping[str, Any]) -> str | None:
+        """Record the owner's answer against the entry span and return its event id if kept."""
         ...
 
     def failed(self, span: OperationSpan, error: BaseException) -> None:
@@ -558,7 +558,7 @@ class OperationObserver(Protocol):
         ...
 
     def wake_readiness(
-        self, path: str | None = None, *, thread: str | None = None
+        self, path: str | None = None, *, thread: str | None = None, host: str | None = None
     ) -> dict[str, object]:
         """Whether this Host can deliver a Codex queue wake."""
         ...

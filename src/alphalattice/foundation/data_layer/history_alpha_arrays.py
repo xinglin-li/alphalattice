@@ -20,11 +20,11 @@ from alphalattice.foundation.data_layer.array_uses import (
     released,
 )
 from alphalattice.foundation.data_layer.history_runtime import (
-    _array_reader,
     _held_log,
     _once,
     flush,
     held,
+    log_reader,
     open_first,
 )
 from alphalattice.foundation.data_layer.log import HostLog, uuid7
@@ -149,7 +149,7 @@ def keep_collected_alpha_parts(parts: AlphaParts) -> None:
                 lambda digest=digest, body=body: _proved_alpha_part(digest, body),
                 durable=False,
             )
-        with _array_reader() as (_root, read):
+        with log_reader() as (_root, read):
             same = _one_part(read, content_hash, layout, kept, digest)
         if not same:
             raise DataError(
@@ -401,7 +401,7 @@ def kept_alpha_part(content_hash: str, layout: str) -> tuple[str, memoryview] | 
 
     import alphalattice.foundation.data_layer.arrays as arrays  # lazy: numpy, BLAKE3 and Parquet
 
-    with _array_reader() as (root, read):
+    with log_reader() as (root, read):
         link = _standing(read, _alpha_part_link(read, content_hash, layout))
         if link is None:
             return None
@@ -493,7 +493,7 @@ def alpha_part_body_digest(content_hash: str, layout: str) -> str | None:
     staged = _collected_alpha_part(content_hash, layout)
     if staged is not None:
         return staged[0]
-    with _array_reader() as (_root, read):
+    with log_reader() as (_root, read):
         return _alpha_part_body(read, content_hash, layout)
 
 
@@ -504,7 +504,7 @@ def alpha_part_body_path(content_hash: str, layout: str) -> Path:
     staged = _collected_alpha_part(content_hash, layout)
     if staged is not None:
         return staged[1]
-    with _array_reader() as (root, read):
+    with log_reader() as (root, read):
         link = _standing(read, _alpha_part_link(read, content_hash, layout))
         if link is None:
             raise DataError("the Alpha part is missing", code="data_layer.part_missing")

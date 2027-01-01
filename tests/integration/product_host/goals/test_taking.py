@@ -28,6 +28,8 @@ from alphalattice.control.product_host.goals.taking import ROOM, WORKS, Line, fi
 from alphalattice.control.workspace_runtime.network_access import NETWORK_SWITCH
 from alphalattice.evidence.alternative_evidence.runtime.execution import PlatformIdentity
 from alphalattice.foundation.data_layer import directions, history
+from alphalattice.foundation.data_layer.history_entries import began_on
+from alphalattice.foundation.data_layer.history_file_tries import ledger
 from alphalattice.interface.local_application import goal_history
 from alphalattice.interface.local_application.cli_contract import (
     RequestProvenance,
@@ -114,14 +116,15 @@ def _ended(app: GoalApplication, goal: str, *steps: str) -> None:
     held |= {"state": "COMPLETE", "submission": came, "completion": checked}
     held |= {"revision": head.revision + 1, "parent_hash": head.goal_hash}
     closed = app.store.publish(Goal.seal(**held), head.goal_hash)
-    goal_history.closed(closed)
+    goal_history.saved(head, closed, "agent")
 
 
 def test_two_open_works_are_named_the_last_worked_first_and_none_is_bound(
     goals: GoalApplication,
 ) -> None:
     """Each by the person's sentence, the app that worked it and its next step, with its take ready
-    to send; the end of its id is enough. With one open there is one."""
+    to send; the end of its id is enough. With one open there is one. The goal's own sessions are
+    the one that opened it, those that worked on it and the one that took it on, no other."""
     calm = _opened(goals, CLAUDE, person_sentence="Find calm names.")["goal_id"]
     alone = _take(goals)
     small = _opened(goals, CODEX, person_sentence="Look at small companies.")["goal_id"]
@@ -132,7 +135,7 @@ def test_two_open_works_are_named_the_last_worked_first_and_none_is_bound(
     assert [one["asked"] for one in alone["works"]] == ["Find calm names."]
     assert [one["id"] for one in offered["works"]] == [small[-8:], calm[-8:]]
     assert [one["app"] for one in offered["works"]] == [None, "Claude Code"]
-    assert offered["works"][1]["next_step"].endswith("read why, then go on")
+    assert offered["works"][1]["next_step"].endswith("its record says why")
     assert offered["next_requests"][f"take:{calm[-8:]}"] == {
         "operation": "GOAL_TAKE",
         "record_id": calm[-8:],
@@ -140,7 +143,12 @@ def test_two_open_works_are_named_the_last_worked_first_and_none_is_bound(
     other = RequestProvenance(vendor="codex", session=str(uuid4()))
     _take(goals, who=other)
     assert goals.attributed_goal(other) is None
+    asked = [goals.own_session(who, calm) for who in (CLAUDE, other, None)]
+    assert asked == [True, False, False] and goals.own_session(CODEX, small)
     taken = _take(goals, calm[-8:], other)
+    assert goals.own_session(other, calm) and not goals.own_session(other, small)
+    unnamed = _opened(goals, None)["goal_id"]
+    assert not goals.own_session(None, unnamed), "nothing says whose call it is"
     held = goals.attributed_goal(other)
     assert held is not None and str(held.goal_id) == calm == taken["goal_id"]
     first = goals.attributed_goal(CLAUDE)
@@ -508,12 +516,16 @@ def test_a_research_cut_in_one_app_is_ended_in_another(
     first, second = Agent(live, "claude-code"), Agent(live, "codex")
     opened = first.send(operation="GOAL_OPEN", goal_declaration=QUESTION, person_sentence=SENTENCE)
     goal = opened["goal_id"]
+    original = None
     for name, rule in (("evenly", equal), ("nobody", nobody), ("slowly", when_let)):
         answers_here(monkeypatch, rule)
         written(live, name, EQUAL, above=f"# {name}\n")
         cut = _judge(first, name)
         if rule is not when_let:
             live.dispatcher.drain_for_tests(timeout=300)
+        if name == "evenly":
+            original = began_on(ledger()[0], goal)
+    assert original is not None
     assert reached.wait(120)
     taken = second.send(operation="GOAL_TAKE", record_id=goal)
     same = _judge(second, "slowly")
@@ -529,7 +541,12 @@ def test_a_research_cut_in_one_app_is_ended_in_another(
     assert failed.startswith("nobody: ") and "NOBODY" in failed
     entered, counted = stands["tries"]["entered"], stands["tries"]["files_counted"]
     assert entered == 3 <= counted  # the store counts its other workspaces' files too
-    span = {"from": "2025-08-04", "through": "2026-01-02", "version": 1, "moved": False}
+    span = {
+        "from": original.valid_from,
+        "through": original.valid_to,
+        "version": original.version,
+        "moved": False,
+    }
     assert stands["data"].items() >= span.items()
     assert "later_to" not in stands["data"], "days kept shut are no later prices"
     assert f"activity wait --goal {goal}" in taken["next_command"]

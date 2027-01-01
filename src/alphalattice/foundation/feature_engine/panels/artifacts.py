@@ -864,6 +864,15 @@ class PanelCompositionSession:
             or self.base_extended
         )
 
+    def lending_catalogs(self) -> tuple[str, ...]:
+        """The catalogs beside this composition's own whose cells are its base's: none where the
+        base does not serve it, since a factor of one name may be another there."""
+        if self.base_manifest is None or not self.base_compatible:
+            return ()
+        base = _manifest_catalog_hash(self.base_manifest)
+        own = () if base is None or base == self.binding.catalog_hash else (base,)
+        return (*own, *origin_catalogs(manifest_partition_origins(self.base_manifest)))
+
     @property
     def base_extended(self) -> bool:
         """Whether the base serves only through the composition's column extension.
@@ -1530,6 +1539,13 @@ def _manifest_catalog_hash(manifest: Mapping[str, object]) -> str | None:
     return str(lineage["catalog_hash"])
 
 
+def origin_catalogs(origins: Mapping[str, Mapping[str, object]]) -> tuple[str, ...]:
+    """The catalogs a Panel's origins name beside its own: those it only adds columns to, whose
+    cells it holds as they were measured."""
+    named = (origin.get("catalog_hash") for origin in origins.values())
+    return tuple(sorted({str(catalog) for catalog in named if catalog is not None}))
+
+
 def manifest_partition_origins(manifest: Mapping[str, object]) -> dict[str, dict[str, object]]:
     """Every build whose cells a snapshot holds: binding -> revisions, receipt.
 
@@ -1600,6 +1616,7 @@ __all__ = [
     "manifest_composition_binding",
     "manifest_partition_origins",
     "manifest_row_identity_basis",
+    "origin_catalogs",
     "panel_content_identity",
     "prepared_chunk",
 ]

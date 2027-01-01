@@ -8,22 +8,32 @@ with no fault code; the page, the report and the agent's answer all read it from
 
 from __future__ import annotations
 
+import json
 from collections import defaultdict
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from datetime import date
 from itertools import product
-from typing import Any, Final
+from pathlib import Path
+from typing import Any, Final, Protocol
 
 from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
 from alphalattice.foundation.feature_engine.contracts import PanelSourceExclusion
 from alphalattice.foundation.feature_engine.inputs.contracts import (
     quarantine_qualification_domain,
 )
+from alphalattice.foundation.feature_engine.runtime.strategy_days import workspace_manifest
 from alphalattice.foundation.feature_engine.storage.repositories import PanelStateRepository
-from alphalattice.foundation.market_data_ops.storage import coverage
+from alphalattice.foundation.market_data_ops.runtime.universe_onboarding import (
+    listing_outcome_category,
+)
+from alphalattice.foundation.market_data_ops.storage import coverage, world_reads
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
     MarketDataRepository,
     market_store,
+)
+from alphalattice.foundation.market_data_ops.storage.listing_markets import (
+    listing_market,
+    own_market,
 )
 from alphalattice.interface.local_application.message_catalog import catalog_words
 
@@ -57,6 +67,17 @@ def listed(market: MarketDataRepository) -> dict[str, str]:
     """The ticker of every company of the workspace's list, by its listing; none before there is
     a list."""
     return {} if market_store(market) is None else dict(_rosters(market).get("list", {}))
+
+
+def listed_elsewhere(workspace: Path, names: Collection[str]) -> dict[str, str]:
+    """The ticker of each of a file's list that the workspace's own list does not name, by its
+    listing: a name a hand wrote, or a company of another market."""
+    market = MarketDataRepository(workspace)
+    if not (names := {*names} - listed(market).keys()):
+        return {}
+    of = listing_market(names)
+    profile = workspace_manifest(market, of=None if of == own_market(_PROFILE) else of).profile
+    return coverage.symbols_of(names, market, profile)
 
 
 def _rosters(market: MarketDataRepository) -> dict[str, dict[str, str]]:
@@ -101,6 +122,105 @@ def left_out(
         language, their symbols and what was done with them.
     """
     return _sentences(set_aside(market, panel, names, session).items(), names, sold, held)
+
+
+def not_in_the_list(
+    companies: Iterable[tuple[str, str, Sequence[str], str | None]],
+) -> list[dict[str, Any]]:
+    """The companies a list was asked for and does not have, one sentence for each reason, once
+    the list is made; each is given by its symbol, state, quality reasons and failure code."""
+    catalog, said = catalog_words(), defaultdict[str, list[str]](list)
+    for symbol, state, reasons, code in companies:
+        if (kind := listing_outcome_category(state, reasons, code)) is None:
+            continue
+        check = f"asked_names.check.{(code or '').rpartition('.')[2]}"
+        if check in catalog:
+            why = check
+        elif (code or "").startswith("data.sanitizer."):
+            why = "asked_names.check.unnamed"
+        else:
+            why = _NOT_LISTED.get(code or kind) or _NOT_LISTED.get(kind, "data.left_out.prices")
+        said[why].append(symbol)
+    return [
+        {
+            "words": catalog["data.left_out.not_in_list"]["en"].format(
+                reason=catalog[why]["en"], companies=", ".join(sorted(symbols))
+            ),
+            "message": "data.left_out.not_in_list",
+            "why": why,
+            "companies": sorted(symbols),
+            "done": "NOT_IN_LIST",
+            "symbols": sorted(symbols),
+        }
+        for why, symbols in sorted(said.items())
+    ]
+
+
+_NOT_LISTED: Final = {
+    "data.empty_payload": "data.left_out.no_prices",
+    "data.provider_timeout": "data.left_out.no_answer",
+    "ACQUISITION_FAILURE": "data.left_out.not_read",
+    "HISTORY_INELIGIBLE": "data.left_out.short",
+}
+"""Why a company is not in a list, by what its fetch ended with or else by its kind; a check of
+ours that refused what came is said by its own words."""
+
+
+class Bind(Protocol):
+    """A list that a maintenance cycle made active, and the Task whose step did."""
+
+    @property
+    def manifest_revision(self) -> str:
+        """The list, by its revision."""
+
+    @property
+    def owner_task(self) -> str | None:
+        """The Task, or None where the record names none."""
+
+
+def left_out_by_update(
+    market: MarketDataRepository, binds: Iterable[Bind], task: str, before: str
+) -> list[dict[str, Any]]:
+    """The sentence of an update that made a list active without a company it began with, which an
+    admission had set aside, in the form of `left_out`; none for any other update.
+
+    The record does not prove which company the update itself left out, or why, so the sentence
+    names none and says where to look.
+
+    Args:
+        market: The workspace's market store, which holds each list by its revision.
+        binds: Every list a cycle made active, in the order recorded.
+        task: The update's Task.
+        before: The list that the update's own plan began from, by its revision.
+    """
+    decisions, aside, stands = world_reads.decisions(market.path), set[str](), set[str]()
+    for revision in dict.fromkeys(one.manifest_revision for one in binds if one.owner_task == task):
+        admitted = [
+            json.loads(one.document) for one in decisions.admissions(manifest_revision=revision)
+        ]
+        aside.update(*(one["quarantined_listing_ids"] for one in admitted))
+        stands = set().union(*(one["admitted_listing_ids"] for one in admitted))
+    if not aside or not stands:
+        return []
+    try:
+        began = market.load_universe_manifest_revision(before).listings
+        gone = (aside & {one.listing_id for one in began}) - stands
+    except ValueError as error:  # a list still being stored is no reason to refuse the answer
+        if str(error) != "market_data_ops.universe_manifest_publish_pending":
+            raise
+        gone = aside - stands
+    if not gone:
+        return []
+    return [
+        {
+            "words": catalog_words()["data.left_out.perhaps_by_update"]["en"],
+            "message": "data.left_out.perhaps_by_update",
+            "why": None,
+            "companies": [],
+            "done": "PERHAPS_LEFT_OUT",
+            "symbols": [],
+        }
+    ]
 
 
 def set_aside(

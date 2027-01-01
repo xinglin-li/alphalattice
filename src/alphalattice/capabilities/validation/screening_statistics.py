@@ -191,9 +191,21 @@ def pairwise_rank_correlations(ranked: FloatArray) -> FloatArray:
     Returns:
         Symmetric factor correlation matrix; unresolved pairs are NaN.
     """
-    finite = np.isfinite(ranked)
+    return counted_pairwise_correlations(ranked)[0]
+
+
+def counted_pairwise_correlations(columns: FloatArray) -> tuple[FloatArray, FloatArray]:
+    """Correlate columns as they are over the rows both have, and count those rows.
+
+    Args:
+        columns: Rows by columns, with non-finite entries excluded pairwise.
+
+    Returns:
+        Symmetric correlation matrix, unresolved pairs NaN, and each pair's common rows.
+    """
+    finite = np.isfinite(columns)
     mask = finite.astype(np.float64)
-    values = np.where(finite, ranked, 0.0)
+    values = np.where(finite, columns, 0.0)
     count = mask.T @ mask
     left_sum = values.T @ mask
     square_sum = (values * values).T @ mask
@@ -204,7 +216,7 @@ def pairwise_rank_correlations(ranked: FloatArray) -> FloatArray:
         denominator = np.sqrt(left_variance * left_variance.T)
         result = covariance / denominator
     result[(count < 2) | ~np.isfinite(result)] = np.nan
-    return result
+    return result, count
 
 
 def spearman_rank_correlation(left: FloatArray, right: FloatArray) -> float | None:

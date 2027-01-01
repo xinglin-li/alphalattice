@@ -100,7 +100,9 @@ RULES = [
             "scripts/agent_eval/**",
             "scripts/ui_qa/**",
             "config/agent-eval/**",
+            "src/devtools/evaluation/function_questions.py",
             "third_party/code-analysis/**",
+            "third_party/mlflow/**",
             "scripts/document_indexes.py",
             "scripts/qa_retention.py",
             "probe/source_release/**",
@@ -108,7 +110,8 @@ RULES = [
         ],
         "reason": (
             "These tools operate internal evaluation, UI QA, inventories or "
-            "the superseded private source candidate."
+            "the superseded private source candidate. The function-questions command drives a "
+            "private workspace copy and reads the private exam."
         ),
     },
     {
@@ -169,7 +172,6 @@ RULES = [
             "tests/integration/scripts/test_live_closure_entry_points.py",
             "tests/integration/alternative_evidence/test_evidence_review_route.py",
             "tests/integration/product_host/test_retrieval_product_acceptance.py",
-            "tests/integration/feature_engine/test_feature_closure_genesis.py",
             "tests/integration/feature_engine/test_panel_runtime_authority.py",
             "tests/integration/portfolio_strategy_lab/test_frozen_strategy_packages.py",
             "tests/integration/local_application/test_native_answer_route_class.py",
@@ -404,6 +406,7 @@ RULES = [
             ".claude/settings.json",
             ".claude-plugin/plugin.json",
             ".claude-plugin/marketplace.json",
+            ".claude-plugin/uv-notice.jsonl",
             "skills/**",
         ],
         "reason": (
@@ -425,12 +428,19 @@ RULES = [
             ".github/ISSUE_TEMPLATE/feature_request.yml",
             ".github/PULL_REQUEST_TEMPLATE.md",
             "docs/public-source/**",
+            "docs/agents/**",
             "docs/site/**",
             "docs/index.md",
             "docs/generate_reference.py",
             "docs/check_data_sources.py",
+            "docs/drawing.py",
             "docs/reference_hooks.py",
             "docs/verify_reference.py",
+            "docs/boxes.cjs",
+            "docs/shapes.cjs",
+            "docs/task_page.py",
+            "third_party/dagre/**",
+            "docs/pictures.cjs",
             "mkdocs.yml",
         ],
         "reason": (
@@ -613,6 +623,8 @@ PRIVATE_PREFIXES = (
     "workspaces/data-platform-qa/",
     "playpen-board/",
 )
+# Another project's file, kept as it was released: its own short names are no label of ours.
+RELEASED_BY_OTHERS = ("docs/site/theme/assets/katex/",)
 SCAN_RULES = {
     "NO_SECRET": "A PUBLIC file must not contain a credential, access token or private key.",
     "NO_PRIVATE_ABSOLUTE_PATH": (
@@ -841,7 +853,7 @@ def internal_id_ratchet(
         ).encode()
     ).hexdigest()[:16]
     for row in decisions:
-        if row["kind"] != "PUBLIC":
+        if row["kind"] != "PUBLIC" or row["path"].startswith(RELEASED_BY_OTHERS):
             continue
         path = row["path"]
         try:

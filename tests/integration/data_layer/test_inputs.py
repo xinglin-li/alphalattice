@@ -17,7 +17,7 @@ import duckdb
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.foundation.data_layer import governance, history, inputs, project
+from alphalattice.foundation.data_layer import arrays, governance, history, inputs, project
 from alphalattice.foundation.data_layer.log import HostLog
 from alphalattice.kernel.identity import blake3_filename, blake3_hex, integrity_blake3_path
 from tests._support.history_fixtures import open_store_fixture
@@ -679,3 +679,48 @@ def test_a_copy_carries_its_workspace_bindings_onto_its_own_root(
         assert _tree(view / blake3_filename(held)) == _tree(folder)
         with pytest.raises(DataError):
             inputs.view(other, copied.read, alone, "w2")  # held by no workspace: not carried
+
+
+def _bound(folder: Path, binding_hash: str) -> list[tuple[str, Path]]:
+    """An input's files with the document that names each of its `source/` by its digest."""
+    lines = [
+        [path.relative_to(folder / "source").as_posix(), integrity_blake3_path(path)]
+        for path in sorted((folder / "source").rglob("*.json"))
+    ]
+    (folder / "manifest.json").write_text(json.dumps({"files": lines}), encoding="utf-8")
+    return _laid_out(binding_hash, folder)
+
+
+@pytest.mark.proves("data_layer.a_document_of_an_input_is_the_logs_one_body")
+def test_a_document_of_an_input_is_the_logs_one_body(tmp_path: Path) -> None:
+    """Its folder has no file of it, the workspace that holds the input holds it, and a copy, which
+    brings its documents before its inputs, reads it too; with its body gone the input is refused
+    by name. One bound before documents stood on the log keeps its files."""
+    log, root = history.held(), history.data_root()
+    one, before = fixture_digest("a"), fixture_digest("b")
+    proof = "artifacts/proofs/a.json"
+    folder = _binding(tmp_path / "a", {f"source/{proof}": b"[1]", "source/rows.json": b"[2]"})
+    files = _bound(folder, one)
+    named = {f"{blake3_filename(one)}/source/{proof}"}
+    digest = integrity_blake3_path(folder / "source" / proof)
+
+    inputs.keep_binding(root, log, before, _laid_out(before, folder), workspace="w")
+    inputs.keep_binding(
+        root, log, before, _laid_out(before, folder), workspace="w", documents=named
+    )
+    inputs.keep_binding(root, log, one, files, workspace="w", documents=named)
+    inputs.keep_binding(root, log, one, files, workspace="w", documents=named)
+    view = inputs.view(root, log.read, one, "w") / blake3_filename(one)
+    old = inputs.view(root, log.read, before, "w") / blake3_filename(before)
+    assert _tree(view).keys() == {"manifest.json", "source/rows.json"}
+    assert _tree(old).keys() == {"manifest.json", "source/rows.json", f"source/{proof}"}
+    assert history.read_document(digest) == b"[1]"
+    assert ("workspace", "w") in _holders(log, digest)
+
+    copy = tmp_path / "copy"
+    arrays.carry(log.read, root, "w", copy)
+    assert inputs.carry(log.read, root, "w", copy) == 2
+    log.record("workspace.created", ("workspace", "x"), {"name": "x"})
+    arrays.import_carried(root, log, copy, workspace="x")
+    assert inputs.import_carried(root, log, copy, workspace="x") == 2
+    assert ("workspace", "x") in _holders(log, digest)

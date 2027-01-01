@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 from functools import reduce
@@ -93,9 +93,11 @@ class Market:
         sector: Its industry as the book's strategy classified it; empty where it has none.
         came: What it, its industry on the list and the index came to over the last month, quarter
             and year, as fractions; None for one without a price then.
+        index_over: The days the index is told between, by the span or `filed`, where they are
+            others than the company's own: the last ones both exchanges were open by then.
         volatility: How far its daily returns spread a year; None before it has a year of them.
         fall: Its deepest fall over that year.
-        traded: The money traded in it a day, in dollars.
+        traded: The money traded in it a day, in the `currency` of its exchange.
         through: The last session it has a price of.
         closest: The names of the holdings it moved closest with over a year.
         index: The index fund's close on each of the days shown.
@@ -113,6 +115,14 @@ class Market:
     after: tuple[float | None, float | None, int] | None = None
     """What it and the index came to since the close before a filing's day, as fractions, and over
     how many sessions; None where no filing's day was asked for."""
+    former: str = ""
+    """The name it went by before; empty for one that kept its name."""
+    index_over: Mapping[str, tuple[str, str]] = field(default_factory=dict)
+    index_own: Sequence[tuple[str, float | None]] = ()
+    """The index fund's close on each day of its own exchange over the same time."""
+    exchange: str = ""
+    """Where it is traded, in the page's language; empty for one of the United States."""
+    currency: str = "USD"
 
 
 def company_page(one: Company, market: Market, language: Language) -> dict[str, Any]:
@@ -125,7 +135,8 @@ def company_page(one: Company, market: Market, language: Language) -> dict[str, 
 
     Returns:
         Under the status `COMPANY`: its `figures`; `filed`, what it came to since a filing's day;
-        `days` with its `close` and the `index` beside it; the `rounds`, each time the book held
+        `days` with its `close` and the `index` beside it, on `days` of its own where those are
+        others; the `rounds`, each time the book held
         it, with what they came to; `lived_said`, which of the days are the backtest's; its
         `places`, its rank by each score when it was chosen and now, with the lines that take a
         company in and let it go; `said`, why the day did what it did; `unheld`, true of one the
@@ -143,7 +154,7 @@ def company_page(one: Company, market: Market, language: Language) -> dict[str, 
         "filed": _filed(market, language),
         "days": list(one.days),
         "close": _rounded(one.close) if any(one.close) else None,
-        "index": _beside(market, language) if any(one.close) and any(market.index) else None,
+        "index": _beside(one, market, language) if any(one.close) and any(market.index) else None,
         "rounds": _rounds(one, language),
         "lived_said": _backtest(one, language) if held else "",
         "places": _places(one, language),
@@ -174,14 +185,15 @@ class Moves:
 
 @dataclass(frozen=True, slots=True)
 class Risk:
-    """How far a day's model expects the whole book to move; where none fits it, only why.
+    """How far a day's model expects the holdings it covers to move; where none fits, only why.
 
     Attributes:
         why: The reason no model was evaluated, empty where one was.
-        day: The volatility of the book's return in one session.
+        day: The volatility of their return in one session.
         year: The same over a year.
         market: The part of it the market and the industries carry.
         as_of: The session the model stands at.
+        covered: The part of the book's weight that the model covers.
     """
 
     why: str
@@ -189,6 +201,7 @@ class Risk:
     year: float = 0.0
     market: float = 0.0
     as_of: str = ""
+    covered: float = 1.0
 
 
 def company_cards(
@@ -263,7 +276,8 @@ def _risked(risk: Risk) -> dict[str, str]:
     if risk.why:
         return {"why": risk.why}
     figures = {"day": f"{100 * risk.day:.2f}%", "year": f"{100 * risk.year:.1f}%"}
-    return figures | {"market": f"{100 * risk.market:.0f}%", "as_of": risk.as_of}
+    part = {} if risk.covered > 0.9995 else {"covered": f"{100 * risk.covered:.1f}%"}
+    return figures | {"market": f"{100 * risk.market:.0f}%", "as_of": risk.as_of} | part
 
 
 def not_priced(company: str, language: Language) -> dict[str, Any]:
@@ -311,6 +325,7 @@ def _figures(one: Company, market: Market, language: Language) -> list[dict[str,
     if year is not None:
         beside: str = worded("report.strategy.beside", language)
         note = "" if index is None else beside.format(value=_percent(index, plus=""))
+        note += _over(market, "year", language)
         figures.append(_figure("year", _percent(year), language, note, year))
     if one.counted:
         note = _word("held.replayed", language, n=one.replayed) if one.replayed else ""
@@ -329,6 +344,7 @@ def _filed(market: Market, language: Language) -> dict[str, str] | None:
     note = _sessions(sessions, language)
     if index is not None:
         note = _word("filed.note", language, held=note, index=_percent(index))
+        note += _over(market, "filed", language)
     return _figure("filed", _percent(own), language, note, own)
 
 
@@ -341,7 +357,8 @@ def _figure(
 
 
 def _peers(market: Market, language: Language) -> dict[str, Any] | None:
-    """What it, its industry on the list and the index came to over the same days."""
+    """What it, its industry on the list and the index came to, and from when to when the index is
+    told where the two exchanges were closed on different days."""
     index: str = worded("report.today.line_index", language)
     names = [market.name, sector_word(market.sector, language), index]
     shown = [at for at, name in enumerate(names) if name]
@@ -353,7 +370,23 @@ def _peers(market: Market, language: Language) -> dict[str, Any] | None:
         for span, came in market.came.items()
         if came[0] is not None
     ]
-    return {"names": [names[at] for at in shown], "rows": rows} if rows else None
+    if not rows:
+        return None
+    over = [
+        f"{_word(f'peers.{span}', language)}{_over(market, span, language)}"
+        for span, came in market.came.items()
+        if came[2] is not None and span in market.index_over
+    ]
+    joined = ("\uff1b" if language == "zh" else "; ").join(over)
+    said = {"said": _word("peers.over", language, spans=joined)} if over else {}
+    return {"names": [names[at] for at in shown], "rows": rows} | said
+
+
+def _over(market: Market, span: str, language: Language) -> str:
+    """From when to when the index is told, where those are not the company's own days."""
+    if (days := market.index_over.get(span)) is None:
+        return ""
+    return _word("over", language, first=days[0], last=days[1])
 
 
 def sector_word(sector: str, language: Language) -> str:
@@ -376,9 +409,15 @@ def _move(one: Company, at: int) -> Move:
     return moved(held=now > _HELD, carried=before > _HELD, change=1e4 * (now - before))
 
 
-def _beside(market: Market, language: Language) -> dict[str, Any]:
+def _beside(one: Company, market: Market, language: Language) -> dict[str, Any]:
+    """The index on the company's days, and on its own where its exchange was open on others."""
     name: str = worded("report.today.line_index", language)
-    return {"name": name, "close": _rounded(market.index)}
+    beside = {"name": name, "close": _rounded(market.index)}
+    days = [day for day, _ in market.index_own]
+    on_its_days = [day for day, value in zip(one.days, market.index, strict=True) if value]
+    if not days or days == on_its_days:
+        return beside
+    return beside | {"days": days, "close": _rounded([value for _, value in market.index_own])}
 
 
 def _rounds(one: Company, language: Language) -> dict[str, Any] | None:
@@ -563,15 +602,21 @@ def _facts(one: Company, market: Market, language: Language) -> list[dict[str, s
     parts = 0 if one.rule is None else one.rule["parts"]
     own = comma.join(map(str, one.parts))
     traded = None if market.traded is None else market.traded / (1e8 if language == "zh" else 1e6)
+    money = "" if traded is None else f"{traded:,.1f}"
+    currency: str = worded(f"report.currency.{market.currency.lower()}", language)
     told = {
         "ticker": one.ticker,
+        "former": market.former,
+        "exchange": market.exchange,
         "sector": sector_word(market.sector, language),
         "picked": one.picked,
         "entered": one.entered,
         "parts": _word("parts.in", language, parts=own, n=parts) if own and parts > 1 else "",
         "volatility": "" if market.volatility is None else _percent(market.volatility, plus=""),
         "fall": "" if market.fall is None else _percent(-market.fall),
-        "traded": "" if traded is None else _word("traded.in", language, n=f"{traded:,.1f}"),
+        "traded": _word("traded.in", language, n=money)
+        if money and market.currency == "USD"
+        else money and _word("traded.of", language, n=money, currency=currency),
         "through": market.through,
         "closest": comma.join(market.closest),
     }

@@ -13,11 +13,12 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 
 from pydantic import ValidationError
 
 from alphalattice.capabilities.domain_contracts.project_layout import command_prefix
+from alphalattice.control.task_control.upgrade import LEDGER_REBUILT_DETAIL
 from alphalattice.foundation.factor_research.experiments.authoring import (
     FACTOR_HORIZONS,
     INSTALLED_REDUNDANCY_POLICIES,
@@ -25,12 +26,13 @@ from alphalattice.foundation.factor_research.experiments.authoring import (
 )
 from alphalattice.interface.local_application.cli_contract import (
     NETWORK_ACCESS_REFUSALS,
+    entry,
     refusal_words,
     schema_request,
     worded,
 )
 from alphalattice.interface.local_application.failure_codes import located_failure
-from alphalattice.interface.local_application.message_catalog import catalog_words
+from alphalattice.interface.local_application.message_catalog import catalog_words, filled
 from alphalattice.interface.local_application.portfolio_research import (
     validate_request_document,
 )
@@ -174,49 +176,27 @@ _UNREAD_KEYS = {
 """A key a Desk's section contract does not name: where it was written, and where
 each section's keys are printed."""
 
-_RISK_LINK_WORDS = {
-    "portfolio_research.risk_study_unread": (
-        "Equal weight (`ew`) reads no Risk study: remove `portfolio.risk_task_id`, or choose "
-        "`iv1`, `iv2` or a `portfolio.policy`."
-    ),
-    "portfolio_research.risk_study_invalid": (
-        "`portfolio.risk_task_id` names no Risk study in this workspace."
-    ),
-    "portfolio_research.risk_study_not_completed": (
-        "The Risk study has not published its result; run it to completion first."
-    ),
-    "portfolio_research.risk_study_scoped": (
-        "The Risk study's surface is split by scope; link one over the whole universe."
-    ),
-    "portfolio_research.risk_input_mismatch": (
-        "The Risk study read another research input, Panel or universe than the Alpha scores; "
-        "run it on the same input."
-    ),
-    "portfolio_research.risk_session_axis_incomplete": (
-        "The Risk study does not cover every formation session the Portfolio study weighs: "
-        "those are the Alpha study's scored formations, whose first and last `study show` of "
-        "the Alpha study names. Run a Risk study over exactly them, not over the Alpha "
-        "study's whole data window, whose first sessions lack the Risk estimator's lookback."
-    ),
-    "portfolio_research.risk_listing_axis_incomplete": (
-        "The Risk study does not cover every listing the Portfolio study weighs."
-    ),
-}
+_RISK_LINK_REFUSALS = frozenset(
+    (
+        "portfolio_research.risk_study_unread",
+        "portfolio_research.risk_study_invalid",
+        "portfolio_research.risk_study_not_completed",
+        "portfolio_research.risk_study_scoped",
+        "portfolio_research.risk_input_mismatch",
+        "portfolio_research.risk_session_axis_incomplete",
+        "portfolio_research.risk_listing_axis_incomplete",
+    )
+)
 """A Portfolio study's linked Risk study: what is wrong with it and what may be named."""
 
 
-_PORTFOLIO_POLICY_WORDS = {
-    "portfolio_research.policy_book_conflict": (
-        "A `portfolio.policy` runs in place of the tranche book: leave `top_k`, `tranches`, "
-        "`exit_rank` and `weight_rule` unset, and set the policy's own `top_k`."
-    ),
-    "portfolio_research.top_k_exceeds_universe": (
-        "The policy's `top_k` is larger than the listings the Alpha study scored."
-    ),
-    "portfolio_research.policy_cap_infeasible": (
-        "The policy cannot invest fully: `top_k` times `maximum_weight` must be at least 1."
-    ),
-}
+_PORTFOLIO_POLICY_REFUSALS = frozenset(
+    (
+        "portfolio_research.policy_book_conflict",
+        "portfolio_research.top_k_exceeds_universe",
+        "portfolio_research.policy_cap_infeasible",
+    )
+)
 """A Portfolio study's catalog policy: what is wrong with it."""
 
 
@@ -231,51 +211,37 @@ _NOT_RUNNING_FORWARD = frozenset(
 """The refusals of a strategy that does not run forward: its activation binds what they ask for."""
 
 
-_STRATEGY_ACTIVATION_WORDS = {
-    "strategy_activation.human_confirmation_required": (
-        "Running a strategy forward or stopping it is the person's decision: introduce the "
-        "strategy from its book's controls, ask the person in one line and, on a clear yes, "
-        "send this again with --person-said and --asked."
-    ),
-    "strategy_activation.research_strategy_required": (
-        "Only an installed research strategy runs forward: prepare one from your Alpha and Risk "
-        "studies and install it, then run and review its book."
-    ),
-    "strategy_activation.book_task_absent": "No Task has this id; `study list` names the books.",
-    "strategy_activation.result_unreadable": (
-        "The activation's recorded answer could not be read. Open the strategy's book controls "
-        "to see whether it runs forward."
-    ),
-    "strategy_activation.book_task_required": (
-        "A strategy runs forward from one of its books: name a completed run of an installed "
-        "strategy's book."
-    ),
-    "strategy_activation.completed_book_required": (
-        "This book has not completed: wait for its Task, review the book, then activate it."
-    ),
-    "strategy_activation.research_book_required": (
-        "This book is not an installed research strategy's; only those books run forward."
-    ),
-    "strategy_activation.book_package_moved": (
-        "This book ran under a strategy package that has changed since: run the book again and "
-        "activate the new run."
-    ),
-    "strategy_activation.book_result_absent": (
-        "This book's result is not in the workspace's ledger: run the book again."
-    ),
-    "strategy_activation.book_state_unsealed": (
-        "This book's run did not seal its last state, so nothing can continue it: run the book "
-        "again."
-    ),
+_STRATEGY_ACTIVATION_REFUSALS = frozenset(
+    (
+        "strategy_activation.human_confirmation_required",
+        "strategy_activation.research_strategy_required",
+        "strategy_activation.book_task_absent",
+        "strategy_activation.result_unreadable",
+        "strategy_activation.book_task_required",
+        "strategy_activation.completed_book_required",
+        "strategy_activation.research_book_required",
+        "strategy_activation.book_package_moved",
+        "strategy_activation.book_result_absent",
+        "strategy_activation.book_state_unsealed",
+        "strategy_activation.book_shorter_than_its_activation",
+        "strategy_activation.schedule_unavailable",
+        "strategy_activation.already_active",
+        "strategy_activation.strategy_package_required",
+        "strategy_activation.configuration_changed",
+        "strategy_deploy.refused",
+        "strategy_deploy.prices_behind",
+        "strategy_deploy.list_falls_short",
+        "strategy_deploy.which_goes",
+        "strategy_deploy.off_schedule_beside",
+        "strategy_deploy.terms_changed",
+        "strategy_activation.not_active",
+        "portfolio_update.checkpoint_activation_invalid",
+    )
+)
+_STRATEGY_ACTIVATION_TEMPLATES = {
     "strategy_activation.book_not_whole": (
         "A strategy runs forward from its book's last formation, decided from its first: run "
         "the book over its whole support ({subject}) and activate that run."
-    ),
-    "strategy_activation.book_shorter_than_its_activation": catalog_words()[
-        "strategy_activation.book_below_calibration"
-    ]["en"],
-    "strategy_activation.schedule_unavailable": (
-        "The installed market calendar plans no session after the book's last formation."
     ),
     "strategy_activation.study_unreadable": (
         "The Alpha study behind the strategy's {subject} component does not read back; "
@@ -293,10 +259,6 @@ _STRATEGY_ACTIVATION_WORDS = {
         "The {subject} component's models do not reach the book's next formation: prepare and "
         "install the strategy again from current studies."
     ),
-    "strategy_activation.already_active": (
-        "This strategy already runs forward, and its daily update continues it. To start it "
-        "from another book, stop it first."
-    ),
     "strategy_activation.another_runs": catalog_words()["strategy_activation.another_runs"]["en"],
     "strategy_activation.update_unfinished": catalog_words()[
         "strategy_activation.update_unfinished"
@@ -304,22 +266,8 @@ _STRATEGY_ACTIVATION_WORDS = {
     "strategy_activation.still_settling": catalog_words()["strategy_activation.still_settling"][
         "en"
     ],
-    "strategy_activation.configuration_changed": (
-        "The workspace's configuration changed while the strategy was being activated: "
-        "activate it again."
-    ),
-    "strategy_deploy.refused": catalog_words()["strategy_deploy.refused"]["en"],
     "strategy_deploy.not_judged": catalog_words()["strategy_deploy.not_judged"]["en"],
     "strategy_deploy.file_did_not_run": catalog_words()["strategy_deploy.file_did_not_run"]["en"],
-    "strategy_deploy.prices_behind": catalog_words()["strategy_deploy.prices_behind"]["en"],
-    "strategy_deploy.list_falls_short": catalog_words()["strategy_deploy.list_falls_short"]["en"],
-    "strategy_deploy.which_goes": catalog_words()["strategy_deploy.which_goes"]["en"],
-    "strategy_deploy.terms_changed": catalog_words()["strategy_deploy.terms_changed"]["en"],
-    "strategy_activation.not_active": catalog_words()["strategy_activation.not_active"]["en"],
-    "portfolio_update.checkpoint_activation_invalid": (
-        "A book's opening state names a person's activation only with its time and its book: "
-        "activate the book again."
-    ),
 }
 """A person's activation of a research strategy's book (LS1): what refused, and the way on."""
 
@@ -570,6 +518,8 @@ def explain(
             **({"selected_task_kind": kind} if kind else {}),
             "next_requests": {"studies": {"operation": "EXPERIMENTS"}},
         }
+    if base == "task_control.ledger_rebuilt":
+        return {"detail": LEDGER_REBUILT_DETAIL, "next_action": "PLAN_THE_WORK_AGAIN"}
     if base == "evidence_review.replan_book_selection_required":
         return {
             **refusal_words(code),
@@ -608,12 +558,11 @@ def explain(
         }
     if base == "data.sentinel.bar_session_not_trading":
         return {
-            "detail": (
-                "The provider supplied a price on a day the listing's exchange was closed. "
-                "Refresh the provider's history and send the same plan again."
-            ),
+            "detail": filled("data.sentinel.bar_session_not_trading", {}, locale="en"),
         }
     if base == "alternative_evidence.unit_not_prepared":
+        if not subject:
+            return refusal_words(code)
         # A Task that stops on a unit reads these words whole in its recovery view, so they fit
         # its bound: the coverage's pointer only where it fits after the unit's own.
         unit = "This coverage unit was not prepared. " + unit_failure_words(subject)["detail"]
@@ -621,50 +570,29 @@ def explain(
         return {"detail": unit + pointer if len(unit + pointer) <= STOP_WORDS_BOUND else unit}
     if base == "alternative_evidence.preparation_not_complete":
         return {
-            "detail": (
-                "This preparation, or this unit of it, has not finished: wait for its Task "
-                "(`activity wait`), then read the book's coverage (`next_requests.coverage`), "
-                "which offers each prepared unit's packet and bundle."
-            ),
+            "detail": refusal_words(code)["detail"],
         }
     if base == "alternative_evidence.coverage_unit_unknown":
         return {
-            "detail": (
-                "The preparation has no such unit: the book's coverage (`next_requests.coverage`) "
-                "names its units and their states."
-            ),
+            "detail": refusal_words(code)["detail"],
         }
+    if base == "market_data_ops.universe_manifest_publish_pending":
+        return refusal_words(code)
     if base == "goal.goal_id_required":
         invocation = join(["goal", "show", "<id>"], shell())
         return {"detail": str(worded("goal.goal_id_required.detail")).format(command=invocation)}
     if base == "goal.revision_conflict_read_latest":
         # the refusal kept nothing to go on with, and the session's own goal may be another.
         return {
-            "detail": (
-                "This goal changed after the revision this request started "
-                "from, so nothing was changed. Read its latest revision by the goal's id "
-                "(`next_requests.show`), then make the change on that revision."
-            ),
+            "detail": refusal_words(code)["detail"],
         }
     if base == "goal.reference_id_already_used":
         return {
-            "detail": (
-                "A reference id names one result in a goal. The goal already holds the ids in "
-                "`expected.attached_reference_ids`: cite them by id in `criteria`, `deliverables` "
-                "and `findings`, and declare only new ones in `references` or `files`, each once. "
-                "`fields` names each entry that reused an id. `next_requests.submit`, when "
-                "present, is this submission without the entries that only declared again a "
-                "held reference, its citations kept; another result needs an id of its own."
-            ),
+            "detail": refusal_words(code)["detail"],
         }
     if base == "feature_research.input_binding_unresolved":
         return {
-            "detail": (
-                "The `input_binding_hash` names no research input this workspace holds, so "
-                "nothing was planned or built. `expected` lists the bindings it holds; each "
-                "`next_requests.controls:<binding>` opens that input's feature controls, whose "
-                "template carries its binding exactly."
-            ),
+            "detail": refusal_words(code)["detail"],
         }
     if base in _PROVIDER_UNREADABLE:
         return {
@@ -698,13 +626,23 @@ def explain(
                 for p in running
             },
         }
-    if base in _STRATEGY_ACTIVATION_WORDS:
-        words = _STRATEGY_ACTIVATION_WORDS[base]
+    if base in _STRATEGY_ACTIVATION_REFUSALS or base in _STRATEGY_ACTIVATION_TEMPLATES:
+        template = _STRATEGY_ACTIVATION_TEMPLATES.get(base)
         if subject and base == "strategy_activation.book_shorter_than_its_activation":
-            # A stop kept from before the code carried its counts keeps the words above.
-            words = catalog_words()["strategy_activation.book_too_short"]["en"]
-        for part in subject.split(":", max(0, words.count("{subject}") - 1)):  # a slot a part
-            words = words.replace("{subject}", part.replace("..", " to ") or "its components", 1)
+            # A stop kept from before the code carried its counts keeps the registered words.
+            template = catalog_words()["strategy_activation.book_too_short"]["en"]
+        words = refusal_words(code)["detail"]
+        if template is not None and subject and base == "strategy_activation.another_runs":
+            line = ["alphalattice", "strategy", "deploy"]
+            words = template.replace(
+                " ".join([*line, "{subject}"]), join([*line, subject], shell())
+            )
+        elif template is not None and subject:
+            for part in subject.split(":", max(0, template.count("{subject}") - 1)):
+                template = template.replace(
+                    "{subject}", part.replace("..", " to ") or "its components", 1
+                )
+            words = template
         return {
             "detail": words,
             # Already running, its way on is the update, which continues it unnamed.
@@ -730,12 +668,7 @@ def explain(
         }
     if base == "alpha_research.saved_comparison_score_support_mismatch":
         return {
-            "detail": (
-                "The two Alpha studies scored different sessions, names or available rows, so "
-                "their results are not compared: a difference between them would mix what the "
-                "feature adds with what each scored. Each study's saved metrics stand on their "
-                "own."
-            ),
+            "detail": refusal_words(code)["detail"],
             "next_requests": {},
         }
     if base == "model_extension.sandbox_required":
@@ -768,20 +701,13 @@ def explain(
         return {**refusal_words(code), "next_requests": {"plan": again}}
     if base == "research_update.human_confirmation_required":
         return {
-            "detail": (
-                "Turning the daily research update on or off is the person's decision: ask the "
-                "person in one line and, on a clear yes, send this again with --person-said and "
-                "--asked; `automation show` reads its state."
-            ),
+            "detail": refusal_words(code)["detail"],
             "next_requests": {"automation": {"operation": "RESEARCH_UPDATE_AUTOMATION_READBACK"}},
         }
     if base == "research_update.automation_package_not_installed":
         # The daily update accepts only the strategies that run forward.
         return {
-            "detail": (
-                "Only a strategy that runs forward updates daily, after one of its reviewed "
-                "books is activated. `automation show` lists the strategies that run forward."
-            ),
+            "detail": refusal_words(code)["detail"],
             "next_requests": {"automation": {"operation": "RESEARCH_UPDATE_AUTOMATION_READBACK"}},
         }
     if base == "feature_extension.human_confirmation_required":
@@ -854,26 +780,19 @@ def explain(
         }
     if base == "feature_trial.feature_input_not_the_studys":
         return {
-            "detail": (
-                "The feature was planned on another research input than the study it is tried "
-                "against; plan it on the study's input."
-            ),
+            "detail": refusal_words(code)["detail"],
             "next_requests": {},
         }
     if base == "feature_trial.study_not_from_factor_evidence":
         return _trial_way_on(trial)
     if base == "feature_trial.not_found":
         return {
-            "detail": "No feature trial has this ID in this workspace.",
+            "detail": refusal_words(code)["detail"],
             "next_requests": {"trials": {"operation": "FEATURE_TRIALS"}},
         }
     if base == "feature_trial.record_damaged":
         return {
-            "detail": (
-                "This trial's record in the workspace no longer reads: it was changed or cut "
-                "short. Start the trial again with its feature plan and study; the damaged record "
-                "is kept aside and every step that did not change is reused."
-            ),
+            "detail": refusal_words(code)["detail"],
             "next_requests": {"trials": {"operation": "FEATURE_TRIALS"}},
         }
     if base == "research_lane.sample_size_invalid":
@@ -889,21 +808,14 @@ def explain(
         # A study's read named another owner's Task, an installed strategy's book among them:
         # its kind, and the read that takes any Task.
         return {
-            "detail": "This Task is not a study, so the study reads do not take it; `task show` "
-            "reads any Task, with the requests its owner offers.",
+            "detail": refusal_words(code)["detail"],
             "next_action": "READ_THE_TASK_WITH_TASK_SHOW",
             **({"task_kind": kind} if kind else {}),
             **({"next_requests": {"task": {"operation": "STATUS", **task}}} if task else {}),
         }
     if base == "research_experiment.standalone_kind_not_installed":
         return {
-            "detail": (
-                "`study controls` writes a new Factor, Alpha or Risk study's declaration "
-                "(`factor.screening-development`, `alpha.model-development`, "
-                "`risk.covariance-development`). A Portfolio study starts from an Alpha "
-                "development study: its Portfolio draft (`EXPERIMENT_PORTFOLIO_DRAFT` with that "
-                "study's Task) writes the declaration PLAN takes."
-            ),
+            "detail": refusal_words(code)["detail"],
             "fields": [["experiment_kind"]],
             "next_requests": {
                 "portfolio_draft": {
@@ -915,21 +827,17 @@ def explain(
         }
     if base == "goal.continuation_requires_parent_goal":
         return {
-            "detail": (
-                "`research.purpose: CONTINUATION` continues a Goal: name it in `parent_goal_id`, "
-                "or open this Goal with `NEW_RESEARCH` or `EXISTING_RESULTS`."
-            ),
+            "detail": refusal_words(code)["detail"],
             "fields": [["research", "purpose"], ["parent_goal_id"]],
             "next_requests": {"goals": {"operation": "GOAL_LIST"}},
         }
-    risk_link = base in _RISK_LINK_WORDS or base == "portfolio_research.risk_study_required"
-    if risk_link or base in _PORTFOLIO_POLICY_WORDS:
+    risk_link = base in _RISK_LINK_REFUSALS or base == "portfolio_research.risk_study_required"
+    if risk_link or base in _PORTFOLIO_POLICY_REFUSALS:
         # A Portfolio declaration is rewritten from its Alpha study's Portfolio draft,
         # never from `study controls`, which writes no Portfolio study.
         source = portfolio or {}
-        detail = _RISK_LINK_WORDS.get(base) or _PORTFOLIO_POLICY_WORDS.get(base)
         return {
-            "detail": detail or refusal_words(code)["detail"],
+            "detail": refusal_words(code)["detail"],
             "fields": [["portfolio", "risk_task_id" if risk_link else "policy"]],
             "next_requests": {
                 "portfolio_draft": {
@@ -996,12 +904,7 @@ def explain(
         # A book's experiment section is its draft's: the Alpha study's support.
         source = portfolio or {}
         return {
-            "detail": (
-                "A book's `experiment` section is bound to its draft: its input, sessions and "
-                "window are the Alpha study's support, and a changed field is refused. Keep "
-                "the draft's `experiment` section as written and change the `portfolio` "
-                "section; a different window needs an Alpha study over that window."
-            ),
+            "detail": refusal_words(code)["detail"],
             "fields": [["experiment"]],
             "next_requests": {
                 "portfolio_draft": {
@@ -1237,13 +1140,7 @@ def explain(
         }
     if base == "product_host.evidence_review_experiment_selector_invalid":
         return {
-            "detail": (
-                "A study's book is named by three parts together -- its Task "
-                "(`experiment_task_id`), its receipt (`experiment_receipt_hash`) and the session "
-                "(`portfolio_session`), as the study's readback offers them -- and one is "
-                "missing. A published result, a public development replay among them, is named "
-                "by `result_hash` alone."
-            ),
+            "detail": refusal_words(code)["detail"],
             "next_action": "NAME_THE_STUDY_TASK_RECEIPT_AND_SESSION",
             "next_requests": {"history": {"operation": "RESEARCH_HISTORY"}},
         }
@@ -1263,14 +1160,13 @@ def explain(
         }
     if base == "product_host.evidence_review_selector_ambiguous":
         return {
-            "detail": (
-                "The request names more than one book, and a review reads one: name a result "
-                "(`result_hash`), a handoff (`handoff_hash`), an update or a study's book."
-            ),
+            "detail": refusal_words(code)["detail"],
             "next_action": "NAME_ONE_BOOK",
             "next_requests": {"history": {"operation": "RESEARCH_HISTORY"}},
         }
     if base == "product_host.evidence_review_study_selector_not_a_study":
+        if not subject and task_id is None and not book:
+            return refusal_words(code)
         # A study's selector that named another owner's Task, a replay among them.
         return {
             "detail": (
@@ -1475,6 +1371,32 @@ def refused(code: str, **context: Any) -> dict[str, Any]:
     if for_stop:
         words.update(refusal_words(code, for_stop=True))
     return {"status": "REFUSED", "failure_code": code, **words}
+
+
+_COUNTED: Final = "<how many versions were tried>"
+"""Left for whoever tried them: a count we wrote would be taken as evidence against luck."""
+NO_LIST_YET: Final = "strategy_days.workspace_not_prepared"
+
+
+def no_list_yet(workspace: Path) -> dict[str, Any]:
+    """That what was asked needs a list of companies with its prices, which the workspace has not:
+    the call that brings one, and the one that tests returns worked out elsewhere, which needs
+    none."""
+    from alphalattice.interface.local_application.goals import (  # lazy: for this refusal alone
+        first_use_here,
+    )
+
+    returns = [*entry(workspace), "strategy", "check", "returns.csv", "--tries", _COUNTED]
+    return (
+        refused(NO_LIST_YET)
+        | refusal_words(NO_LIST_YET)
+        | {
+            "next_commands": {
+                "bring_a_list": first_use_here(workspace)["next_command"],
+                "or_test_your_own_returns": join(returns, shell()),
+            }
+        }
+    )
 
 
 def task_record_refusal(task_id: str) -> dict[str, Any]:

@@ -8,6 +8,7 @@ public. The names of a key's place and of an answer's pages are dlt's.
 
 from __future__ import annotations
 
+import ipaddress
 import re
 from datetime import date
 from typing import Annotated, Any, Final, Literal
@@ -21,6 +22,8 @@ ASKS_LIBRARY: Final = "library:"
 """What `get` is given in place of an address by a source whose `library` asks."""
 ASKS_FILE: Final = "file:"
 """What `get` is given in place of an address by a source that reads the person's own `file`."""
+ASKS_DATABASE: Final = "database:"
+DATABASE_FETCH: Final = "from alphalattice.protocols.plugin_contract.database_source import fetch"
 KIND: Final = "data"
 """The manifest's `kind`."""
 ROWS: Final = "rows.parquet"
@@ -77,12 +80,17 @@ class OpenBB(DomainModel):
     adjusted."""
 
 
-class Library(DomainModel):
-    """A library that stands and sends its own requests, in an environment of its own."""
+class Packages(DomainModel):
+    """The exact packages and Python of a source's optional environment."""
 
     packages: Annotated[tuple[_Package, ...], Field(min_length=1, max_length=20)]
     """What its environment is made of, each at one exact version."""
     python: Annotated[str, StringConstraints(pattern=r"^3\.\d{1,2}$")] = "3.13"
+
+
+class Library(Packages):
+    """A library that stands and sends its own requests, in an environment of its own."""
+
     sends_by: Literal["python", "native"]
     """Whether what it sends goes by Python's own sockets or by native code, which its process
     cannot hold to `reach` where it ignores the proxy it is given. The same guard, gate and proxy
@@ -129,6 +137,67 @@ class Terms(DomainModel):
     person's own source is kept like any other, by the contract between them and its owner."""
 
 
+class Database(DomainModel):
+    """One owned database, read by one statement."""
+
+    engine: Literal["sqlite", "postgres", "mysql"]
+    file: Annotated[str, StringConstraints(min_length=1, max_length=1024)] | None = None
+    host: Annotated[str, StringConstraints(min_length=1, max_length=253)] | None = None
+    port: Annotated[int, Field(ge=1, le=65535)] | None = None
+    database: (
+        Annotated[str, StringConstraints(pattern=r"^[^\x00-\x1f\x7f]+$", max_length=128)] | None
+    ) = None
+    encrypted: bool | None = None
+    select: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=16384)]
+    whole: bool = False
+
+    def model_post_init(self, _: object) -> None:
+        """Admit exactly one endpoint or one local file."""
+        if self.engine == "sqlite":
+            if self.file is None or any(
+                one is not None for one in (self.host, self.port, self.database, self.encrypted)
+            ):
+                raise ValueError("sqlite declares only a file")
+            return
+        if self.file is not None or self.host is None or self.port is None or self.database is None:
+            raise ValueError("postgres and mysql declare one host, port and database")
+        if "%" in self.host:
+            raise ValueError("database host is localhost, an IP address, or a DNS name")
+        try:
+            ipaddress.ip_address(self.host)
+        except ValueError:
+            if self.host != "localhost" and not re.fullmatch(
+                r"[A-Za-z0-9]+(?:-+[A-Za-z0-9]+)*(?:\.[A-Za-z0-9]+(?:-+[A-Za-z0-9]+)*)+",
+                self.host,
+            ):
+                raise ValueError(
+                    "database host is localhost, an IP address, or a DNS name"
+                ) from None
+
+    @property
+    def local(self) -> bool:
+        """Whether a network endpoint is explicitly on loopback."""
+        if self.host == "localhost":
+            return True
+        try:
+            return ipaddress.ip_address(self.host or "").is_loopback
+        except ValueError:
+            return False
+
+    @property
+    def tls(self) -> bool:
+        """Whether to require encryption and verify the server certificate."""
+        return not self.local if self.encrypted is None else self.encrypted
+
+    @property
+    def endpoint(self) -> str:
+        """The file or the network endpoint as named in an approval."""
+        if self.file is not None:
+            return self.file
+        host = f"[{self.host}]" if ":" in (self.host or "") else self.host
+        return f"{host}:{self.port}/{self.database}"
+
+
 class Limits(DomainModel):
     """The most one run may ask, read and take. The Host counts all three."""
 
@@ -136,6 +205,10 @@ class Limits(DomainModel):
     bytes: Annotated[int, Field(ge=1024, le=256 << 20)] = 16 << 20
     """Of every answer together, after decompression."""
     seconds: Annotated[int, Field(ge=1, le=540)] = 120
+    rows: Annotated[int, Field(ge=1, le=100_000)] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    """A database's result rows, at most 100,000."""
 
 
 class DataSource(DomainModel):
@@ -154,6 +227,7 @@ class DataSource(DomainModel):
     goes by our own name, and `volume` may be null where it has none."""
     file: Annotated[str, StringConstraints(max_length=1024)] | None = None
     """The person's own CSV, by its whole path, in place of an address."""
+    database: Database | None = Field(default=None, exclude_if=lambda value: value is None)
     reach: Annotated[tuple[_Host, ...], Field(max_length=8)] = ()
     """The exact hosts it is asked at, over HTTPS."""
     pace: Annotated[float, Field(ge=0.01, le=50)] = 1
@@ -225,6 +299,23 @@ class DataSource(DomainModel):
 
     def _check_where_it_asks(self) -> None:
         """Hold a source to addresses and their owner's terms, or to one file and no address."""
+        if self.database is not None:
+            if (
+                self.file is not None
+                or self.reach
+                or self.key
+                or self.library
+                or self.pages.type != "single_page"
+                or self.answers != "application/json"
+                or self.actions == "apart"
+            ):
+                raise ValueError(
+                    "a database supplies one JSON row set without file, reach, key, library, "
+                    "pages or separate actions"
+                )
+            return
+        if self.limits.rows is not None:
+            raise ValueError("only a database declares limits.rows")
         if self.file is None:
             if not self.reach or self.terms is None:
                 raise ValueError("a source that asks an address declares reach and terms")
@@ -235,8 +326,15 @@ class DataSource(DomainModel):
             raise ValueError("a file's answers are text/csv")
 
     @property
+    def asks_network(self) -> bool:
+        """Whether a run of this source leaves the machine's files."""
+        return self.file is None if self.database is None else self.database.host is not None
+
+    @property
     def whose(self) -> str:
         """Whose the rows are, as a person knows it: a file's name, a library's or a host's."""
+        if self.database is not None:
+            return self.database.database or re.split(r"[\\/]", self.database.file or "")[-1]
         if self.file is not None:
             return re.split(r"[\\/]", self.file)[-1]
         if self.library is None:
@@ -284,6 +382,9 @@ def _is_zone(name: str) -> bool:
 def key_variable(host: str) -> str:
     """The variable a person sets to their key for `host`, and by that says where it may go: a dot
     is one underscore and a hyphen two, so `api.tiingo.com` is ALPHALATTICE_KEY_API_TIINGO_COM."""
+    if ":" in host:
+        address = ipaddress.IPv6Address(host)
+        return "ALPHALATTICE_KEY_IPV6___" + address.packed.hex().upper()
     return "ALPHALATTICE_KEY_" + host.upper().replace("-", "__").replace(".", "_")
 
 

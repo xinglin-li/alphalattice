@@ -27,7 +27,7 @@ MEASURED: Final = "measured"
 """The source of what we measured ourselves: the entry's own `measured` says what and when."""
 DOI_ADDRESS: Final = "https://doi.org/"
 """Where a paper is opened by its DOI."""
-_PARTS: Final = ("claim", "ignored", "instead", "fails", "against")
+_PARTS: Final = ("claim", "instead", "ignored", "fails", "against")
 
 
 class Said(DomainModel):
@@ -55,22 +55,38 @@ class Names(DomainModel):
     zh: tuple[str, ...] = Field(min_length=1)
 
 
+class Call(DomainModel):
+    """A command as an agent sends it, with fields that pass."""
+
+    command: Words
+    fields: dict[str, Any]
+
+
 class KnownEntry(DomainModel):
     """What is known of one subject.
 
-    `use` names the commands that do what `instead` advises; none means that no tool does it yet.
-    `checked` is the day its sources were last opened.
+    `asks` is what somebody says who has to judge it and knows none of its names, each found by
+    itself, and `lookups` what somebody says of the same things who asks for a figure or a deed and
+    has nothing to judge, which the entry does not answer. `use` names the commands that do what
+    `instead` advises; none means that no tool does it yet. `call` is one of them as it is sent for
+    this question. `enough` says what evidence settles the matter, for a yes as for a no: the test,
+    how large its value has to be, and a case worked out. `checked` is the day its sources were
+    last opened.
     """
 
     title: Said
     names: Names
+    asks: Names | None = None
+    lookups: Names | None = None
     claim: Said
     ignored: Said
     instead: Said
     fails: Said
     against: Said
+    enough: Said | None = None
     measured: Measured | None = None
     use: tuple[str, ...]
+    call: Call | None = None
     checked: date
 
 
@@ -142,15 +158,18 @@ def _rested(entry: KnownEntry, parts: Sequence[str], language: Language) -> dict
     said = {name: getattr(entry, name) for name in parts}
     cited = dict.fromkeys(by for part in said.values() for by in part.by)
     told: dict[str, Any] = {name: getattr(part, language) for name, part in said.items()}
-    if entry.measured:
-        told[MEASURED] = f"{getattr(entry.measured, language)} ({entry.measured.when})"
+    if entry.measured:  # the worked case right after the claim it bears out
+        case = f"{getattr(entry.measured, language)} ({entry.measured.when})"
+        told = {"claim": told.pop("claim"), MEASURED: case} | told
     return told | {"sources": [known_sources()[by].cited for by in cited if by != MEASURED]}
 
 
-def claim_told(key: str, language: Language = "en") -> dict[str, Any]:
-    """What an entry claims, with what that claim itself rests on, where the whole has no room."""
+def claim_told(key: str, language: Language = "en", *, act: bool = False) -> dict[str, Any]:
+    """What an entry claims, with what that claim itself rests on, where the whole has no room;
+    with what to do instead where somebody is to `act` on it."""
     entry = known_entries()[key]
-    return {"title": getattr(entry.title, language), **_rested(entry, _PARTS[:1], language)}
+    parts = ("claim", "instead") if act else ("claim",)
+    return {"title": getattr(entry.title, language), **_rested(entry, parts, language)}
 
 
 def entry_told(key: str, language: Language = "en") -> dict[str, Any]:
@@ -160,6 +179,7 @@ def entry_told(key: str, language: Language = "en") -> dict[str, Any]:
     return {
         "title": getattr(entry.title, language),
         **_rested(entry, _PARTS, language),
+        **({"enough": getattr(entry.enough, language)} if entry.enough else {}),
         "use": list(entry.use),
         "checked": entry.checked.isoformat(),
         **({"see": list(see)} if see else {}),
@@ -170,6 +190,7 @@ __all__ = [
     "DOI_ADDRESS",
     "KINDS",
     "MEASURED",
+    "Call",
     "KnownEntry",
     "Language",
     "Measured",

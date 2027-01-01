@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from itertools import pairwise
 from pathlib import Path
-from typing import Self, cast
+from typing import Self, cast, overload
 from uuid import UUID
 
 import numpy as np
@@ -42,6 +42,7 @@ from alphalattice.control.product_host.composition.strategy_score_inputs import 
 from alphalattice.control.product_host.composition.task_kinds import (
     PORTFOLIO_UPDATE_TASK_KIND,
 )
+from alphalattice.control.product_host.strategies.strategy_sources import made_from
 from alphalattice.control.task_control.contracts import (
     ResearchGoal,
     ResearchPlan,
@@ -72,8 +73,10 @@ from alphalattice.foundation.data_layer.owner_limits import OwnerLimits
 from alphalattice.foundation.market_data_ops.sources.manifest import UniverseManifest
 from alphalattice.foundation.market_data_ops.storage.coverage import written_names
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.foundation.market_data_ops.storage.listing_ids import ASKED
 from alphalattice.foundation.market_data_ops.storage.rebase import RawBarRebase
 from alphalattice.foundation.market_data_ops.storage.rebase import recorded as recorded_rebases
+from alphalattice.foundation.market_data_ops.storage.world_reads import stands
 from alphalattice.interface.local_application.dispatcher import CommandAdmission
 from alphalattice.interface.local_application.failure_codes import located_failure
 from alphalattice.investment.portfolio_strategy_lab.application.calibration import (
@@ -106,7 +109,13 @@ from alphalattice.investment.portfolio_strategy_lab.application.strategy_package
 from alphalattice.investment.portfolio_strategy_lab.publication.portfolio_ledger import (
     PortfolioLedgerStore,
 )
-from alphalattice.investment.portfolio_strategy_lab.reporting.static import render_decision_update
+from alphalattice.investment.portfolio_strategy_lab.reporting.static import (
+    render_decision_update,
+    workbook_execution_words,
+)
+from alphalattice.kernel.files import resolved_path
+from alphalattice.markets import Market
+from alphalattice.markets import market as venue_of
 
 from ..limits.owner_limits import NOTHING_SET, Bound, bound_now, day_rules
 from .plain_refusals import refused
@@ -272,15 +281,17 @@ def update_refusal(
 
 
 def _listed_since(
-    first: date, today: date, market: MarketDataRepository, universe: UniverseManifest
+    first: date, market: MarketDataRepository, universe: UniverseManifest
 ) -> tuple[str, ...]:
-    """Every name on the list in a session from `first` to `today`, one that has left it again
-    included, and the list's own names now: what a file may be asked to hold in a catch-up."""
+    """Every name on the list in a session from `first` to the newest whose prices are held, one
+    that has left it again included, and the list's own names now: what a file may be asked to
+    hold in a catch-up. The clock's own day is not asked for: nobody holds its close yet."""
     now = tuple(v.listing_id for v in universe.listings)
-    if first > today:
+    held = market.manifest_raw_range(universe)
+    if held is None or first > (last := held[1]):
         return now
-    points = planned_local_qa_schedule(first, today)
-    sessions = [p.formation_session for p in points if first <= p.formation_session <= today]
+    points = planned_local_qa_schedule(first, last)
+    sessions = [p.formation_session for p in points if first <= p.formation_session <= last]
     if not sessions:
         return now
     schedule = market.membership_schedule(
@@ -297,6 +308,12 @@ _OVERTAKEN = frozenset(
     }
 )
 """Another update moved the data after this plan: running it again never helps, a new plan does."""
+
+
+def running_venue(checkpoint: RunningBook) -> Market | None:
+    """The venue of an activated native book; the existing plan is unchanged otherwise."""
+    paper = checkpoint.initial_book.paper
+    return None if paper is None else venue_of(paper.venue)
 
 
 class PortfolioUpdateApplication:
@@ -401,6 +418,17 @@ class PortfolioUpdateApplication:
             )
         return result
 
+    def names_apart(self) -> tuple[str, ...]:
+        """The names on no list here that the files at work wrote by hand, as their source calls
+        them: the day's update brings their prices as it brings a list's."""
+        found = set()
+        for binding in self.manifest.decision_updates or ():
+            book = self.running(binding.strategy_package_id, current=False)
+            if isinstance(book, PortfolioFileCheckpoint):
+                called = zip(book.ordered_listing_ids, book.listing_labels, strict=True)
+                found |= {name.replace("-", ".") for one, name in called if one.startswith(ASKED)}
+        return tuple(sorted(found))
+
     def closing(self) -> tuple[str, ...]:
         """The strategies another one took the place of, whose rows still stand."""
         rows = self.manifest.decision_updates or ()
@@ -451,7 +479,9 @@ class PortfolioUpdateApplication:
         if (
             value.strategy != package_id
             or value.runs_bytes != binding.strategy_package_hash
-            or not self.store.root.resolve().is_relative_to(self.session.workspace.resolve())
+            or not resolved_path(self.store.root).is_relative_to(
+                resolved_path(self.session.workspace)
+            )
         ):
             raise ValueError("portfolio_update.checkpoint_binding_mismatch")
         if current:
@@ -474,13 +504,14 @@ class PortfolioUpdateApplication:
                 if value.history_hash != binding.checkpoint_hash:
                     raise ValueError("portfolio_update.checkpoint_lineage_mismatch")
             market = MarketDataRepository(self.session.workspace)
+            paper = value.initial_book.paper
             universe = market.current_quality_filtered_research_manifest(
-                market_profile_id="us-current-index-research"
+                market_profile_id="us-current-index-research" if paper is None else paper.venue
             )
             if universe is None:
                 raise ValueError("portfolio_update.universe_not_admitted")
             names = universe.listings
-            if not isinstance(value, PortfolioDecisionCheckpoint):
+            if not isinstance(value, PortfolioDecisionCheckpoint) and paper is None:
                 since = first_undecided(value, history[-1] if history else None)
                 listed = self._names_since(since, market, universe)
                 names = market.listing_scope(universe, listing_ids=listed)
@@ -488,7 +519,8 @@ class PortfolioUpdateApplication:
             if isinstance(value, PortfolioFileCheckpoint):
                 of = read_list(value.universe)  # a hand may name a company of no list here
                 written = () if of is None else of.names
-                labels = written_names(written, market, universe) | labels
+                standing = value.ordered_listing_ids
+                labels = written_names(written, market, universe, standing) | labels
             value = value.on_todays_names(labels, source_hash=universe.revision_sha256)
             self.store.publish_decision_checkpoint(value)
         return value
@@ -496,14 +528,15 @@ class PortfolioUpdateApplication:
     def _names_since(
         self, first: date, market: MarketDataRepository, universe: UniverseManifest
     ) -> tuple[str, ...]:
-        """Every name on the list since `first` (`_listed_since`), read once while the list and
-        the journal of its changes stand: an update asks for its book at every step."""
-        today = self.clock().date()
+        """Every name on the list since `first` (`_listed_since`), read once while the list, the
+        journal of its changes and the data stand: an update asks for its book at every step."""
         changes = market.membership_events(universe.profile.market_profile_id)
-        key = (universe.revision_sha256, changes[-1:], first, today)
+        # data not published yet have no version: their newest day tells them apart
+        data = stands(market.path) or market.manifest_raw_range(universe)
+        key = (universe.revision_sha256, changes[-1:], first, data)
         names = self._listed.get(key)
         if names is None:
-            names = self._listed[key] = _listed_since(first, today, market, universe)
+            names = self._listed[key] = _listed_since(first, market, universe)
         return names
 
     def model_bindings_match(self, value: PortfolioDecisionCheckpoint) -> bool:
@@ -588,20 +621,30 @@ class PortfolioUpdateApplication:
             raw = self.raw_basis(previous, read=read)
             verify_issued_continuation(old, current, raw_previous=raw)
 
+    @overload
     def raw_basis(
+        self, previous: PortfolioUpdatePublication, *, read: None = None
+    ) -> LocalQAMarketSnapshot: ...
+
+    @overload
+    def raw_basis[ObservationT](
+        self, previous: PortfolioUpdatePublication, *, read: Callable[[str], ObservationT]
+    ) -> ObservationT: ...
+
+    def raw_basis[ObservationT](
         self,
         previous: PortfolioUpdatePublication,
         *,
-        read: Callable[[str], LocalQAMarketSnapshot] | None = None,
-    ) -> LocalQAMarketSnapshot:
+        read: Callable[[str], ObservationT] | None = None,
+    ) -> LocalQAMarketSnapshot | ObservationT:
         """Open the exact raw market basis used by a previous publication.
 
         Args:
             previous: Exact retained publication.
-            read: Reader held by the current observation comparison.
+            read: The observation reader, or the full snapshot reader when omitted.
 
         Returns:
-            Identity-validated raw market snapshot.
+            The raw snapshot or its projection from the supplied reader.
 
         Raises:
             ValueError: A revised publication lacks its original raw basis.
@@ -611,6 +654,10 @@ class PortfolioUpdateApplication:
             raise ValueError("portfolio_update.previous_raw_basis_missing")
         acquire = self.store.load_decision_observation if read is None else read
         return acquire(plan.raw_market_hash or plan.market_hash)
+
+    def publication_manifest_revision(self, publication: PortfolioUpdatePublication) -> str:
+        """Name the manifest the publication's raw observations were captured on."""
+        return self.raw_basis(publication, read=self.store.decision_observation_source)
 
     def revision_impact(
         self,
@@ -646,6 +693,7 @@ class PortfolioUpdateApplication:
             listing_ids=checkpoint.ordered_listing_ids,
             observed_at=self.clock(),
             retained_listing_ids=checkpoint.ordered_listing_ids,
+            of=running_venue(checkpoint),
         )
 
     def _load_plan(self, plan_hash: str) -> PortfolioUpdatePlan:
@@ -795,6 +843,7 @@ class PortfolioUpdateApplication:
     def _plan_body(self, plan: PortfolioUpdatePlan, *, cached: bool) -> dict[str, object]:
         return {
             "status": "PLANNED",
+            "next_action": None,
             "update_plan_hash": plan.plan_hash,
             "strategy_package_id": plan.strategy_package_id,
             "observed_through": str(plan.observed_through),
@@ -805,7 +854,6 @@ class PortfolioUpdateApplication:
                 "No fit or prediction."
             ),
             "limitation": "POST_OBSERVED_QA_NOT_TIMELY_ADVICE",
-            "next_action": "PORTFOLIO_UPDATE_RUN",
             "next_requests": {
                 "run": {"operation": "PORTFOLIO_UPDATE_RUN", "update_plan_hash": plan.plan_hash}
             },
@@ -1278,12 +1326,18 @@ class PortfolioUpdateApplication:
             "task_id": str(task_id),
             "publication_is_previous": lifecycle is not None,
             "strategy_package_id": checkpoint.strategy,
+            "source_authority_hash": made_from(checkpoint),
             "publication": body,
             "listing_labels": dict(
                 zip(checkpoint.ordered_listing_ids, checkpoint.listing_labels, strict=True)
             ),
             "history": [v.model_dump(mode="json") for v in prefix],
             "realized_performance": _realized_performance(checkpoint, value, prefix),
+            **(
+                {"workbook_terms_notice": workbook_execution_words(value.workbook_coverage)}
+                if value.workbook_coverage is not None
+                else {}
+            ),
             **({} if stands is None else {"stands_on_an_old_answer": to_jsonable_python(stands)}),
             "html": self.store.load_html(value.html_hash) if value.html_hash else None,
         }
@@ -1335,7 +1389,7 @@ def publication_revision(
 
     def rebases(listing_ids: tuple[str, ...]) -> tuple[RawBarRebase, ...]:
         with market.database.read_transaction() as read:
-            found: tuple[RawBarRebase, ...] = recorded_rebases(read, listing_ids)
+            found: tuple[RawBarRebase, ...] = recorded_rebases(read, market.path, listing_ids)
         return found
 
     return source_revision_impact(

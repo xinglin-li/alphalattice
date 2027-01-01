@@ -26,9 +26,57 @@
   "zh": "一只股票的当日收益率能否解释另一只股票下一交易日的收益率。"
  },
  "how": {
-  "en": "For each ordered pair, regress the second stock’s next-session return on the first stock’s current return. Control for the current returns of the second stock and the market. Use heteroskedasticity-robust standard errors and a cutoff that accounts for all pairs.",
-  "zh": "逐一检验每个有序股票对。用第一只股票的当日收益率解释第二只股票下一交易日的收益率，同时控制第二只股票和大盘的当日收益率。采用异方差稳健标准误，计算临界值时计入全部配对。"
+  "en": "For every ordered pair, the second stock's return on the next day is regressed on the first stock's return today.",
+  "zh": "对每个有序股票对，用第一只股票当日的收益率解释第二只股票下一交易日的收益率。"
  },
+ "formulas": [
+  {
+   "gives": {
+    "en": "Next day on today",
+    "zh": "用当日解释次日"
+   },
+   "tex": "r_{j,t+1} = a + \\beta\\, r_{i,t} + \\gamma\\, r_{j,t} + \\theta\\, r_{m,t} + e_{t+1}",
+   "where": {
+    "en": "$r_{{i,t}}$ and $r_{{j,t}}$ are the simple returns of the two stocks on day $t$, and $r_{{m,t}}$ that of the market. The slope $\\beta$ says how much stock $j$ moves the day after stock $i$ does. $\\gamma$ and $\\theta$ allow for what stock $j$ and the market did on day $t$, $a$ is the intercept and $e_{{t+1}}$ the error.",
+    "zh": "$r_{{i,t}}$ 和 $r_{{j,t}}$ 为两只股票第 $t$ 日的简单收益率，$r_{{m,t}}$ 为大盘收益率。斜率 $\\beta$ 表示股票 $i$ 变动之后，股票 $j$ 次日平均变动多少。$\\gamma$ 和 $\\theta$ 用于控制股票 $j$ 自身和大盘当日的变动，$a$ 为截距，$e_{{t+1}}$ 为误差项。"
+   }
+  },
+  {
+   "gives": {
+    "en": "Robust variance",
+    "zh": "稳健方差"
+   },
+   "tex": "\\hat C = (X^{\\top} X)^{-1} \\Big( \\sum_{t} \\hat e_{t+1}^2\\, x_t x_t^{\\top} \\Big) (X^{\\top} X)^{-1}",
+   "where": {
+    "en": "$X$ has the rows $x_t = (1, r_{{i,t}}, r_{{j,t}}, r_{{m,t}})$ and $\\hat e_{{t+1}}$ is the residual of (1). $\\hat C$ is the covariance matrix of the coefficients. White (1980) shows that it holds when some days are more volatile than others.",
+    "zh": "$X$ 的各行为 $x_t = (1, r_{{i,t}}, r_{{j,t}}, r_{{m,t}})$，$\\hat e_{{t+1}}$ 为 (1) 的残差。$\\hat C$ 为系数的协方差矩阵。White (1980) 证明，各日波动不同时它仍然成立。"
+   },
+   "source": "white80"
+  },
+  {
+   "gives": {
+    "en": "Hypotheses",
+    "zh": "原假设与备择假设"
+   },
+   "tex": "H_0:\\ \\beta = 0, \\qquad H_1:\\ \\beta \\ne 0",
+   "where": {
+    "en": "The null hypothesis $H_0$ says that stock $i$ tells nothing of the next day of stock $j$, so that the slope $\\beta$ is zero.",
+    "zh": "原假设 $H_0$ 认为股票 $i$ 不能提供股票 $j$ 次日的信息，即斜率 $\\beta$ 为零。"
+   },
+   "states": true
+  },
+  {
+   "gives": {
+    "en": "Rule of rejection",
+    "zh": "拒绝条件"
+   },
+   "tex": "T = \\frac{\\hat\\beta}{\\widehat{\\mathrm{se}}(\\hat\\beta)}, \\qquad |T| > c_{2m}",
+   "where": {
+    "en": "$\\widehat{{\\mathrm{{se}}}}(\\hat\\beta)$, the standard error, is the root of the entry of $\\hat C$ for $\\beta$. Reject $H_0$ when the test statistic $T$ is further from zero than the threshold $c_{{2m}}$. $m$ counts every ordered pair and every other test, each in both directions.",
+    "zh": "标准误 $\\widehat{{\\mathrm{{se}}}}(\\hat\\beta)$ 为 $\\hat C$ 中 $\\beta$ 对应元素的平方根。检验统计量 $T$ 的绝对值大于临界值 $c_{{2m}}$ 时拒绝 $H_0$。$m$ 计入全部有序股票对和其他检验，每次考虑正反两个方向。"
+   }
+  }
+ ],
  "numbers": {
   "judged": "alphalattice.tools.table.blocks:JUDGED_FROM"
  },

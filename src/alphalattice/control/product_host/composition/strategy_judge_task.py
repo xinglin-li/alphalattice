@@ -13,27 +13,38 @@ follows from the folder its file is in. What differs stands in `_JUDGES`.
 from __future__ import annotations
 
 import shutil
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from itertools import count
 from operator import attrgetter, itemgetter
 from pathlib import Path
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple, Protocol, Self
+from typing import TYPE_CHECKING, Any, ClassVar, Final, Literal, NamedTuple, Protocol, Self
 from uuid import UUID
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceSecurityError
 from alphalattice.capabilities.domain_contracts.environment import package_versions
 from alphalattice.control.product_host.composition import strategy_documents
-from alphalattice.control.product_host.composition.data_question import names_told
+from alphalattice.control.product_host.composition.data_question import (
+    bring_written,
+    names_told,
+)
 from alphalattice.control.product_host.composition.local_web_query import named
-from alphalattice.control.product_host.composition.plain_refusals import refused
+from alphalattice.control.product_host.composition.plain_refusals import (
+    NO_LIST_YET,
+    no_list_yet,
+    refused,
+)
 from alphalattice.control.product_host.composition.research_workspace import (
     read_research_workspace_manifest,
 )
+from alphalattice.control.product_host.composition.result_standing import holdout_reading
 from alphalattice.control.product_host.composition.strategy_documents import CATEGORY
 from alphalattice.control.product_host.composition.strategy_scorecards import (
+    beside_its_question,
+    file_called,
     kept_file,
     kept_line,
     rule_said,
@@ -44,22 +55,24 @@ from alphalattice.control.product_host.composition.task_kinds import STRATEGY_JU
 from alphalattice.control.product_host.limits.owner_limits import limits_now
 from alphalattice.control.product_host.publication.goals import (
     opened_by_host,
-    session_work_operation,
 )
 from alphalattice.control.product_host.research_authoring import earlier_strategy_tries
 from alphalattice.control.product_host.research_authoring.feature_activations import (
     workspace_feature_catalog,
 )
 from alphalattice.control.product_host.scripts import runs
+from alphalattice.control.product_host.verdicts.index_days import index_beside_judged
 from alphalattice.control.task_control.authored_file import (
     AuthoredFile,
     Kind,
+    identity,
     kept,
     refusal_words,
 )
 from alphalattice.control.task_control.contracts import (
     ResearchGoal,
     ResearchPlan,
+    StageFailureCause,
     TaskEvidence,
     TaskInputEnvelope,
     TaskLifecycle,
@@ -77,7 +90,7 @@ from alphalattice.control.task_control.runner import (
     StageExecutionResult,
 )
 from alphalattice.control.task_control.strategy_authoring import EXAMPLE, came_from
-from alphalattice.control.task_control.strategy_child import NO_ROOM, SLOW, UNHELD
+from alphalattice.control.task_control.strategy_child import ENDED, MACHINES, SLOW
 from alphalattice.control.task_control.strategy_file import (
     STRATEGY,
     StrategyFile,
@@ -116,9 +129,11 @@ from alphalattice.foundation.data_layer.history_file_results import (
     strategy_entries,
     strategy_sources,
     year_opened,
+    year_seen,
     year_shown,
 )
 from alphalattice.foundation.data_layer.history_file_tries import (
+    Claim,
     Considered,
     FileEntry,
     FileFault,
@@ -127,12 +142,15 @@ from alphalattice.foundation.data_layer.history_file_tries import (
     VersionKey,
     enter,
     entry_of,
+    is_version_of,
     join,
     ledger,
+    open_tries,
     said_in_scripts,
     start,
-    versions,
+    tries_told,
     versions_held,
+    versions_shown,
 )
 from alphalattice.foundation.data_layer.history_work_facts import work_facts
 from alphalattice.foundation.data_layer.tables import looks
@@ -141,7 +159,10 @@ from alphalattice.foundation.feature_engine.runtime.dated_days import (
     REFERENCE_NOT_IN,
 )
 from alphalattice.foundation.feature_engine.runtime.file_lists import NOT_HELD
-from alphalattice.foundation.feature_engine.runtime.strategy_day_export import was_exported
+from alphalattice.foundation.feature_engine.runtime.strategy_day_export import (
+    open_until,
+    was_exported,
+)
 from alphalattice.foundation.feature_engine.runtime.strategy_days import (
     LIST,
     closed_sessions,
@@ -153,13 +174,14 @@ from alphalattice.interface.local_application import goal_history
 from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE, entry, worded
 from alphalattice.interface.local_application.dispatcher import CommandAdmission
 from alphalattice.interface.local_application.failure_codes import public_failure
-from alphalattice.interface.local_application.message_catalog import filled
+from alphalattice.interface.local_application.message_catalog import catalog_words, filled
 from alphalattice.interface.local_application.portfolio_research_fields import (
     STRATEGY_JUDGE_ENTRY_FIELDS,
 )
 from alphalattice.interface.local_application.record_report import short, spoken, work_name
 from alphalattice.interface.local_application.request_offers import join as command_line
 from alphalattice.interface.local_application.request_offers import shell
+from alphalattice.interface.local_application.strategy_page import strategy_name
 from alphalattice.interface.local_application.strategy_page import worded as catalog_word
 from alphalattice.interface.local_application.web import LocalWebError
 from alphalattice.investment.portfolio_strategy_lab.application import model_trial, strategy_trial
@@ -191,7 +213,7 @@ from alphalattice.investment.portfolio_strategy_lab.reporting.under_limits impor
     limits_words,
 )
 from alphalattice.investment.risk_research.experiments.contracts import RISK_RETURN_PREPARATION_KIND
-from alphalattice.kernel.clock import utc_now
+from alphalattice.kernel.clock import own_day, utc_now
 from alphalattice.kernel.identity import (
     blake3_filename,
     canonical_json,
@@ -199,6 +221,7 @@ from alphalattice.kernel.identity import (
     tagged_blake3,
 )
 from alphalattice.kernel.telemetry import resolved_input
+from alphalattice.markets import market
 
 if TYPE_CHECKING:
     from alphalattice.control.product_host.publication.goals import GoalStore
@@ -206,6 +229,7 @@ if TYPE_CHECKING:
         TaskExecution,
         TaskExecutionCompatibility,
     )
+    from alphalattice.foundation.data_layer.history_file_tries import TableRead
     from alphalattice.foundation.data_layer.log import HostLog
     from alphalattice.interface.local_application.goals import Goal
 
@@ -223,8 +247,6 @@ EXAMPLE_IDEA: Final = (
 EXAMPLE_CHANCE: Final = 0.4
 """The example's idea, and how likely we think it is to lead its own list over the years it is
 judged on."""
-MACHINES: Final = frozenset({NO_ROOM, UNHELD})
-"""What a child is refused with for this computer's want, not its file's: the try stays open."""
 COMPARED: Final = 5
 """The most tries one comparison holds."""
 _FAULTS: Final = {
@@ -314,6 +336,14 @@ class _Sets(Protocol):
     ) -> dict[str, Any]: ...
 
 
+class _Years(Protocol):
+    """The owner of the years behind a first use."""
+
+    def way_on(self) -> dict[str, Any]:
+        """What a judgement that lacks them is told."""
+        ...
+
+
 class _Operations(_Host, Protocol):
     """What the route reads of the Host's operations, which bind this module's owner."""
 
@@ -321,6 +351,8 @@ class _Operations(_Host, Protocol):
     def judge_task(self) -> StrategyJudgeCommand: ...
     @property
     def set_task(self) -> _Sets: ...
+    @property
+    def years_behind(self) -> _Years: ...
     @property
     def goals(self) -> GoalApplication: ...
 
@@ -359,6 +391,8 @@ class StrategyJudgeCommand:
         attrgetter("summary"),
         "strategy_judge.stopped",
     )
+    waits_for_years: ClassVar[frozenset[str]] = frozenset({YEARS_NOT_IN, REFERENCE_NOT_IN})
+    """The stops that prices of the list's earlier years end."""
 
     def __init__(self, host: _Host, entered: Mapping[str, str] | None = None) -> None:
         """Bind the workspace, and the try and file a request entered."""
@@ -444,12 +478,15 @@ class StrategyJudgeCommand:
                 StageDisposition.BLOCKED, failure_code=MEMORY_ALLOCATION_REFUSED
             )
         except (DataError, StrategyRefused, OSError) as error:
-            code = (
-                error.code
-                if isinstance(error, StrategyRefused)
-                else public_failure(error, self.declared.stopped)
+            if not isinstance(error, StrategyRefused):
+                code = public_failure(error, self.declared.stopped)
+                return StageExecutionResult(StageDisposition.BLOCKED, failure_code=code)
+            seen = None
+            if error.code == ENDED:  # said by the Host alone; any other may hold the file's words
+                seen = StageFailureCause(exception_type=type(error).__name__, detail=error.detail)
+            return StageExecutionResult(
+                StageDisposition.BLOCKED, failure_code=error.code, failure_cause=seen
             )
-            return StageExecutionResult(StageDisposition.BLOCKED, failure_code=code)
         return StageExecutionResult(
             StageDisposition.READY,
             evidence=(
@@ -473,21 +510,33 @@ class StrategyJudgeCommand:
         if (ended := file_result(log, trial)) is not None:  # stopped after it was kept
             return ended.scorecard
         checked = kept(resolve_confined(workspace, kind.checked), file, kind)
-        running = start(
-            *(log, held, trial, file),
-            judge=judge.version,
-            costs=judge.costs,
-            of_set=of_set,
-            actor=_HOST,
-        )
+        entered = entry_of(log, trial)
+        started: list[RunningTry] = []
+
+        def begin() -> RunningTry:
+            now = start(
+                *(log, held, trial, file),
+                judge=judge.version,
+                costs=judge.costs,
+                of_set=of_set,
+                actor=_HOST,
+            )
+            started.append(now)
+            return now
+
+        held_rows = entered.params.get("tables", {})
         folder = make_confined_parents(workspace, f"{kind.folder}/{KEPT_IN}/{trial}/any").parent
         try:
-            tables = tables_of(workspace, checked, running.tables)
+            tables = tables_of(workspace, checked, held_rows)
+            selected = read_list(checked.universe)
             scorecard = judge.judge(
                 workspace,
-                workspace_feature_catalog(workspace),
+                workspace_feature_catalog(
+                    workspace, of=None if selected is None else selected.venue
+                ),
                 checked,
-                running,
+                entered,
+                begin,
                 folder,
                 now_us=world_reads.cutoff(utc_now()),
                 lived=lived_days(history.read_forward_record()),
@@ -502,16 +551,17 @@ class StrategyJudgeCommand:
                     scorecard = scorecard | self._before(log, trial, scorecard, opened)
                 digest = self._publish(scorecard)
                 record_result(log, held, trial, judge.result(scorecard, digest), actor=_HOST)
-                if running.tables and _passed(judge, scorecard, file_result(log, trial)):
-                    _tables().keep_for_good(running.tables)
-        except DataError as error:
-            if error.failure.code in (YEARS_NOT_IN, REFERENCE_NOT_IN):
-                shutil.rmtree(folder)  # it asked nothing: it reads another moment, once they are in
-            raise
-        except StrategyRefused as error:
-            if error.code in MACHINES:
+                if held_rows and _passed(judge, scorecard, file_result(log, trial)):
+                    _tables().keep_for_good(held_rows)
+        except (DataError, StrategyRefused) as error:
+            if entry_of(log, trial).state == "registered":  # refused before a day of it was asked
+                shutil.rmtree(folder)  # the next request reads the prices of its own day
                 raise
-            digest = self._publish(_did_not_run(judge, checked, running, error))
+            if isinstance(error, DataError) or error.code in MACHINES:
+                raise
+            if not started:
+                raise
+            digest = self._publish(_did_not_run(judge, checked, started[-1], error))
             fault = _FAULTS.get(error.code, FileFault.REFUSED_ANSWER)
             record_failure(log, held, trial, fault, digest, kind=kind.noun, actor=_HOST)
         shutil.rmtree(folder)
@@ -567,7 +617,8 @@ class StrategyJudgeCommand:
         """
         workspace = self.session.workspace
         log, held = ledger()
-        through = sessions_held(workspace)[1]
+        of = read_list(entry_of(log, trial).universe)
+        through = sessions_held(workspace, of=None if of is None else of.venue)[1]
         listed = blake3_filename(list_revision).rpartition("-")[2][:12]
         folder = make_confined_parents(
             workspace, f"{STRATEGY.folder}/{KEPT_IN}/{trial}/{listed}/any"
@@ -597,10 +648,12 @@ class StrategyJudgeCommand:
         judged = strategy_documents.read(workspace, scorecard)
         last = LastBook.read(judged["last_book"])
         log, held = ledger()
-        catalog, now_us = workspace_feature_catalog(workspace), world_reads.cutoff(utc_now())
+        now_us = world_reads.cutoff(utc_now())
         lived = lived_days(history.read_forward_record())
         entered = entry_of(log, trial)
-        if (of := read_list(entered.universe)) is not None:
+        of = read_list(entered.universe)
+        catalog = workspace_feature_catalog(workspace, of=None if of is None else of.venue)
+        if of is not None:
             strategy_trial.require_later_list(
                 workspace, catalog, of, last, now_us=now_us, lived=lived
             )
@@ -664,32 +717,55 @@ class StrategyJudgeCommand:
             for verb, more in ways.items()
         }
 
+    def holdout_query_cutoff(self, days: tuple[date, date]) -> date | None:
+        """The export rule's last open date, if this query could reach the kept year."""
+        through = sessions_held(self.session.workspace)[1]
+        cutoff = open_until(through)
+        return cutoff if days[0] <= through and cutoff < days[1] else None
+
     def answer(
         self, trial: str, standing: StandingResult, *, language: Literal["en", "zh"] | None = None
     ) -> dict[str, Any]:
         """The scorecard of a try that has ended, as it reads today."""
         scorecard = strategy_documents.read(self.session.workspace, standing.scorecard)
         span = scorecard["span"]
+        of = read_list(entry_of(ledger()[0], trial).universe) if "venue" in scorecard else None
         shut = strategy_scorecard.KeptShut(
-            through=sessions_held(self.session.workspace)[1],
+            through=sessions_held(self.session.workspace, of=None if of is None else of.venue)[1],
             exported=was_exported(
                 date.fromisoformat(span["first"]), date.fromisoformat(span["last"])
             ),
             opened=year_opened(ledger()[0], trial),
+            seen=year_seen(ledger()[0], trial),
         )
         judge = judge_of(scorecard)
         if "before_it" in scorecard:
             scorecard |= {"before_it": _as_judged(self.session.workspace, scorecard["before_it"])}
         if "rule" in scorecard:
             scorecard["rule"] |= {"in_words": rule_said(scorecard["rule"])}
-        since = days_since(scorecard["file"])
+        if (
+            judge.kind is STRATEGY
+            and standing.lead is not None
+            and (index := index_beside_judged(self.session.workspace, scorecard))
+        ):
+            scorecard |= {"sp500": strategy_scorecard.index_figures(scorecard["daily"], index)}
+        since = days_since(
+            scorecard["file"],
+            (scorecard.get("claim") or {}).get("public"),
+            venue=scorecard.get("venue"),
+        )
         locale = "zh-CN" if (language or spoken()) == "zh" else "en"
-
-        def say(key: str, **slots: object) -> str:
-            return filled(f"report.strategy.{key}", slots, locale=locale)
-
-        words = {"say": say} if judge.kind is STRATEGY else {}
-        read = judge.read_scorecard(scorecard, standing, shut, since, **words)
+        read = judge.read_scorecard(scorecard, standing, shut, since, say=_scorecard_words(locale))
+        if kept_year := read.get("kept_shut"):
+            first = date.fromisoformat(span["prices_through"]) + timedelta(days=1)
+            _, workspace = ledger()
+            days = (first, shut.through) if first <= shut.through else None
+            reading = holdout_reading(workspace, days)
+            kept_year.update(
+                reading=reading["status"],
+                **{key: reading[key] for key in ("day", "record_id") if key in reading},
+            )
+            read["in_words"][-1:-1] = [reading["words"][locale]]
         if judge.kind is STRATEGY and (
             warning := _cash_warning(self.session.workspace, trial, scorecard)
         ):
@@ -700,9 +776,38 @@ class StrategyJudgeCommand:
             read["in_words"][-1:-1] = limits_words(met)  # its last says what was not used
         if (tried := said_in_scripts(ledger()[0], trial)) is not None:
             read["files_tried"]["in_scripts_as_agent_said"] = tried
-            said = filled("strategy_judge.said_in_scripts", {"tried": f"{tried:,}"}, locale=locale)
-            read["in_words"] = [*read["in_words"], said]
+            if tried:
+                slots = {"tried": f"{tried:,}"}
+                said = filled("strategy_judge.said_in_scripts", slots, locale=locale)
+                read["in_words"] = [*read["in_words"], said]
+        elif judge.kind is STRATEGY and standing.lead is not None:
+            read["in_words"][-1:-1] = [filled("strategy_judge.one_try_here", {}, locale=locale)]
         return {"status": "JUDGED", "trial": trial} | read
+
+    def told(self, trial: str, standing: StandingResult) -> dict[str, Any]:
+        """The scorecard as who asked for the judgement is told it now: with what can be done with
+        the file here, in the place of the strategies at work or beside them."""
+        read = self.answer(trial, standing)
+        workspace = self.session.workspace
+        scorecard = strategy_documents.read(workspace, standing.scorecard)
+        rows = [
+            row
+            for row in read_research_workspace_manifest(workspace).decision_updates or ()
+            if row.closes_after is None
+        ]
+        if (
+            judge_of(scorecard).kind is not STRATEGY
+            or not rows
+            or scorecard["file"] in {row.strategy_package_hash for row in rows}
+            or (name := file_called(workspace, scorecard["file"])) is None
+        ):
+            return read
+        locale = "zh-CN" if spoken() == "zh" else "en"
+        running = [strategy_name(row.strategy_package_id, spoken()) for row in rows]
+        named = ("、" if locale == "zh-CN" else ", ").join(running)
+        slots = {"running": named, "name": name}
+        said = filled("strategy_judge.beside_what_runs", slots, locale=locale)
+        return read | {"in_words": [*read["in_words"], said]}
 
     def status(
         self, task: TaskRecord, projection: TaskSafeProjection, goals: GoalApplication
@@ -715,7 +820,10 @@ class StrategyJudgeCommand:
             assert standing is not None  # the Task's one stage ends with it
             goal = goals.attributed_goal(REQUEST_PROVENANCE.get())
             asked = still_asked(goals.store, self.session.workspace, trial, goal)
-            return {"scorecard": self.answer(trial, standing)} | asked
+            read = self.told(trial, standing)
+            return {"scorecard": read} | beside_its_question(
+                self.session.workspace, trial, read, goal, asked
+            )
         if projection.lifecycle is TaskLifecycle.BLOCKED and projection.latest_failure_code:
             return refused(projection.latest_failure_code)
         return {}
@@ -774,13 +882,14 @@ def _cash_warning(
 def _as_judged(workspace: Path, before: Mapping[str, Any]) -> dict[str, Any]:
     """What a file adds to those before it, with which of those it names was `better` itself when
     it was judged: that word never changes, and is read from what each kept. Those that were
-    entered under one label go by the name each file gives itself."""
+    entered under one label go by the name each file gives itself, the ones left out among them."""
     log, held = ledger()
-    shown = before["shown_by"]
+    shown, left_out = before["shown_by"], before.get("left_out_files", [])
+    told = [*shown, *left_out]
     names = version_names(
         workspace,
-        [(one["name"], files_of(log, held, one["trial"])[0]) for one in shown],
-        lambda: [None] * len(shown),
+        [(one["name"], files_of(log, held, one["trial"])[0]) for one in told],
+        lambda: [None] * len(told),
     )
 
     def better(trial: str) -> bool:
@@ -800,8 +909,11 @@ def _as_judged(workspace: Path, before: Mapping[str, Any]) -> dict[str, Any]:
 
     named = [
         one | {"name": name, "better": better(one["trial"])}
-        for one, name in zip(shown, names, strict=True)
+        for one, name in zip(shown, names[: len(shown)], strict=True)
     ]
+    if left_out:
+        renamed = zip(left_out, names[len(shown) :], strict=True)
+        before = {**before, "left_out_files": [one | {"name": name} for one, name in renamed]}
     return {**before, "shown_by": named}
 
 
@@ -821,13 +933,20 @@ def route(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
     """Enter a checked file and judge it, or answer with what the same bytes came to; the try is
     one of the open goal's the request works for, however many researches asked it."""
     request, operations = call.request, call.operations
+    if request.another_comparison and request.tried_in_scripts is None:
+        return refused("strategy_judge.comparison_number_needed")
     named = request.strategy_file
     names = [named] if isinstance(named, str) else list(named)
     if request.strategy_vary is not None or len(names) > 1:
         return operations.set_task.asked(call, names)
     workspace, name = operations.workspace_session.workspace, names[0]
-    now_us = world_reads.cutoff(utc_now())
-    kind = judge_of({} if request.file_kind is None else {"kind": request.file_kind}).kind
+    try:
+        selected = _judgment_source(workspace, name, request.file_kind)
+    except (OSError, WorkspaceSecurityError):
+        return file_refused(StrategyRefused(STRATEGY.absent, "the file is unreadable"), name)
+    if isinstance(selected, dict):
+        return selected
+    kind, name = selected
     shown = kind.shown(name)
     try:
         file = checked_file(workspace, name, kind)
@@ -837,7 +956,7 @@ def route(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
         actor = ("agent", provenance.vendor) if provenance and provenance.vendor else _HOST
         open_goal = operations.goals.attributed_goal(provenance)
         goal = None if open_goal is None else str(open_goal.goal_id)
-        works, tried = runs.work_of(operations), request.tried_in_scripts
+        said = runs.said(operations, request, file.hash)
         plan = None if open_goal is None else open_goal.declaration.search
         file_name = (
             name if open_goal is not None and open_goal.declaration.kind == "RESEARCH" else None
@@ -849,29 +968,37 @@ def route(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
             search = SearchEntry(places, request.search_overrun_reason)
         idea, label, chance = (getattr(request, field) for field in STRATEGY_JUDGE_ENTRY_FIELDS)
         entered = (idea, label, chance)
+        claim, untrue = claim_of(request, file)
+        if untrue is not None:
+            return untrue
         of = read_list(file.universe)
         # The store may not have been told its index lists yet, or be told of newer ones only once
         # another writer is done: until then no list of it is settled.
-        if (unsettled := index_unsettled(operations, [file])) is not None:
+        if (unsettled := lists_unsettled(call, [file])) is not None:
             return unsettled
+        now_us = world_reads.cutoff(utc_now())  # after what a name written by hand has brought
         trial = None
         if of is not None or None in entered:  # an entry on the own list finds its own try
             trial = standing_try(workspace, file, now_us)
         if None in entered:
             if trial is None or any(part is not None for part in entered):
-                return refused("strategy_judge.entry_needed")
-            compared = None if tried is None else (*works, tried)
-            join(
+                return missing_judgment_entry(entered)
+            if moved := moved_since(workspace, {trial: file}, now_us):
+                return missing_judgment_entry(entered) | moved
+            spoken = join(
                 log,
                 held,
                 trial,
                 goal,
                 actor=actor,
-                compared=compared,
+                compared=said,
                 file_name=file_name,
                 search=search,
+                told=None if claim is None else (file.hash, claim.tried),
             )
-            return _went_on(operations, file, trial, file_result(log, trial), open_goal)
+            went_on = _went_on(operations, file, trial, file_result(log, trial), open_goal)
+            went_on |= _told_late(log, trial, file.hash, claim, went_on)
+            return runs.warned(went_on, runs.taken(said, spoken))
         entry = checked_entry(workspace, file, entered, goal, now_us, standing=trial)
         before, unknown = request.changed_from, None
         if kind is STRATEGY and before:
@@ -879,11 +1006,11 @@ def route(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
         if unknown is not None:
             return unknown
         weighed = request.strategy_considered
-        if tried is None and scripts.unsaid(log.read, held, *works):
+        if said is None and scripts.unsaid(log.read, held, *runs.work_of(operations)):
             return refused("strategy_judge.script_tries_needed")
         entry = replace(
             entry,
-            scripts=None if tried is None else (*works, tried),
+            scripts=said,
             parent=before or _source_of(log, held, file),
             change=request.strategy_change,
             considered=None
@@ -892,10 +1019,13 @@ def route(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
             model=operations.goals.session_model(provenance),
             search=search,
             file_name=file_name,
+            claim=claim,
         )
         made = enter(log, held, entry, actor=actor)
         standing = file_result(log, made.trial_id)
         answer = _went_on(operations, file, made.trial_id, standing, open_goal)
+        answer |= _told_late(log, made.trial_id, file.hash, claim, answer)
+        answer = runs.warned(answer, runs.taken(said, made.spoken))
         if standing is not None:
             return answer
         if kind is STRATEGY:
@@ -911,9 +1041,110 @@ def route(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
         return file_refused(error, shown, kind)
     except DataError as error:
         code = public_failure(error, "strategy_judge.refused")
-        if code == "strategy_judge.search_overrun_reason_required":
+        if code in _SAID_WHOLE:
             return refused(code) | {"detail": worded(code)}
+        if code == NO_LIST_YET:
+            return no_list_yet(workspace)
+        if code in operations.judge_task.waits_for_years:  # its own list reads them to be entered
+            return refused(code) | operations.years_behind.way_on()
         return refused(code) | {"detail": error.failure.message}
+
+
+_SAID_WHOLE: Final = {
+    "strategy_judge.search_overrun_reason_required",
+    "strategy_days.factors_not_built",
+}
+"""The refusals whose own words say what to do next, where an error's say only what was found."""
+
+
+def claim_of(
+    request: Any, file: AuthoredFile
+) -> tuple[Claim | None, None] | tuple[None, dict[str, Any]]:
+    """What a request says a strategy's publisher said of it, as an entry keeps it; else the
+    refusal of what cannot be so."""
+    if (said := request.strategy_claim) is None:
+        return None, None
+    if not isinstance(file, StrategyFile):
+        return None, refused("strategy_judge.claim_of_one_file")
+    if said.first is not None and said.last is not None and said.first >= said.last:
+        return None, refused("strategy_judge.claim_days_turned")
+    if said.public is not None:
+        log, _ = ledger()
+        known = utc_now().date()
+        if newest_try(log, ledger()[1], file.hash) is not None:
+            known = first_entered(log, file.hash).date()
+        if said.public > known:
+            return None, refused("strategy_judge.claim_public_late")
+    told = (said.public, said.first, said.last)
+    public, first, last = (None if day is None else day.isoformat() for day in told)
+    costs = None if said.costs is None else round(said.costs, 1)
+    return Claim(said.source.strip(), public, said.yearly, costs, first, last, said.tried), None
+
+
+def _claim_part(name: str, kept: str | float | None, told: str | float) -> str:
+    """One part in which what is told of a strategy now is not what its scorecard keeps."""
+    slots = {"field": name, "told": told if isinstance(told, str) else f"{told:g}"}
+    if kept is None:
+        return str(worded("strategy_judge.claim_part_new", slots=slots))
+    slots["kept"] = kept if isinstance(kept, str) else f"{kept:g}"
+    return str(worded("strategy_judge.claim_part", slots=slots))
+
+
+def _told_late(
+    log: HostLog, trial: str, file: str, claim: Claim | None, answer: Mapping[str, Any]
+) -> dict[str, Any]:
+    """The warning beside a try that stands without the claim its request tells, or with another:
+    a scorecard is written once, and what was entered with it never changes. The versions the
+    maker is said to have tried are the one part that counts at once, by the most ever told."""
+    if claim is None or (kept := entry_of(log, trial).claim) == claim:
+        return {}
+    said = claim._asdict().items()
+    was = {} if kept is None else kept._asdict()
+    apart = {  # where it was seen is a name for it, and what is not said again stands
+        name: told for name, told in said if name != "source" and told not in {None, was.get(name)}
+    }
+    code = "strategy_judge.claim_told_late"
+    slots: dict[str, object] = {}
+    if kept is not None:
+        if not apart:
+            return {}
+        code = "strategy_judge.claim_told_otherwise"
+        slots["parts"] = str(worded("report.strategy.claim_joint")).join(
+            _claim_part(name, was[name], told) for name, told in apart.items()
+        )
+    detail = str(worded(code, slots=slots))
+    if "tried" in apart and (most := max(was.get("tried") or 1, tries_told(log, file))) > 1:
+        detail += " " + str(
+            worded("strategy_judge.claim_tries_counted", slots={"tried": f"{most:,}"})
+        )
+    return {"warnings": [*answer.get("warnings", ()), {"code": code, "detail": detail}]}
+
+
+def _judgment_source(
+    workspace: Path, name: str, file_kind: str | None
+) -> tuple[Kind[Any], str] | dict[str, Any]:
+    """Resolve one filename before admitting a try. Older typed requests can still bind its kind."""
+    if file_kind is not None:
+        return judge_of({"kind": file_kind}).kind, name
+    folder, _, leaf = name.replace("\\", "/").partition("/")
+    if leaf and "/" not in leaf:
+        if folder == MODEL.folder:
+            return MODEL, leaf.removesuffix(".py")
+        if folder == STRATEGY.folder:
+            return STRATEGY, leaf.removesuffix(".py")
+    if leaf:
+        return STRATEGY, name  # the existing path reader names an invalid strategy path
+
+    model, strategy = MODEL.shown(name), STRATEGY.shown(name)
+    try:
+        resolve_confined(workspace, model).stat()
+    except FileNotFoundError:
+        return STRATEGY, name
+    try:
+        resolve_confined(workspace, strategy).stat()
+    except FileNotFoundError:
+        return MODEL, name
+    return refused("strategy_judge.file_ambiguous") | {"files": [strategy, model]}
 
 
 def predecessor_of(
@@ -931,27 +1162,100 @@ def predecessor_of(
     return found.trial, None
 
 
-def index_unsettled(
-    operations: _Operations, files: Iterable[AuthoredFile]
+def lists_unsettled(
+    call: WorkspaceOperationCall[_Operations], files: Iterable[AuthoredFile]
 ) -> dict[str, Any] | None:
     """The refusal of files of which one names an index while this store waits to be told of its
-    newest index lists; None once they are settled, and where no file names one."""
-    named = (read_list(file.universe) for file in files)
-    if not any(of is not None and of.form is Form.INDEX for of in named):
+    newest index lists, or by hand a name whose prices could not be brought; None once they are
+    settled."""
+    named = [of for file in files if (of := read_list(file.universe)) is not None]
+    written = tuple(dict.fromkeys(name for of in named if of.venue is None for name in of.names))
+    if (lacks := bring_written(written, call.operations, call.caller)) is not None:
+        return lacks
+    if not any(of.form is Form.INDEX for of in named):
         return None
-    unsettled = names_told(operations)
+    unsettled = names_told(call.operations)
     if unsettled is None:
         return None
     return refused("strategy_judge.list_not_settled") | {"detail": unsettled}
 
 
 def standing_try(workspace: Path, file: AuthoredFile, now_us: int) -> str | None:
-    """The newest try of a file, while the list it names still comes to what was entered."""
-    trial = newest_try(*ledger(), file.hash)
+    """The try a file goes on with, as an entry of it would (`_going_on`); else the newest that has
+    ended, while the list it names still comes to what was entered: never an open one that an entry
+    would not go on with."""
+    if (trial := _going_on(workspace, file, now_us)) is not None:
+        return trial
+    trial = newest_try(*ledger(), file.hash, ended=True)
     if trial is None or read_list(file.universe) is None:
         return trial
     model = isinstance(file, ModelFile)
     return trial if lists_stand(workspace, [trial], now_us, model=model) else None
+
+
+def _going_on(workspace: Path, file: AuthoredFile, now_us: int) -> str | None:
+    """The newest open try of a file whose tables still hold the rows it was entered on, and whose
+    list still comes to the same: what its name alone finds, and its name with an idea."""
+    judge = _JUDGES[file.kind.noun]
+    run = {"file": file.hash, "judge": judge.version, "costs": judge.costs}
+    model, reads = isinstance(file, ModelFile), _reads(file)
+    fits = (
+        trial
+        for trial, rows in open_tries(*ledger(), run)
+        if not (reads and _tables().replaced(file, rows))
+        and lists_stand(workspace, [trial], now_us, model=model)
+    )
+    return next(fits, None)
+
+
+def moved_since(
+    workspace: Path, tries: Mapping[str, AuthoredFile], now_us: int
+) -> dict[str, Any] | None:
+    """Of `tries` with the file of each, the first that was judged on other rows than its tables
+    hold now, or from another day than a judgement of its file would begin on now, as its answer
+    says it with the read of its verdict. None where each still stands: an open one goes on, and one
+    whose file can be entered on no day now has no other verdict to wait for."""
+    log, _ = ledger()
+    begins: dict[object, date | None] = {}
+    for trial, file in tries.items():
+        entered = entry_of(log, trial)
+        if entered.state in {"registered", "running"}:
+            continue
+        read = {"operation": "RECORD_SHOW", "record_id": trial}
+        rows = entered.params.get("tables", {})
+        if _reads(file) and (table := _tables().replaced(file, rows)) is not None:
+            slots = {"file": file.name, "table": table}
+            return {
+                "detail": worded("strategy_judge.other_rows", slots=slots),
+                "next_requests": {"earlier_verdict": read},
+            }
+        alike = (
+            file.learns,
+            file.universe,
+            getattr(file, "ahead", 0),
+            file.hash if _reads(file) else "",
+        )
+        if alike not in begins:
+            begins[alike] = _begins_now(workspace, file, now_us)
+        if (now := begins[alike]) is not None and now.isoformat() != entered.first:
+            slots = {"file": file.name, "judged_from": entered.first, "first": now.isoformat()}
+            return {
+                "detail": worded("strategy_judge.another_first_day", slots=slots),
+                "next_requests": {"earlier_verdict": read},
+            }
+    return None
+
+
+def _reads(file: AuthoredFile) -> bool:
+    return bool(getattr(file, "tables", None))
+
+
+def _begins_now(workspace: Path, file: AuthoredFile, now_us: int) -> date | None:
+    """The first day a judgement of the file would be entered on now; None where none would be."""
+    try:
+        return _span_now(workspace, file, _bound(workspace, file), now_us).first
+    except (DataError, StrategyRefused, strategy_trial.ModelReadAhead):
+        return None
 
 
 def lists_stand(
@@ -1022,7 +1326,11 @@ def _predecessor_refusal(
         "strategy_considered": None
         if considered is None
         else [{"idea": one.idea, "why": one.why} for one in considered],
+        "strategy_claim": None
+        if request.strategy_claim is None
+        else request.strategy_claim.model_dump(mode="json", exclude_none=True),
         "tried_in_scripts": request.tried_in_scripts,
+        "another_comparison": request.another_comparison,
     }
     answer["next_requests"] = {
         "judge": {key: value for key, value in offered.items() if value is not None},
@@ -1030,13 +1338,20 @@ def _predecessor_refusal(
     return answer
 
 
-def days_since(file: str) -> Since:
-    """The sessions that have closed, by the exchange, since the day a try of these bytes was first
-    entered: the first record of them. A file's own date is none, since a copy can carry any."""
-    written, now = first_entered(ledger()[0], file), utc_now()
-    after = written + timedelta(days=1)
-    closed = closed_sessions(after, max(after, now.date()), known_us=world_reads.cutoff(now))
-    return Since(written, len(closed))
+def days_since(file: str, public: str | None = None, *, venue: str | None = None) -> Since:
+    """The sessions that have closed, by the exchange, since the day a strategy was made `public`,
+    or a try of these bytes was first entered: the first record of them. A file's own date is none,
+    since a copy can carry any."""
+    now, of = utc_now(), None if venue is None else market(venue)
+    if public:
+        written = its_day = date.fromisoformat(public)
+    else:
+        entered = first_entered(ledger()[0], file)
+        written, its_day = own_day(entered), entered.astimezone(market(venue).zone).date()
+    after = its_day + timedelta(days=1)
+    today = now.date() if of is None else now.astimezone(of.zone).date()
+    closed = closed_sessions(after, max(after, today), known_us=world_reads.cutoff(now), of=of)
+    return Since(written, len(closed), public is not None, its_day)
 
 
 def _went_on(
@@ -1049,10 +1364,12 @@ def _went_on(
     """The scorecard of a try that has ended, or the Task that judges an open one."""
     command = operations.judge_task.for_try(trial, file)
     if standing is not None:
-        asked = still_asked(
-            operations.goals.store, operations.workspace_session.workspace, trial, goal
+        workspace = operations.workspace_session.workspace
+        asked, read = (
+            still_asked(operations.goals.store, workspace, trial, goal),
+            command.told(trial, standing),
         )
-        return command.answer(trial, standing) | asked
+        return read | beside_its_question(workspace, trial, read, goal, asked)
     return sent_to_its_task(operations.dispatcher, command, trial=trial) | search_for(
         operations.goals.store, goal, trial
     )
@@ -1121,23 +1438,25 @@ def still_asked(store: GoalStore, workspace: Path, trial: str, goal: Goal | None
     if goal is None or goal.state == "COMPLETE" or goal.declaration.kind != "RESEARCH":
         return {}
     goal_id = str(goal.goal_id)
-    if not (made := versions(ledger()[0], goal_id, trial)):
+    log, _ = ledger()
+    if not is_version_of(log, goal_id, trial):
         return {}
-    own = session_work_operation(goal.declaration) is None
+    shown = len(versions_shown(log, goal_id))
+    own = store.session_work(goal) is None
     asked = goal_history.sentence(goal) or (goal.declaration.objective if own else None)
     told = (
         ""
         if asked is None
         else str(worded("strategy_judge.question_asked")).format(asked=asked) + " "
     )
-    end = str(workspace / "output" / goal_id / f"ending-{made}.yaml")
+    end = str(workspace / "output" / goal_id / f"ending-{short(trial)}.yaml")
     show = ["--view", "summary", "goal", "show", goal_id, "--save-declaration", end]
+    submit = ["goal", "submit", goal_id, "--revision", goal.goal_hash, "--file", end]
     return {
-        "next_action": "JUDGE_THE_NEXT_VERSION_OR_CLOSE",
-        "detail": str(worded("strategy_judge.next_version")).format(count=made, asked=told),
+        "detail": str(worded("strategy_judge.next_version")).format(count=shown, asked=told),
         "next_commands": {
             "close": command_line([*entry(workspace), *show], shell()),
-            "send": command_line([*entry(workspace), "request", "--file", end], shell()),
+            "send": command_line([*entry(workspace), *submit], shell()),
         },
     } | search_for(store, goal, trial)
 
@@ -1200,6 +1519,23 @@ def enter_example(workspace: Path, strategy: StrategyFile) -> str:
     return str(enter(log, held, entry, actor=_HOST).trial_id)
 
 
+def missing_judgment_entry(
+    entered: tuple[str | None, str | None, float | None],
+) -> dict[str, Any]:
+    """Name the fields still needed for a new entry without supplying their values."""
+    missing = [
+        name
+        for name, value in zip(STRATEGY_JUDGE_ENTRY_FIELDS, entered, strict=True)
+        if value is None
+    ]
+    detail = " ".join(str(worded(f"strategy_judge.missing_{name}")) for name in missing)
+    return {
+        **refused("strategy_judge.entry_needed"),
+        "fields": [[name] for name in missing],
+        "detail": detail,
+    }
+
+
 def checked_entry(
     workspace: Path,
     file: AuthoredFile,
@@ -1211,12 +1547,14 @@ def checked_entry(
 ) -> FileEntry:
     """What is written before a checked file's first day, over the span this workspace can judge it
     on, the rows its check bound and the list it names; its idea, label and chance are `words`, and
-    `standing` is the try whose list still comes to the same (`standing_try`).
+    `standing` is the try whose list still comes to the same (`standing_try`). A try of the file
+    that is still open goes on over its own days, though none it would have now can be judged.
 
     Raises:
         StrategyRefused: What it asks that no past day has, or a table that moved since.
         DataError: `strategy_judge.history_too_short`, a table it names cannot be read, or its
-            list is not held here (`entered_list`).
+            list is not held here (`entered_list`) or has no factor values yet
+            (`strategy_trial.require_first_day`).
     """
     of, model = read_list(file.universe), isinstance(file, ModelFile)
     if of is None and file.universe != LIST:
@@ -1224,22 +1562,56 @@ def checked_entry(
         raise DataError(words_of_it, code=NOT_HELD)
     if isinstance(file, StrategyFile):
         require_past_days(file)
-    tables = _tables().entered(workspace, file) if getattr(file, "tables", None) else {}
-    rows = tables_of(workspace, file, {name: one.content for name, one in tables.items()})
-    ahead = file.ahead if isinstance(file, ModelFile) else 0
-    span = strategy_trial.judged_span(workspace, file.learns, now_us=now_us, ahead=ahead, **rows)
-    of_list = (
-        {}
-        if of is None
-        else entered_list(
-            *(workspace, workspace_feature_catalog(workspace), of, span.first, span.last),
-            now_us=now_us,
-            lived=lived_days(history.read_forward_record()),
-            model=model,
-        )
-    )
+    if of is not None and of.venue is not None and model:
+        raise DataError("A Hong Kong list is held by strategy files.", code=NOT_HELD)
+    tables = _bound(workspace, file)
+    if (trial := _going_on(workspace, file, now_us)) is not None:
+        entered = entry_of(ledger()[0], trial)
+        days = (date.fromisoformat(day) for day in (entered.first, entered.last))
+        span = strategy_trial.span_of(*days, of=None if of is None else of.venue)
+        entry = _entry(words, file, span, now_us, goal, entered.spec)
+        return replace(entry, tables=tables, same_list=trial)
+    span = _span_now(workspace, file, tables, now_us)
+    catalog = workspace_feature_catalog(workspace, of=None if of is None else of.venue)
+    asked: dict[str, Any] = {"now_us": now_us, "lived": lived_days(history.read_forward_record())}
+    of_list = {}
+    if of is None:
+        strategy_trial.require_first_day(workspace, catalog, span, **asked)
+    else:
+        of_list = entered_list(workspace, catalog, of, span.first, span.last, **asked, model=model)
     entry = _entry(words, file, span, now_us, goal, of_list)
     return replace(entry, tables=tables, same_list=standing)
+
+
+def _bound(workspace: Path, file: AuthoredFile) -> Mapping[str, TableRead]:
+    """The rows its check bound of each table a file names; none where it names none.
+
+    Raises:
+        StrategyRefused: A table that moved since its check, or was let go.
+    """
+    bound: dict[str, TableRead] = _tables().entered(workspace, file) if _reads(file) else {}
+    return bound
+
+
+def _span_now(
+    workspace: Path, file: AuthoredFile, tables: Mapping[str, TableRead], now_us: int
+) -> strategy_trial.JudgedSpan:
+    """The span this workspace can judge a file on now, over these rows of the tables it names.
+
+    Raises:
+        DataError: As `strategy_trial.judged_span`, or a table it names cannot be read.
+        StrategyRefused: A table that starts too late.
+    """
+    rows = tables_of(workspace, file, {name: one.content for name, one in tables.items()})
+    of = read_list(file.universe)
+    return strategy_trial.judged_span(
+        workspace,
+        file.learns,
+        now_us=now_us,
+        ahead=file.ahead if isinstance(file, ModelFile) else 0,
+        of=None if of is None else of.venue,
+        **rows,
+    )
 
 
 def _entry(
@@ -1307,12 +1679,15 @@ def read_research(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
     being judged now names its Task (`judged_by`)."""
     request, operations = call.request, call.operations
     known = request.experience_known_at
+    known_us = None if known is None else round(datetime.fromisoformat(known).timestamp() * 1e6)
+    goal = None if request.goal_id is None else str(request.goal_id)
     try:
         found = _one_research(
             operations.workspace_session.workspace,
-            None if request.goal_id is None else str(request.goal_id),
+            goal,
             operations.goals.store,
-            None if known is None else round(datetime.fromisoformat(known).timestamp() * 1e6),
+            versions_shown(ledger()[0], goal, known_us=known_us),
+            known_us,
         )
     except DataError as error:  # the read's own code, or the history unavailable
         return refused(public_failure(error, "experience.history_unavailable"))
@@ -1335,17 +1710,20 @@ def read_researches(workspace: Path, store: GoalStore) -> dict[str, object]:
     try:
         log, held = ledger()
         for goal in researched(log, held):
-            found = _one_research(workspace, goal, store)
+            shown = versions_shown(log, goal)
+            found = _one_research(workspace, goal, store, shown)
             if found["tries"] or found["to_test"]:
-                rows.append(_row(found))
+                rows.append(_row(found, shown))
     except DataError as error:
         return refused(public_failure(error, "experience.history_unavailable"))
     return {"status": "RESEARCHES", "researches": rows}
 
 
-def _row(found: Mapping[str, Any]) -> dict[str, Any]:
+def _row(found: Mapping[str, Any], shown: Collection[str]) -> dict[str, Any]:
+    """A research as one row of the workspace's record; `shown` are its versions that showed a
+    result (`versions_shown`)."""
     tries = found["tries"]
-    strategies = [one for one in tries if "file" in one and one.get("kind") != MODEL.noun]
+    strategies = [one for one in tries if one["trial"] in shown and one.get("kind") != MODEL.noun]
     measured = [one | one.get("measure", {}) for one in tries]
     best = max(
         (one for one in measured if one.get("t") is not None), key=itemgetter("t"), default=None
@@ -1396,6 +1774,7 @@ def _one_research(
     workspace: Path,
     goal: str | None,
     store: GoalStore | None,
+    shown: Collection[str],
     known_us: int | None = None,
 ) -> dict[str, Any]:
     """The research of a goal under its question as declared, or the loose tries for no goal;
@@ -1462,7 +1841,7 @@ def _one_research(
         "title": title,
         "question": question,
         "began_at": None if found.began_us is None else _moment(found.began_us),
-        "tried": len(tries),
+        "tried": sum("file" not in one or one["trial"] in shown for one in tries),
         "measured": measured(tries),
         "passed": sum(one.get("word") == Word.BETTER.value for one in tries),
         "passed_today": sum(one.get("word_today") == Word.BETTER.value for one in tries),
@@ -1479,6 +1858,18 @@ def _one_research(
     }
 
 
+def _scorecard_words(locale: str | None = None) -> Callable[..., str]:
+    selected = locale or ("zh-CN" if spoken() == "zh" else "en")
+
+    def say(key: str, **slots: object) -> str:
+        if sector := slots.get("industry"):
+            row = catalog_words().get(f"workbench.sector.{str(sector).lower().replace(' ', '_')}")
+            slots["industry"] = sector if row is None else row[selected]
+        return filled(f"report.strategy.{key}", slots, locale=selected)
+
+    return say
+
+
 def read_opened_try(query: Mapping[str, list[str]], workspace: Path) -> dict[str, object]:
     """The judged file's try the query names (`trial`), opened: what stands beside its word, of a
     strategy its book and its list's on the same days, what its file says of itself beside the one
@@ -1492,11 +1883,20 @@ def read_opened_try(query: Mapping[str, list[str]], workspace: Path) -> dict[str
         if file is None or scorecard is None:
             return refused("experience.trial_unknown")
         judge = judge_of(scorecard)
-        beside = judge.stands_beside(scorecard, days_since(file))
+        if query.get("view") == ["tuning"]:
+            return {
+                "status": "TRY",
+                "trial": trial,
+                "kind": judge.kind.noun,
+                **strategy_scorecard.tuning_readback(scorecard, _scorecard_words()),
+            }
+        beside = judge.stands_beside(scorecard, days_since(file, venue=scorecard.get("venue")))
     except DataError as error:
         return refused(public_failure(error, "experience.history_unavailable"))
     if judge.kind is not STRATEGY:
         return {"status": "TRY", "trial": trial} | beside
+    standing = file_result(log, trial)
+    assert standing is not None  # its scorecard was read
     return {
         "status": "TRY",
         "trial": trial,
@@ -1507,7 +1907,9 @@ def read_opened_try(query: Mapping[str, list[str]], workspace: Path) -> dict[str
             if "before_it" in scorecard
             else {}
         ),
-        **{part: scorecard[part] for part in ("tables",) if part in scorecard},
+        "direction": strategy_scorecard.direction_of(scorecard, standing, _scorecard_words()),
+        **{part: scorecard[part] for part in ("claim", "tables") if part in scorecard},
+        **({"judged_on": on["line"]} if (on := scorecard.get("judged_on")) else {}),
         **({"rule": rule_said(scorecard["rule"])} if "rule" in scorecard else {}),
         "says": _told(workspace, file),
         "said_before": _told(workspace, parent),
@@ -1562,6 +1964,21 @@ def _scorecard_of(workspace: Path, log: HostLog, trial: str) -> dict[str, Any] |
     if result is None or result.lead is None:
         return None
     return strategy_documents.read(workspace, result.scorecard)
+
+
+def strategy_files(workspace: Path) -> tuple[str, ...]:
+    """The workspace's strategy files, by the names a judge takes."""
+    folder = workspace / STRATEGY.folder
+    held = folder.iterdir() if folder.is_dir() else ()
+    return tuple(sorted(one.stem for one in held if one.suffix == ".py"))
+
+
+def judged_file(workspace: Path, name: str) -> dict[str, Any] | None:
+    """The scorecard of a strategy file as it stands now; None where these very bytes have no
+    verdict here, as when it was changed since."""
+    log, held = ledger()
+    trial = newest_try(log, held, identity(source_of(workspace, STRATEGY, name)))
+    return None if trial is None else _scorecard_of(workspace, log, trial)
 
 
 def _at_work(workspace: Path) -> set[str]:
@@ -1666,8 +2083,9 @@ __all__ = [
     "days_since",
     "few",
     "file_refused",
-    "index_unsettled",
     "lists_stand",
+    "lists_unsettled",
+    "moved_since",
     "predecessor_of",
     "read_compared",
     "read_opened_try",

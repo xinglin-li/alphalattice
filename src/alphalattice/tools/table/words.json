@@ -15,9 +15,43 @@
     "en": "{columns}: worked out from a file's columns, and right only as far as they are.",
     "zh": "{columns}：由文件中的数据计算，结果取决于源数据的准确性。"
   },
-  "current_list_only": {
-    "en": "Stocks taken from a current list are the ones that stayed, and a company that closed or was acquired before a list here first named it is missing. Both can overstate the results for stocks that fell.",
-    "zh": "从当前名单取样，只含留存至今的公司；在本机名单首次收录之前已倒闭或被并购的公司没有数据。两者都可能高估下跌股票的结果。"
+  "ranked_across_the_list": {
+    "en": "{signal}: each name is ranked beside every other that has it that day, not inside its industry, so a column that only picks an industry shows here too.",
+    "zh": "{signal}：每个交易日在当日有该数值的全部股票之间排序，未在行业内部比较。如果这一列只是选中了某个行业，这里同样会显示出效果。"
+  },
+  "sessions_ahead": {
+    "en": "{outcome}: the return over the {spans} sessions after each day's close. Sessions are counted, not calendar months; 21 are about one month.",
+    "zh": "{outcome}：每个交易日收盘之后 {spans} 个交易日的收益。按交易日计数，不按自然月；21 个交易日约为一个月。",
+    "never_one": "It is said of 21 sessions or more."
+  },
+  "later_corrections": {
+    "en": "Prices are read as they stand now: one corrected after its day is here with the correction, which nobody had then.",
+    "zh": "价格按当前记录读取：事后更正过的价格以更正后的数值计入，当时无人能够得知。"
+  },
+  "settled_by_later_splits": {
+    "en": "These figures are descriptive and carry no verdict because later splits may have changed the values or which rows were included. That is so of {columns}, in today's shares; `total_return`, or a price over another of the same share, can have one.",
+    "zh": "此后的拆股可能改变了数值，或影响了哪些记录入选，因此以下数字仅供回看，不作结论。原因在于 {columns} 按今日股本口径计算；`total_return` 或同一股票的价格之比可以得出结论。"
+  },
+  "later_splits_not_ruled_out": {
+    "en": "These figures are descriptive and carry no verdict because later splits may have changed the values or which rows were included. The way {columns} is written does not rule that out.",
+    "zh": "此后的拆股可能改变了数值，或影响了哪些记录入选，因此以下数字仅供回看，不作结论。{columns} 的写法无法排除这种影响。"
+  },
+  "rows_by_later_splits": {
+    "en": "These figures are descriptive and carry no verdict because later splits may have changed the values or which rows were included. Rows chosen by `total_return` or `close_as_traded` can have one.",
+    "zh": "此后的拆股可能改变了数值，或影响了哪些记录入选，因此以下数字仅供回看，不作结论。按 `total_return` 或 `close_as_traded` 筛选的记录可以得出结论。"
+  },
+  "rows_by_a_price_of_today": {
+    "en": "These figures are descriptive and carry no verdict because later splits may have changed the values or which rows were included. With the floor on the price traded that day, `close_as_traded`, it can have one: `{statement}`",
+    "zh": "此后的拆股可能改变了数值，或影响了哪些记录入选，因此以下数字仅供回看，不作结论。改按当日实际成交价 `close_as_traded` 筛选，可以得出结论：`{statement}`"
+  },
+  "names_in_the_table": {
+    "en": "The table holds {names} names; {last} have a row on its last day, {day}.",
+    "zh": "表中共有 {names} 只股票，其中 {last} 只在最后一日（{day}）仍有记录。",
+    "never_one": "A list holds 30 names or more."
+  },
+  "not_each_days_list": {
+    "en": "These names are not each day's own list. Today's list holds the companies that stayed, and one gone before a list here first named it is missing. Both flatter the past, most for stocks that fell.",
+    "zh": "这些股票并非各历史日期当时的名单。当前名单只含留存至今的公司，在本机名单首次收录之前已倒闭或被并购的公司没有数据。两者都会美化历史结果，对下跌股票的影响最明显。"
   },
   "overlapping_forward_returns": {
     "en": "Forward returns from nearby sessions can share days. The number of rows is not a count of independent returns.",
@@ -213,18 +247,524 @@
   },
   "model_author_not_declared": {
     "en": "For some imported columns, nobody declared whether a language model produced the values.",
-    "zh": "\u90e8\u5206\u5bfc\u5165\u5217\u672a\u58f0\u660e\u5176\u6570\u503c\u662f\u5426\u7531\u8bed\u8a00\u6a21\u578b\u751f\u6210\u3002"
+    "zh": "部分导入列未声明其数值是否由语言模型生成。"
   },
   "model_through_knowledge": {
     "en": "The model may have read about these dates. Treat these results as descriptive.",
-    "zh": "\u6a21\u578b\u53ef\u80fd\u5df2\u7ecf\u8bfb\u5230\u8fc7\u8fd9\u4e9b\u65e5\u671f\u7684\u4fe1\u606f\uff0c\u8fd9\u90e8\u5206\u7ed3\u679c\u53ea\u4f5c\u63cf\u8ff0\uff0c\u4e0d\u4f5c\u7ed3\u8bba\u3002"
+    "zh": "模型可能已经读到过这些日期的信息，这部分结果只作描述，不作结论。"
   },
   "model_after_knowledge": {
     "en": "The evaluation uses sessions after the declared knowledge date.",
-    "zh": "\u8bc4\u4f30\u53ea\u4f7f\u7528\u6240\u7533\u62a5\u7684\u77e5\u8bc6\u622a\u6b62\u65e5\u4e4b\u540e\u7684\u4ea4\u6613\u65e5\u3002"
+    "zh": "评估只使用所申报的知识截止日之后的交易日。"
   },
   "model_after_knowledge_short": {
     "en": "The sample after the cutoff is too short for a verdict. The number of additional usable sessions needed is {missing}. The earliest date their outcomes could be available is {retry_on}.",
-    "zh": "\u77e5\u8bc6\u622a\u6b62\u540e\u7684\u6837\u672c\u5c1a\u4e0d\u8db3\u4ee5\u4e0b\u7ed3\u8bba\u3002\u4ecd\u7f3a {missing} \u4e2a\u53ef\u7528\u4ea4\u6613\u65e5\uff0c\u6700\u65e9\u53ef\u5728 {retry_on} \u53d6\u5f97\u5bf9\u5e94\u7ed3\u679c\u3002"
+    "zh": "知识截止后的样本尚不足以下结论。仍缺 {missing} 个可用交易日，最早可在 {retry_on} 取得对应结果。"
+  },
+  "curve_made_a_year": {
+    "en": "From {first} to {last} it made {curve} a year, and the benchmark made {other} ({name}). A lead counts the average row, so it is not quite the difference of the two.",
+    "zh": "自 {first} 至 {last}，该曲线年化收益为 {curve}，基准（{name}）为 {other}。超额收益按各行的平均值计算，与两者之差略有不同。"
+  },
+  "curve_made_over_the_days": {
+    "en": "From {first} to {last} it made {curve}, and the benchmark made {other} ({name}).",
+    "zh": "自 {first} 至 {last}，该曲线收益为 {curve}，基准（{name}）为 {other}。"
+  },
+  "curve_lead_luck": {
+    "en": "It led {name} by {gain} points a year, give or take {error}: not past what luck gives one version that was fixed before it was tested.",
+    "zh": "相对基准（{name}），年化超额收益为 {gain} 个百分点，误差为 {error} 个百分点，未高于仅凭运气时一个版本所能达到的水平；这一比较只适用于检验之前就已确定的版本。",
+    "never_one": "A gain is told to a tenth of a point, so one is 1.0 points."
+  },
+  "curve_lead_borne": {
+    "en": "It led {name} by {gain} points a year, give or take {error}: past what luck gives the best of up to {borne} versions, which holds only for versions fixed before any was tested.",
+    "zh": "相对基准（{name}），年化超额收益为 {gain} 个百分点，误差为 {error} 个百分点，高于仅凭运气时最多 {borne} 个版本中最好的一个所能达到的水平；这一比较只适用于检验之前就已全部确定的版本。",
+    "one": {
+      "by": "borne",
+      "en": "It led {name} by {gain} points a year, give or take {error}: past what luck gives one version, which holds only for a version fixed before it was tested, and the only one tried."
+    }
+  },
+  "curve_lead_many": {
+    "en": "It led {name} by {gain} points a year, give or take {error}: past what luck gives the best of a hundred versions, which holds only for versions fixed before any was tested.",
+    "zh": "相对基准（{name}），年化超额收益为 {gain} 个百分点，误差为 {error} 个百分点，高于仅凭运气时一百个版本中最好的一个所能达到的水平；这一比较只适用于检验之前就已全部确定的版本。",
+    "never_one": "A gain is told to a tenth of a point, so one is 1.0 points."
+  },
+  "curve_lead_luck_of": {
+    "en": "It led {name} by {gain} points a year, give or take {error}. Luck takes the best of {tries} unlike versions to about {half}, and past {mark} one time in twenty: this is not past that, which holds only for versions fixed before any was tested.",
+    "zh": "相对基准（{name}），年化超额收益为 {gain} 个百分点，误差为 {error} 个百分点。{tries} 个互不相关、毫无预测能力的版本中，最好的一个仅凭随机波动约可达到 {half} 个百分点，超过 {mark} 个百分点的概率为二十分之一。这一结果未高于后一水平；这一比较只适用于检验之前就已全部确定的版本。",
+    "never_one": "Said of two tries or more, since one try is told without what luck brings the best."
+  },
+  "curve_lead_more_of": {
+    "en": "It led {name} by {gain} points a year, give or take {error}. Luck takes the best of {tries} unlike versions to about {half}, and past {mark} one time in twenty: this is past that, which holds only for versions fixed before any was tested.",
+    "zh": "相对基准（{name}），年化超额收益为 {gain} 个百分点，误差为 {error} 个百分点。{tries} 个互不相关、毫无预测能力的版本中，最好的一个仅凭随机波动约可达到 {half} 个百分点，超过 {mark} 个百分点的概率为二十分之一。这一结果高于后一水平，但这一比较只适用于检验之前就已全部确定的版本。",
+    "never_one": "Said of two tries or more, since one try is told without what luck brings the best."
+  },
+  "curve_lead_lost_a_year": {
+    "en": "It trailed {name} by {gain} points a year, give or take {error}.",
+    "zh": "相对基准（{name}），年化收益低 {gain} 个百分点，误差为 {error} 个百分点。",
+    "never_one": "A gain is told to a tenth of a point, so one is 1.0 points."
+  },
+  "curve_lead_lost_over_the_days": {
+    "en": "It trailed {name} by {gain} points over these days, give or take {error}.",
+    "zh": "相对基准（{name}），区间收益低 {gain} 个百分点，误差为 {error} 个百分点。",
+    "never_one": "A gain is told to a tenth of a point, so one is 1.0 points."
+  },
+  "curve_lead_short_a_year": {
+    "en": "It led {name} by {gain} points a year, give or take {error}: {sessions} sessions are too few to set that beside what luck gives, which takes {needed}.",
+    "zh": "相对基准（{name}），年化超额收益为 {gain} 个百分点，误差为 {error} 个百分点；仅有 {sessions} 个交易日，不足以与仅凭运气所能达到的水平比较，至少需要 {needed} 个交易日。",
+    "never_one": "A curve of fewer than sixty sessions is refused before any sentence."
+  },
+  "curve_lead_short_over_the_days": {
+    "en": "It led {name} by {gain} points over these days, give or take {error}: {sessions} sessions are too few to set that beside what luck gives, which takes {needed}.",
+    "zh": "相对基准（{name}），区间超额收益为 {gain} 个百分点，误差为 {error} 个百分点；仅有 {sessions} 个交易日，不足以与仅凭运气所能达到的水平比较，至少需要 {needed} 个交易日。",
+    "never_one": "A curve of fewer than sixty sessions is refused before any sentence."
+  },
+  "curve_own_luck": {
+    "en": "Beside nothing, that is not past what luck gives one version that was fixed before it was tested.",
+    "zh": "与零相比，这一收益未高于仅凭运气时一个版本所能达到的水平；这一比较只适用于检验之前就已确定的版本。"
+  },
+  "curve_own_borne": {
+    "en": "Beside nothing, that is past what luck gives the best of up to {borne} versions, which holds only for versions fixed before any was tested.",
+    "zh": "与零相比，这一收益高于仅凭运气时最多 {borne} 个版本中最好的一个所能达到的水平；这一比较只适用于检验之前就已全部确定的版本。",
+    "one": {
+      "by": "borne",
+      "en": "Beside nothing, that is past what luck gives one version, which holds only for a version fixed before it was tested, and the only one tried."
+    }
+  },
+  "curve_own_many": {
+    "en": "Beside nothing, that is past what luck gives the best of a hundred versions, which holds only for versions fixed before any was tested.",
+    "zh": "与零相比，这一收益高于仅凭运气时一百个版本中最好的一个所能达到的水平；这一比较只适用于检验之前就已全部确定的版本。"
+  },
+  "curve_own_luck_of": {
+    "en": "Luck takes the best of {tries} unlike versions to about {half}, and past {mark} one time in twenty: beside nothing, this is not past that, which holds only for versions fixed before any was tested.",
+    "zh": "{tries} 个互不相关、毫无预测能力的版本中，最好的一个仅凭随机波动约可达到 {half} 个百分点，超过 {mark} 个百分点的概率为二十分之一。与零相比，这一结果未高于后一水平；这一比较只适用于检验之前就已全部确定的版本。",
+    "never_one": "Said of two tries or more, since one try is told without what luck brings the best."
+  },
+  "curve_own_more_of": {
+    "en": "Luck takes the best of {tries} unlike versions to about {half}, and past {mark} one time in twenty: beside nothing, this is past that, which holds only for versions fixed before any was tested.",
+    "zh": "{tries} 个互不相关、毫无预测能力的版本中，最好的一个仅凭随机波动约可达到 {half} 个百分点，超过 {mark} 个百分点的概率为二十分之一。与零相比，这一结果高于后一水平，但这一比较只适用于检验之前就已全部确定的版本。",
+    "never_one": "Said of two tries or more, since one try is told without what luck brings the best."
+  },
+  "curve_read_worth": {
+    "en": "`{column}` was read as what the account was worth, its rows {apart} apart.",
+    "zh": "`{column}` 按账户净值读取，各行相隔{apart}。"
+  },
+  "curve_read_return": {
+    "en": "`{column}` was read as what each row returned, as a share: 0.012 is 1.2%. Its rows stand {apart} apart.",
+    "zh": "`{column}` 按每行的收益率读取，单位为小数，0.012 表示 1.2%；各行相隔{apart}。"
+  },
+  "curve_read_return_percent": {
+    "en": "`{column}` was read as what each row returned, in per cent: 1.2 is 1.2%. Its rows stand {apart} apart.",
+    "zh": "`{column}` 按每行的收益率读取，单位为百分比，1.2 表示 1.2%；各行相隔{apart}。"
+  },
+  "curve_first_begins": {
+    "en": "The return of its first row is left out, since nothing says where it began.",
+    "zh": "首行收益的起算日无从得知，因此未计入。"
+  },
+  "curve_days_missing": {
+    "en": "{missing} sessions between its first day and its last have no row; each was read as a day that earned nothing.",
+    "zh": "首尾两日之间有 {missing} 个交易日没有数据，按当日收益为零处理。",
+    "one": {
+      "by": "missing",
+      "en": "1 session between its first day and its last has no row; it was read as a day that earned nothing."
+    }
+  },
+  "curve_closed": {
+    "en": "What is read from prices, of {name} and of cash, ends on {day}, since the latest year stays closed until a strategy is put to work. What it made by itself is told to {last}.",
+    "zh": "与 {name} 及现金的比较均截至 {day}：最近一年的行情在策略投入使用前不公开。其自身收益统计至 {last}。"
+  },
+  "curve_beside_closed": {
+    "en": "It stands beside no index: too few of its days, {first} to {last}, come before the latest year, which stays closed until a strategy is put to work. A rule that only holds shares mostly gains what the market does.",
+    "zh": "未与指数比较：其区间为 {first} 至 {last}，早于最近一年的天数太少，而最近一年的行情在策略投入使用前不公开。对于只持有股票的规则，其自身收益主要来自市场。"
+  },
+  "curve_beside_unpriced": {
+    "en": "It stands beside no index: {name} has a price here on too few of its days, {first} to {last}. A rule that only holds shares mostly gains what the market does.",
+    "zh": "未与指数比较：其区间为 {first} 至 {last}，此处仅有其中少数日期的 {name} 行情。对于只持有股票的规则，其自身收益主要来自市场。"
+  },
+  "curve_hides": {
+    "en": "What the curve does not show can be looked up, and weighs against it only where it is so. Its rules, or its positions by day, can be tested here.",
+    "zh": "曲线没有显示的内容都可以查清，只有确实存在问题时才对它不利。如能提供规则或每日持仓，可在此完整检验。"
+  },
+  "curve_version_best": {
+    "en": "Of the {versions} versions in the file, `{column}` earned the most for its swings.",
+    "zh": "文件中有 {versions} 个版本，按收益与波动之比，`{column}` 最好。",
+    "never_one": "Two versions or more, since a file with one is read as that one."
+  },
+  "curve_version_kept": {
+    "en": "Of the {versions} versions in the file, `{column}` is the one kept.",
+    "zh": "文件中有 {versions} 个版本，选定的是 `{column}`。",
+    "never_one": "Two versions or more, since a file with one is read as that one."
+  },
+  "curve_told_fewer": {
+    "en": "You say {told} tries now, and a count is not lowered by asking again. Chosen from those {told} tries, before the others were run, it would need {needed}; it has {gain}.",
+    "zh": "现在填写的尝试次数是 {told}，但次数不会因再次询问而减少。如果它在其他版本运行之前就已从 {told} 个版本中选定，所需幅度为 {needed} 个百分点，实际为 {gain} 个百分点。",
+    "one": {
+      "by": "told",
+      "en": "You say 1 try now, and a count is not lowered by asking again. Written down before the others were run, as the only try, it would need {needed}; it has {gain}."
+    }
+  },
+  "curve_counted_before": {
+    "en": "The {tries} tries were told of this file before, and asking again lowers no count.",
+    "zh": "这 {tries} 次尝试是此前对该文件登记的，再次询问不会减少次数。",
+    "never_one": "Said only where more than one was told before."
+  },
+  "sort_higher": {
+    "en": "The highest {signal} group returned {gap} more than the lowest over the next {spans} sessions, give or take {error}: more than luck brings, every look taken so far counted ({looks}).",
+    "zh": "{signal} 最高组在之后 {spans} 个交易日比最低组多赚 {gap}（误差约 {error}），已把目前查看过的次数（{looks}）计入，仍超出运气所能解释的范围。",
+    "one": {
+      "by": "spans",
+      "en": "The highest {signal} group returned {gap} more than the lowest over the next session, give or take {error}: more than luck brings, every look taken so far counted ({looks})."
+    }
+  },
+  "sort_lower": {
+    "en": "The highest {signal} group returned {gap} less than the lowest over the next {spans} sessions, give or take {error}: more than luck brings, every look taken so far counted ({looks}).",
+    "zh": "{signal} 最高组在之后 {spans} 个交易日比最低组少赚 {gap}（误差约 {error}），已把目前查看过的次数（{looks}）计入，仍超出运气所能解释的范围。",
+    "one": {
+      "by": "spans",
+      "en": "The highest {signal} group returned {gap} less than the lowest over the next session, give or take {error}: more than luck brings, every look taken so far counted ({looks})."
+    }
+  },
+  "sort_luck": {
+    "en": "Nothing shows that a high {signal} did better or worse over the next {spans} sessions: the highest group less the lowest is {gap}, give or take {error}, which luck alone brings.",
+    "zh": "看不出 {signal} 高的在之后 {spans} 个交易日更好或更差：最高组减最低组为 {gap}（误差约 {error}），仅凭运气就会出现。",
+    "one": {
+      "by": "spans",
+      "en": "Nothing shows that a high {signal} did better or worse over the next session: the highest group less the lowest is {gap}, give or take {error}, which luck alone brings."
+    }
+  },
+  "sort_few": {
+    "en": "Too few days to say whether a high {signal} did better over the next {spans} sessions: the highest group less the lowest is {gap}, on so few days ({days}).",
+    "zh": "交易日太少，无法判断 {signal} 高的是否更好：之后 {spans} 个交易日最高组减最低组为 {gap}，可比的交易日只有 {days} 个。",
+    "one": {
+      "by": "spans",
+      "en": "Too few days to say whether a high {signal} did better over the next session: the highest group less the lowest is {gap}, on so few days ({days})."
+    }
+  },
+  "test_higher": {
+    "en": "Where {signal} held, {outcome} was {gap} higher than beside it, give or take {error}: more than luck brings, every look taken so far counted ({looks}).",
+    "zh": "满足 {signal} 时，{outcome} 比对照高 {gap}（误差约 {error}），已把目前查看过的次数（{looks}）计入，仍超出运气所能解释的范围。"
+  },
+  "test_lower": {
+    "en": "Where {signal} held, {outcome} was {gap} lower than beside it, give or take {error}: more than luck brings, every look taken so far counted ({looks}).",
+    "zh": "满足 {signal} 时，{outcome} 比对照低 {gap}（误差约 {error}），已把目前查看过的次数（{looks}）计入，仍超出运气所能解释的范围。"
+  },
+  "test_luck": {
+    "en": "Nothing shows that {outcome} was higher or lower where {signal} held: the difference is {gap}, give or take {error}, which luck alone brings.",
+    "zh": "看不出满足 {signal} 时 {outcome} 更高或更低：相差 {gap}（误差约 {error}），仅凭运气就会出现。"
+  },
+  "test_few": {
+    "en": "Too few days to say whether {outcome} was higher where {signal} held: the difference is {gap}, on so few days ({days}).",
+    "zh": "交易日太少，无法判断满足 {signal} 时 {outcome} 是否更高：相差 {gap}，可比的交易日只有 {days} 个。"
+  },
+  "regress_higher": {
+    "en": "A higher {signal} went with a higher {outcome}, beside {controls}: more than luck brings, every look taken so far counted ({looks}).",
+    "zh": "在控制 {controls} 后，{signal} 越高，{outcome} 越高；已把目前查看过的次数（{looks}）计入，仍超出运气所能解释的范围。"
+  },
+  "regress_lower": {
+    "en": "A higher {signal} went with a lower {outcome}, beside {controls}: more than luck brings, every look taken so far counted ({looks}).",
+    "zh": "在控制 {controls} 后，{signal} 越高，{outcome} 越低；已把目前查看过的次数（{looks}）计入，仍超出运气所能解释的范围。"
+  },
+  "regress_luck": {
+    "en": "Nothing shows that {signal} goes with a higher or lower {outcome}, beside {controls}: luck alone brings as much.",
+    "zh": "在控制 {controls} 后，看不出 {signal} 与 {outcome} 的高低有关：仅凭运气就会出现。"
+  },
+  "regress_few": {
+    "en": "Too few days to say whether {signal} goes with {outcome}, beside {controls} (days: {days}).",
+    "zh": "交易日太少，无法判断在控制 {controls} 后 {signal} 与 {outcome} 是否有关：可比的交易日只有 {days} 个。"
+  },
+  "sort_none": {
+    "en": "This sort cannot say whether a high {signal} did better: too few returns stand in both its highest and its lowest group.",
+    "zh": "这次分组无法判断 {signal} 高的是否更好：最高组和最低组中可比的收益太少。"
+  },
+  "sort_ties": {
+    "en": "This sort cannot say whether a high {signal} did better: too many rows share one value, so a highest or a lowest group is empty on every day. Ask again with fewer `groups`, or `test` one value beside the rest.",
+    "zh": "这次分组无法判断 {signal} 高的是否更好：同值的行太多，最高组或最低组每天都是空的。请减少 `groups` 再问，或用 `test` 把某个取值与其余相比。"
+  },
+  "stopped_sort": {
+    "en": "Left out, since the prices of their shares stop here before those sessions were over: {highest} rows of the highest group and {lowest} of the lowest.",
+    "zh": "以下各行未计入，因为这些股票的行情在这段时间结束前就停了：最高组 {highest} 行，最低组 {lowest} 行。",
+    "never_one": "A count of rows beside another, as 1 of the highest group and 0 of the lowest."
+  },
+  "stopped_test": {
+    "en": "Left out, since the prices of their shares stop here before those sessions were over: {held} rows where it held and {beside} beside them.",
+    "zh": "以下各行未计入，因为这些股票的行情在这段时间结束前就停了：满足条件的 {held} 行，对照 {beside} 行。",
+    "never_one": "A count of rows beside another."
+  },
+  "stopped_rows": {
+    "en": "Left out, since the prices of their shares stop here before those sessions were over: {rows} rows.",
+    "zh": "以下各行未计入，因为这些股票的行情在这段时间结束前就停了：共 {rows} 行。",
+    "one": {
+      "by": "rows",
+      "en": "Left out, since the prices of their shares stop here before those sessions were over: {rows} row."
+    }
+  },
+  "stopped_counts": {
+    "en": "Nothing here says why they stop, and what those shares returned afterwards can change this answer.",
+    "zh": "停止的原因这里没有记录，这些股票之后的收益可能改变这个结论。"
+  },
+  "all_priced_last": {
+    "en": "Every share here has a price on the last of these days. If they were chosen for still being there, as today's members of a list are, those that failed or left are missing, and that flatters the past, most of all for shares that had fallen.",
+    "zh": "这里的每只股票在这段时间的最后一天都有行情。如果选的就是留存至今的股票，例如某个名单的当前成员，那么破产或退市的不在其中，结果会美化过去，对曾大跌的股票影响最大。"
+  },
+  "may_not_hold": {
+    "en": "This answer may not hold: rows are left out that would turn it round, had their shares lost everything.",
+    "zh": "这个结论可能不成立：有一些行未计入，如果这些股票亏光，结论就会反转。"
+  },
+  "curve_then": {
+    "en": "{first} {then}",
+    "zh": "{first}{then}"
+  },
+  "curve_own_a_year": {
+    "en": "From {first} to {last} it made {made} a year, compounded. By the average of its rows that is {gain} points a year, give or take {error}.",
+    "zh": "自 {first} 至 {last}，年化收益为 {made}（按复利）；按各行的平均值计，年化为 {gain} 个百分点，误差为 {error} 个百分点。",
+    "never_one": "A gain is told to a tenth of a point, so one is 1.0 points."
+  },
+  "curve_own_over_the_days": {
+    "en": "From {first} to {last} it made {made}. By the average of its rows that is {gain} points over these days, give or take {error}.",
+    "zh": "自 {first} 至 {last}，区间收益为 {made}；按各行的平均值计，为 {gain} 个百分点，误差为 {error} 个百分点。",
+    "never_one": "A gain is told to a tenth of a point, so one is 1.0 points."
+  },
+  "curve_cash": {
+    "en": "cash",
+    "zh": "现金"
+  },
+  "curve_cash_paid_a_year": {
+    "en": "Cash is what {name}, a fund of Treasury bills, paid after its fee from {first} to {last}: {paid} a year, a little under the bills themselves.",
+    "zh": "现金收益取短期国债基金 {name} 在 {first} 至 {last} 扣除费用后的收益，年化 {paid}，略低于国债本身。"
+  },
+  "curve_cash_paid_over_the_days": {
+    "en": "Cash is what {name}, a fund of Treasury bills, paid after its fee from {first} to {last}: {paid}, a little under the bills themselves.",
+    "zh": "现金收益取短期国债基金 {name} 在 {first} 至 {last} 扣除费用后的收益，共 {paid}，略低于国债本身。"
+  },
+  "curve_cash_unheld": {
+    "en": "That is above nothing, not above cash: no price of {name}, a fund of Treasury bills, stands here for these days. Each 1% that cash paid in a year takes 1.0 point a year off it.",
+    "zh": "以上收益未扣除现金收益：此处没有短期国债基金 {name} 在这段时间的行情。现金年收益每有 1%，应从中扣除 1.0 个百分点。",
+    "never_one": "One per cent and one point are the whole of the sentence, and no count."
+  },
+  "curve_cash_closed": {
+    "en": "That is above nothing, not above cash: too few of its days come before the latest year, whose prices stay closed, those of {name}, a fund of Treasury bills, too. Each 1% that cash paid in a year takes 1.0 point a year off it.",
+    "zh": "以上收益未扣除现金收益：最近一年的行情（包括短期国债基金 {name}）在策略投入使用前不公开，而早于这一年的天数太少。现金年收益每有 1%，应从中扣除 1.0 个百分点。",
+    "never_one": "One per cent and one point are the whole of the sentence, and no count."
+  },
+  "curve_own_short": {
+    "en": "{sessions} sessions are too few to set that beside what luck gives, which takes {needed}.",
+    "zh": "仅有 {sessions} 个交易日，不足以与仅凭运气所能达到的水平比较，至少需要 {needed} 个交易日。",
+    "never_one": "A curve of fewer than sixty sessions is refused before any sentence."
+  },
+  "curve_which_counts": {
+    "en": "Which of these counts depends on what this would be held instead of, which no file says. For a rule that only holds shares, most of its gain above cash is the market's own rise.",
+    "zh": "以哪一项为准，取决于它要替代的是什么，文件本身无法说明。对于只持有股票的规则，高于现金的部分大多来自市场本身的涨幅。"
+  },
+  "curve_pool_too_few": {
+    "en": "{name} has a figure on too few of its days to stand beside it.",
+    "zh": "{name} 列有数值的日期太少，无法与之比较。"
+  },
+  "curve_apart_day": {
+    "en": "a day",
+    "zh": "一天"
+  },
+  "curve_apart_week": {
+    "en": "a week",
+    "zh": "一周"
+  },
+  "curve_apart_month": {
+    "en": "a month",
+    "zh": "一个月"
+  },
+  "curve_apart_other": {
+    "en": "about {sessions} sessions",
+    "zh": "约 {sessions} 个交易日",
+    "never_one": "Rows a day apart are told as a day."
+  },
+  "curve_whole_months": {
+    "en": "Each row bears the first day of its month, and was read as that whole month.",
+    "zh": "各行日期均为当月第一天，按整月收益读取。"
+  },
+  "curve_left_beside": {
+    "en": "Not read as versions: {columns}, named as what an account is set beside; `--pool` sets it beside one.",
+    "zh": "未作为版本读取：{columns}，从名称看是用来比较的对象，可用 `--pool` 指定其中一列进行比较。"
+  },
+  "curve_left_not_its_own": {
+    "en": "Not read: {columns}, named as something else than the account.",
+    "zh": "未读取：{columns}，从名称看不是账户本身的数据。"
+  },
+  "curve_left_no_number": {
+    "en": "Not read: {columns}, with no number to compare.",
+    "zh": "未读取：{columns}，没有可比较的数值。"
+  },
+  "curve_left_other_form": {
+    "en": "Not read: {columns}, which tell the account in another form than the columns read, or tell of another account.",
+    "zh": "未读取：{columns}，是同一账户的另一种形式，或属于另一个账户。"
+  },
+  "curve_left_neither": {
+    "en": "Not read: {columns}, whose numbers are neither a worth nor a return.",
+    "zh": "未读取：{columns}，其数值既不是净值也不是收益率。"
+  },
+  "curve_left_not_asked": {
+    "en": "Not read, since the question did not name them: {columns}.",
+    "zh": "未读取：{columns}，提问时未指定。"
+  },
+  "curve_nothing": {
+    "en": "zero, with cash not taken off,",
+    "zh": "零，未扣除现金收益"
+  },
+  "curve_rarely": {
+    "en": "less than 0.1%",
+    "zh": "不到 0.1%"
+  },
+  "curve_answer_real_one": {
+    "en": "Real or luck: this is more than luck usually gives, if no other version was tried first.",
+    "zh": "真实还是运气：这超出了运气通常所能带来的水平，前提是此前没有试过其他版本。"
+  },
+  "curve_answer_real_of": {
+    "en": "Real or luck: this is more than luck usually gives the best of {tries} versions, if no more were tried.",
+    "zh": "真实还是运气：这超出了 {tries} 个版本中最好的一个凭运气通常所能达到的水平，前提是没有试过更多版本。",
+    "never_one": "Said of two tries or more, since one try is told by itself."
+  },
+  "curve_answer_luck": {
+    "en": "Real or luck: this could well be luck.",
+    "zh": "真实还是运气：这很可能只是运气。"
+  },
+  "curve_answer_less": {
+    "en": "Real or luck: there is no gain here to ask it of.",
+    "zh": "真实还是运气：没有超出的收益，也就无从谈起。"
+  },
+  "curve_answer_depends": {
+    "en": "Real or luck: that depends on what you would hold instead.",
+    "zh": "真实还是运气：取决于这笔钱原本会投向哪里。"
+  },
+  "curve_answer_short": {
+    "en": "Real or luck: this record is too short to tell. It has {sessions} sessions, and telling takes {needed} that can be set beside something.",
+    "zh": "真实还是运气：记录太短，无法判断。共 {sessions} 个交易日，而判断至少需要 {needed} 个可供比较的交易日。",
+    "never_one": "Sixty sessions or more, since a shorter curve is refused before any sentence."
+  },
+  "curve_answer_says_real": {
+    "en": "Beside {name} it made {gain} points a year more, and one with no skill at all does as well {chance} of the time: more than luck usually gives.",
+    "zh": "对比基准（{name}）：年化高 {gain} 个百分点，毫无预测能力的版本有 {chance} 的可能做到同样好，超出运气通常的水平。",
+    "never_one": "A gain is told to a tenth of a point, so one is 1.0 points."
+  },
+  "curve_answer_says_luck": {
+    "en": "Beside {name} it made {gain} points a year more, and one with no skill at all does as well {chance} of the time: it could be luck.",
+    "zh": "对比基准（{name}）：年化高 {gain} 个百分点，毫无预测能力的版本有 {chance} 的可能做到同样好，可能只是运气。",
+    "never_one": "A gain is told to a tenth of a point, so one is 1.0 points."
+  },
+  "curve_answer_says_real_of": {
+    "en": "Beside {name} it made {gain} points a year more, and the best of {tries} with no skill at all does as well {chance} of the time: more than luck usually gives.",
+    "zh": "对比基准（{name}）：年化高 {gain} 个百分点，{tries} 个毫无预测能力的版本中，最好的一个有 {chance} 的可能做到同样好，超出运气通常的水平。",
+    "never_one": "Said of two tries or more, since one try is told by itself."
+  },
+  "curve_answer_says_luck_of": {
+    "en": "Beside {name} it made {gain} points a year more, and the best of {tries} with no skill at all does as well {chance} of the time: it could be luck.",
+    "zh": "对比基准（{name}）：年化高 {gain} 个百分点，{tries} 个毫无预测能力的版本中，最好的一个有 {chance} 的可能做到同样好，可能只是运气。",
+    "never_one": "Said of two tries or more, since one try is told by itself."
+  },
+  "curve_answer_says_less": {
+    "en": "Beside {name} it made {gain} points a year less.",
+    "zh": "对比基准（{name}）：年化低 {gain} 个百分点。",
+    "never_one": "A gain is told to a tenth of a point, so one is 1.0 points."
+  },
+  "curve_unseen_one": {
+    "en": "A record alone cannot show whether it was written down before these days, whether others were tried, or whether its list was known by then. Where one of these is not so, luck is likelier; the last lines say how to settle each.",
+    "zh": "单凭一份记录看不出它是否在这些日期之前就已写定、是否试过其他版本，以及选股名单当时是否已知。其中任何一项不成立，运气的可能性都会更大；最后几句说明如何逐项查清。"
+  },
+  "curve_unseen_of": {
+    "en": "A record alone cannot show whether these {tries} were all written down before these days, whether more were tried, or whether their list was known by then. Where one of these is not so, luck is likelier; the last lines say how to settle each.",
+    "zh": "单凭一份记录看不出这 {tries} 个版本是否都在这些日期之前写定、是否试过更多版本，以及选股名单当时是否已知。其中任何一项不成立，运气的可能性都会更大；最后几句说明如何逐项查清。",
+    "never_one": "Said of two tries or more, since one try is told by itself."
+  },
+  "curve_part_judged": {
+    "en": "That judges {used} of its {rows} rows, {first} to {last}, and not the whole record.",
+    "zh": "以上只判断了 {rows} 行中的 {used} 行（{first} 至 {last}），并非整份记录。",
+    "never_one": "A comparison of fewer than sixty sessions is not made."
+  },
+  "curve_no_price": {
+    "en": "{left} of its rows have no price of {name} here, and are left out of this.",
+    "zh": "另有 {left} 行没有 {name} 的行情，未计入这一比较。",
+    "one": {
+      "by": "left",
+      "en": "1 of its rows has no price of {name} here, and is left out of this."
+    }
+  },
+  "curve_part_judged_beside": {
+    "en": "Beside {name} that judges {used} of its {rows} rows, {first} to {last}, and not the whole record.",
+    "zh": "与 {name} 的比较只判断了 {rows} 行中的 {used} 行（{first} 至 {last}），并非整份记录。",
+    "never_one": "A comparison of fewer than sixty sessions is not made."
+  },
+  "curve_part_left": {
+    "en": "The rest have no price here of what it stands beside, or lie in the latest year, which stays closed.",
+    "zh": "其余各行没有比较对象的行情，或处于不公开的最近一年。"
+  },
+  "curve_cash_before": {
+    "en": "Cash is counted from {first}, its first row with a price of {name} here; for the {left} rows before it nothing is taken off.",
+    "zh": "现金收益从 {first} 起计算，即首个有 {name} 行情的行；此前的 {left} 行未扣除现金收益。",
+    "one": {
+      "by": "left",
+      "en": "Cash is counted from {first}, its first row with a price of {name} here; for the 1 row before it nothing is taken off."
+    }
+  },
+  "curve_own_made": {
+    "en": "From {first} to {last} it made {made}.",
+    "zh": "自 {first} 至 {last}，收益为 {made}。"
+  },
+  "curve_answer_pool_short": {
+    "en": "Real or luck: beside {name} that cannot be told, since it has a figure on too few of its days.",
+    "zh": "真实还是运气：与 {name} 相比无法判断，因为这一列有数值的日期太少。"
+  },
+  "curve_answer_waits": {
+    "en": "Real or luck: this file gives no verdict.",
+    "zh": "真实还是运气：这份文件无法判断。"
+  },
+  "curve_leap_asks": {
+    "en": "What it was worth leaps where its other rows and {name} do not: {days}. Money paid in on such a day would count as gain. Give a CSV of its return by day, with money paid in or taken out left out of it.",
+    "zh": "净值在以下日期跳变，而其他各行和 {name} 并无类似变动：{days}。如果当天有资金存入，就会被误算成收益。请提供每日收益率的 CSV 文件，其中不计存入和取出的资金。"
+  },
+  "curve_halves": {
+    "en": "Beside {name}, its first half, to {day}, made {first_value} points a year, give or take {first_error}; its second made {second_value}, give or take {second_error}.",
+    "zh": "对比基准（{name}）：前半段（至 {day}）年化差额为 {first_value} 个百分点，误差 {first_error}；后半段为 {second_value} 个百分点，误差 {second_error}。",
+    "never_one": "A gain is told to a tenth of a point, so one is 1.0 points."
+  },
+  "curve_halves_disagree": {
+    "en": "But its two halves disagree. Beside {name} the first, to {day}, made {first_value} points a year, give or take {first_error}, and the second {second_value}, give or take {second_error}: what it did may have ended, or changed.",
+    "zh": "但前后两半并不一致。对比基准（{name}）：前半段（至 {day}）年化差额为 {first_value} 个百分点，误差 {first_error}；后半段为 {second_value} 个百分点，误差 {second_error}。它的效果可能已经消失，或中途有所改变。",
+    "never_one": "A gain is told to a tenth of a point, so one is 1.0 points."
+  },
+  "curve_cash_at": {
+    "en": "cash at {rate} a year",
+    "zh": "现金（年利率 {rate}）"
+  },
+  "curve_cash_rate": {
+    "en": "Cash is taken at {rate} a year, the rate you named.",
+    "zh": "现金收益按所填的年利率 {rate} 计算。"
+  },
+  "curve_ask_cash": {
+    "en": "If your cash paid another rate, `--cash PERCENT` takes that off instead.",
+    "zh": "如果现金的实际利率不同，可用 `--cash 年利率` 改按该利率扣除。"
+  },
+  "curve_no_flows": {
+    "en": "The file tells of no money paid in or taken out; any that was counts here as gain or loss.",
+    "zh": "文件没有显示资金存入或取出；如果实际有过，在这里会被算成收益或亏损。"
+  },
+  "curve_ask_tries": {
+    "en": "Ask whether other versions were tried: if none was, this stands as it is; if some were, `--tries N` counts them, and it has more luck to beat.",
+    "zh": "请问清是否还试过其他版本：如果没有，以上结果不变；如果有，请用 `--tries 次数` 填写总数，凭运气所能达到的水平会随之提高。"
+  },
+  "curve_ask_days": {
+    "en": "It is judged on the whole file, the days its rule was chosen on included.",
+    "zh": "判断依据是整份文件，包括当初用来选定规则的那些日期。"
+  },
+  "curve_ask_list": {
+    "en": "Look in the code whether its list of shares was read day by day: if it was, this does not weigh against it; if today's list was used, every earlier year is too good.",
+    "zh": "请在代码中查看选股名单是否逐日读取：如果是，这一点对它没有影响；如果用的是当前名单，以往各年的收益都偏高。"
+  },
+  "curve_ask_costs": {
+    "en": "Look whether costs and fills are in its returns: if they are, nothing more comes off; if not, take them off first.",
+    "zh": "请查看收益是否已计入成本和实际成交价：如果已计入，无需再扣；如果没有，请先扣除。"
+  },
+  "curve_ask_more": {
+    "en": "Each of the {versions} columns counts as a try. Ask whether more were tried: if none was, this stands as it is; if some were, `--tries` gives their whole number.",
+    "zh": "文件中的 {versions} 列各计为一次尝试。请问清是否还试过更多版本：如果没有，以上结果不变；如果有，请用 `--tries` 填写总数。",
+    "never_one": "A file of one version counts none of them."
+  },
+  "curve_answer_too_good": {
+    "en": "Look at this first: in a year it gained {ratio}x what it swings, and so high a return most often comes from a price that was not yet known. Move every decision one day later and run it again: what is left is what can be judged.",
+    "zh": "请先核实这一点：它一年的收益是年化波动的 {ratio} 倍，这么高的收益多半是用到了当时还不知道的价格。请把每个决定推迟一个交易日再运行一次，剩下的部分才能用来判断。"
   }
 }

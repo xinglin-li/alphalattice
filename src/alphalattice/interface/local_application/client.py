@@ -22,13 +22,26 @@ from functools import partial
 from itertools import count
 from pathlib import Path
 from threading import Lock, Timer
-from typing import TYPE_CHECKING, Any, BinaryIO, Final, Literal, Self, TextIO, cast
+from types import MappingProxyType
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    BinaryIO,
+    Final,
+    Literal,
+    NamedTuple,
+    Self,
+    TextIO,
+    TypedDict,
+    cast,
+)
 from urllib.parse import urlencode, urlsplit
 from uuid import UUID, uuid4
 
 if TYPE_CHECKING:
     from alphalattice.protocols.actor_execution.bundles import AgentBundleRecord
 
+from alphalattice.capabilities.domain_contracts.own_file import with_whole_paths
 from alphalattice.capabilities.domain_contracts.project_layout import (
     WorkspaceDataRootRefusal,
     bundle_workspace_location,
@@ -59,6 +72,7 @@ from alphalattice.interface.local_application.cli_contract import (
     ROAD_WAIT_EXPIRED,
     SECTOR_DEVELOPMENT_PUBLISH_PATH,
     STEP_FIELDS,
+    STORE_WORK,
     WAIT_EXITS,
     WORKBENCH_LINK_PATH,
     WORKBENCH_OFFER,
@@ -89,9 +103,11 @@ from alphalattice.interface.local_application.cli_contract import (
     printed_json,
     printed_size,
     reads_stdin,
+    refusal_code,
     refused,
     replace_line_option,
     shell,
+    task_runs,
     task_state,
     wait_event,
     worded,
@@ -108,11 +124,12 @@ from alphalattice.interface.local_application.cli_contract import (
 from alphalattice.interface.local_application.cli_invocation import cli_print as print
 from alphalattice.interface.local_application.cli_profile import AGENT_COMMANDS
 from alphalattice.interface.local_application.failure_codes import (
-    LocalResearchClientError as LocalResearchClientError,
-)
-from alphalattice.interface.local_application.failure_codes import (
+    DOCUMENT_REFUSALS,
     client_recovery_fields,
     host_contact_error,
+)
+from alphalattice.interface.local_application.failure_codes import (
+    LocalResearchClientError as LocalResearchClientError,
 )
 from alphalattice.interface.local_application.host_lookup import failure_with_hosts
 from alphalattice.interface.local_application.message_catalog import language_of
@@ -141,6 +158,7 @@ from alphalattice.interface.local_application.thin_cli import (
     connection_port,
     delivery_loss,
     endpoint_path,
+    issued_workspace_key,
     loopback_connection,
 )
 from alphalattice.interface.local_application.thin_cli import (
@@ -153,8 +171,21 @@ from alphalattice.interface.local_application.tool_table import FIGURES
 from alphalattice.interface.local_application.wire import _json_value as _json_value
 from alphalattice.interface.local_application.wire import request_body as request_body
 from alphalattice.kernel.clock import utc_now
-from alphalattice.kernel.config import AGENT_HOSTS, longest_wait, one_agent
-from alphalattice.kernel.files import publish_new, read_held, replace_with_retry
+from alphalattice.kernel.config import (
+    AGENT_HOSTS,
+    LEGACY_BINDING_APP,
+    TERMINAL_SETUP_APP,
+    agent_app,
+    longest_wait,
+    one_agent,
+)
+from alphalattice.kernel.files import (
+    path_spelling,
+    publish_new,
+    read_held,
+    replace_with_retry,
+    resolved_path,
+)
 from alphalattice.kernel.identity import (
     BLAKE3_TAG,
     blake3_digest,
@@ -202,6 +233,11 @@ class LocalResearchConnection:
         )
         if self.launch not in (None, "foreground", "detached"):
             raise ValueError("local_client.connection_unreadable")
+
+    @property
+    def workspace_key(self) -> str:
+        """The key this connection's Host issued, including for an older drive spelling."""
+        return issued_workspace_key(Path(self.workspace))
 
     def to_json(self) -> str:
         """Serialize the connection descriptor for its controlled local file.
@@ -350,8 +386,12 @@ class LocalResearchClient:
         if document.get("operation") == "WAKE_REGISTER" and "wake_codex_path" not in document:
             from alphalattice.interface.local_application.native_bridge import codex_command
 
-            if (path := codex_command()[0]) is not None:
+            session = self.sender or agent_session(cli_invocation.environment())
+            host = LEGACY_BINDING_APP if session is None else session[0]
+            if agent_app(host).supports_wake and (path := codex_command(host=host)[0]) is not None:
                 document = {**document, "wake_codex_path": path}
+        document = cli_contract.reconcile_sql(document.get("operation"), document)
+        document = with_whole_paths(document, cli_invocation.cwd())
         return self._exchange(OPERATIONS_PATH, document, timeout=timeout)
 
     def publish_sector_development(self, document: dict[str, Any]) -> dict[str, Any]:
@@ -404,6 +444,11 @@ class LocalResearchClient:
         """What the person has open in the Workbench, in words and by id. Nothing keeps it."""
         body = self._exchange(WORKBENCH_SHOW_PATH, {})[0]
         return body if refused(body) else told_pages(body, _entry_of(self))
+
+    def trial_tuning(self, trial: str) -> dict[str, Any]:
+        """Read a judged file's kept fit reports from its existing Workbench readback."""
+        query = urlencode({"trial": trial, "view": "tuning"})
+        return self._exchange("/api/workbench/try?" + query)[0]
 
     def workbench_open(self, record: str, company: str | None = None) -> dict[str, Any]:
         """Ask the page the person touched last to show a record, and say what the page did."""
@@ -482,7 +527,7 @@ class LocalResearchClient:
         headers = {
             "Content-Type": "application/json",
             CLIENT_HEADER: connection.token,
-            WORKSPACE_HEADER: workspace_connection_key(self.workspace),
+            WORKSPACE_HEADER: connection.workspace_key,
             INSTANCE_HEADER: connection.instance,
             # The agent session this command runs in and the goal it names (OP13).
             **agent_provenance_headers(cli_invocation.environment(), self.goal),
@@ -516,12 +561,15 @@ class LocalResearchClient:
         # The recorded loopback port itself: no configured proxy is consulted, and a redirect
         # is an answer, never followed.
         port = urlsplit(connection.url).port
-        wait = self.timeout if timeout is None else max(0.0, min(self.timeout, timeout))
+        named = document or {}
+        operation = str(named.get("operation", ""))
+        if timeout is None:
+            wait = self.timeout
+        else:  # a whole store's work is waited for past what one request usually may take
+            wait = max(0.0, timeout if operation in STORE_WORK else min(self.timeout, timeout))
         wait = cli_invocation.time_left(wait)
         deadline = time.monotonic() + wait
         exchange = loopback_connection(port, wait, deadline)
-        named = document or {}
-        operation = str(named.get("operation", ""))
         progress = None
         if not _ROAD_REQUEST.get() and (
             operation in {"PLAN", "RUN", "EXPERIMENT_PROMOTE"}
@@ -955,11 +1003,66 @@ def _own_index(actual: bytes, text: str) -> bool:
     return False
 
 
+def _index_words(index: bytes) -> bytes:
+    """A README without what its place put in it: the person's card, and where the program stood."""
+    bare = _BUNDLE_CARD_LINE.sub(b"", index, count=1).decode("utf-8", "surrogateescape")
+    return _ROUTE_PROGRAM.sub("`alphalattice", bare).encode("utf-8", "surrogateescape")
+
+
+def _file_mark(name: str, content: bytes) -> str:
+    """What a folder's marker keeps of a file written into it."""
+    return blake3_digest(_index_words(content) if name == "README.md" else content)
+
+
+def _folder_marker(place: _Place, files: Mapping[str, str], read_through: object) -> str:
+    """The marker of a bundle's folder, written last: its workspace, the release and the binding
+    it was written for, and what each file said, so that a release which words them otherwise
+    knows them for its own."""
+    marks = {name: _file_mark(name, text.encode("utf-8")) for name, text in files.items()}
+    held = {"workspace": str(place.workspace), "release": place.release, "binding": place.binding}
+    return json.dumps(held | {"files": marks, "read_through": read_through}) + "\n"
+
+
 def _in_the_way(path: Path) -> LocalResearchClientError:
     """The refusal of a bundle's folder for what stands in it, named."""
     refusal = LocalResearchClientError("local_client.bundle_directory_exists")
     refusal.document_location = {"file": str(path), "expected": "this review's own file"}
     return refusal
+
+
+class _Place(NamedTuple):
+    """Whose folder a bundle's is: its workspace, and what tells this step's folder of another
+    release from another bundle's."""
+
+    workspace: Path
+    release: str
+    binding: str | None
+    """The digest of what the Host bound the folder to; None where it holds no record of it."""
+
+
+class _Standing(NamedTuple):
+    """What of a bundle already stands in its folder."""
+
+    kept: frozenset[str] = frozenset()
+    previous: tuple[bytes, Any] | None = None
+    """An index in an earlier spelling the Host names, with its read limit."""
+    readme: bytes | None = None
+    own: Mapping[str, bytes] = MappingProxyType({})
+    """Every file as its marker knows it, where an earlier release worded one otherwise."""
+    read_through: Any = None
+    """How far `own`'s index is read."""
+
+
+def _marked(path: Path | None, value: str | None) -> dict[str, Any]:
+    """What a folder's marker keeps, where it names the workspace this step writes for."""
+    if path is None or value is None or not path.is_file():
+        return {}
+    with suppress(ValueError):  # no JSON, or bytes that are no text
+        held = json.loads(path.read_bytes())
+        whole = isinstance(held, dict) and isinstance(held.get("files", {}), dict)
+        if whole and held.get("workspace") == json.loads(value)["workspace"]:
+            return dict(held)
+    raise _in_the_way(path)
 
 
 def _bundle_output(
@@ -968,15 +1071,16 @@ def _bundle_output(
     *,
     retries: bool = False,
     previous: Sequence[Mapping[str, Any]] = (),
-) -> tuple[set[str], tuple[bytes, Any] | None, bytes | None]:
+) -> _Standing:
     """Reuse matching output; refuse other files by name. Only a CRO bundle's own folder, continued
     (`retries`, _cro_bundle), passes the real `retry-N` folders a retried review keeps inside it.
     An index in an earlier spelling the Host names (`previous`) is kept, with its read limit; one
     of this bundle that names the program elsewhere, or that a stopped write left short, is told
-    as it stands, last, for its writer to put right."""
+    as it stands, for its writer to put right. A file that says what the folder's own marker keeps
+    of it is this step's, whatever this release would write there."""
     try:
         if not directory.exists():
-            return set(), None, None
+            return _Standing()
         if not directory.is_dir():
             raise _in_the_way(directory)
         kept = {path.name: path for path in directory.iterdir() if not _STAGED.fullmatch(path.name)}
@@ -985,21 +1089,39 @@ def _bundle_output(
         unmarked = BUNDLE_WORKSPACE in expected and BUNDLE_WORKSPACE not in kept
         if kept and unmarked and None in expected.values():
             raise _in_the_way(next(iter(kept.values())))
+        from alphalattice.control.workspace_runtime.verified_facts import (  # lazy: I/O
+            verified_bytes,
+        )
+
+        marker = _marked(kept.get(BUNDLE_WORKSPACE), expected.get(BUNDLE_WORKSPACE))
+        # Only another release words the same binding otherwise: this one's other text is other
+        # evidence, and is judged byte for byte.
+        ours = json.loads(expected.get(BUNDLE_WORKSPACE) or "{}")
+        same = marker.get("binding") is not None and marker["binding"] == ours.get("binding")
+        reworded_by = same and marker.get("release") != ours.get("release")
+        marks: Mapping[str, str] = marker.get("files", {}) if reworded_by else {}
         previous_index = standing = None
+        own, reworded = dict[str, bytes](), False
         for name, path in kept.items():
             if path.is_symlink() or path.is_junction():
                 raise _in_the_way(path)
             if retries and RETRY_FOLDER.fullmatch(name) and path.is_dir():
                 continue  # a later attempt's bundle, kept inside this one by a retried CRO review
+            if marker and name == BUNDLE_WORKSPACE:
+                continue
             value = expected.get(name)
             mutable = name in {"answer.json", "message.yaml"} and "README.md" in expected
+            if name in marks and path.is_file():
+                actual, _ = verified_bytes(path)
+                if _file_mark(name, actual) != marks[name]:
+                    raise _in_the_way(path)
+                own[name] = actual
+                standing = actual if name == "README.md" else standing
+                reworded |= value is None or marks[name] != _file_mark(name, value.encode("utf-8"))
+                continue
             if value is None:
                 valid = path.is_file() if mutable else path.is_dir()
             elif path.is_file():
-                from alphalattice.control.workspace_runtime.verified_facts import (  # lazy: I/O
-                    verified_bytes,
-                )
-
                 actual, digest = verified_bytes(path)
                 valid = actual == value.encode("utf-8")
                 standing = actual if name == "README.md" else standing
@@ -1016,7 +1138,15 @@ def _bundle_output(
                 valid = False
             if not (name in expected or mutable) or not valid:
                 raise _in_the_way(path)
-        return set(kept), previous_index, standing
+        if reworded and (gone := next((name for name in marks if name not in own), None)):
+            raise _in_the_way(directory / gone)  # this release writes no file of that wording
+        return _Standing(
+            frozenset(kept),
+            previous_index,
+            standing,
+            {name: own[name] for name in marks} if reworded else {},
+            marker.get("read_through"),
+        )
     except OSError as error:
         raise LocalResearchClientError("local_client.bundle_write_refused") from error
 
@@ -1048,31 +1178,37 @@ def _bundle_binding(
         if reference is not None:
             return read_slot(reference)
         origin = origin if origin is not None else bundle_workspace_location(directory)
-        if origin is not None and origin.resolve() != workspace.resolve():
+        if origin is not None and resolved_path(origin) != resolved_path(workspace):
             return relocated_agent_bundle(directory, workspace, read_slot, origin=origin)
         return read_slot(bundle_slot(str(directory.resolve())))
     except FileNotFoundError:
         return None
 
 
-def _bundle_output_workspace(
-    directory: Path, workspace: Path | None, reference: object
-) -> Path | None:
-    """Keep the locator of a reopened folder when the Host prepared its own sealed binding."""
+def _bundle_place(directory: Path, workspace: Path | None, reference: object) -> _Place | None:
+    """The place of a bundle's folder; a reopened one keeps its locator when the Host prepared
+    its own sealed binding."""
+    if workspace is None:
+        return None
 
-    if workspace is None or not isinstance(reference, str):
-        return workspace
+    from alphalattice.capabilities.domain_contracts.environment import (  # lazy: bundles only
+        package_versions,
+    )
+
+    ((_, release),) = package_versions(("alphalattice",))
+    bound = (
+        _bundle_binding(workspace, directory, reference=reference)
+        if isinstance(reference, str)
+        else None
+    )
+    if bound is None:
+        return _Place(workspace.resolve(), release, None)
 
     from alphalattice.protocols.actor_execution.bundles import bundle_origin  # lazy: relocation
 
-    bound = _bundle_binding(workspace, directory, reference=reference)
-    if bound is None:
-        return workspace
     origin = bundle_origin(directory, workspace, bound.bundle_directory)
-    previous = bundle_workspace_location(directory)
-    if origin is not None and previous is not None and previous == origin:
-        return previous
-    return origin or workspace
+    held = bound.model_dump_json(include={"role", "submission"}).encode("utf-8")
+    return _Place((origin or workspace).resolve(), release, blake3_digest(held))
 
 
 def _bundle_personal_card(body: Mapping[str, Any]) -> Path | None:
@@ -1131,7 +1267,7 @@ def _write_bundle(
     output = {str(item.get("name", "")): item.get("text") for item in files}
     if any(not n or Path(n).name != n or not isinstance(t, str) for n, t in output.items()):
         raise LocalResearchClientError("local_client.bundle_response_invalid")
-    original = _bundle_output_workspace(directory, workspace, body.get("bundle_reference"))
+    place = _bundle_place(directory, workspace, body.get("bundle_reference"))
     previous = body.get("previous_indexes") or () if workspace is not None else ()
     limit = body.get("read_through")
     if "README.md" in output:
@@ -1141,15 +1277,25 @@ def _write_bundle(
             {"digest": digest, "read_through": limit},
         )
     expected: dict[str, str] = dict(output)
-    if original is not None:
-        expected[BUNDLE_WORKSPACE] = json.dumps({"workspace": str(original.resolve())}) + "\n"
+    if place is not None:
+        expected[BUNDLE_WORKSPACE] = _folder_marker(place, output, limit)
     try:
-        kept, previous_index, standing = _bundle_output(
-            directory, expected, retries=retries, previous=previous
-        )
+        stands = _bundle_output(directory, expected, retries=retries, previous=previous)
+        kept, standing = stands.kept, stands.readme
         if "README.md" in output:
-            index, limit = previous_index or (output["README.md"].encode(), limit)
+            index, limit = stands.previous or (output["README.md"].encode(), limit)
+            if stands.own:  # as an earlier release worded it, with the program where it is now
+                now = _ROUTE_PROGRAM.search(output["README.md"])
+                output = {name: text.decode("utf-8") for name, text in stands.own.items()}
+                words = output["README.md"]
+                if now is not None:
+                    words = _ROUTE_PROGRAM.sub(lambda _: now[0], words)
+                index, limit = words.encode(), stands.read_through
+                expected = {}
             text = _BUNDLE_CARD_LINE.sub(b"", index, count=1).decode()
+            if place is not None:  # its index as it stands, whichever spelling that is
+                said = {**output, "README.md": text}
+                expected[BUNDLE_WORKSPACE] = _folder_marker(place, said, limit)
             if (card := _bundle_personal_card(body)) is not None:
                 text = (
                     f"Read `{card.as_posix()}` once for the person's method. 请读一次本人的方法。\n"
@@ -1227,7 +1373,9 @@ def _request_fields(
     """Fill choices without replacing bound references.
     The owner's None or absent field is open.
     """
-    result = dict(template)
+    operation = template.get("operation") if not path else None
+    result = cli_contract.reconcile_sql(operation, dict(template))
+    supplied = cli_contract.reconcile_sql(operation, supplied)
     for key, value in supplied.items():
         field = f"{path}.{key}" if path else str(key)
         if key in result and result[key] is not None:
@@ -1369,9 +1517,14 @@ def _complete_next_request(args: argparse.Namespace, template: dict[str, Any]) -
     return _chosen(_request_fields(template, fields))
 
 
-def _chosen(request: dict[str, Any]) -> dict[str, Any]:
+def _cli_choices(request: dict[str, Any]) -> list[str]:
+    """The relay binds its decision hash after the command's choices are known."""
+    return [field for field in choices(request) if field != "person_confirmation.decision_hash"]
+
+
+def _chosen(request: dict[str, Any], *, cli_binding: bool = False) -> dict[str, Any]:
     """The request, once every choice its owner left is given."""
-    left = choices(request)
+    left = _cli_choices(request) if cli_binding else choices(request)
     if left:
         raise _missing_next_choices(left)
     return request
@@ -1819,13 +1972,13 @@ def pages_apart(
 def _holds(path: Path, payload: bytes) -> bool:
     """Whether the file holds these bytes, written now where no file stands."""
     try:
-        return read_held(path) == payload
+        return bool(read_held(path) == payload)
     except FileNotFoundError:
         pass
     try:
         publish_whole(path, payload)
     except FileExistsError:
-        return read_held(path) == payload
+        return bool(read_held(path) == payload)
     return True
 
 
@@ -2004,11 +2157,11 @@ def short_references(
             ):
                 path, request = "", True
             result = {}
-            for field, item in part.items():
-                child = f"{path}.{field}" if path else str(field)
+            for key, item in part.items():
+                child = f"{path}.{key}" if path else str(key)
                 if not request and child not in nested:
-                    child = str(field)
-                result[field] = shown(item, child, str(field), request)
+                    child = str(key)
+                result[key] = shown(item, child, str(key), request)
             return result
         if isinstance(part, list):
             return [
@@ -2285,6 +2438,19 @@ def _print_room() -> int:
     summary = allowance.summary()
     reserved = len(summary) + 1 if summary is not None else 0
     return allowance.whole - allowance.spent - reserved
+
+
+def _laid_out(answer: dict[str, Any], bound: int | None) -> dict[str, Any]:
+    """What this command prints, an answer that succeeded with what may follow by name and what
+    each gives (`what_follows`), within ``bound``; any other as it stands."""
+    if answer.get("outcome") not in {"OK", "PENDING"} or not any(map(answer.get, _NEXT_KEYS)):
+        return answer
+    from alphalattice.interface.local_application.what_follows import (  # lazy: an offer is made
+        laid_out,
+    )
+
+    room = None if bound is None else bound - _size(answer)
+    return laid_out(answer, room=room, measure=_size, language=ANSWER_LANGUAGE.get())
 
 
 def _within_print(answer: dict[str, Any], args: argparse.Namespace) -> dict[str, Any]:
@@ -3160,10 +3326,22 @@ def _next_commands(
     waiting = body.get("next_templates") if left else None
     if not offered and not waiting:
         return None
+    if not listed and isinstance(waiting, dict):
+        offered = {
+            **(offered if isinstance(offered, dict) else {}),
+            **{
+                name: template
+                for name, template in waiting.items()
+                if isinstance(template, dict) and template.get("operation")
+            },
+        }
     prefix = entry(workspace, options)
     found: dict[str, Any] = {}
     for name, request in offered.items() if isinstance(offered, dict) else ():
-        if not isinstance(request, dict) or bool(choices(request)) != left:
+        if not isinstance(request, dict):
+            continue
+        fields = _cli_choices(request)
+        if bool(fields) != left:
             continue
         line = command(request, prefix=prefix)
         if line is not None:
@@ -3173,7 +3351,7 @@ def _next_commands(
                 and request.get("operation") == "STATUS"
             ):
                 line += " --wait"
-            found[name] = {"command": line, "choose": choices(request)} if left else line
+            found[name] = {"command": line, "choose": fields} if left else line
     if isinstance(waiting, dict):
         for name, template in waiting.items():
             if (
@@ -3209,6 +3387,20 @@ def _max_wait(given: float | None) -> float:
     if given is not None and not (math.isfinite(given) and 0 < given <= WAIT_CEILING):
         raise LocalResearchClientError("local_client.max_wait_invalid")
     return WAIT_CEILING if given is None else given
+
+
+class _WorkWait(TypedDict, total=False):
+    """What `exchange` is given beside a request that has a wait of its own."""
+
+    timeout: float
+
+
+def _work_wait(document: dict[str, Any], max_wait: float | None = None) -> _WorkWait:
+    """The `timeout` of a request that does a whole store's work (`STORE_WORK`): the wait every
+    followed command has. Any other request keeps its client's own."""
+    if document.get("operation") not in STORE_WORK:
+        return {}
+    return {"timeout": _deadline(max_wait) - time.monotonic()}
 
 
 def _sleep_before_read(delay: float, deadline: float) -> bool:
@@ -3393,6 +3585,26 @@ def _follow_receipt(
         )
 
 
+def _attempt_began(body: dict[str, Any], sent_at: datetime | None) -> datetime | None:
+    """When the RUN sent then began the attempt it follows; None for a Task joined in flight,
+    which keeps the incidents of the attempt that runs."""
+    return None if body.get("status") == "REUSED_IN_FLIGHT" else sent_at
+
+
+def _incident_before_run(incident: dict[str, Any], sent_at: datetime | None) -> bool:
+    """An incident of an earlier attempt: one dated before the RUN that started or resumed this
+    Task (`sent_at`), or one that asks to recover a Task that has not stopped, so runs again."""
+    if incident.get("code") == "task_runtime.recovery_required":
+        return True
+    at = incident.get("detected_at")
+    if sent_at is None or not isinstance(at, str):
+        return False
+    try:
+        return datetime.fromisoformat(at) < sent_at
+    except (ValueError, TypeError):
+        return False
+
+
 def _follow(
     client: LocalResearchClient,
     body: dict[str, Any],
@@ -3403,6 +3615,7 @@ def _follow(
     receipt: _FollowReceipt = _follow_receipt,
     rebind: Callable[[LocalResearchClient], None] | None = None,
     until_offer: str | None = None,
+    run_sent_at: datetime | None = None,
 ) -> dict[str, Any]:
     """Follow work across Host restarts, ending at an action, stage boundary or deadline.
 
@@ -3476,7 +3689,7 @@ def _follow(
 
     def follow_once() -> dict[str, Any] | None:
         """One read and its verdict: the follow's last answer, or None while it goes on."""
-        nonlocal client, current, last, began, moved, parts
+        nonlocal client, current, last, began, moved, parts, known
         # A Task's status waits on the Host for the Task to move on (N8); a trial is polled.
         remaining = deadline - time.monotonic()
         request = (
@@ -3534,7 +3747,10 @@ def _follow(
             return final(current, exit_event)
         incident = current.get("incident") or {}
         if incident.get("key") and incident["key"] != known:
-            return final(current, "INCIDENT")
+            if _incident_before_run(incident, run_sent_at):
+                known = incident["key"]
+            else:
+                return final(current, "INCIDENT")
         if outcome_of(current) != "PENDING":
             return final(current, "ENDED" if outcome_of(current) == "OK" else "STOPPED")
         if until_offer is not None and until_offer in offered_requests(current):
@@ -3604,7 +3820,7 @@ def _goal_wake_refused(client: LocalResearchClient, goal_id: str) -> dict[str, A
         return current
     code = "local_client.codex_notify_needs_task"
     refusal = client_refusal(code)
-    thread = _codex_thread()
+    _, thread = _wake_session()
     prefix = _entry_of(client)
     offered: dict[str, Any] = {}
     for task in current.get("record", {}).get("tasks", []):
@@ -3710,15 +3926,17 @@ def _wait_for_goal(
     }
 
 
-def _codex_thread() -> str:
-    """The documented thread from this invocation, including a forwarded caller's environment.
-
-    The Host's reach probe decides whether that exact thread can receive a wake.
-    """
-    thread = agent_session_values(cli_invocation.environment())["codex"].strip()
-    if not thread:
+def _wake_session() -> tuple[str, str]:
+    """The calling app and its own session, for the Host's exact-thread reach probe."""
+    environ = cli_invocation.environment()
+    session = agent_session(environ)
+    if session is None:  # older shells can carry two session variables without a named sender
+        legacy = agent_session_values(environ).get(LEGACY_BINDING_APP, "").strip()
+        if legacy:
+            session = (LEGACY_BINDING_APP, legacy)
+    if session is None or not agent_app(session[0]).supports_wake:
         raise LocalResearchClientError("local_client.codex_queue_unavailable")
-    return thread
+    return session
 
 
 _UNIT_NAME = re.compile(r"[^A-Za-z0-9_-]+")
@@ -4001,12 +4219,13 @@ def _codex_queue_thread(chain: _Chain) -> str:
         codex_queue_readiness,
     )
 
+    host, thread = _wake_session()
     observer = chain.send("notify", {"operation": "ACTIVITY_LIST"}).get("observer", {})
-    path = codex_command()[0]
-    ready = codex_queue_readiness(path) if path else observer.get("codex_queue", {})
+    path = codex_command(host=host)[0]
+    ready = codex_queue_readiness(path, host=host) if path else observer.get("codex_queue", {})
     if not ready.get("present"):
         raise LocalResearchClientError("local_client.codex_queue_unavailable")
-    return _codex_thread()
+    return thread
 
 
 def _chain(client: LocalResearchClient, args: argparse.Namespace, name: str) -> _Chain:
@@ -4547,15 +4766,14 @@ def _review_published(
         }
         | _pm_view(evidence),
         "steps": chain.steps,
-        "next_action": "REPORT_THE_REVIEW",
     }
     if package:
         result = _activation_offer(chain, package, result)
-    if "next_action" in evidence:  # a dated review's committee as its floor stands, in its words
-        result["next_requests"] = {**evidence["next_requests"], **result.get("next_requests", {})}
-        result["next_action"] = evidence["next_action"]
-        if evidence.get("detail"):
-            result["detail"] = evidence["detail"]
+    if evidence.get("state") == "REVIEW_PUBLISHED":  # its read says what the date still has
+        offered = evidence.get("next_requests") or {}
+        result["next_requests"] = {**offered, **result.get("next_requests", {})}
+        # the open goal's own last step, and the words of either
+        result.update({k: evidence[k] for k in ("next_action", "detail") if evidence.get(k)})
     return result
 
 
@@ -4584,7 +4802,7 @@ def _activation_offer(chain: _Chain, package: str, result: dict[str, Any]) -> di
     requests = {name: value for name, value in offered.items() if isinstance(value, dict)}
     answer = {**result, "activation": activation, "next_requests": requests}
     if "activate" in offered:
-        answer["next_action"] = "OFFER_ACTIVATION"
+        answer["detail"] = worded("strategy_activation.only_their_yes")
     return answer
 
 
@@ -4814,6 +5032,13 @@ def review_continue(
     )
 
 
+def answered_book(body: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The read of the book an answer's review is of, by the fact it states: while that review's
+    publication runs, the answer offers no such read yet."""
+    book = body.get("review_selector")
+    return {"operation": "EVIDENCE_CRO", **book} if book else None
+
+
 def file_answers(
     chain: _Chain, folders: list[Path], answers: Mapping[Path, Mapping[str, Any]] | None
 ) -> tuple[list[dict[str, Any]], set[str], dict[str, Any]] | dict[str, Any]:
@@ -4857,7 +5082,7 @@ def file_answers(
         roles.add(str(body.get("agent_role")))
         receipts.append({"bundle_directory": str(folder), **(body.get("receipt") or {})})
         published.append(body)
-        book = book or chain.offered(body, "book")
+        book = book or answered_book(body)
     if corrections:
         return {
             "status": "REVIEW_ANSWERS_NEED_CORRECTION",
@@ -5109,7 +5334,7 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
         NASDAQ_100,
         first_use_ask,
         first_use_asks,
-        first_use_launch,
+        launched,
         target_sessions,
     )
     from alphalattice.protocols.actor_execution.bundles import (  # lazy: first-use roles
@@ -5148,10 +5373,11 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
         return {**refused, chain.name: {"steps": chain.steps}}
     asks: dict[str, Any] = {}
     session = agent_session(cli_invocation.environment())
-    vendor = session[0] if session is not None else "codex"
+    app = agent_app(session[0] if session is not None else TERMINAL_SETUP_APP)
+    vendor = app.host_id
     roles = (
         {**_CODEX_FIRST_USE_ROLES, "committee": tuple(COMMITTEE_MEMBER_AGENTS.values())}
-        if vendor == "codex" and session is not None
+        if app.behavior.helper_sessions and session is not None
         else {}
     )
     tool = session_tool(session)
@@ -5182,7 +5408,7 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
         if kept := opened.get("list_kept"):
             asks["list_kept"] = kept
         # Another app's shell shows a command's output only at its end, where the answer asks.
-        if vendor == "codex":
+        if app.behavior.streams_shell_output:
             _say_opening(chain.name, asks["ask_now"], str(args.objective))
 
     def continue_at_cap(answer: dict[str, Any]) -> dict[str, Any]:
@@ -5202,7 +5428,7 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
         return answer
 
     # Codex reads a command's output as it runs: its wait goes on beside the question.
-    asks_at_once = vendor != "codex" and chain.wake is None
+    asks_at_once = not app.behavior.streams_shell_output and chain.wake is None
     answer, note = _prepared(
         chain, str(args.objective), named, args, read_opening, asks_at_once=asks_at_once
     )
@@ -5293,34 +5519,23 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
                         answer["next_command"] = command(run, prefix=tuple(prefix))
                 stood = (answer[chain.name].get("strategy_package_id"), ended.get("activation"))
                 _past_a_short_book(answer, *stood, forwards, prefix, args)
-                if "next_command" in answer:
-                    answer["next_command_launch"] = first_use_launch(vendor)
+                launched(answer, vendor)
                 return continue_at_cap(answer)
         if file_runs:
             words = [*prefix, "research-update", "show", "--package", str(package)]
-            answer.update(next_action="READ_ITS_LATEST_UPDATE", next_command=join(words, shell()))
+            answer["next_commands"] = {"latest_update": join(words, shell())}
         elif booked:
             words = [*prefix, "strategy-book", "controls", "--package", str(package)]
-            controls = join(words, shell())
-            answer.update(next_action="READ_THE_STRATEGY_BOOK_CONTROLS", next_command=controls)
+            answer["next_commands"] = {"books": join(words, shell())}
             _past_a_short_book(answer, package, forward.get("activation"), forwards, prefix, args)
         elif package and note is None:  # the road, on the package whose book comes next
             taken = argparse.Namespace(**{**vars(args), "strategy_package_id": package})
-            answer.update(next_action="RUN_THE_BOOK", next_command=_rerun(prefix, taken))
+            answer["next_command"] = _rerun(prefix, taken)
         else:
-            started = road[1]["step"] == "start"
-            answer["next_action"] = (
-                "RUN_THE_BOOK"
-                if package
-                else "START_THE_EXAMPLE"
-                if started
-                else "BUILD_THE_STRATEGY"
-            )
             answer["next_command"] = road[2 if package else 1]["command"].replace(
                 "<package>", str(package)
             )
-    if "next_command" in answer:
-        answer["next_command_launch"] = first_use_launch(vendor)
+    launched(answer, vendor)
     return continue_at_cap(answer)
 
 
@@ -5351,7 +5566,7 @@ def _past_a_short_book(
     said = str(worded("local_client.first_use_next_package")).format(package=onward)
     answer["detail"] = f"{short} {said}"
     taken = argparse.Namespace(**{**vars(args), "strategy_package_id": onward})
-    answer.update(next_action="RUN_THE_BOOK", next_command=_rerun(prefix, taken))
+    answer["next_command"] = _rerun(prefix, taken)
 
 
 def _prepared(
@@ -5844,7 +6059,6 @@ def _built(chain: _Chain, studies: list[dict[str, Any]]) -> dict[str, Any]:
         },
         "studies": studies,
         "steps": chain.steps,
-        "next_action": "RUN_THE_BOOK",
         "next_requests": {
             **{name: v for name, v in offered.items() if name.partition(":")[2] not in others},
             f"book:{first}": {"operation": "RUN", "spec": {"strategy_package_id": first}},
@@ -6052,7 +6266,7 @@ def _wait(client: LocalResearchClient, args: argparse.Namespace) -> dict[str, An
             {
                 "operation": "WAKE_REGISTER",
                 "task_id": str(task_id),
-                "wake_thread": _codex_thread(),
+                "wake_thread": _wake_session()[1],
                 "wake_read": command(task, prefix=_entry_of(client)),
             }
         )
@@ -6169,17 +6383,15 @@ def offers_task_wait(
     member: bool,
 ) -> bool:
     """Whether an answer offers its Task's `activity wait`: a write still pending, or a read of
-    a Task still running, whose next move is that wait; never beside `--wait`, a decision, a
-    recovery or a deferral (`WAIT_EXITS`), nor in place of a committee member's own wait.
-    ``args`` are the command's own: the client's agent verbs have no `--wait`."""
-    state = task_state(body)
+    a Task at work (`task_runs`), whose next move is that wait; never beside `--wait`, nor in
+    place of a committee member's own wait. ``args`` are the command's own: the client's agent
+    verbs have no `--wait`."""
     return bool(
-        isinstance(body.get("task_id"), str)
-        and operation
-        and (operation not in READ_OPERATIONS or (state is not None and not member))
+        operation
+        and (operation not in READ_OPERATIONS or (task_state(body) is not None and not member))
         and not getattr(args, "wait", False)
         and outcome == "PENDING"
-        and state not in WAIT_EXITS
+        and task_runs(body)
     )
 
 
@@ -6357,7 +6569,8 @@ def reclaim_storage(
                     "words": words,
                     "decision_hash": decision_hash(offer),
                 },
-            }
+            },
+            **_work_wait(offer),
         )
 
     if confirmation is not None:
@@ -6385,7 +6598,8 @@ def reclaim_storage(
             return {"status": "DECLINED", "plan_hash": plan_hash, "deleted_paths": 0}
         return confirm(str(plan_hash), question, words)
 
-    plan: dict[str, Any] = client.request({"operation": "STORAGE_PLAN", **asked_for})
+    asked_plan = {"operation": "STORAGE_PLAN", **asked_for}
+    plan: dict[str, Any] = client.request(asked_plan, **_work_wait(asked_plan))
     missing, status = plan.get("missing_workspaces") or [], plan.get("status")
     # Nothing to delete, so nothing to ask.
     clean = {"status": status, "plan_hash": plan.get("plan_hash"), "deleted_paths": 0}
@@ -6442,6 +6656,7 @@ def run(
     args: argparse.Namespace,
     *,
     document_override: dict[str, Any] | Callable[[], dict[str, Any]] | None = None,
+    document_form: Callable[[Mapping[str, Any]], dict[str, Any]] | None = None,
     before_send: Callable[[dict[str, Any]], None] | None = None,
     after_send: Callable[[dict[str, Any], dict[str, Any]], dict[str, Any] | None] | None = None,
 ) -> int:
@@ -6482,8 +6697,18 @@ def run(
         if saved_declaration and commands and "complete" in commands:
             # The goal's completion is the declaration just saved, filled in and sent from its
             # file: never a request cut from this answer's text.
-            sent = ("request", "--file", str(saved_declaration[0].resolve()))
-            commands["complete"] = join([*entry(client.workspace, options), *sent], shell())
+            complete = offered_requests(offered).get("complete", {})
+            if complete.get("operation") == "GOAL_SUBMIT":
+                sent = (
+                    "goal",
+                    "submit",
+                    str(complete["goal_id"]),
+                    "--revision",
+                    str(complete["goal_hash"]),
+                    "--file",
+                    str(saved_declaration[0].resolve()),
+                )
+                commands["complete"] = join([*entry(client.workspace, options), *sent], shell())
         task_id = body.get("task_id")
         member_wait = _member_wait(args, document, body)
         if onward := own_wait(document, outcome, body, args):
@@ -6542,6 +6767,10 @@ def run(
         repair = body.get("next_templates")  # the owner's own whole request, sent as printed
         repair = repair if isinstance(repair, dict) else {}
         told = {k: v for k, v in body.items() if k != "next_templates"} if repair else body
+        if outcome == "OK":  # what waits for a person's yes is the command that sends it
+            repair = {
+                name: whole for name, whole in repair.items() if name not in (templates or {})
+            }
         offers = templates
         # A head gives the way on as the command that is run; its request stays at its path.
         ways = (repair, templates or {}) if head is not None else (templates or {}, repair)
@@ -6670,7 +6899,7 @@ def run(
                 saved_output[0] = path
                 answer.update(output_fields(path))
                 shown = _headed(answer, head, args, messages, sizes, short=short)
-            print(printed_json(shown, default=_json_value))
+            print(printed_json(_laid_out(shown, answer_budget()), default=_json_value))
             return EXIT_CODES[answer["outcome"]]
         shown = display_answer((short if compact else _same)(answer), default=_json_value)
         if (
@@ -6689,7 +6918,8 @@ def run(
             saved_output[0] = path
             answer.update(output_fields(path))
             shown = display_answer(answer, default=_json_value)
-        print(printed_json(_within_print(shown, args), default=_json_value))
+        shown = _laid_out(_within_print(shown, args), budget if compact else None)
+        print(printed_json(shown, default=_json_value))
         return EXIT_CODES[answer["outcome"]]
 
     sent_work = _SentWork()
@@ -6769,7 +6999,8 @@ def run(
             if document.get("operation") == "AGENT_ANSWER_SUBMIT":
                 folder = document.get("bundle_directory")
                 if isinstance(folder, str) and (
-                    routed_bundle is None or Path(folder).resolve() != routed_bundle.resolve()
+                    routed_bundle is None
+                    or resolved_path(Path(folder)) != resolved_path(routed_bundle)
                 ):
                     _authorize_bundle_answer(client, Path(folder), _deadline(args.request_timeout))
             if before_send is not None:
@@ -6779,6 +7010,7 @@ def run(
                     client, None, {"operation": "STATUS", "task_id": document["task_id"]}
                 )
             directory = _bundle_directory(document)
+            run_sent_at = utc_now() if args.wait and document.get("operation") == "RUN" else None
             if document.get("operation") == "ROAD_RUN":
                 deadline = _deadline(getattr(args, "max_wait", None))
                 thread = _wake_thread(_Chain(client, "road", deadline), args)
@@ -6787,7 +7019,9 @@ def run(
                 body, _raw = (
                     client.report_html(str(document.get("result_hash")))
                     if document.get("operation") in {"REPORT", "EXPORT"} and args.format == "html"
-                    else client.exchange(document)
+                    else client.exchange(
+                        document, **_work_wait(document, getattr(args, "max_wait", None))
+                    )
                 )
             if after_send is not None:
                 observation = after_send(document, body)
@@ -6809,6 +7043,7 @@ def run(
                     deadline=deadline,
                     receipt=args._follow_receipt,
                     rebind=rebind,
+                    run_sent_at=_attempt_began(body, run_sent_at),
                 )
                 remaining = deadline - time.monotonic()
                 if (
@@ -6823,9 +7058,15 @@ def run(
                         body = {**body, "storage": storage_answer["storage"]}
             if (
                 document.get("operation") == "AGENT_BUNDLE_PREPARE"
-                and directory is not None
                 and body.get("status") == "AGENT_BUNDLE_READY"
             ):
+                if directory is None:
+                    held = body.get("bundle_directory")
+                    if not isinstance(held, str) or not Path(held).is_absolute():
+                        raise LocalResearchClientError("local_client.bundle_response_invalid")
+                    directory = Path(held).resolve()
+                    if not path_spelling(directory).is_relative_to(resolved_path(client.workspace)):
+                        raise LocalResearchClientError("local_client.bundle_response_invalid")
                 body = _write_bundle(directory, body, client.workspace, prefix=_entry_of(client))
         body = _capped(body)
         as_page = output if getattr(args, "format", "json") == "html" else None
@@ -6869,7 +7110,10 @@ def run(
                 if session is not None and one_agent(session[0])
                 else plain_dispatch(body, step, session_tool(session))
             )
-        return answered(client, outcome_of(body))
+        told: dict[str, Any] = {}
+        if document_form is not None and refusal_code(body) in DOCUMENT_REFUSALS:
+            told = document_form({key: document[key] for key in document if key != "operation"})
+        return answered(client, outcome_of(body), **told)
     except LocalResearchClientError as error:
         code = str(error)
         failed_document = error.transport_request or document
@@ -6966,6 +7210,12 @@ def run(
             refusal = refusal._replace(
                 detail=f"{refusal.detail} {worded('local_client.first_use_resume_safe')}"
             )
+        form: dict[str, Any] = {}
+        if document_form is not None and code in DOCUMENT_REFUSALS:
+            form = document_form({key: document[key] for key in document if key != "operation"})
+        detail = refusal.detail
+        if form:
+            detail = f"{detail} {worded('local_client.call_form.detail')}"
         failed_answer = envelope(
             operation=document.get("operation") or args.command,
             request=document,
@@ -6974,7 +7224,7 @@ def run(
             elapsed_seconds=time.perf_counter() - started,
             status="REFUSED",
             failure_code=code,
-            detail=refusal.detail,
+            detail=detail,
             next_action=refusal.next_action,
             next_requests=transport.pop("next_requests", None),
             next_commands=transport.pop("next_commands", error.next_commands),
@@ -6985,6 +7235,7 @@ def run(
             ),
             **client_recovery_fields(error),
             **transport,
+            **form,
         )
         if command_head is not None and _size(failed_answer) >= answer_budget():
             short = partial(short_references, unique=_unique_prefixes(Path(args.workspace)))

@@ -79,7 +79,7 @@ class SymbolQualityReport(DomainModel):
     """Coverage and row-quality diagnostics for one symbol."""
 
     symbol: ShortString
-    calendar_id: Literal["XNYS", "XNAS"]
+    calendar_id: str = Field(min_length=1)
     expected_sessions: NonNegativeInt
     observed_sessions: NonNegativeInt
     missing_sessions: NonNegativeInt

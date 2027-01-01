@@ -1,0 +1,9 @@
+{
+  "name": "goals",
+  "factory": "alphalattice.control.product_host.upgrades.goals_move:moved_family",
+  "tables": [
+    "artifacts/product-host/goals/"
+  ],
+  "bytes_per_row": 2000,
+  "seconds_per_million_rows": 1000
+}

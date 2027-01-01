@@ -1,0 +1,27 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:e82cf8e89d47a098ffccbed69497f8f505e7ac8f26bd79e41b6c08d64864847e",
+   "successor": "blake3:eb9eb7c849d7d4a79ece490e87e339f46fd4439b805bcfe376386965bf2f8b33",
+   "change": "An installed book's sizing reads the sectors of the input it was made from",
+   "reason": "Which sector map a sizing reads; the development replay is equal over 12,667 records"
+  },
+  {
+   "role": "product_host.strategy_file_daily",
+   "predecessor": "blake3:bf3ff9fd94e577b8c77d35a1e7a783af4277904af7d05a12a43a2a4b7353d648",
+   "successor": "blake3:5c397203b613093e6c19fe597c850e2dabb67bf739c7a8a77e9ebdf16d50eded",
+   "change": "An installed book's sizing reads the sectors of the input it was made from",
+   "reason": "Which sector map a sizing reads; the development replay is equal over 12,667 records"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:143a867fe81453dffd7f6c7cc4a24baa630faeae3401ee0865c139f0c7d6cffb",
+   "successor": "blake3:a4f91f5936291e80140f8dd0fd2b0ac02adbcb311bb2218a9740075f819c9c37",
+   "change": "An installed book's sizing reads the sectors of the input it was made from",
+   "reason": "Which sector map a sizing reads; the development replay is equal over 12,667 records"
+  }
+ ]
+}

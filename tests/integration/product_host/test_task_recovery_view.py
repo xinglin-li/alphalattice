@@ -27,7 +27,6 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from alphalattice.capabilities.domain_contracts.project_layout import resolve_playpen_root
 from alphalattice.control.product_host.composition.local_web_session import (
     LocalPortfolioWebSession,
 )
@@ -55,6 +54,7 @@ from alphalattice.control.task_control.runner import (
     heartbeat_store_path,
 )
 from alphalattice.control.task_control.upgrade import write_heartbeat
+from alphalattice.interface.local_application.cli_contract import command_table
 from alphalattice.interface.local_application.dispatcher import LocalBackgroundDispatcher
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
@@ -66,6 +66,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.task import (
 from alphalattice.investment.portfolio_strategy_lab.application.tranche_book_execution import (
     EligiblePoolShort,
 )
+from devtools.architecture.answer_continuations import saved_offer_line
 from tests._support.identity_fixtures import fixture_digest
 from tests.portfolio_strategy_lab.host_requests import _json, _request
 from tests.portfolio_strategy_lab.local_web_support import (
@@ -1020,13 +1021,10 @@ def test_every_owner_that_offers_a_plan_is_its_stopped_tasks_re_plan(
 ) -> None:
     """Each offered plan resumes the stopped task at its owner."""
 
-    registry = json.loads(
-        (
-            resolve_playpen_root(Path(__file__))
-            / "src/alphalattice/interface/local_application/operations.json"
-        ).read_text(encoding="utf-8")
-    )
+    registry = command_table()
     registered = {op for ops in registry["commands"].values() for op in ops}
+    assert "CRO_REVIEW" in registry["internal"]
+    registered.add("CRO_REVIEW")
     operations = live.operations
     assert operations is not None
     replans = operations.replans()
@@ -1169,7 +1167,7 @@ def test_a_cancelled_verification_sweep_offers_and_runs_its_replan(
             },
         )
         assert stale["failure_code"] == "local_application.confirmation_stale"
-        code, admitted = cli("request", "--from", str(stopped), "--action", "replan")
+        code, admitted = cli(*saved_offer_line(stopped, "replan"))
         assert code == 3 and admitted["data"]["lifecycle"] == "QUEUED", admitted
         new_id = admitted["data"]["task_id"]
         assert new_id != task_id

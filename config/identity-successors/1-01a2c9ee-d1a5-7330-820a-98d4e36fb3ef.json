@@ -1,0 +1,216 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:a6f8161bad87bcf6597293594e9ab8057c938f548008bc113d036e710cb941d1",
+   "successor": "blake3:3b681698a85facdc8b259153853112e9af672eaa4b6b40ce3a47da0855f96aa1",
+   "change": "Shanghai's and Shenzhen's trading days of 2027 are known, so their shares are read across the New Year.",
+   "reason": "A calendar is opened through one owner that lays an exchange's announced closures over its package; every recorded day of every market is the same."
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:592262476433addfe0383bbd24eda5290129bd1fac0e44426085cbcd1c7bf093",
+   "successor": "blake3:dfb94dab978428c357eff2a7cf36d48db88d8b9917f02e48a4ecbcfda12cac5a",
+   "change": "Shanghai's and Shenzhen's trading days of 2027 are known, so their shares are read across the New Year.",
+   "reason": "A calendar is opened through one owner that lays an exchange's announced closures over its package; every recorded day of every market is the same."
+  },
+  {
+   "role": "factor_research.review_decision_policy",
+   "predecessor": "blake3:7310eb4b9dda15bfeb6098f892fac90583ec6969a8cf4cf49961acbbb607fdf4",
+   "successor": "blake3:e46fa9f1dc244054e09d435e4617533aa3856d94e29ac852b55739abf77468bc",
+   "change": "Shanghai's and Shenzhen's trading days of 2027 are known, so their shares are read across the New Year.",
+   "reason": "A calendar is opened through one owner that lays an exchange's announced closures over its package; every recorded day of every market is the same."
+  },
+  {
+   "role": "feature_engine.preprocessing_catalog",
+   "predecessor": "blake3:941b2f025f132f28fefbe4dd535ebd11428e4437f9a3d60fe395172a7b08f0b9",
+   "successor": "blake3:98dc1500366f7da2a548bcba2b04f7be400931f5767c8236a098f7a49ce6fe7a",
+   "change": "Shanghai's and Shenzhen's trading days of 2027 are known, so their shares are read across the New Year.",
+   "reason": "A calendar is opened through one owner that lays an exchange's announced closures over its package; every recorded day of every market is the same."
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.JOINT_PRIMARY_RELATIVE_FACTOR_STD_Z",
+   "predecessor": "blake3:b9d700476a14d5b658059f3e97f17ed98266a1fe663c8b9e5854bd1ec9dbf11b",
+   "successor": "blake3:fecff19a451455bc7792e0c3be295fbbc744770c657bb8e4779268e2d368e62e",
+   "change": "Shanghai's and Shenzhen's trading days of 2027 are known, so their shares are read across the New Year.",
+   "reason": "A calendar is opened through one owner that lays an exchange's announced closures over its package; every recorded day of every market is the same."
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.JOINT_PRIMARY_STATE_INTERACTION_BLOCK",
+   "predecessor": "blake3:24d3e270ced43e6ec7090ef57be44ad994b31e70852a5810cb5338042e1b705c",
+   "successor": "blake3:2ad58db2feab842d5b38d7b7ca66920c88dd2db6666981196b38774216ca2988",
+   "change": "Shanghai's and Shenzhen's trading days of 2027 are known, so their shares are read across the New Year.",
+   "reason": "A calendar is opened through one owner that lays an exchange's announced closures over its package; every recorded day of every market is the same."
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.ROBUST_SECTOR_NEUTRAL_Z",
+   "predecessor": "blake3:d20d74894b5d2e7424433204b5341a163932423a98cd940ba4d1bc7d7bf973bc",
+   "successor": "blake3:9499526dd75a2d73a277e841b7e0821d3128d396af9648140a5552c7f7fb41c7",
+   "change": "Shanghai's and Shenzhen's trading days of 2027 are known, so their shares are read across the New Year.",
+   "reason": "A calendar is opened through one owner that lays an exchange's announced closures over its package; every recorded day of every market is the same."
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.ROBUST_UNIVERSE_Z",
+   "predecessor": "blake3:2c762121e8db1b50ea1a8e3fac4f6d6706f9666c06ee5bc032bd79179bfa35bf",
+   "successor": "blake3:02ad3d852c476b4b8a7a87f88651b02107ef3a2105a5f93b1e993c4398885bc9",
+   "change": "Shanghai's and Shenzhen's trading days of 2027 are known, so their shares are read across the New Year.",
+   "reason": "A calendar is opened through one owner that lays an exchange's announced closures over its package; every recorded day of every market is the same."
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.STATE_INTERACTION_BLOCK",
+   "predecessor": "blake3:a43465be8ca417503ecb88c2ce3cf0131e81bdd8d2540b59c439418bf2d55ae3",
+   "successor": "blake3:e16fbc01a573292f126ad74ee93abd785557f8de96dd5c5eaa32efb82614ddb8",
+   "change": "Shanghai's and Shenzhen's trading days of 2027 are known, so their shares are read across the New Year.",
+   "reason": "A calendar is opened through one owner that lays an exchange's announced closures over its package; every recorded day of every market is the same."
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.TIME_SERIES_ABSOLUTE_STATE_ROBUST",
+   "predecessor": "blake3:8f12b7fe84983a9740bfeb92d057da525cca39aade70596d260dc071fa8c7397",
+   "successor": "blake3:b45be7d8f6e43778c434f6125c3965f42ed4e02b557db614dae1c2ed27c940b0",
+   "change": "Shanghai's and Shenzhen's trading days of 2027 are known, so their shares are read across the New Year.",
+   "reason": "A calendar is opened through one owner that lays an exchange's announced closures over its package; every recorded day of every market is the same."
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:2266f56f275d2d950d14e7b8a2898746c88f0c10d9a316f28f7464e1a67e88f1",
+   "successor": "blake3:65a17993dcafbbfeb28e1ce3a0c32109ce85c9053e5a85da7ce5ffb201f5ade7",
+   "change": "Shanghai's and Shenzhen's trading days of 2027 are known, so their shares are read across the New Year.",
+   "reason": "A calendar is opened through one owner that lays an exchange's announced closures over its package; every recorded day of every market is the same."
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:f4b174b8ec517ddf45f32c4f9039c7d817142b0675710c195776b92aa0ea5729",
+   "successor": "blake3:691c7c2249100ccfbef18a9dfbb6a5f4189ec524e81f822c759de555a314d4f2",
+   "change": "Shanghai's and Shenzhen's trading days of 2027 are known, so their shares are read across the New Year.",
+   "reason": "A calendar is opened through one owner that lays an exchange's announced closures over its package; every recorded day of every market is the same."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:bc8163ab86e9bff05ffc11561418a825255ed28e8c5b27750e3153051cf52ab4",
+   "successor": "blake3:4b6d10aa5b6be21ab3cc34c2779d05c47c547e5058e7d880d89e61a07aa94e60",
+   "change": "Shanghai's and Shenzhen's trading days of 2027 are known, so their shares are read across the New Year.",
+   "reason": "A calendar is opened through one owner that lays an exchange's announced closures over its package; every recorded day of every market is the same."
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:f65ff8924b75c368b02a72c9f28d8adb3d77f4036673fe7845c8c883aaed4df1",
+   "successor": "blake3:181883b6d4e58a3fb1b8f996e7f879adfe244e22d5f41f76774424396d96c035",
+   "change": "Shanghai's and Shenzhen's trading days of 2027 are known, so their shares are read across the New Year.",
+   "reason": "A calendar is opened through one owner that lays an exchange's announced closures over its package; every recorded day of every market is the same."
+  },
+  {
+   "role": "product_host.research_feature_materialization",
+   "predecessor": "blake3:2fccf376ac524566e8b4332a0880a2e6fafafbabbc8d92fcb82690112e738ba5",
+   "successor": "blake3:cc3cd2b42853be1a368e2b4b66253a4a1854126c88ebe1fd25e741f28fc5b800",
+   "change": "Shanghai's and Shenzhen's trading days of 2027 are known, so their shares are read across the New Year.",
+   "reason": "A calendar is opened through one owner that lays an exchange's announced closures over its package; every recorded day of every market is the same."
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:965e18c78f2dd8765d3ea173c59fc03e3644fe7641de0a0a30271516f5aa0b8c",
+   "successor": "blake3:5b0a00de809a4bcb512c3732aa14e2e0b39c9f54def083d369e4ee48e7e30544",
+   "change": "Shanghai's and Shenzhen's trading days of 2027 are known, so their shares are read across the New Year.",
+   "reason": "A calendar is opened through one owner that lays an exchange's announced closures over its package; every recorded day of every market is the same."
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:43df108ce3d018085d83def24700385406c940e8e01a08463e9058ddc7edc56e",
+   "successor": "blake3:8c80744feb9a1d764042354a4191960b99128b9e710c6d0b7108fb15c6c0fecb",
+   "change": "Shanghai's and Shenzhen's trading days of 2027 are known, so their shares are read across the New Year.",
+   "reason": "A calendar is opened through one owner that lays an exchange's announced closures over its package; every recorded day of every market is the same."
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:2f5a802cd264b160e96d1c8d4d5ff795d6180bcefb6af5deb1c6e9dfcc10dbb1",
+   "successor": "blake3:5f24f2f98258aed8664d23a426f6541ad1f5599b0e0f3fa95ff038880373630f",
+   "change": "Shanghai's and Shenzhen's trading days of 2027 are known, so their shares are read across the New Year.",
+   "reason": "A calendar is opened through one owner that lays an exchange's announced closures over its package; every recorded day of every market is the same."
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:3b22f2af81d193a3e0c1c6f30b23630b50e201e4d680fcbc0b3147d6eaa4d713",
+   "successor": "blake3:9ad26662309c43f7f2c749dfcd35a295e3a0f0f8f661caa583148510c35c29aa",
+   "change": "Shanghai's and Shenzhen's trading days of 2027 are known, so their shares are read across the New Year.",
+   "reason": "A calendar is opened through one owner that lays an exchange's announced closures over its package; every recorded day of every market is the same."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:7381657d43a5efe55809dba0f88922d353126fba545065e6a479b866ef110c1a",
+   "successor": "blake3:532a4f34e1847bdf1a46361acd68ef9da26e52092e42babe2efc066aaaf1b12f",
+   "change": "Shanghai's and Shenzhen's trading days of 2027 are known, so their shares are read across the New Year.",
+   "reason": "A calendar is opened through one owner that lays an exchange's announced closures over its package; every recorded day of every market is the same."
+  },
+  {
+   "role": "product_host.strategy_file_daily",
+   "predecessor": "blake3:43ed49022f667357e2266ceb9b771ab5bc85e063db54a3344a585027390553f1",
+   "successor": "blake3:7c063e2e117555ee0b0ab55b136da75f0c5f1705ca4494ea0aa3f16a13e074b0",
+   "change": "Shanghai's and Shenzhen's trading days of 2027 are known, so their shares are read across the New Year.",
+   "reason": "A calendar is opened through one owner that lays an exchange's announced closures over its package; every recorded day of every market is the same."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:aba62dd38f35d033159d01acc2df4bcc3ba7e702cd3ba135f70100357b1fd8bf",
+   "successor": "blake3:06d3ca1135cd2d77c72b4ced2ba1d25fbb4b19439e7fbcfc3f52753d0fea2de1",
+   "change": "Shanghai's and Shenzhen's trading days of 2027 are known, so their shares are read across the New Year.",
+   "reason": "A calendar is opened through one owner that lays an exchange's announced closures over its package; every recorded day of every market is the same."
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:8051576bd935c38cd84a91588ed9db1a7a561cc552b6e71a1aafc0727209575f",
+   "successor": "blake3:1373cc12be60fcc66f988b3d63955a35d3d93f3bfdb622ffd7feb73acc065c2a",
+   "change": "Shanghai's and Shenzhen's trading days of 2027 are known, so their shares are read across the New Year.",
+   "reason": "A calendar is opened through one owner that lays an exchange's announced closures over its package; every recorded day of every market is the same."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:786755ee6b61fd68a87a40a113a8a85be0b9e567def733bea4b38432d00af42a",
+   "successor": "blake3:4415519666233c711bf1cc319e6ae35eba298dcac0adfd6d445f81f2e94ce425",
+   "change": "Shanghai's and Shenzhen's trading days of 2027 are known, so their shares are read across the New Year.",
+   "reason": "A calendar is opened through one owner that lays an exchange's announced closures over its package; every recorded day of every market is the same."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:786755ee6b61fd68a87a40a113a8a85be0b9e567def733bea4b38432d00af42a",
+   "successor": "blake3:4415519666233c711bf1cc319e6ae35eba298dcac0adfd6d445f81f2e94ce425",
+   "change": "Shanghai's and Shenzhen's trading days of 2027 are known, so their shares are read across the New Year.",
+   "reason": "A calendar is opened through one owner that lays an exchange's announced closures over its package; every recorded day of every market is the same."
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:6a0b5b5dc3a631d760cf119f6e686de3fcfc7a21d6cad510cfc00faee41ff904",
+   "successor": "blake3:904112f083e996eb60f0afd84de6acbb71cc969bba1e8810c62d243ecfd44695",
+   "change": "Shanghai's and Shenzhen's trading days of 2027 are known, so their shares are read across the New Year.",
+   "reason": "A calendar is opened through one owner that lays an exchange's announced closures over its package; every recorded day of every market is the same."
+  },
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:d3a2f0b6cf7e531c5af63802a8077c3545a0e6e4d228908c63664e8e2af2c6ae",
+   "successor": "blake3:a1a9332fb8f52c9b9e498c8c3f5614a833ce9d4f419a031f451ba20820ed92e2",
+   "change": "Shanghai's and Shenzhen's trading days of 2027 are known, so their shares are read across the New Year.",
+   "reason": "A calendar is opened through one owner that lays an exchange's announced closures over its package; every recorded day of every market is the same."
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:62f4d2a3a72e1d7fae952a77c719b3f7ab5b630f3287780b61fca6dc9c0f5ce9",
+   "successor": "blake3:8ebb6595498847394b2fd6361a9069f9623b392e53f9095fa172de81649fd6a2",
+   "change": "Shanghai's and Shenzhen's trading days of 2027 are known, so their shares are read across the New Year.",
+   "reason": "A calendar is opened through one owner that lays an exchange's announced closures over its package; every recorded day of every market is the same."
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:9d3667bb2448c94e784f78b91527a4d8d7b2250dc1645861acb8da2d7bcbab72",
+   "successor": "blake3:20e546459c441de58041b81d41db7a2ecff6558af55c89764ece51afc4655ea4",
+   "change": "Shanghai's and Shenzhen's trading days of 2027 are known, so their shares are read across the New Year.",
+   "reason": "A calendar is opened through one owner that lays an exchange's announced closures over its package; every recorded day of every market is the same."
+  },
+  {
+   "role": "sector_research.development_execution",
+   "predecessor": "blake3:35c7bceafd2703fc24d5cea50f4f336adc366e771b876d7eaeefff958bcb23f2",
+   "successor": "blake3:abc363d001467516cad2249fdd97b37f68f802bdb8f140b96edda6b1b2548994",
+   "change": "Shanghai's and Shenzhen's trading days of 2027 are known, so their shares are read across the New Year.",
+   "reason": "A calendar is opened through one owner that lays an exchange's announced closures over its package; every recorded day of every market is the same."
+  }
+ ]
+}

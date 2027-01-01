@@ -10,7 +10,13 @@ from typing import NamedTuple, Protocol
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field
 
-from .active_metrics import beta, downside_deviation, information_ratio, sample_deviation
+from .active_metrics import (
+    TRADING_SESSIONS_PER_YEAR,
+    beta,
+    downside_deviation,
+    information_ratio,
+    sample_deviation,
+)
 from .contracts import (
     DEFAULT_REPORTING_COST_BPS,
     FloatArray,
@@ -257,12 +263,12 @@ def evaluate_raw_simple_return_path(
 
 
 def evaluate_net_simple_return_path(
-    *, net_simple_returns: FloatArray
+    *, net_simple_returns: FloatArray, annual_sessions: float = TRADING_SESSIONS_PER_YEAR
 ) -> PortfolioNetReturnMetricSet:
     """Reuse the economic owner's six return metrics without inventing a benchmark.
 
     The supplied net path must contain at least two finite daily observations
-    greater than -1. Annual return compounds over 252 sessions; volatility and
+    greater than -1. Annual return compounds over the market's year; volatility and
     Sharpe use sample deviation (ddof=1). Costs have already been charged by the
     sealed path's owner and are never applied a second time here.
     """
@@ -270,12 +276,15 @@ def evaluate_net_simple_return_path(
     if net.ndim != 1 or net.size < 2 or not np.isfinite(net).all() or np.any(net <= -1.0):
         raise PortfolioWalkForwardError("portfolio_strategy_lab.net_return_invalid")
     log_returns, deviation = np.log1p(net), sample_deviation(net)
+    annual_scale = math.sqrt(annual_sessions / TRADING_SESSIONS_PER_YEAR)
     return PortfolioNetReturnMetricSet(
         cumulative_return=float(np.expm1(log_returns.sum())),
-        annualized_return=float(np.expm1(log_returns.sum() * 252.0 / int(net.size))),
-        annualized_volatility=annualized_volatility(net, deviation),
-        sharpe=sharpe_ratio(net, deviation) or 0.0,
-        sortino=sortino_ratio(net),
+        annualized_return=float(
+            np.expm1(log_returns.sum() * float(annual_sessions) / int(net.size))
+        ),
+        annualized_volatility=annualized_volatility(net, deviation) * annual_scale,
+        sharpe=(sharpe_ratio(net, deviation) or 0.0) * annual_scale,
+        sortino=sortino_ratio(net) * annual_scale,
         maximum_drawdown=maximum_drawdown(log_returns),
     )
 

@@ -26,9 +26,22 @@
   "zh": "按当前持仓估算的各次历史下跌期间的组合收益率。"
  },
  "how": {
-  "en": "Apply current weights to each index decline with a peak-to-trough return of {fall:.0%} or lower. Find the portfolio’s worst consecutive {month} sessions over the past year and use that period in place of overlapping index declines.",
-  "zh": "对指数从高点至低点收益率为 {fall:.0%} 或更低的区间，按当前权重估算组合收益率。另取近一年内组合表现最差的连续 {month} 个交易日，用这一段替代与其重叠的指数下跌区间。"
+  "en": "Today's holdings are taken back to each time the index returned {fall:.0%} or less from a high, and to their own worst {month} trading days of the last year. A holding that had no price then is given the average return of the others.",
+  "zh": "把当前持仓放回指数从高点算起收益率不高于 {fall:.0%} 的每段时期，以及最近一年中自身最差的 {month} 个交易日。当时没有价格的股票，按其他持仓的平均收益率计算。"
  },
+ "formulas": [
+  {
+   "gives": {
+    "en": "Loss of today's holdings in a past fall",
+    "zh": "当前持仓在历史下跌中的损失"
+   },
+   "tex": "\\frac{I_l}{I_h} - 1 \\le -u, \\qquad R_p = \\sum_{i} w_i \\left( \\frac{V_{i,l}}{V_{i,h}} - 1 \\right)",
+   "where": {
+    "en": "$I_h$ is a high of the index and $I_l$ the lowest value before that high is met again. A fall counts when its return is $-u$ = {fall:.0%} or lower. $R_p$ is what today's portfolio would have returned from day $h$ to day $l$, with the weight $w_i$ in asset $i$ and $V_{{i,t}}$ the value of one dollar put in it, dividends included. What is not invested earns nothing.",
+    "zh": "$I_h$ 为指数的一个高点，$I_l$ 为重新回到该高点之前的最低值。收益率不高于 $-u$ = {fall:.0%} 时计入。$R_p$ 为当前组合从第 $h$ 日持有至第 $l$ 日的收益率，$w_i$ 为资产 $i$ 的权重，$V_{{i,t}}$ 为投入一元在该资产中的价值，含分红。未投资的部分收益为零。"
+   }
+  }
+ ],
  "numbers": {
   "fall": "alphalattice.tools.book_risk.work:FALL",
   "month": "alphalattice.tools.book_risk.work:MONTH"

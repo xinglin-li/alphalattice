@@ -24,7 +24,7 @@ _Word = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9-]*$")]
 
 TOOL_NOUN: Final = "analyze"
 """The object a question's command begins with."""
-type Kind = Literal["SHARE", "INDEX", "BOOK", "STRATEGY", "SECTOR"]
+type Kind = Literal["SHARE", "INDEX", "BOOK", "STRATEGY", "SECTOR", "FILE"]
 """What a name can stand for, as the Host's `courses` says it."""
 type Unit = Literal["fraction", "usd", "count", "ratio", "years"]
 """What a tool's number is in: 0.12 for 12%, dollars, how many, so many times another, or years."""
@@ -65,11 +65,12 @@ ANSWER_FORM: Final = {
 
 
 class ToolSentences(DomainModel):
-    """Three questions a person would ask in their own words, in each language: by them
-    `alphalattice search docs` finds the command."""
+    """Questions a person would ask in their own words, three or more in each language: by them
+    `alphalattice search docs` finds the command. More stand here where people ask for one thing
+    in ways that share no word."""
 
-    en: tuple[ShortString, ShortString, ShortString]
-    zh: tuple[ShortString, ShortString, ShortString]
+    en: tuple[ShortString, ...] = Field(min_length=3)
+    zh: tuple[ShortString, ...] = Field(min_length=3)
 
 
 class ToolCommand(DomainModel):

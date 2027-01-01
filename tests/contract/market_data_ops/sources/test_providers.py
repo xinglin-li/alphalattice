@@ -152,7 +152,7 @@ def test_the_native_market_session_enforces_egress(
     def send(_session, method, url, *, timeout, allow_redirects, proxies=None):
         del proxies
         urls.append(url)
-        assert method == "GET" and timeout == 8 and allow_redirects is False
+        assert method == "GET" and timeout == (5.0, 3.0) and allow_redirects is False
         headers = {"location": f"https://{destination}/data"} if len(urls) == 1 else {}
         return SimpleNamespace(
             url=url, headers=headers, status_code=302 if headers else 200, close=lambda: None

@@ -10,7 +10,7 @@ from uuid import UUID
 import pytest
 
 from alphalattice.interface.local_application import mcp_stdio, tool_lines
-from alphalattice.interface.local_application.cli_contract import command
+from alphalattice.interface.local_application.cli_contract import command, refusal_words
 from alphalattice.interface.local_application.tool_lines import Door, as_call, turned
 
 TEST_SOURCE = "src/alphalattice/interface/local_application/tool_lines.py"
@@ -206,7 +206,7 @@ def test_a_lines_values_are_what_its_request_has(line: str, sent: dict[str, Any]
 )
 def test_a_wait_keeps_the_bound_its_line_has(line: str) -> None:
     """A shorter one is the call's, where the tool's deadline is the wait itself or beside it; one
-    longer than an app gives a call stays the terminal's."""
+    longer than an app gives a call is that call, for as long as it is given."""
 
     def bounds(said: str) -> tuple[float, float] | None:
         call = as_call(f"alphalattice {line}{said}", Door())
@@ -220,7 +220,23 @@ def test_a_wait_keeps_the_bound_its_line_has(line: str) -> None:
     assert bounds("") == (most, most)
     assert bounds(" --max-wait 60") in ((60, 60), (60, most))
     assert bounds(f" --max-wait {most}") == (most, most)
-    assert bounds(" --max-wait 3000") is None
+    assert bounds(" --max-wait 3000") in ((most, most), (3000, most))
+
+
+@pytest.mark.proves("local_application.a_next_step_is_the_call_that_takes_it")
+@pytest.mark.parametrize("bound", [True, False])
+def test_a_wait_names_its_workspace_where_no_binding_keeps_it(bound: bool) -> None:
+    """An unbound call falls back on a workspace that may be another when its wait goes on, so the
+    wait says which; a read beside it goes where the next call does."""
+    here = Path("/work")
+    line = f"alphalattice --workspace {here.as_posix()} "
+    door = Door(here, here, bound=bound)
+    wait = as_call(f"{line}activity wait --task 1f0c", door)
+    read = as_call(f"{line}task show 1f0c", door)
+    assert wait is not None and read is not None
+    named = wait["mcp_tool"]["arguments"].get("workspace")
+    assert named == (None if bound else str(here))
+    assert "workspace" not in read["mcp_tool"]["arguments"]
 
 
 @pytest.mark.proves("local_application.a_next_step_is_the_call_that_takes_it")
@@ -248,6 +264,17 @@ def test_a_reviews_question_is_relayed_by_one_call() -> None:
         "person_confirmation.words": "the person, in their own words",
     }
     assert _sent(alone)[1]["person_confirmation"] == {"question": "Who reads?"}
+    codes = (
+        "workspace_data_update.human_confirmation_required",
+        "workspace_preparation.human_confirmation_required",
+        "research_input.human_confirmation_required",
+        "feature_extension.human_confirmation_required",
+        "feature_input.human_confirmation_required",
+    )
+    for code in codes:
+        detail = refusal_words(code)["detail"]
+        assert "--asked" in detail and "--person-said" in detail, code
+    assert not refusal_words(codes[0]).get("next_requests")
 
 
 @pytest.mark.proves("local_application.a_next_step_is_the_call_that_takes_it")
@@ -286,6 +313,43 @@ def test_a_step_is_one_call_in_the_place_of_its_line() -> None:
     assert len(turned(said, Door(acting=here, default=here))["next_requests"]) == 2
     elsewhere = turned(answer, Door(acting=here, default=Path("/other")))["next_requests"]
     assert elsewhere["next"]["mcp_tool"]["arguments"]["workspace"] == str(here)
+
+    plan = "blake3:" + "1" * 64
+    confirm = {
+        "operation": "DATA_CHANGE_CONFIRM",
+        "update_plan_hash": plan,
+        "person_confirmation": {"question": None, "words": None},
+    }
+    later = {**confirm, "later_index_changes": True}
+    raw = {"confirm": confirm, "confirm_and_later": later}
+    for templates, choices in (
+        (raw, {"person_confirmation.question", "person_confirmation.words"}),
+        (
+            {name: {"command": command(value)} for name, value in raw.items()},
+            {"person_confirmation", "person_asked"},
+        ),
+    ):
+        result = mcp_stdio._tool_result(
+            mcp_stdio._OwnerReply(
+                {
+                    "status": "CONFIRMATION_REQUIRED",
+                    "next_templates": templates,
+                    "next_requests": {"tasks": {"operation": "TASKS"}},
+                }
+            ),
+            None,
+            name="run",
+        )
+        pending = result.structured_content
+        assert pending is not None and set(pending["next_requests"]) == {"tasks"}
+        assert set(pending["next_templates"]) == {"confirm", "confirm_and_later"}
+        for name, call in pending["next_templates"].items():
+            sending, fields = _sent(call)
+            assert sending == "data-update confirm" and fields["update_plan_hash"] == plan
+            assert fields.get("later_index_changes") is (
+                True if name == "confirm_and_later" else None
+            )
+            assert set(call["to_give"]) == choices
 
 
 @pytest.mark.proves("local_application.a_next_step_is_the_call_that_takes_it")
@@ -371,6 +435,13 @@ def test_every_step_is_a_call_wherever_it_stands() -> None:
     assert all(intent.get("next_requests") is None for intent in told["intents"])
     inner = told["part"]["rows"][0]["activation"]["next_requests"]["stop"]
     assert _sent(inner) == ("strategy deactivate", {"strategy_package_id": "A"})
+    reason = "\u6362\u624b\u8d85\u8fc7\u7ea6\u5b9a\u4e0a\u9650"
+    stopped = as_call(LINE + f'strategy deactivate A --reason "{reason}"', Door())
+    assert stopped is not None
+    assert _sent(stopped) == (
+        "strategy deactivate",
+        {"strategy_package_id": "A", "change_reason": reason},
+    )
 
 
 @pytest.mark.proves("local_application.a_next_step_is_the_call_that_takes_it")
@@ -405,13 +476,18 @@ def test_a_document_its_owner_began_names_what_is_left_to_write() -> None:
 
 @pytest.mark.proves("local_application.a_next_step_is_the_call_that_takes_it")
 def test_a_long_answer_keeps_the_calls_it_goes_on_by_first() -> None:
-    """As many as the room holds and one at least, the rest counted."""
-    ways = {f"way_{n}": {"operation": "X" * 50} for n in range(9)}
-    told = tool_lines.fitted(
-        {"next_requests": {**ways, "next": {"operation": "Y"}}}, ("way_7",), 200
-    )
+    """As many as the room holds and one at least, the rest counted. Where no step is owed the
+    calls are a choice, held by name and not by which its command goes on by."""
+    ways = {f"way_{n}": {"operation": "X" * 50} for n in reversed(range(9))}
+    offered = {"next_requests": {**ways, "next": {"operation": "Y"}}}
+    owed = {"next_action": "WAIT_FOR_TASK"}
+    told = tool_lines.fitted({**owed, **offered}, ("way_7",), 200)
     assert list(told["next_requests"])[:2] == ["next", "way_7"]
     assert told["next_left"] == {"count": 10 - len(told["next_requests"])}
     assert len(tool_lines.fitted({"next_requests": ways}, (), 1)["next_requests"]) == 1
-    all_fit = tool_lines.fitted({"next_requests": ways}, ("way_7",), 9_000)
+    all_fit = tool_lines.fitted({**owed, "next_requests": ways}, ("way_7",), 9_000)
     assert next(iter(all_fit["next_requests"])) == "way_7" and "next_left" not in all_fit
+    choice = tool_lines.fitted(offered, ("way_7",), 200)
+    assert list(choice["next_requests"])[:2] == ["next", "way_0"] and choice["next_left"]
+    runs = {"task_id": "a-task", "status": "RUNNING", "next_requests": {**ways, "wait": {}}}
+    assert [*tool_lines.fitted(runs, ("way_7",), 1)["next_requests"]] == ["wait"], "its Task runs"

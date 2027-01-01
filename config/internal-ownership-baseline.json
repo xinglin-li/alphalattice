@@ -20,6 +20,7 @@
     "kernel_resources",
     "knowledge",
     "market_data_ops",
+    "markets",
     "plugin_contract",
     "portfolio_backtesting",
     "portfolio_management",
@@ -44,11 +45,11 @@
   "nontrivial_module_dependency_components": [],
   "nontrivial_package_dependency_components": [],
   "packaged_system_resource_identity": {
-    "resource_count": 45,
-    "resource_identity_hash": "blake3:477eb85474d78d7e40d89f3cecea67e77e37e3bd6e79d73fdbb76824d4d54f5f",
+    "resource_count": 52,
+    "resource_identity_hash": "blake3:7cbe66b686cf27e466fe55e410cef43f8c16b26620393b63e5c41ade2480f7be",
     "resource_kind_counts": {
       "knowledge": 0,
-      "package_arg_spec": 45,
+      "package_arg_spec": 52,
       "prompt": 0,
       "skill": 0
     }

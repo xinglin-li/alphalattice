@@ -22,23 +22,30 @@ from alphalattice.control.workspace_runtime.database import (
 from alphalattice.foundation.data_layer.panel_storage import (
     PanelArtifactResolver,
     open_panel_manifest_part,
+    panel_manifest_hashes,
 )
+from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
 from alphalattice.foundation.feature_engine.contracts import (
     PANEL_ROW_IDENTITY_BY_BINDING,
     PANEL_ROW_IDENTITY_BY_CROSS_SECTION,
     PanelCrossSectionRange,
     canonical_hash,
 )
-from alphalattice.foundation.feature_engine.panels.artifacts import manifest_row_identity_basis
+from alphalattice.foundation.feature_engine.panels import availability as panel_availability
+from alphalattice.foundation.feature_engine.panels.artifacts import (
+    manifest_partition_origins,
+    manifest_row_identity_basis,
+    origin_catalogs,
+)
 from alphalattice.foundation.feature_engine.panels.closure_artifacts import panel_session_blocks
 from alphalattice.foundation.feature_engine.panels.identity import (
     PANEL_IDENTITY_COLUMNS,
     panel_chunk_order,
 )
-from alphalattice.foundation.market_data_ops.storage import world, world_reads
+from alphalattice.foundation.feature_engine.storage.repositories import FeatureStateRepository
+from alphalattice.foundation.market_data_ops.storage import sector_readings, world_reads
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.kernel import storage
-from alphalattice.kernel.identity import blake3_from_filename
 
 
 @dataclass(frozen=True)
@@ -101,24 +108,23 @@ class PanelClosureSourceRepository:
         database_path: Path,
         resolver: ArtifactResolver,
         snapshot_hashes: frozenset[str] | None = None,
+        installed_catalog: FeatureCatalog | None = None,
     ) -> None:
-        """Bind the source database, resolver, and optional snapshot scope."""
+        """Bind the source database, resolver, optional snapshot scope and the catalog whose
+        parts' rows are read, the shipped one by default."""
         self._database_path = database_path.resolve()
         self._resolver = PanelArtifactResolver(resolver.root)
         self._snapshot_hashes = snapshot_hashes
+        self._installed_catalog = installed_catalog
 
     def inventory_snapshots(self) -> tuple[PanelSnapshotSource, ...]:
         """List admitted Panel snapshots and their durable manifests."""
-        manifest_root = Path(self._resolver.root) / "feature-panel" / "manifests"
         lifecycle = {
             str(item["snapshot_hash"]): item
             for item in self._resolver.feature_panel_snapshot_lifecycles()
         }
         snapshots: list[PanelSnapshotSource] = []
-        for path in sorted(manifest_root.glob("*.json")):
-            snapshot_hash = blake3_from_filename(path.stem)
-            if snapshot_hash is None:
-                raise ValueError("artifact content hash must be tagged BLAKE3")
+        for snapshot_hash in sorted(panel_manifest_hashes(self._resolver)):
             if self._snapshot_hashes is not None and snapshot_hash not in self._snapshot_hashes:
                 continue
             state = lifecycle.get(snapshot_hash, {})
@@ -286,9 +292,26 @@ class PanelClosureSourceRepository:
             raise ValueError("base closure source scope cannot be empty")
         if required_keys.column_names != ["session_date", "listing_id"]:
             raise ValueError("base closure source keys have an invalid schema")
+        days = pc.min_max(required_keys["session_date"])
+        rows = FeatureStateRepository(
+            self._database_path.parent, installed_catalog=self._installed_catalog
+        ).feature_rows(
+            listing_ids=tuple(
+                pc.unique(required_keys["listing_id"]).to_numpy(zero_copy_only=False)
+            ),
+            catalog_hash=catalog_hash,
+            start=days["min"].as_py(),
+            end=days["max"].as_py(),
+            factor_ids=factor_ids,
+        )
+        if not rows.num_columns:  # no build wrote any
+            named = [("session_date", pa.date32()), ("listing_id", pa.string())]
+            schema = pa.schema([*named, *((factor, pa.float64()) for factor in factor_ids)])
+            rows = schema.empty_table()
         connection = open_workspace_database(self._database_path, read_only=True)
         try:
             connection.register("panel_required_keys", required_keys)
+            connection.register("panel_base_rows", rows)
             table = connection.sql(
                 f"""
                 SELECT CAST(k.session_date AS DATE) AS session_date,
@@ -296,13 +319,11 @@ class PanelClosureSourceRepository:
                        f.listing_id IS NOT NULL AS source_row_present,
                        {", ".join(f'f."{factor_id}"' for factor_id in factor_ids)}
                 FROM panel_required_keys AS k
-                LEFT JOIN feature_daily_runtime AS f
-                  ON f.catalog_hash = ?
-                 AND f.session_date = k.session_date
+                LEFT JOIN panel_base_rows AS f
+                  ON f.session_date = k.session_date
                  AND f.listing_id = k.listing_id
                 ORDER BY k.session_date, k.listing_id
-                """,
-                params=[catalog_hash],
+                """
             ).to_arrow_table()
             present = table.column("source_row_present")
             if table.num_rows != required_keys.num_rows:
@@ -333,120 +354,48 @@ class PanelClosureSourceRepository:
             connection.close()
         return table
 
-    def read_sector_rows(
-        self, *, listing_ids: tuple[str, ...], cutoff_us: int | None = None
-    ) -> tuple[dict[str, object], ...]:
-        """Read sector revision rows for the selected listings."""
-        marks = ", ".join("?" for _ in listing_ids)
-        connection = open_workspace_database(self._database_path, read_only=True)
-        try:
-            result = connection.execute(
-                f"""
-                SELECT listing_id, provider, provider_symbol, sector_name, sector_key,
-                       payload_hash, evidence_hash, sector_revision
-                FROM sector_classification_current
-                WHERE listing_id IN ({marks})
-                ORDER BY listing_id
-                """,
-                list(listing_ids),
-            )
-            names = [str(column[0]) for column in result.description]
-            rows = tuple(dict(zip(names, row, strict=True)) for row in result.fetchall())
-        finally:
-            connection.close()
-        if len(rows) != len(listing_ids):
+    def read_sector_rows(self, *, listing_ids: tuple[str, ...]) -> tuple[dict[str, object], ...]:
+        """The sector each listing has in use, with what its source said, by listing."""
+        held = sector_readings.taken(self._database_path, listing_ids)
+        if len(held) != len(listing_ids):
             raise ValueError("sector revision map source is incomplete")
-        with world_reads.reading(self._database_path) as cursor:
-            if cursor is not None:
-                names = world.sector_map(
-                    listing_ids,
-                    session=date.max,
-                    cutoff_us=world_reads.LATEST if cutoff_us is None else cutoff_us,
-                    cursor=cursor,
-                )
-                if names == {str(row["listing_id"]): str(row["sector_name"]) for row in rows}:
-                    rows = tuple(
-                        row | {"sector_name": names[str(row["listing_id"])]} for row in rows
-                    )
-        return rows
+        return tuple(
+            one.observation(listing) | {"sector_revision": one.sector_revision}
+            for listing, one in held.items()
+        )
 
     def sector_revision_ledger_counts(self) -> tuple[int, int]:
-        """Count sector revision and membership rows in the source ledger."""
-        connection = open_workspace_database(self._database_path, read_only=True)
-        try:
-            row = storage.first(
-                connection.execute(
-                    """
-                SELECT count(*), count(*) FILTER (WHERE revision_kind <> 'INSERTED')
-                FROM sector_classification_revision
-                """
-                )
-            )
-        finally:
-            connection.close()
-        assert row is not None
-        return int(row[0]), int(row[1])
+        """How often a source said something new of a sector, and how often not for the first
+        time."""
+        counts: tuple[int, int] = sector_readings.times_told(self._database_path)
+        return counts
 
     def read_availability(self, *, snapshot: PanelSnapshotSource) -> pa.Table:
         """The snapshot's availability rows, under the key its rows were computed with."""
         lineage = snapshot.lineage
-        connection = open_workspace_database(self._database_path, read_only=True)
-        try:
-            if snapshot.row_identity_basis == PANEL_ROW_IDENTITY_BY_CROSS_SECTION:
-                ranges = snapshot.cross_sections
-                if not ranges:
-                    raise ValueError("availability closure source has no cross-section ranges")
-                predicate = " OR ".join(
-                    "(cross_section_identity = ? AND session_date BETWEEN ? AND ?)" for _ in ranges
-                )
-                parameters: list[object] = [lineage["catalog_hash"], lineage["policy_hash"]]
-                for item in ranges:
-                    parameters.extend(
-                        [item.cross_section_identity, item.first_session, item.last_session]
-                    )
-                table = connection.sql(
-                    f"""
-                    SELECT CAST(session_date AS DATE) AS session_date,
-                           CAST(factor_id AS VARCHAR) AS factor_id,
-                           universe_size, computed_count, coverage, sector_counts_json,
-                           winsor_lower, winsor_upper, residual_median, residual_mad,
-                           status, reason, panel_binding_hash AS panel_hash,
-                           panel_binding_hash, small_sector_warning, small_sector_names_json,
-                           availability_hash, materialization_receipt_hash,
-                           cross_section_identity
-                    FROM panel_cross_section_availability
-                    WHERE catalog_hash = ? AND policy_hash = ? AND ({predicate})
-                    ORDER BY session_date, factor_id
-                    """,
-                    params=parameters,
-                ).to_arrow_table()
-            else:
-                table = connection.sql(
-                    """
-                    SELECT CAST(session_date AS DATE) AS session_date,
-                           CAST(factor_id AS VARCHAR) AS factor_id,
-                           universe_size, computed_count, coverage, sector_counts_json,
-                           winsor_lower, winsor_upper, residual_median, residual_mad,
-                           status, reason, panel_hash, panel_binding_hash,
-                           small_sector_warning, small_sector_names_json,
-                           availability_hash, materialization_receipt_hash
-                    FROM panel_factor_availability
-                    WHERE manifest_revision = ? AND sector_revision = ?
-                      AND catalog_hash = ? AND policy_hash = ?
-                      AND session_date BETWEEN ? AND ?
-                    ORDER BY session_date, factor_id
-                    """,
-                    params=[
-                        lineage["manifest_revision"],
-                        lineage["sector_revision"],
-                        lineage["catalog_hash"],
-                        lineage["policy_hash"],
-                        snapshot.sessions[0],
-                        snapshot.sessions[-1],
-                    ],
-                ).to_arrow_table()
-        finally:
-            connection.close()
+        ranges = snapshot.cross_sections
+        if snapshot.row_identity_basis != PANEL_ROW_IDENTITY_BY_CROSS_SECTION:
+            raise ValueError("feature_panel.binding_rule_ended")
+        if not ranges:
+            raise ValueError("availability closure source has no cross-section ranges")
+        origins = manifest_partition_origins(snapshot.manifest)
+        held = panel_availability.standing(
+            world_reads.workspace(self._database_path),
+            catalogs=(str(lineage["catalog_hash"]), *origin_catalogs(origins)),
+            policy_hash=str(lineage["policy_hash"]),
+            cross_sections=ranges,
+            start=snapshot.sessions[0],
+            end=snapshot.sessions[-1],
+        )
+        table = held.append_column("panel_hash", held["panel_binding_hash"]).select(
+            [
+                *("session_date", "factor_id", "universe_size", "computed_count", "coverage"),
+                *("sector_counts_json", "winsor_lower", "winsor_upper", "residual_median"),
+                *("residual_mad", "status", "reason", "panel_hash", "panel_binding_hash"),
+                *("small_sector_warning", "small_sector_names_json", "availability_hash"),
+                *("materialization_receipt_hash", "cross_section_identity"),
+            ]
+        )
         safe_summary = snapshot.manifest.get("safe_summary")
         if not isinstance(safe_summary, dict):
             raise ValueError("availability closure source has no safe summary")

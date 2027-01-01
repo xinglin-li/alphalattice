@@ -24,7 +24,12 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from alphalattice.interface.local_application.message_catalog import english_message_ids, filled
+from alphalattice.interface.local_application.message_catalog import (
+    english_message_ids,
+    filled,
+    sentence_anchor,
+    sentence_parts,
+)
 from alphalattice.kernel.resources import cache_bound
 from alphalattice.protocols.research_authoring.selection import load_safe_yaml_document
 from devtools.architecture.git_inputs import (
@@ -803,7 +808,8 @@ def _census_gaps(facts: dict[str, Any], data: dict[str, Any], text: str) -> dict
         for match in re.finditer(r'"physical_namespace_target"\s*:\s*"([^"\\]+)"', line)
     }
     for path, items in facts.items():
-        module = path.removesuffix(".py")[4:].replace("/", ".").removesuffix(".__init__")
+        module = path.removesuffix(".py")[4:].replace("/", ".")
+        module = module.removesuffix(".__init__").removesuffix(".__main__")  # the package's own
         unit = ".".join(module.split(".")[: 3 if module.startswith("alphalattice.") else 2])
         sites.setdefault(unit, path + ":1")
         if not any(
@@ -1051,6 +1057,8 @@ def _form_problem(text: object, arguments: list[str]) -> str | None:
     other arguments than its message declares, or formats one."""
     if not isinstance(text, str) or not text.strip():
         return "missing form"
+    if "???" in text:  # what a shell without the letters writes in their place
+        return "its letters were lost on the way into the file; write it as UTF-8"
     try:
         parts = list(string.Formatter().parse(text))
     except ValueError as error:
@@ -1079,6 +1087,69 @@ def _message_aliases(code: str, legacy: Any, aliases: set[str]) -> list[str]:
             out.append(f"messages: {code} duplicate or conflicting alias {alias!r}")
         else:
             aliases.add(alias)
+    return out
+
+
+def _sentences_overlap(left: tuple[str, ...], right: tuple[str, ...]) -> bool:
+    """Intersect two anchored sequences of literal characters and arbitrary slot text."""
+    if not (left[0].startswith(right[0]) or right[0].startswith(left[0])):
+        return False
+    if not (left[-1].endswith(right[-1]) or right[-1].endswith(left[-1])):
+        return False
+    a, b = "\0".join(left), "\0".join(right)
+    pending = [(0, 0)]
+    seen = set()
+    while pending:
+        i, j = pending.pop()
+        if (i, j) in seen:
+            continue
+        seen.add((i, j))
+        x, y = a[i : i + 1], b[j : j + 1]
+        if x == y == "":
+            return True
+        if x == "\0":
+            pending.append((i + 1, j))
+        if y == "\0":
+            pending.append((i, j + 1))
+        if x and y and x == y and x != "\0":
+            pending.append((i + 1, j + 1))
+        elif x == "\0" and y not in ("", "\0", "\r", "\n"):
+            pending.append((i, j + 1))
+        elif y == "\0" and x not in ("", "\0", "\r", "\n"):
+            pending.append((i + 1, j))
+    return False
+
+
+def _sentence_problems(entries: dict[str, Any]) -> list[str]:
+    """Require an explicit id for short forms and for competing readings."""
+    out = []
+    templates: list[tuple[str, tuple[str, ...]]] = []
+    literals: list[tuple[str, tuple[str, ...]]] = []
+    overlaps: set[tuple[str, str]] = set()
+    for code, row in entries.items():
+        if not isinstance(row, dict) or row.get("kind") != "MESSAGE":
+            continue
+        if "by_id" in row and not isinstance(row["by_id"], bool):
+            out.append(f"messages: {code} by_id must be boolean")
+        if row.get("by_id") is True:
+            continue
+        for form in ("words", "one"):
+            block = row.get(form)
+            english = block.get("en") if isinstance(block, dict) else None
+            if not isinstance(english, str):
+                continue
+            parts, slots = sentence_parts(english)
+            if slots and not sentence_anchor(parts):
+                out.append(f"messages: {code} {form}.en needs by_id: too little fixed text")
+                continue
+            for other, fixed in (*templates, *literals) if slots else templates:
+                pair = (other, code) if other < code else (code, other)
+                if other != code and pair not in overlaps and _sentences_overlap(parts, fixed):
+                    overlaps.add(pair)
+                    out.append(
+                        f"messages: {other} and {code} match the same filled sentence; mark by_id"
+                    )
+            (templates if slots else literals).append((code, parts))
     return out
 
 
@@ -1125,6 +1196,131 @@ def message_problems(text: str | Path, files: Sequence[str] = ()) -> list[str]:
         english_message_ids(entries)
     except ValueError as error:
         out.append(str(error))
+    return [*out, *_sentence_problems(entries)]
+
+
+_JS_LITERAL = re.compile(
+    r"""(?P<comment>/\*.*?\*/|//[^\r\n]*)|"""
+    r"""(?P<literal>"(?:[^"\\\r\n]|\\.)*"|'(?:[^'\\\r\n]|\\.)*'|`)""",
+    re.S,
+)
+
+
+_JS_ESCAPE = re.compile(r"\\(?:u\{([0-9a-fA-F]+)\}|u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2})|(.))", re.S)
+_JS_CONTROLS = {
+    "0": "\0",
+    "b": "\b",
+    "f": "\f",
+    "n": "\n",
+    "r": "\r",
+    "t": "\t",
+    "v": "\v",
+    "\n": "",
+}
+
+
+def _js_character(token: re.Match[str]) -> str:
+    hex_digits = token[1] or token[2] or token[3]
+    if hex_digits is None:
+        return _JS_CONTROLS.get(token[4], token[4])
+    number = int(hex_digits, 16)
+    return chr(number) if number <= 0x10FFFF else token[0]
+
+
+_JS_TEMPLATE_MARK = re.compile(r"\\.|(\$\{)|`", re.S)
+_JS_EXPRESSION_TOKEN = re.compile(_JS_LITERAL.pattern + r"|[{}]", re.S)
+
+
+def _js_template(source: str, start: int) -> tuple[int, tuple[str, ...]]:
+    """Read a template's literal segments, skipping each balanced expression."""
+    pieces = []
+    cursor = start
+    while mark := _JS_TEMPLATE_MARK.search(source, cursor):
+        if mark[0].startswith("\\"):
+            cursor = mark.end()
+            continue
+        pieces.append(source[start : mark.start()])
+        if not mark[1]:
+            return mark.end(), tuple(_JS_ESCAPE.sub(_js_character, part) for part in pieces)
+        depth, cursor = 1, mark.end()
+        while token := _JS_EXPRESSION_TOKEN.search(source, cursor):
+            cursor = token.end()
+            if token[0] == "`":
+                cursor, _ = _js_template(source, cursor)
+            elif token[0] == "{":
+                depth += 1
+            elif token[0] == "}":
+                depth -= 1
+                if depth == 0:
+                    break
+        start = cursor
+    return len(source), ()
+
+
+def _message_literals(path: str, source: str) -> Iterable[tuple[int, tuple[str, ...], str]]:
+    """Read the fixed text of a source literal, relative to its slots."""
+    if path.endswith(".py"):
+        for node in ast.walk(ast.parse(source)):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                yield node.lineno, sentence_parts(node.value)[0], node.value
+            elif isinstance(node, ast.JoinedStr):
+                pieces = [""]
+                parts = []
+                for part in node.values:
+                    if isinstance(part, ast.FormattedValue):
+                        pieces.append("")
+                        parts.append("{" + ast.unparse(part.value) + "}")
+                    elif isinstance(part, ast.Constant) and isinstance(part.value, str):
+                        pieces[-1] += part.value
+                        parts.append(part.value)
+                yield node.lineno, tuple(pieces), "".join(parts)
+        return
+
+    cursor = 0
+    while token := _JS_LITERAL.search(source, cursor):
+        cursor = token.end()
+        if (literal := token.group("literal")) is None:
+            continue
+        if literal == "`":
+            cursor, segments = _js_template(source, cursor)
+            if not segments:
+                continue
+            value = _JS_ESCAPE.sub(_js_character, source[token.end() : cursor - 1])
+            value = re.sub(r"\$\{(\w+)\}", r"{\1}", value)
+            fixed = segments if len(segments) > 1 else sentence_parts(segments[0])[0]
+        else:
+            value = _JS_ESCAPE.sub(_js_character, literal[1:-1])
+            fixed = sentence_parts(value)[0]
+        yield 1 + source.count("\n", 0, token.start()), fixed, value
+
+
+def message_literal_problems(catalog: str, sources: Mapping[str, str]) -> list[str]:
+    """Refuse a second source literal for a registered sentence of material length."""
+    exact: dict[str, list[str]] = {}
+    shapes: dict[tuple[str, ...], list[str]] = {}
+    for code, row in json.loads(catalog)["entries"].items():
+        if not isinstance(row, dict) or row.get("kind") != "MESSAGE":
+            continue
+        for field in ("words", "one"):
+            form = row.get(field)
+            english = form.get("en") if isinstance(form, dict) else None
+            if isinstance(english, str):
+                fixed, slots = sentence_parts(english)
+                if (
+                    len(slots) >= 2
+                    or sum(c.isascii() and c.isalpha() for part in fixed for c in part) >= 40
+                ):
+                    exact.setdefault(english, []).append(code)
+                    # A separator or short connector is shared by unrelated expressions.
+                    if sentence_anchor(fixed):
+                        shapes.setdefault(fixed, []).append(code)
+    out = []
+    for path, source in sources.items():
+        for line, fixed, literal in _message_literals(path, source):
+            matches = dict.fromkeys((*exact.get(literal, ()), *shapes.get(fixed, ())))
+            if matches:
+                codes = ", ".join(matches)
+                out.append(f"messages: {path}:{line}: use the registered sentence {codes}")
     return out
 
 
@@ -1647,6 +1843,20 @@ def census_check(
     baseline, fixed = inputs.baseline, inputs.fixed
     stage, paths, sources, blobs = inputs.stage, inputs.paths, inputs.sources, inputs.blobs
     out, catalog = _catalog_census(inputs)
+    message_key = stage + "config/registries/messages.json"
+    if message_key in blobs and not out:
+        scripts: set[str] = getattr(inputs, "message_scripts", set())
+        message_sources = set(sources) | scripts
+        if at_hook:
+            message_sources &= set(paths)
+        if message_sources:
+            published = inputs.view(stage + path for path in sorted(message_sources))
+            out.extend(
+                message_literal_problems(
+                    blobs[message_key],
+                    {key.removeprefix(stage): source for key, source in published.items()},
+                )
+            )
     refusal_key = stage + TARGETS["message-kinds"][0]
     refusal_blob = blobs.get(refusal_key, '{"entries":{}}')
     try:
@@ -1815,12 +2025,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.update and not args.staged:
         parser.error("--update requires --staged")
     if args.write_data_places:
-        guide = args.root / "docs/public-source/data-and-care.md"
+        guide = args.root / "docs/public-source/design-principles.md"
         beginning = "<!-- data-places:start -->\n"
         ending = "\n<!-- data-places:end -->"
         before, marker, rest = guide.read_text("utf-8").partition(beginning)
         if not marker or ending not in rest:
-            parser.error("data-and-care.md needs its data-places markers")
+            parser.error("design-principles.md needs its data-places markers")
         content = data_places_table(read_places(args.root))
         guide.write_text(before + marker + content + ending + rest.split(ending, 1)[1], "utf-8")
         return 0

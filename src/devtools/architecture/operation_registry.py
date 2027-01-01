@@ -37,6 +37,8 @@ from alphalattice.interface.local_application.cli_contract import (
     AGENT_SESSION_VARIABLES,
     LINE_AGAIN,
     SCHEMA_VERSION,
+    SQL_ALIASES,
+    SQL_COMMANDS,
     Outcome,
     client_failure,
     client_refusal,
@@ -44,7 +46,8 @@ from alphalattice.interface.local_application.cli_contract import (
     host_checked,
     worded,
 )
-from alphalattice.interface.local_application.cli_profile import ROOT_COMMANDS
+from alphalattice.interface.local_application.cli_profile import RETIRED_COMMANDS, ROOT_COMMANDS
+from alphalattice.interface.local_application.thin_cli import HOST_STARTER, HostStartOutcome
 from alphalattice.interface.local_application.tool_table import ROUTES as TOOL_ROUTES
 from alphalattice.kernel.config import Change, override
 from alphalattice.kernel.identity import BLAKE3_PATTERN
@@ -122,12 +125,14 @@ def _parser_surface() -> dict[str, Any]:
 
 def agent_surface(root: Path) -> dict[str, Any]:
     """Inventory the typed agent interface from its current owners."""
+    from alphalattice.interface.local_application import mcp_stdio  # lazy: tool registry
     from alphalattice.interface.local_application.operations import table
     from alphalattice.interface.local_application.portfolio_research import (
         PortfolioResearchRequestDocument,
     )
 
     entries = _parser_surface()
+    entries.update({f"tool:{name}": {} for name in mcp_stdio.LISTED})
     entries.update(
         {f"view:{value}": {"const": value} for value in entries["option:/--view"]["choices"]}
     )
@@ -145,7 +150,15 @@ def agent_surface(root: Path) -> dict[str, Any]:
     entries.update(
         {f"command:{name}": {"operations": ops} for name, ops in registry["commands"].items()}
     )
-    entries.update({f"operation:{op}": value for op, value in registry["fields"].items()})
+    for op, field_contract in registry["fields"].items():
+        if op in SQL_COMMANDS.values() and "sql" in field_contract["allowed"]:
+            # This inventory holds what requests can still be read. A field that can be
+            # supplied under any of these names has no single required spelling.
+            field_contract = {
+                "allowed": sorted(set(field_contract["allowed"]) | set(SQL_ALIASES)),
+                "required": [field for field in field_contract["required"] if field != "sql"],
+            }
+        entries[f"operation:{op}"] = field_contract
     document = PortfolioResearchRequestDocument.model_json_schema()
     entries.update(_schema_surface("request:Request", document))
     for operation, model in ANSWERS.items():
@@ -192,7 +205,7 @@ def agent_surface(root: Path) -> dict[str, Any]:
                         if kind == "OUTCOMES"
                         else ast.unparse(value)
                     )
-            case ast.AnnAssign(target=ast.Name(id="ROLES"), value=value):
+            case ast.AnnAssign(target=ast.Name(id="ROLES"), value=value) if value is not None:
                 entries["message:roles"] = {"enum": list(ast.literal_eval(value))}
     for source in [
         committee,
@@ -370,6 +383,38 @@ def _release_note_told(notes: str, key: str, reason: str, release: str, status: 
     )
 
 
+def _command_removal(
+    key: str,
+    row: dict[str, Any],
+    live: dict[str, Any],
+    prior: dict[str, Any],
+    building: Version,
+) -> bool:
+    """Allow a closed command spelling to retire with the answer that replaces it."""
+    if not key.startswith("command:") or key in live or row.get("status") != "Removed":
+        return False
+    if not isinstance(reason := row.get("reason"), str) or not reason.strip():
+        return False
+    if not isinstance(target := row.get("replacement"), str) or not target.startswith(
+        ("command:", "tool:")
+    ):
+        return False
+    removed = Version(row["removed_in"])
+    if prior.get("status") == "Removed":
+        if prior != row:
+            return False
+        if removed < building:
+            return True  # The recorded transition stands after the refusal window ends.
+    name = key.removeprefix("command:")
+    replacement = RETIRED_COMMANDS.get(name)
+    return (
+        removed == building
+        and replacement is not None
+        and target == (replacement if replacement.startswith("tool:") else f"command:{replacement}")
+        and target in live
+    )
+
+
 def surface_problems(
     manifest: dict[str, Any],
     live: dict[str, Any],
@@ -382,8 +427,14 @@ def surface_problems(
     out, retirements = [], manifest.get("retirements", {})
     prefix = f"USERSPACE {SURFACE}:1"
     release = Version(manifest["release"])
+    frozen = manifest["entries"]
+    command_removals: set[str] = set()
     for key, row in retirements.items():
         try:
+            prior = (previous or {}).get("retirements", {}).get(key, {})
+            if key in frozen and _command_removal(key, row, live, prior, unreleased or release):
+                command_removals.add(key)
+                continue
             valid = all((bool(row["reason"]), row["status"] in {"Deprecated", "Removed"}))
             if row["status"] == "Deprecated":
                 valid &= all(
@@ -399,14 +450,12 @@ def surface_problems(
             if key in live and key in manifest["entries"]:
                 valid &= _compatible(manifest["entries"][key], live[key])
             if previous and key in previous["entries"] and key not in live:
-                prior = previous.get("retirements", {}).get(key, {})
                 valid &= prior.get("status") == "Deprecated"
                 valid &= release >= Version(prior.get("earliest_removal", manifest["release"]))
         except (KeyError, ValueError, TypeError):
             valid = False
         if not valid:
             out.append(f"{prefix} {key}: invalid retirement; name replacement and removal release")
-    frozen = manifest["entries"]
     for key, value in (previous or manifest)["entries"].items():
         if not _compatible(value, frozen.get(key)):
             out.append(f"{prefix} {key}: frozen obligation edited; keep it and record retirement")
@@ -445,6 +494,10 @@ def surface_problems(
     for key, value in frozen.items():
         if key in active or key in retirements or key in corrected:
             continue
+        if key.startswith("option:"):
+            command = key.removeprefix("option:").partition("/")[0]
+            if key not in live and f"command:{command}" in command_removals:
+                continue
         observed = live.get(key)
         if not (
             _compatible(value, observed)
@@ -681,6 +734,19 @@ def ui_agent_parity(
 
 
 def _relayed_authority(expression: ast.expr | None) -> bool:
+    """A delegation or a relay acts as the person, but for the one operation whose owner checks
+    the relayed words itself."""
+    if (
+        isinstance(expression, ast.IfExp)
+        and isinstance(expression.test, ast.BoolOp)
+        and isinstance(either := expression.test.values[-1], ast.BoolOp)
+    ):
+        for at, one in enumerate(either.values):
+            match one:
+                case ast.BoolOp(op=ast.And(), values=[relayed, exception]) if (
+                    ast.unparse(exception) == "request.operation != 'GOAL_NOTE'"
+                ):
+                    either.values[at] = relayed
     match expression:
         case ast.IfExp(
             body=ast.Constant(value="HUMAN"),
@@ -1444,8 +1510,9 @@ _OFFLINE_CASES: Final[dict[tuple[str, str], list[tuple[str, list[str], int, str]
     ],
     # It answers from the registry alone: a real operation, and no Host.
     ("schema", "show"): [
-        ("no Host", ["STATUS"], 0, "OK"),
-        ("a missing field", [], 1, "INVALID_INPUT"),
+        ("an operation without a Host", ["STATUS"], 0, "OK"),
+        ("the operation map without a Host", [], 0, "OK"),
+        ("an unknown operation", ["no-such-operation"], 1, "INVALID_INPUT"),
     ],
     # It restores from the backup root alone, a restore the entry composes as it does
     # `serve`; nothing under src imports the Host, so the walk composes neither and the client
@@ -1493,9 +1560,10 @@ _OFFLINE_CASES: Final[dict[tuple[str, str], list[tuple[str, list[str], int, str]
         ("no plugin composed", ["absent-strategy"], 2, "REFUSED"),
         ("a missing field", [], 1, "INVALID_INPUT"),
     ],
+    # With nothing named it says what each kind of strategy needs, so nothing is missing.
     ("strategy", "check"): [
         ("no plugin composed", ["absent-strategy"], 2, "REFUSED"),
-        ("a missing field", [], 1, "INVALID_INPUT"),
+        ("no plugin composed, and nothing named", [], 2, "REFUSED"),
     ],
     # The walk runs as a shell outside any agent session (`walk`): there is no session to bind,
     # so the client refuses by name and writes nothing.
@@ -1526,6 +1594,10 @@ def walk(root: Path) -> list[str]:
         # Each answer prints its command prefix, found on PATH: one lookup per name for the
         # walk's whole run, not one PATH scan per answer (179 scans, 1.3 s of the guard).
         outside.enter_context(mock.patch("shutil.which", functools.cache(shutil.which)))
+        # A command that may start the Host is asked with none to be had: a start here would run a
+        # real service in a folder this walk removes, ten times over, 2 s each.
+        starter = HOST_STARTER.set(lambda _workspace: HostStartOutcome.REFUSED)
+        outside.callback(HOST_STARTER.reset, starter)
         return _walk(root, cli)
 
 
@@ -1582,7 +1654,6 @@ def _walk(root: Path, cli: Any) -> list[str]:
 
     out: list[str] = []
     commands: list[tuple[str, str, list[str]]] = [
-        ("request", "", ["--file", "x"]),
         *((noun, verb, _client_required(noun, verb)) for noun, verb in sorted(cli.CLIENT_COMMANDS)),
         *(
             (noun, verb, required_arguments(op))
@@ -1596,8 +1667,6 @@ def _walk(root: Path, cli: Any) -> list[str]:
             cases = [("no Host", given, 4, "NO_HOST")]
             if given:
                 cases.append(("a missing field", given[2:], 1, "INVALID_INPUT"))
-            if noun == "request":
-                cases = cases[:1]  # its --file is optional beside --from
             if (noun, verb) in cli.OFFLINE_COMMANDS:
                 cases = _OFFLINE_CASES[(noun, verb)]
             for label, arguments, code, outcome in cases:

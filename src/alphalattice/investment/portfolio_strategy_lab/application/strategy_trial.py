@@ -36,6 +36,7 @@ import numpy as np
 
 from alphalattice.capabilities.data.calendar import load_calendar_schedule, nth_us_session_after
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.data.market_days import bell, session_after
 from alphalattice.capabilities.validation.chance import SPOKEN_FROM
 from alphalattice.control.task_control.authored_file import AuthoredFile
 from alphalattice.control.task_control.file_list import FileList, read_list
@@ -45,6 +46,7 @@ from alphalattice.control.task_control.strategy_file import StrategyFile
 from alphalattice.control.task_control.strategy_guard import StrategyRefused
 from alphalattice.control.task_control.strategy_learning import Learns, PastDays, due_days
 from alphalattice.control.task_control.strategy_rule import rule_of
+from alphalattice.control.workspace_runtime.paths import make_confined_parents
 from alphalattice.foundation.data_layer.history_file_results import (
     BOOK_MEASURES,
     FileResult,
@@ -52,7 +54,7 @@ from alphalattice.foundation.data_layer.history_file_results import (
 )
 from alphalattice.foundation.data_layer.history_file_tries import Entered, RunningTry, ledger
 from alphalattice.foundation.feature_engine.runtime.dated_days import MEMBERS_KNOWN
-from alphalattice.foundation.feature_engine.runtime.file_lists import market_then
+from alphalattice.foundation.feature_engine.runtime.file_lists import NamedList, market_then
 from alphalattice.foundation.feature_engine.runtime.strategy_day_export import open_until
 from alphalattice.foundation.feature_engine.runtime.strategy_days import (
     LIST,
@@ -62,17 +64,23 @@ from alphalattice.foundation.feature_engine.runtime.strategy_days import (
     closed_sessions,
     listed,
     named_list,
+    own_list_since,
+    require_day,
     sectors_over,
     sessions_held,
     strategy_days,
 )
 from alphalattice.foundation.feature_engine.runtime.strategy_tables import Missed, TableDays
 from alphalattice.foundation.feature_engine.runtime.strategy_training import past_days
+from alphalattice.foundation.market_data_ops.storage import world_reads
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.foundation.market_data_ops.storage.market_moments import markets_at
+from alphalattice.investment.portfolio_strategy_lab.application.carried_by import carried_by
 from alphalattice.investment.portfolio_strategy_lab.application.dated_trial import (
     dated_inputs,
     is_dated,
+    priced_years,
+    require_priced,
 )
 from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
     SESSIONS_WITHOUT_A_BAR,
@@ -91,6 +99,11 @@ from alphalattice.investment.portfolio_strategy_lab.application.list_trial impor
     list_facts,
     require_whole,
 )
+from alphalattice.investment.portfolio_strategy_lab.application.priced_again import (
+    Held,
+    as_told,
+    shown,
+)
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_book import LastBook
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_fits import (
     Fit,
@@ -101,9 +114,11 @@ from alphalattice.investment.portfolio_strategy_lab.application.strategy_fits im
 )
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_judge import (
     GoneOn,
+    beside_its_average,
     facts,
     go_on,
     judge_file,
+    played,
 )
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_run import (
     FileRun,
@@ -115,6 +130,7 @@ if TYPE_CHECKING:
     from alphalattice.capabilities.quant.sector_history import SectorHistory
     from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
     from alphalattice.foundation.feature_engine.runtime.file_lists import NamedList
+    from alphalattice.markets import Market
 
 JUDGE: Final = 1
 """The judge's version: one that would say something else of the same file takes the next."""
@@ -160,6 +176,7 @@ def judged_span(
     now_us: int,
     ahead: int = 0,
     tables: TableDays | None = None,
+    of: Market | None = None,
 ) -> JudgedSpan:
     """The span a file entered today is judged on in this workspace, after the past it `learns`
     from and from the first row of the `tables` it reads. A model's last days have no return yet:
@@ -170,8 +187,10 @@ def judged_span(
         StrategyRefused: `strategy.table_starts_late`, with the day a table's rows begin to count
             and the latest that would do.
     """
-    begins, held_through = sessions_held(workspace)
-    if is_dated(workspace):  # its members are known for longer than its prices are held
+    begins, held_through = sessions_held(workspace, of=of)
+    if of is None and is_dated(
+        workspace
+    ):  # its members are known for longer than its prices are held
         if learns is not None:
             raise DataError(
                 "a file that learns reads ranks inside sectors, and the sectors of the"
@@ -179,16 +198,36 @@ def judged_span(
                 code="strategy_judge.learns_without_sectors",
             )
         begins = MEMBERS_KNOWN
-    span = span_between(begins, held_through, learns, now_us=now_us, ahead=ahead)
+    span = span_between(begins, held_through, learns, now_us=now_us, ahead=ahead, of=of)
     if tables is None:
         return span
     needed = learns.needed if learns else 0
-    held = closed_sessions(begins, span.last, known_us=now_us)
+    held = closed_sessions(begins, span.last, known_us=now_us, of=of)
     if (cutoff := tables.knowledge_ends) is not None:
-        first_post = _model_judged_first(tables, cutoff, needed, held, span, now_us)
+        first_post = _model_judged_first(tables, cutoff, needed, held, span, now_us, of=of)
         return replace(span, first=first_post)
     first = _first_with_rows(tables, needed, held)
     return replace(span, first=max(span.first, first))
+
+
+def require_first_day(
+    workspace: Path,
+    catalog: FeatureCatalog,
+    span: JudgedSpan,
+    *,
+    now_us: int,
+    lived: Mapping[date, int],
+) -> None:
+    """Refuse a span of the workspace's own list whose first day with factors held here cannot be
+    read: a try entered over it could not begin. Those of a dated list are made from its prices up
+    to the day the workspace first saw it.
+
+    Raises:
+        DataError: As `strategy_days.require_day`.
+    """
+    first = max(span.first, own_list_since(workspace)) if is_dated(workspace) else span.first
+    if first <= span.last and (days := closed_sessions(first, span.last, known_us=now_us)):
+        require_day(workspace, catalog, days[0], now_us=now_us, lived=lived)
 
 
 def _model_judged_first(
@@ -198,6 +237,8 @@ def _model_judged_first(
     held: Sequence[date],
     span: JudgedSpan,
     now_us: int,
+    *,
+    of: Market | None,
 ) -> date:
     starts = tuple(tables.begins.values())
     horizon = [day for day in held if day > cutoff]
@@ -211,10 +252,11 @@ def _model_judged_first(
         return days[0]
     missing = LEAST - len(days)
     # The file's paper record has to reach the new research date plus the reserved year.
-    ready = nth_us_session_after(max(cutoff, span.last), missing + max(0, needed - len(with_rows)))
+    next_day = nth_us_session_after if of is None else partial(session_after, of)
+    ready = next_day(max(cutoff, span.last), missing + max(0, needed - len(with_rows)))
     held_to = ready.replace(year=ready.year + 1, day=1) + timedelta(days=ready.day - 1)
     today = (datetime.fromtimestamp(0, tz=UTC) + timedelta(microseconds=now_us)).date()
-    retry_on = nth_us_session_after(max(today, held_to - timedelta(days=1)), 1)
+    retry_on = next_day(max(today, held_to - timedelta(days=1)), 1)
     raise ModelReadAhead(cutoff, span.last, missing, retry_on)
 
 
@@ -234,7 +276,13 @@ def _first_with_rows(tables: TableDays, needed: int, held: Sequence[date]) -> da
 
 
 def span_between(
-    begins: date, held_through: date, learns: Learns | None = None, *, now_us: int, ahead: int = 0
+    begins: date,
+    held_through: date,
+    learns: Learns | None = None,
+    *,
+    now_us: int,
+    ahead: int = 0,
+    of: Market | None = None,
 ) -> JudgedSpan:
     """The span over prices from one session to another, whether or not they are held yet.
 
@@ -243,7 +291,7 @@ def span_between(
     """
     last = open_until(held_through)
     sessions: Sequence[date] = (
-        closed_sessions(begins, last, known_us=now_us) if begins <= last else ()
+        closed_sessions(begins, last, known_us=now_us, of=of) if begins <= last else ()
     )
     starts = RETURNS + (learns.needed if learns else 0)
     if len(sessions) < starts + LEAST + ahead:
@@ -251,15 +299,17 @@ def span_between(
         besides += f", and {ahead} for the return after its last score" if ahead else ""
         raise DataError(
             f"the workspace holds prices from {begins.isoformat()} to {held_through.isoformat()};"
-            " a file needs three years: one to be shown, one to be judged on, and the last,"
-            f" which is kept shut{besides}",
+            " a file needs just over three years: one to be shown, one to be judged on, and the"
+            f" last, which is kept shut{besides}",
             code="strategy_judge.history_too_short",
         )
-    return span_of(sessions[starts], sessions[-1])
+    return span_of(sessions[starts], sessions[-1], of=of)
 
 
-def span_of(first: date, last: date) -> JudgedSpan:
+def span_of(first: date, last: date, *, of: Market | None = None) -> JudgedSpan:
     """The span from one session to another, whatever its length."""
+    if of is not None:
+        return JudgedSpan(first, last, world_reads.cutoff(bell(of, last, "close")))
     clocks = load_calendar_schedule(("XNYS",), start=last, end=last).closed(
         start=last, end=last, as_of_timestamp=datetime.max.replace(tzinfo=UTC)
     )
@@ -271,7 +321,8 @@ def judge_try(
     workspace: Path,
     catalog: FeatureCatalog,
     strategy: StrategyFile,
-    trial: RunningTry,
+    entered: Entered,
+    begin: Callable[[], RunningTry],
     folder: Path,
     *,
     now_us: int,
@@ -279,9 +330,12 @@ def judge_try(
     keep: Callable[[dict[str, Any]], str],
     tables: TableDays | None = None,
 ) -> dict[str, Any]:
-    """Judge a file under its running try beside the workspace's list, going on where a stopped
-    run left its answers in `folder`. `keep` stores what the file's last fit returned for longer
-    than the run, and answers with its name; `tables` are the rows of the kept tables it names.
+    """Judge a file as it was `entered` beside the workspace's list, going on where a stopped run
+    left its answers in `folder`. The try starts by `begin`, once every price of its list is in and
+    the list itself can be held, and before its first day: what is refused before then has asked
+    nothing, and is not counted.
+    `keep` stores what the file's last fit returned for longer than the run, and answers with its
+    name; `tables` are the rows of the kept tables it names.
 
     Returns:
         The scorecard: what `facts` says, where the days were read from and how many of them, and
@@ -289,26 +343,35 @@ def judge_try(
         with how much more the first traded.
 
     Raises:
-        DataError: A day can no longer be read as it was known, or
-            `strategy_judge.list_cannot_be_held`, with what the list lacks.
+        DataError: A day can no longer be read as it was known, `strategy_judge.too_few_prices`,
+            with the year, or `strategy_judge.list_cannot_be_held`, with what the list lacks.
         StrategyRefused: What the file did wrong, with the day it did it on.
     """
 
+    of = read_list(entered.universe)
+    venue = None if of is None else of.venue
+
     def judged_from(kept: KeptAnswers) -> dict[str, Any]:
-        sessions = closed_sessions(trial.first, trial.last, known_us=kept.known_us)
+        spans = (date.fromisoformat(day) for day in (entered.first, entered.last))
+        sessions = closed_sessions(*spans, known_us=kept.known_us, of=venue)
         # A first use's first verdict waits for the years behind it: a later one reads what is in.
         log, held = ledger()
         first = not judged_before(log, held, strategy.hash)
         settled = first and strategy.hash == example().hash
         market, asked, priced, on = _inputs(
-            workspace, catalog, sessions, kept, lived, settled=settled, trial=trial
+            workspace, catalog, sessions, kept, lived, settled=settled, trial=entered
         )
+        # Each other list has its prices asked for as it is read; and a try that had begun, or has
+        # its verdict, was let in by the rule of its own time.
+        if priced is None and on is None and entered.state == "registered":
+            require_priced(priced_years(market))
         days = market.formation_sessions
-        stood = partial(as_they_stood, workspace, now_us=kept.known_us, lived=lived)
+        stood = partial(as_they_stood, workspace, now_us=kept.known_us, lived=lived, of=venue)
         learning = learning_of(
             *(workspace, catalog, strategy, days, folder, kept.known_us, lived),
-            across=by_the_whole(trial),
+            across=by_the_whole(entered),
             tables=tables,
+            held_from=days[0] if days else None,
         )
         missed = {}
         if tables is not None:
@@ -317,21 +380,52 @@ def judge_try(
             missed = members_missed(tables, members, called)
         asked = _with_tables(asked, tables)
         try:
+            beside = hold_the_list(market)
+            trial = begin()
             with FileRun(strategy, days, asked, kept, folder, learning=learning) as file_run:
-                judged = judge_file(trial, market, file_run)
+                judged = judge_file(trial, market, file_run, beside)
                 learned = learned_by(file_run.fits, keep, stood)
+            told = facts(judged, bps_per_side=COST_BPS_PER_SIDE)
+            if on is not None and not on.ranked:
+                told["beside_its_average"] = beside_its_average(
+                    judged, bps_per_side=COST_BPS_PER_SIDE
+                )
         except ListBookRefused as error:
             raise DataError(str(error), code="strategy_judge.list_cannot_be_held") from error
-        told = facts(judged, bps_per_side=COST_BPS_PER_SIDE)
-        of = read_list(trial.universe)
-        # each day was read on its own members, and nobody chose them today
-        if priced is not None and not (of is not None and of.chosen_today):
+        # Each day was read on its own members, and nobody chose them today; or a hand chose one
+        # name, or funds alone, of which none left the list before the others were chosen.
+        sectors = sectors_over(workspace, market.ordered_listing_ids, known_us=kept.known_us)
+        told["carried_by"] = carried_by(
+            market.formation_sessions,
+            asked.called
+            or _symbols(workspace, {days[-1]: market.ordered_listing_ids}, kept.known_us),
+            market.ordered_listing_ids,
+            market.realized_simple_returns,
+            judged.path,
+            judged.beside.held,
+            sectors,
+            annual_sessions=market.annual_sessions,
+        )
+        own_members = priced is not None and not (of is not None and of.chosen_today)
+        if own_members or (on is not None and _stands_alone(on)):
             told["span"]["todays_members"] = False
         if of is not None and on is not None:
             lacks = lacking(workspace, catalog, on, kept.known_us, lived)
             told["judged_on"] = list_facts(of, on, lacks)
+        if trial.claim is not None:
+            again = partial(
+                _on_todays_list, workspace, catalog, strategy, trial, kept, folder, lived, tables
+            )
+            told["claim"] = shown(trial.claim) | {
+                "priced_again": as_told(
+                    trial.claim,
+                    Held(market, judged.path, judged.beside.held),
+                    bps_per_side=COST_BPS_PER_SIDE,
+                    todays=again if own_members and strategy.learns is None else None,
+                )
+            }
         if tables is not None:
-            if name := _begins_with(tables, strategy, trial.first, kept.known_us):
+            if name := _begins_with(tables, strategy, trial.first, kept.known_us, of=venue):
                 told["span"]["begins_with"] = name
             if tables.knowledge_ends is not None:
                 told["span"]["knowledge_ends"] = tables.knowledge_ends.isoformat()
@@ -339,17 +433,13 @@ def judge_try(
             "file": strategy.hash,
             "judge": JUDGE,
             "prices_begin": (
-                sessions_held(workspace)[0] if priced is None else MEMBERS_KNOWN
+                sessions_held(workspace, of=venue)[0] if priced is None else MEMBERS_KNOWN
             ).isoformat(),
             "read_from": _read_from(kept, market, catalog),
             "days_read": stood(days),
             "daily": judged_days(market.formation_sessions, judged.path, judged.beside.held)
-            | held_a_day(
-                days,
-                market.ordered_listing_ids,
-                judged.path,
-                sectors_over(workspace, market.ordered_listing_ids, known_us=kept.known_us),
-            ),
+            | ({} if market.reference is None else {"index": market.reference.tolist()})
+            | held_a_day(days, market.ordered_listing_ids, judged.path, sectors),
             **({} if priced is None else {"priced": priced}),
             **learned,
             **({} if tables is None else tables_read(strategy, tables, missed, kept.days)),
@@ -358,6 +448,61 @@ def judge_try(
     run = {"file": strategy.hash, **versions_of(catalog), **learns_on(strategy)}
     run |= _follows_tables(tables)
     return from_kept(folder, run, now_us, judged_from)
+
+
+def _on_todays_list(
+    workspace: Path,
+    catalog: FeatureCatalog,
+    strategy: StrategyFile,
+    trial: RunningTry,
+    kept: KeptAnswers,
+    folder: Path,
+    lived: Mapping[date, int],
+    tables: TableDays | None,
+    sessions: Sequence[date],
+) -> Held:
+    """A file's book over some of its judged sessions on the names its list has today, as a
+    publisher runs it who takes the list as it stands: those that left since are not there, and
+    those that rose into it are there before they had. No verdict comes from it."""
+    of, known_us, last = read_list(trial.universe), kept.known_us, sessions_held(workspace)[1]
+    names = (
+        listed(workspace, (last,), now_us=known_us, lived=lived)[last]
+        if of is None
+        else named_list(workspace, of, (last,), now_us=known_us, lived=lived).members[last]
+    )
+    holds = nth_us_session_after(sessions[-1], 2)  # the last decision's holding ends there
+    days = (*sessions, *closed_sessions(sessions[-1] + timedelta(days=1), holds, known_us=known_us))
+    on = NamedList(dict.fromkeys(days, names), {}, across=by_the_whole(trial))
+    market = read_list_market(
+        market_then(workspace, known_us),
+        on.members.__getitem__,
+        universe=trial.universe,
+        first=days[0],
+        through=days[-1],
+    )
+
+    def read(asked: Sequence[date]) -> Iterator[StrategyDay]:
+        table: Iterator[StrategyDay] = strategy_days(
+            workspace, catalog, asked, now_us=known_us, lived=lived, on=on
+        )
+        return table
+
+    asked = _with_tables(ListDays(trial.universe, on.members, read), tables)
+    own = make_confined_parents(folder, "todays-list/any").parent
+    run = {"file": strategy.hash, "list": sorted(names), "known_us": known_us}
+    run |= versions_of(catalog)
+    apart = KeptAnswers(own / "answers.jsonl", run | _follows_tables(tables), known_us)
+    try:
+        with FileRun(strategy, market.formation_sessions, asked, apart, own) as file_run:
+            return played(market, file_run)
+    finally:
+        apart.close()
+
+
+def _stands_alone(on: NamedList) -> bool:
+    """Whether a hand wrote one name, or funds alone: a list of companies chosen today lacks those
+    that failed, and one of these does not."""
+    return bool(on.called) and not on.ranked and (len(on.called) == 1 or not on.companies)
 
 
 def learned_by(
@@ -416,11 +561,13 @@ def go_on_to_now(
         PortfolioWalkForwardError: A name of the book has a price that cannot be read.
         StrategyRefused: What the file did wrong, with the day it did it on.
     """
-    _, held_through = sessions_held(workspace)
+    of = read_list(strategy.universe)
+    venue = None if of is None else of.venue
+    _, held_through = sessions_held(workspace, of=venue)
     held = {name for names in last.names for name in names}
 
     def gone_on(kept: KeptAnswers) -> tuple[GoneOn, dict[str, Any]] | None:
-        sessions = _later(last, held_through, kept.known_us)
+        sessions = _later(last, held_through, kept.known_us, of=venue)
         market, asked, _, _ = _inputs(
             workspace, catalog, sessions, kept, lived, held, trial=entered, later=True
         )
@@ -429,7 +576,7 @@ def go_on_to_now(
             return None
         known_us, days = kept.known_us, later
         if learned is not None:
-            days = closed_sessions(learned.due, later[-1], known_us=known_us)
+            days = closed_sessions(learned.due, later[-1], known_us=known_us, of=venue)
         learning = learning_of(
             *(workspace, catalog, strategy, days, folder, known_us, lived, learned),
             across=entered is not None and by_the_whole(entered),
@@ -465,16 +612,18 @@ def require_later_list(
         DataError: `strategy_judge.list_not_held`, `strategy_judge.list_not_prepared` or
             `strategy_judge.list_too_short`.
     """
-    sessions = _later(last, sessions_held(workspace)[1], now_us)
+    sessions = _later(last, sessions_held(workspace, of=of.venue)[1], now_us, of=of.venue)
     named = named_list(workspace, of, sessions, now_us=now_us, lived=lived)
     require_whole(named, lacking(workspace, catalog, named, now_us, lived))
 
 
-def _later(last: LastBook, through: date, known_us: int) -> tuple[date, ...]:
+def _later(
+    last: LastBook, through: date, known_us: int, *, of: Market | None = None
+) -> tuple[date, ...]:
     """The sessions a run is taken on over from its last book, with those before them that say
     whether a held name still trades."""
     begins = last.session - timedelta(days=3 * SESSIONS_WITHOUT_A_BAR)
-    sessions: tuple[date, ...] = closed_sessions(begins, through, known_us=known_us)
+    sessions: tuple[date, ...] = closed_sessions(begins, through, known_us=known_us, of=of)
     return sessions[sessions.index(last.session) - SESSIONS_WITHOUT_A_BAR :]
 
 
@@ -496,7 +645,8 @@ def list_returns(
         DataError: `strategy_judge.list_cannot_be_held`, with what the list lacks.
     """
     begins = (first.replace(day=1) - timedelta(days=1)).replace(day=1)
-    sessions = closed_sessions(begins, through, known_us=now_us)
+    venue = None if of is None else of.venue
+    sessions = closed_sessions(begins, through, known_us=now_us, of=venue)
     members: Mapping[date, tuple[str, ...]] = (
         listed(workspace, sessions, now_us=now_us, lived=lived)
         if of is None
@@ -508,6 +658,8 @@ def list_returns(
         universe=LIST if of is None else of.line,
         first=sessions[0],
         through=through,
+        venue=venue,
+        known_us=now_us,
     )
     try:
         held = hold_the_list(market).held.net_simple_returns(COST_BPS_PER_SIDE)
@@ -522,12 +674,23 @@ def from_kept[T](
 ) -> T:
     """What `judged` makes of the answers `folder` keeps of `run`, read at the moment its first
     start read. When that moment cannot be given back the refusal stands and the answers stay: a
-    later moment would be another result under the same try."""
-    kept = KeptAnswers(folder / "answers.jsonl", run, now_us)
+    later moment would be another result under the same try. One that had no factor values before
+    its first answer had none to give, so the run is begun anew at `now_us`."""
+    answers = folder / "answers.jsonl"
+    kept = KeptAnswers(answers, run, now_us)
     try:
         return judged(kept)
+    except DataError as error:
+        had_some = kept.days or kept.fits or kept.known_us == now_us
+        if had_some or error.failure.code not in _NO_FACTORS_THEN:
+            raise
     finally:
         kept.close()
+    answers.unlink()
+    return from_kept(folder, run, now_us, judged)
+
+
+_NO_FACTORS_THEN: Final = {"strategy_days.factors_not_built", "strategy_days.no_factor_values"}
 
 
 def later_facts(gone: GoneOn) -> dict[str, Any]:
@@ -583,7 +746,9 @@ def learn_by(
         DataError: A day can no longer be read as it was known.
         StrategyRefused: This computer lacks what a fit needs; nothing is lost by asking again.
     """
-    days = closed_sessions(learned.due, day, known_us=now_us)
+    of = read_list(strategy.universe)
+    venue = None if of is None else of.venue
+    days = closed_sessions(learned.due, day, known_us=now_us, of=venue)
     learning = learning_of(
         *(workspace, catalog, strategy, days, folder, now_us, lived, learned),
         across=across,
@@ -633,7 +798,8 @@ def _inputs(
     entered, so nothing holds the list to be the same there."""
     known_us = kept.known_us
     of = None if trial is None else read_list(trial.universe)
-    if is_dated(workspace):
+    venue = None if of is None else of.venue
+    if venue is None and is_dated(workspace):
         across = trial is not None and by_the_whole(trial)
         dated = dated_inputs(
             *(workspace, catalog, sessions, known_us, lived, held),
@@ -653,6 +819,8 @@ def _inputs(
         universe=asked.universe,
         first=sessions[0],
         through=sessions[-1],
+        venue=venue,
+        known_us=known_us,
     )
     return market, asked, None, on
 
@@ -703,14 +871,17 @@ def _follows_tables(tables: TableDays | None) -> dict[str, Any]:
     return {} if tables is None else {"tables": dict(sorted(tables.contents.items()))}
 
 
-def _begins_with(tables: TableDays, file: AuthoredFile, first: date, now_us: int) -> str | None:
+def _begins_with(
+    tables: TableDays, file: AuthoredFile, first: date, now_us: int, *, of: Market | None
+) -> str | None:
     """The table whose first row is why a file is judged from its first day; None where the
     list's own prices are."""
     name, begins = max(tables.begins.items(), key=lambda one: one[1] or date.max)
     if begins is None or begins > first:
         return None
     needed = file.learns.needed if file.learns else 0
-    return name if len(closed_sessions(begins, first, known_us=now_us)) == needed + 1 else None
+    days = closed_sessions(begins, first, known_us=now_us, of=of)
+    return name if len(days) == needed + 1 else None
 
 
 def _symbols(
@@ -764,6 +935,7 @@ def tables_read(
             "without": missed[name].names,
             "days_without_a_row": missed[name].days,
             "share_without_a_row": missed[name].share,
+            **({"of_a_file": True} if name in tables.of_files else {}),
         }
         for name, content in tables.contents.items()
     }
@@ -780,7 +952,12 @@ def learns_on(file: AuthoredFile, before: Learned | None = None) -> dict[str, An
     """What the fits of a file that learns follow from besides its days; nothing for another."""
     if file.learns is None:
         return {}
-    return {"runtime": runtime(), "learned": None if before is None else before.fit.document()}
+    rule = {"tuning_rule": 1} if file.learns.uses_folds else {}
+    return {
+        "runtime": runtime(),
+        "learned": None if before is None else before.fit.document(),
+        **rule,
+    }
 
 
 def learning_of(
@@ -795,10 +972,12 @@ def learning_of(
     *,
     across: bool = False,
     tables: TableDays | None = None,
+    held_from: date | None = None,
 ) -> Learning | None:
     """When a file's fits are due in a run and what they learn from; None for one that does not
     learn. A fit is due on the first of `days`, which an earlier run has made when it says so. It
-    learns from the list the file names, ranked `across` all of it or inside its industries."""
+    learns from the list the file names, ranked `across` all of it or inside its industries.
+    For a judged run, `held_from` is the first fit and the one that chooses the settings."""
     learns = file.learns
     if learns is None:
         return None
@@ -814,7 +993,7 @@ def learning_of(
         )
         return read if tables is None else ((tables.on(day), of) for day, of in read)
 
-    return Learning(due, past, before)
+    return Learning(due, past, before, held_from if learns.uses_folds else None)
 
 
 def judged_days(sessions: Sequence[date], ours: BookPath, held: BookPath) -> dict[str, list[Any]]:

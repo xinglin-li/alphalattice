@@ -7,13 +7,6 @@ from datetime import UTC, datetime, time
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.data_platform.preflight import resolve_trading_session_authority
-from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
-from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
-    PanelClosureArtifactStore,
-)
-from alphalattice.foundation.feature_engine.panels.feature_closure_ledger import (
-    FeatureClosureLedger,
-)
 from alphalattice.foundation.feature_engine.producers.reference_data import (
     MarketReference,
     SectorRefreshStager,
@@ -79,9 +72,6 @@ def prepare_friday_sector(provider, market, manifest, now, gate):
     coordinator = SectorRevisionMapActivationCoordinator(
         store=store,
         mutation_gate=gate,
-        ledger=FeatureClosureLedger(
-            PanelClosureArtifactStore(ArtifactResolver(market.workspace / "artifacts"))
-        ),
     )
     stager = SectorRefreshStager(
         manifest=manifest,

@@ -16,6 +16,7 @@ import pyarrow.ipc as ipc
 from pydantic import BaseModel
 
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
+from alphalattice.foundation.data_layer.named_files import FolderFiles, NamedFiles
 from alphalattice.foundation.data_layer.panel_catalog import CLOSURE_PROOF_KIND
 from alphalattice.foundation.data_layer.panel_storage import (
     admit_panel_closure,
@@ -26,11 +27,7 @@ from alphalattice.foundation.data_layer.panel_storage import (
     verify_panel_closure,
 )
 from alphalattice.foundation.feature_engine.panels.closure_contracts import ClosureArtifactRef
-from alphalattice.foundation.feature_engine.panels.closure_files import (
-    ClosureFiles,
-    FolderFiles,
-    closure_files,
-)
+from alphalattice.foundation.feature_engine.panels.closure_files import closure_files
 from alphalattice.kernel.identity import (
     blake3_filename,
     blake3_from_filename,
@@ -130,7 +127,7 @@ class PanelClosureArtifactStore:
         self._workspace = Path(resolver.root).parent
         self._root = Path(resolver.root) / "feature-panel" / "closure"
         self.capacity = capacity
-        self._files: ClosureFiles | None = None
+        self._files: NamedFiles | None = None
 
     @property
     def root(self) -> Path:
@@ -138,7 +135,7 @@ class PanelClosureArtifactStore:
         return self._root
 
     @property
-    def files(self) -> ClosureFiles:
+    def files(self) -> NamedFiles:
         """The root's files, decided at the first use: the Host composes its stores after the
         upgrade, so one store reads one place."""
         if self._files is None:

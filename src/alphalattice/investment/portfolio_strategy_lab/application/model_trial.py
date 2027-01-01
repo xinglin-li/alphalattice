@@ -29,9 +29,10 @@ from alphalattice.capabilities.validation.screening_statistics import spearman_r
 from alphalattice.control.task_control.file_list import read_list
 from alphalattice.control.task_control.model_authoring import model_child, scores
 from alphalattice.control.task_control.model_file import ModelFile
+from alphalattice.control.task_control.strategy_day import label_end
 from alphalattice.control.task_control.strategy_guard import ANSWER, StrategyRefused
 from alphalattice.foundation.data_layer.history_file_results import ScoresResult
-from alphalattice.foundation.data_layer.history_file_tries import RunningTry
+from alphalattice.foundation.data_layer.history_file_tries import Entered, RunningTry
 from alphalattice.foundation.feature_engine.runtime.strategy_days import (
     StrategyDay,
     as_they_stood,
@@ -118,6 +119,8 @@ class DayRead:
     """What the names a book would hold earned above the rest; None when the list has no rest."""
     left_out: str | None = None
     """Why the day was not read: `too_few_names` or `no_order`."""
+    unpriced: int = 0
+    """How many had a score and no price at the end of what followed, and so no return."""
 
 
 def read_day(reading: RankReading, scored: FloatArray, followed: FloatArray) -> DayRead:
@@ -130,7 +133,7 @@ def read_day(reading: RankReading, scored: FloatArray, followed: FloatArray) -> 
             them has no price.
     """
     both = np.isfinite(scored) & np.isfinite(followed)
-    names = int(both.sum())
+    names, unpriced = int(both.sum()), int(np.isfinite(scored).sum() - both.sum())
     full = reading.policy.minimum_cross_section
     if names < min(full, int(np.ceil(_SHARE * scored.size))):
         return DayRead(names, None, None, "too_few_names")
@@ -139,24 +142,25 @@ def read_day(reading: RankReading, scored: FloatArray, followed: FloatArray) -> 
     if ranking is None:
         return DayRead(names, None, None, "no_order")
     if names <= HELD_NAMES:
-        return DayRead(names, ranking, None)
+        return DayRead(names, ranking, None, unpriced=unpriced)
     reading.hold(mine, theirs)
-    return DayRead(names, ranking, reading.held[-1])
+    return DayRead(names, ranking, reading.held[-1], unpriced=unpriced)
 
 
 def judge_model(
     workspace: Path,
     catalog: FeatureCatalog,
     model: ModelFile,
-    trial: RunningTry,
+    entered: Entered,
+    begin: Callable[[], RunningTry],
     folder: Path,
     *,
     now_us: int,
     lived: Mapping[date, int],
     keep: Callable[[dict[str, Any]], str],
 ) -> dict[str, Any]:
-    """Judge a model under its running try, by the arguments and the kept answers `judge_try` has
-    for a strategy.
+    """Judge a model as it was `entered`, by the arguments and the kept answers `judge_try` has for
+    a strategy.
 
     Returns:
         The scorecard: how its scores ranked what followed, over the span and by month and year,
@@ -167,24 +171,27 @@ def judge_model(
         StrategyRefused: What the file did wrong, with the day it did it on; or that no day of
             its span could be read.
     """
-    if (trial.file, trial.universe) != (model.hash, model.universe):
+    if (entered.params["file"], entered.universe) != (model.hash, model.universe):
         raise ValueError("strategy_judge.another_try")
     versions = versions_of(catalog)
 
     def judged_from(kept: KeptAnswers) -> dict[str, Any]:
         known_us = kept.known_us
-        sessions = closed_sessions(trial.first, trial.last, known_us=known_us)
-        days = sessions[: -model.ahead - 1]
-        of = read_list(trial.universe)
+        through = date.fromisoformat(entered.last)
+        sessions = closed_sessions(date.fromisoformat(entered.first), through, known_us=known_us)
+        days = sessions[: -label_end(0, model.ahead)]
+        of = read_list(entered.universe)
         over = days if of is None else sessions  # a named list was entered over its whole span
-        asked, on = days_asked(workspace, catalog, over, known_us, lived, trial)
+        asked, on = days_asked(workspace, catalog, over, known_us, lived, entered)
+        begin()
         stood = partial(as_they_stood, workspace, now_us=known_us, lived=lived)
         listings = tuple(sorted({name for day in days for name in asked.members[day]}))
         returns = open_returns(workspace, listings, sessions, known_us=known_us)
         followed = returns_that_followed(returns, 0, len(days), model.ahead)
         learning = learning_of(
             *(workspace, catalog, model, days, folder, known_us, lived),
-            across=by_the_whole(trial),
+            across=by_the_whole(entered),
+            held_from=days[0] if days else None,
         )
         run = ModelRun(model, days, asked, kept, folder, child=model_child, learning=learning)
         reading = RankReading(load_alpha_metric_policy())
@@ -203,7 +210,7 @@ def judge_model(
         if of is not None and on is not None:
             lacks = lacking(workspace, catalog, on, known_us, lived)
             listed["judged_on"] = list_facts(of, on, lacks)
-        return facts(model, days, read, prices_through=trial.last) | {
+        return facts(model, days, read, prices_through=through) | {
             "file": model.hash,
             "judge": JUDGE,
             "prices_begin": sessions_held(workspace)[0].isoformat(),
@@ -283,6 +290,7 @@ def facts(
         "months": list(_by(counted, "month", lambda day: day.isoformat()[:7])),
         "years": list(_by(counted, "year", lambda day: day.year)),
         "names_read": {"fewest": names[0], "middle": names[len(names) // 2], "most": names[-1]},
+        "scores_without_a_return": sum(one.unpriced for one in read),
         "days_left_out": {why: left_out[why] for why in ("too_few_names", "no_order")},
         "daily": {
             "sessions": [day.isoformat() for day in days],

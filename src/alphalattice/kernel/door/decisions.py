@@ -7,6 +7,7 @@ from collections.abc import Callable, Mapping
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from threading import RLock
 from typing import TYPE_CHECKING, Any, Final, Literal
 from uuid import UUID
 
@@ -72,6 +73,9 @@ class Decisions:
         """Bind the workspace decision file and the Host allocator for decision IDs."""
         self.path = path
         self._mint = mint
+        self.answering = RLock()
+        """Held while a person's answer is written by the owner it settles, and while a question
+        is read again, so a reader finds the answer with all it did."""
 
     @contextmanager
     def _writing(self, operation: str) -> Iterator[Connection]:
@@ -194,7 +198,13 @@ class Decisions:
                 raise DoorRefusal("door.decision_not_pending", decision.operation)
 
     def plugin_confirmation(
-        self, name: str, fingerprint: str, effects: tuple[str, ...], *, attended: bool
+        self,
+        name: str,
+        fingerprint: str,
+        effects: tuple[str, ...],
+        *,
+        attended: bool,
+        detail: str | None = None,
     ) -> tuple[bool, Decision | None]:
         """Lapse older fingerprints and read or ask for this exact workspace confirmation.
 
@@ -227,7 +237,7 @@ class Decisions:
                 assert request is not None
                 words = request.get("words")
                 if words is None:
-                    words = _plugin_question_words(name, fingerprint, asked)
+                    words = _plugin_question_words(name, fingerprint, asked, detail)
                     request["words"] = words
                     connection.execute(
                         "UPDATE decision SET request = ? WHERE id = ?",
@@ -239,7 +249,7 @@ class Decisions:
                     _PLUGIN_LAPSE + "AND external_key = ?", (utc_now().isoformat(), name, key)
                 )
                 effects = tuple(dict.fromkeys((*asked, *effects)))
-            words = _plugin_question_words(name, fingerprint, effects)
+            words = _plugin_question_words(name, fingerprint, effects, detail)
             question = Decision(self._mint(), "plugin_activation", name, words)
             request = {
                 "plugin_name": name,
@@ -418,15 +428,26 @@ class Decisions:
                 (json.dumps(asked), bool(used), int(bool(used)), question.question_id),
             )
 
+    def relay(self, key: str) -> dict[str, object] | None:
+        """The use a relayed answer was put to, by its key."""
+        return self._used("external_key", key)
+
     def relay_nonce(self, nonce: str) -> dict[str, object] | None:
         """Look up the prior answer the person's next confirmation refers to."""
+        return self._used("nonce", nonce)
+
+    def _used(self, column: str, value: str) -> dict[str, object] | None:
+        """None too where the store's first write was cut before its table was made."""
         if not self.path.is_file():
             return None
         from sqlite3 import connect  # lazy: most workspaces never open a decision file
 
         with closing(connect(self.path, timeout=1)) as connection:
+            made = "SELECT 1 FROM sqlite_schema WHERE name = 'decision'"
+            if connection.execute(made).fetchone() is None:
+                return None
             row = connection.execute(
-                "SELECT request FROM decision WHERE nonce = ?", (nonce,)
+                f"SELECT request FROM decision WHERE {column} = ?", (value,)
             ).fetchone()
         result: dict[str, object] | None = None if row is None else json.loads(row[0])
         return result
@@ -806,14 +827,17 @@ def _plugin_request_words(name: str, request: Mapping[str, Any]) -> str:
     return _plugin_question_words(name, request["fingerprint"], tuple(request["effects"]))
 
 
-def _plugin_question_words(name: str, fingerprint: str, effects: tuple[str, ...]) -> str:
+def _plugin_question_words(
+    name: str, fingerprint: str, effects: tuple[str, ...], detail: str | None = None
+) -> str:
     descriptions = {
         "result": "record results",
         "network": "access the network",
         "data_layer": "change workspace data",
     }
     described = ", ".join(descriptions[effect] for effect in effects)
-    return f"Allow plugin {name} (fingerprint {fingerprint}) to {described}?"
+    question = f"Allow plugin {name} (fingerprint {fingerprint}) to {described}?"
+    return question if detail is None else f"{question} {detail}"
 
 
 def _plugin_key(name: str, fingerprint: str) -> str:

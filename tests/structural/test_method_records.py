@@ -49,7 +49,10 @@ STILL_WITHOUT = {
 """The parts of a study's answers that hold figures of a model's or a book's study, which no record
 says yet. One leaves as its record comes, and none joins."""
 _HAN = re.compile("[\u4e00-\u9fff]")
-_SLOT = re.compile(r"\{(\w+)[^}]*\}")
+_SLOT = re.compile(r"(?<!\{)\{(\w+)[^{}]*\}(?!\})")
+_CITED = re.compile(r"\(\d{4}\)|\(\d\)|\$(?:(?!\d\d|\d\.\d)[^$])*\$")
+"""What the words of a formula may type: a paper's year, a formula's number on its page, and symbols
+with no more than the single digits a formula itself has."""
 _CODE = re.compile(r"alphalattice\.|\w+\.py\b|\w+:\w+\.\w+|blake3|src/|_\w+_")
 
 
@@ -116,7 +119,8 @@ def _faults(key: str, record: Method, held: Mapping[str, Method]) -> list[str]:
         used |= slots
         found += [f"{part} names {name}, which is no number" for name in slots - {*record.numbers}]
         bare = _SLOT.sub("", words)
-        if part in {"how", "needs", *_letters(record)} and re.search(r"\d", bare):
+        counted = _CITED.sub("", bare) if part in {*_letters(record)} else bare
+        if part in {"how", "needs", *_letters(record)} and re.search(r"\d", counted):
             found.append(f"{part}.{language} types a number")
         if bool(_HAN.search(words)) != (language == "zh"):
             found.append(f"{part}.{language} is in another language")
@@ -127,7 +131,9 @@ def _faults(key: str, record: Method, held: Mapping[str, Method]) -> list[str]:
         found += [f"example holds {name}, no number of its" for name in used - {*record.numbers}]
         found += _typed(record, held)
     found += [f"number {name} is never told" for name in record.numbers.keys() - used]
-    if any(re.search(r"\d\d|\d\.\d", formula.tex) for formula in record.formulas):
+    if any(
+        re.search(r"(?<!\d)(?!100(?!\d))\d\d|\d\.\d", formula.tex) for formula in record.formulas
+    ):
         found.append("formula types a number")
     return found
 
@@ -247,7 +253,8 @@ def test_each_record_says_only_what_is_there() -> None:
     for key in held:
         for language in ("en", "zh"):
             told = method_told(key, language)
-            said = [*(told[part] for part in SAID), *(one["where"] for one in told["formulas"])]
+            symbols = [re.sub(r"\$[^$]*\$", "", one["where"]) for one in told["formulas"]]
+            said = [*(told[part] for part in SAID), *symbols]
             odd = [one for one in said if re.search(r"[{}]|\d\.0(?!\d)", one)]
             assert odd == [], f"{key}: a slot left open, or a whole number told as 252.0"
     undone = [key for key, one in held.items() for check in one.checked if check.test is None]

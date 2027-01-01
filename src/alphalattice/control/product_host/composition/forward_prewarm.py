@@ -19,7 +19,9 @@ from alphalattice.control.product_host.maintenance.signals import (
     MaintenanceWakeController,
 )
 from alphalattice.control.task_control.contracts import TaskLifecycle
+from alphalattice.control.task_control.file_list import OWN_LIST
 from alphalattice.control.workspace_runtime.content_store import verified_model_read_scope
+from alphalattice.foundation.market_data_ops.storage.listing_markets import own_market
 from alphalattice.investment.portfolio_strategy_lab.application.advancement_task import (
     ADVANCEMENT_TASK_KIND,
 )
@@ -38,7 +40,7 @@ if TYPE_CHECKING:
 def _load_calendar(_operations: PortfolioResearchOperations) -> None:
     from alphalattice.capabilities.data.calendar import exchange_calendar  # lazy: pandas' calendars
 
-    exchange_calendar("XNYS")
+    exchange_calendar(own_market(OWN_LIST).calendar)
 
 
 def _load_strategies(_operations: PortfolioResearchOperations) -> None:

@@ -31,7 +31,12 @@ from alphalattice.control.task_control.authored_file import (
     whole,
     wrong,
 )
-from alphalattice.control.task_control.strategy_guard import ANSWER, StrategyRefused
+from alphalattice.control.task_control.strategy_guard import (
+    ANSWER,
+    BORROWED,
+    SHORT,
+    StrategyRefused,
+)
 
 NO_SCORES = "strategy_judge.no_past_scores"
 MOST_READ: Final = 253
@@ -127,11 +132,19 @@ STRATEGY: Final = Kind(
     asks="positions",
     says={"parts": "1", "largest_name": "0.05"},
     may_say=MappingProxyType({"reads": None, "tables": "tables", "rows_within": "tables"}),
+    fewest=1,  # it is judged by what it earns, whose error says how little a few names tell
     change={
         NO_SCORES: "work from `day.factors`, `day.ranks` and `day.returns`, which every past day "
         "has",
         ANSWER: "answer with a share for each name you hold, none below zero and at most 1 "
         "together: a dict or a pandas Series",
+        SHORT: "no file here can hold a short sale: write the rule in your own code and test what "
+        'it returned each day with `alphalattice strategy check "<file>.csv"`; or test the long '
+        "half alone, in a file of its own that answers the shares above zero, and say in its label "
+        "that it is the half",
+        BORROWED: "divide a day's shares by their sum where it is above 1, in a file of its own, "
+        "and say in its label that nothing is borrowed; or write the rule in your own code and "
+        'test what it returned each day with `alphalattice strategy check "<file>.csv"`',
         TOO_LARGE: "name the columns it ranks or weighs by alone, or join them into one table",
         "strategy.table_unknown": "name a table this workspace keeps, or keep one with `analyze "
         "table` and `save_as`",
@@ -141,6 +154,7 @@ STRATEGY: Final = Kind(
         "strategy.table_known_unsaid": "make it from plain columns of the market's views with the "
         "table's `transform` and `new`; for a column of a file, say it with `known`",
         "strategy.table_rows_twice": "keep one row a company a day in the table",
+        "strategy.table_too_many_names": "keep the largest positions of each day, and say so",
         "strategy.table_moved": "run `{noun} check` again: the {noun} is then checked and judged "
         "on the newer rows, as another try",
         "strategy.table_let_go": "ask the table a question by its name, which makes its rows again "
@@ -183,8 +197,9 @@ def checked_shares(
     sell and not buy.
 
     Raises:
-        StrategyRefused: `task_control.strategy_answer_invalid`, naming the first name or sum
-            that is not.
+        StrategyRefused: `task_control.strategy_answer_invalid`, naming the first name that is
+            not; `task_control.strategy_sells_short` for a share below zero, and
+            `task_control.strategy_borrows` for shares above all the money.
     """
     shares: dict[str, float] = {}
     for name, share in answer:
@@ -197,13 +212,14 @@ def checked_shares(
         if not math.isfinite(share):
             raise StrategyRefused(ANSWER, f"{name}'s share is {share}, not a finite number")
         if share < 0:
-            raise StrategyRefused(ANSWER, f"{name}'s share is {share:.4g}, below zero")
+            raise StrategyRefused(SHORT, f"{name}'s share is {share:.4g}, a short sale")
         if name not in names and share > held[name] + _WHOLE:
             raise StrategyRefused(ANSWER, f"{name} has left the list: keep it or sell it")
         shares[name] = share
     total = math.fsum(shares.values())
     if total > 1 + _WHOLE:
-        raise StrategyRefused(ANSWER, f"its shares add up to {total:.4g}, more than 1")
+        why = f"its shares add up to {total:.4g}, more than all the money"
+        raise StrategyRefused(BORROWED, why)
     return {name: share / max(total, 1.0) for name, share in shares.items() if share > 0}
 
 

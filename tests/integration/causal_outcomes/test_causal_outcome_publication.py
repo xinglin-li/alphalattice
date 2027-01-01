@@ -32,6 +32,17 @@ import pytest
 
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
+from alphalattice.foundation.causal_outcomes.execution.artifacts import (
+    METHOD_BINDING_CATEGORY,
+    METHOD_SEAL_MARKER_CATEGORY,
+)
+from alphalattice.foundation.causal_outcomes.execution.contracts import (
+    CausalExecutionOutcomeReceipt,
+)
+from alphalattice.foundation.causal_outcomes.execution.methods import (
+    ExecutionOutcomeMethodBinding,
+    ExecutionOutcomeMethodSealMarker,
+)
 from alphalattice.foundation.causal_outcomes.execution.publication import (
     CausalExecutionOutcomePublisher,
     PublishedCausalExecutionOutcome,
@@ -52,6 +63,7 @@ from tests.researcher_methodology_surface.real_workspace import (
     RealRiskWorkspace,
     build_real_risk_workspace,
 )
+from tests.workspace_maintenance.registries import market_on_log
 
 
 @pytest.mark.usefixtures("recording_history")  # the chunks are admitted to its catalog
@@ -314,8 +326,12 @@ def test_a_re_derived_snapshot_keeps_its_one_seal_and_reuses_exactly_afterwards(
     assert second.method_seal_marker == first.method_seal_marker
 
     reader = CausalExecutionOutcomeDevelopmentReader(workspace.artifact_root)
-    bindings = [b for b in reader.artifacts.method_bindings() if b.snapshot_hash == snapshot_hash]
-    seals = [s for s in reader.artifacts.method_seal_markers() if s.snapshot_hash == snapshot_hash]
+    documents = reader.artifacts.documents
+    held = documents(METHOD_BINDING_CATEGORY, ExecutionOutcomeMethodBinding)
+    bindings = [b for b in held if b.snapshot_hash == snapshot_hash]
+    seals = documents(
+        METHOD_SEAL_MARKER_CATEGORY, ExecutionOutcomeMethodSealMarker, about=snapshot_hash
+    )
     assert [b.binding_hash for b in bindings] == [first.method_binding.binding_hash]
     assert [s.seal_marker_hash for s in seals] == [first.method_seal_marker.seal_marker_hash]
     resolved = reader.resolve_method_seal(snapshot_hash)
@@ -324,7 +340,7 @@ def test_a_re_derived_snapshot_keeps_its_one_seal_and_reuses_exactly_afterwards(
     assert resolved.binding.binding_hash == first.method_binding.binding_hash
     receipts = sorted(
         (r.source_watermark_hash, r.action)
-        for r in reader.artifacts.receipts()
+        for r in documents("receipts", CausalExecutionOutcomeReceipt)
         if r.snapshot_hash == snapshot_hash
     )
     assert receipts == sorted(
@@ -395,9 +411,6 @@ def test_a_superseded_panel_with_an_index_on_disk_is_refused_before_any_read(
         reason="not_current_active_panel",
         observed_at=OBSERVED_AT + timedelta(hours=1),
     )
-    resolver.publish_feature_panel_lifecycle_projection(
-        snapshots=panel_state.feature_panel_snapshot_lifecycles()
-    )
     files = sorted(path for path in Path(workspace.artifact_root).rglob("*") if path.is_file())
     with (
         patch.object(
@@ -419,9 +432,6 @@ def test_a_superseded_panel_with_an_index_on_disk_is_refused_before_any_read(
         lifecycle="QUARANTINED",
         reason="fixture",
         observed_at=OBSERVED_AT + timedelta(hours=3),
-    )
-    resolver.publish_feature_panel_lifecycle_projection(
-        snapshots=panel_state.feature_panel_snapshot_lifecycles()
     )
     with pytest.raises(ValueError, match="requires an ACTIVE Feature Panel snapshot"):
         FeaturePanelReader(resolver).listing_axis(workspace.panel_manifest_ref)
@@ -673,6 +683,7 @@ def test_executor_creation_and_process_start_refusals_publish_nothing(tmp_path: 
 
     import psutil
 
+    from alphalattice.control.task_control import child
     from alphalattice.control.task_control.child import ChildStartFailed
     from alphalattice.foundation.causal_outcomes.execution import publication as owner
 
@@ -744,6 +755,8 @@ def test_executor_creation_and_process_start_refusals_publish_nothing(tmp_path: 
     with (
         patch("multiprocessing.get_context", return_value=spawn) as get_context,
         patch.object(spawn.Process, "start", new=start_then_refuse_second),
+        # The started worker still loads when the refusal comes: how fast it does is not the case.
+        patch.object(child, "CALL_CLOSE_SECONDS", 60.0),
         pytest.raises(ChildStartFailed, match=r"^task_control\.child_start_failed$") as raised,
     ):
         publish()
@@ -829,11 +842,13 @@ def test_outcomes_and_risk_keep_the_historical_members_of_a_ragged_panel(
     from alphalattice.foundation.market_data_ops.sources.manifest import (
         build_quality_filtered_research_manifest,
     )
+    from alphalattice.foundation.market_data_ops.storage import world_reads
     from alphalattice.investment.risk_research.surfaces.returns import (
         CausalRiskReturnReader,
         CausalRiskReturnSurfacePublisher,
     )
     from alphalattice.protocols.research_authoring.contracts import ResearchExperimentEnvelope
+    from tests._support import sector_tables
     from tests.researcher_methodology_surface.real_workspace import (
         MARKET_PROFILE_ID,
         PROFILE_PATH,
@@ -843,6 +858,9 @@ def test_outcomes_and_risk_keep_the_historical_members_of_a_ragged_panel(
 
     source = build_real_risk_workspace(tmp_path / "workspace")
     outcome_host()
+    # Built with no Host, it keeps its sectors as an earlier release did; a Host brings them over.
+    built = source.workspace / "market-data.duckdb"
+    sector_tables.bring(built, str(world_reads.workspace(built)))
     exit_day = date(2026, 8, 3)
     day = date(2026, 8, 11)
     now = datetime(2026, 8, 11, 22, tzinfo=UTC)
@@ -856,7 +874,7 @@ def test_outcomes_and_risk_keep_the_historical_members_of_a_ragged_panel(
         ).to_pylist()
     )
     provider = SeededWalkProvider(SYMBOLS, sessions)
-    market = MarketDataRepository(source.workspace)
+    market = market_on_log(source.workspace)
     updated = CurrentUniverseMaintenance(
         store=market,
         manifest=source.manifest,

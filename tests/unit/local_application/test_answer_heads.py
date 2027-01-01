@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from alphalattice.interface.local_application import answer_heads, client, mcp_stdio
+from alphalattice.interface.local_application import answer_heads, cli_contract, client, mcp_stdio
 
 TEST_SOURCE = "src/alphalattice/interface/local_application/answer_heads.py"
 
@@ -50,7 +50,8 @@ def test_each_commands_answer_prints_its_step_and_names_the_rest(
     words: tuple[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """An answer of megabytes prints under the bound, encoded once however often its print is
-    fitted, and `--section` reads each part it names."""
+    fitted, and `--section` reads each part it names. A step it owes, the wait for what it began
+    among them, stands first and alone; else the offers that fit are the first by name."""
     weighed, size = list[int](), answer_heads.size
     monkeypatch.setattr(answer_heads, "size", lambda v: weighed.append(n := size(v)) or n)
     head = answer_heads.HEADS[words]
@@ -65,18 +66,67 @@ def test_each_commands_answer_prints_its_step_and_names_the_rest(
         _answer(body, detail="d" * 300, next_commands=commands),
         answer_heads.weigh(body, head),
     )
-    shown = answer_heads.draw(answer, head, sizes=sizes)
+    owed = {**answer, "next_action": "WAIT_FOR_TASK"}
+    shown, waits = (answer_heads.draw(one, head, sizes=sizes) for one in (answer, owed))
     assert shown == answer_heads.draw({**answer, "output_file": "b.json"}, head, sizes=sizes) | {
         "output_file": "a.json"
     }
 
     assert len(head.facts) <= 8 and list(shown)[:2] == ["status", "detail"]
     assert sum(n > 1_000_000 for n in weighed) == 1
-    assert size(shown) <= answer_heads.PRINT_BYTES and _head_size(shown) <= answer_heads.HEAD_BYTES
-    assert shown["next_commands"] == {(lead := (*head.leads, "other")[0]): commands[lead]}
-    assert not _parts(body, shown) and "record" in shown["omitted_sections"]
-    for path in shown["omitted_sections"]:
-        assert client.answer_part(body, path)["value"] == answer_heads.at(body, path)
+    assert waits["next_commands"] == {(lead := (*head.leads, "other")[0]): commands[lead]}
+    fit = [*shown["next_commands"]]
+    held = [*head.leads, "other"] if "wait" in commands else sorted(commands)
+    assert fit == held[: len(fit)] != []
+    for one in (shown, waits):
+        assert size(one) <= answer_heads.PRINT_BYTES
+        assert _head_size(one) <= answer_heads.HEAD_BYTES
+        assert not _parts(body, one) and "record" in one["omitted_sections"]
+        for path in one["omitted_sections"]:
+            whole = path == answer_heads.WHOLE
+            part = body if whole else answer_heads.at(body, path)
+            assert client.answer_part(body, path)["value"] == part
+
+
+@pytest.mark.proves("local_application.an_answers_head_names_all_it_leaves")
+@pytest.mark.parametrize("room", [answer_heads.PRINT_BYTES, 1_100], ids=["roomy", "tight"])
+@pytest.mark.parametrize("words", answer_heads.HEADS, ids=" ".join)
+def test_while_its_task_runs_every_head_goes_on_by_the_wait(
+    words: tuple[str, str], room: int
+) -> None:
+    """The wait is a fact of the Task: no list of a head puts another offer before it, or gives it
+    way where the print is tight."""
+    head = answer_heads.HEADS[words]
+    ways = {name: f"{LINE} {name}" for name in ("review", *head.leads, "wait")}
+    body = {"task_id": "a-task", "status": "RUNNING", "summary": "s" * 300}
+
+    shown = answer_heads.draw(
+        _answer(body, status="RUNNING", outcome="PENDING", next_commands=ways), head, room=room
+    )
+
+    assert next(iter(shown["next_commands"])) == "wait"
+    assert shown["next_commands"]["wait"] == ways["wait"]
+
+
+@pytest.mark.proves("local_application.an_answers_head_names_all_it_leaves")
+def test_while_its_task_runs_an_answer_offers_nothing_that_needs_its_end() -> None:
+    """Its state, its stop and the run that joins it stay. What it has yet to make, and what is
+    made of that, are there once it has ended, or stopped, as every other answer keeps its own."""
+    stays = ("STATUS", "DATA_UPDATE_READBACK", "CANCEL", "ROAD_RUN", "RESEARCH_STRATEGY_CONTROLS")
+    needs = ("EVIDENCE_PACKET", "EVIDENCE_CRO", "RESEARCH_UPDATE_PLAN")
+    own, later = (
+        {op: {"operation": op, "task_id": "a-task"} for op in ops} for ops in (stays, needs)
+    )
+    later["other"] = {"operation": "DATA_UPDATE_READBACK", "task_id": "another"}
+    forms = {"verdict": {"request": later["EVIDENCE_CRO"], "choose": ["outcome"]}}
+    answer = {"task_id": "a-task", "next_requests": {**later, **own}, "next_templates": forms}
+
+    for state in ("QUEUED", "RUNNING", "CANCEL_REQUESTED"):
+        runs = cli_contract.while_its_task_runs({**answer, "lifecycle": state})
+        assert (runs["next_requests"], runs["next_templates"]) == (own, {})
+    for state in ("SUCCEEDED", "BLOCKED", "DEFERRED", "REVIEW_PENDING", "RECOVERY_REQUIRED"):
+        ended = {**answer, "lifecycle": state}
+        assert cli_contract.while_its_task_runs(ended) is ended
 
 
 @pytest.mark.proves("local_application.a_tight_first_use_answer_keeps_its_next_command")
@@ -188,7 +238,8 @@ def test_a_road_at_a_blocked_task_prints_the_step_it_owes_first(stopped: str, fi
 
 @pytest.mark.proves("local_application.an_answers_head_names_all_it_leaves")
 def test_the_templates_of_one_choice_stand_as_one() -> None:
-    """The first of a verdict's outcomes alone would read as the answer's own choice."""
+    """The first of a verdict's outcomes alone would read as the answer's own choice; those whose
+    commands differ stand beside each other."""
     head = answer_heads.HEADS[("committee", "wait")]
     outcomes = ("DECLINE", "PROCEED", "PROCEED_WITH_NOTES")
     ways: dict[str, Any] = {f"verdict:{said}": {"command": f"send {said}"} for said in outcomes}
@@ -201,9 +252,8 @@ def test_the_templates_of_one_choice_stand_as_one() -> None:
     assert shown["next_templates"] == {f"verdict:<{words}>": one}
     assert shown["omitted_sections"] == []
     apart = {**ways, "verdict:DECLINE": {"command": "send no"}}
-    first = answer_heads.draw(_answer(body, next_templates=apart), head)
-    assert list(first["next_templates"]) == ["verdict:DECLINE"]
-    assert "next_requests.verdict:PROCEED" in first["omitted_sections"]
+    each = answer_heads.draw(_answer(body, next_templates=apart), head)
+    assert each["next_templates"] == apart and each["omitted_sections"] == []
 
 
 @pytest.mark.proves("local_application.an_answers_head_names_all_it_leaves")

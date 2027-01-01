@@ -54,6 +54,7 @@ from alphalattice.kernel.execution import (
     execution_cancellation,
 )
 from alphalattice.protocols.plugin_contract import ExecutionContext
+from alphalattice.protocols.plugin_contract.data_source import DATABASE_FETCH
 
 TEST_SOURCE = "src/alphalattice/control/task_control/source_authoring.py"
 GUIDE = Path(__file__).resolve().parents[3] / "docs/public-source/plugins.md"
@@ -583,3 +584,57 @@ def test_rows_are_told_as_lapsed_only_on_the_day_on_record(
 
     assert (told["last_brought"], told["kept_up"]) == ("2024-02-02", False)
     assert told.get("not_kept_up_since") == ("2024-03-09" if since and "03" in since[:7] else None)
+
+
+@pytest.mark.proves("task_control.database_source_sampling_reuses_fingerprint_approval")
+def test_database_sampling_reuses_the_exact_fingerprint_approval(tmp_path: Path) -> None:
+    """The public recording command stops before the socket and names the grant's endpoint."""
+    workspace = _workspace(tmp_path, network=False)
+    folder = workspace / "plugins" / "rates"
+    folder.mkdir(parents=True)
+    (folder / "rates.py").write_text(DATABASE_FETCH + "\n", encoding="utf-8")
+    (folder / "sample.json").write_text(
+        '{"names":["RATE"],"first_day":"2024-02-01","last_day":"2024-02-02"}', encoding="utf-8"
+    )
+    manifest = {
+        "kind": "data",
+        "entry": "rates:fetch",
+        "files": ["rates.py"],
+        "source": {
+            "serves": "series",
+            "names": "codes",
+            "public_on": 1,
+            "may_change": "versions",
+            "database": {
+                "engine": "postgres",
+                "host": "rates.example.org",
+                "port": 5434,
+                "database": "figures",
+                "select": "SELECT * FROM source.public.rates WHERE name = ANY($names)",
+            },
+        },
+    }
+    declaration = folder / "plugin.json"
+    declaration.write_text(json.dumps(manifest), encoding="utf-8")
+    first = record_plugin(workspace, "rates")
+    assert first["status"] == "CONFIRMATION_REQUIRED"
+    question = first["question"]
+    assert (
+        "rates.example.org:5434/figures with encrypted, certificate-verified TLS"
+        in question["detail"]
+    )
+    decisions = Decisions(workspace / DECISIONS_DATABASE, uuid7)
+    [pending] = decisions.pending_plugin_activations()
+    assert str(pending.id) == question["decision_id"]
+    decisions.answer(pending, "approve", by_person=True)
+    assert (
+        record_plugin(workspace, "rates")["failed"]["code"] == "task_control.source_network_closed"
+    )
+
+    manifest["source"]["database"]["encrypted"] = False
+    declaration.write_text(json.dumps(manifest), encoding="utf-8")
+    changed = record_plugin(workspace, "rates")
+    assert changed["status"] == "CONFIRMATION_REQUIRED"
+    assert changed["fingerprint"] != first["fingerprint"]
+    assert " without TLS." in changed["question"]["detail"]
+    assert not (folder / "recorded.json").exists()

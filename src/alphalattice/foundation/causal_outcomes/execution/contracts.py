@@ -3,11 +3,22 @@
 from __future__ import annotations
 
 import json
-from dataclasses import asdict
+from bisect import bisect_left
+from collections.abc import Iterator, Mapping
+from dataclasses import asdict, dataclass
 from datetime import date, datetime
+from operator import itemgetter
 from typing import TYPE_CHECKING, Annotated, Literal, Self, cast
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    PlainSerializer,
+    model_validator,
+)
 
 if TYPE_CHECKING:  # the type checker does not follow pydantic: it reads the same dataclass
     from dataclasses import dataclass as validated_dataclass
@@ -24,6 +35,7 @@ from alphalattice.foundation.market_data_ops.sources.contracts import (
     CorporateActionEvent,
     RawDailyBar,
 )
+from alphalattice.foundation.market_data_ops.storage.listing_terms import HeldListingTerms
 from alphalattice.kernel.identity import BLAKE3_PATTERN
 
 _FORMULA_ID = "formation-close-next-common-open-following-common-open-simple-return"
@@ -72,6 +84,33 @@ def _captured_bar(value: object) -> object:
 _CapturedBar = Annotated[CapturedMarketBar, BeforeValidator(_captured_bar)]
 
 
+@dataclass(frozen=True, slots=True, eq=False)
+class _ListingMap[T](Mapping[str, T]):
+    """Listing metadata whose entries are safe to share between verified readers."""
+
+    entries: tuple[tuple[str, T], ...] = ()
+
+    def __getitem__(self, listing: str) -> T:
+        index = bisect_left(self.entries, listing, key=itemgetter(0))
+        if index == len(self.entries) or self.entries[index][0] != listing:
+            raise KeyError(listing)
+        return self.entries[index][1]
+
+    def __iter__(self) -> Iterator[str]:
+        return (listing for listing, _ in self.entries)
+
+    def __len__(self) -> int:
+        return len(self.entries)
+
+
+def _freeze_listings[T](values: Mapping[str, T]) -> _ListingMap[T]:
+    return _ListingMap(tuple(sorted(values.items(), key=itemgetter(0))))
+
+
+def _listing_document[T](values: Mapping[str, T]) -> dict[str, T]:
+    return dict(values)
+
+
 class LocalQAMarketSnapshot(_Contract):
     """Source-exact daily observations; scheduled future dates are not observations."""
 
@@ -85,6 +124,20 @@ class LocalQAMarketSnapshot(_Contract):
     schedule: tuple[CausalExecutionSchedulePoint, ...]
     bars: tuple[_CapturedBar, ...]
     actions: tuple[CorporateActionEvent, ...]
+    venue: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    listing_terms: Annotated[
+        Mapping[str, tuple[HeldListingTerms, ...]],
+        AfterValidator(_freeze_listings),
+        PlainSerializer(_listing_document, return_type=dict[str, tuple[HeldListingTerms, ...]]),
+    ] = Field(default_factory=_ListingMap, exclude_if=lambda v: not v)
+    settlement_us: int | None = Field(default=None, exclude_if=lambda v: v is None)
+    """The catalog moment this snapshot's clearing calendar was known at."""
+    later_split_basis: Annotated[
+        Mapping[str, float],
+        AfterValidator(_freeze_listings),
+        PlainSerializer(_listing_document, return_type=dict[str, float]),
+    ] = Field(default_factory=_ListingMap, exclude_if=lambda v: not v)
+    """The multiplier back to as-traded prices from splits after the observed window."""
     content_hash: str = Field(pattern=BLAKE3_PATTERN)
 
     @classmethod
@@ -93,9 +146,12 @@ class LocalQAMarketSnapshot(_Contract):
         bars = values.get("bars")
         if isinstance(bars, tuple):
             values["bars"] = tuple(_captured_bar(bar) for bar in bars)
-        # Its bars, schedule points and actions are validated where they are made.
+        # Its bars, schedule points and actions were validated where they were made.
+        # The populated maps change representation on validation, so seal them directly
+        # through the wire constructor instead of trying to retain the draft objects first.
+        maps = bool(values.get("listing_terms") or values.get("later_split_basis"))
         return seal_scoped_model(
-            cls, values, field="content_hash", digest=canonical_hash, validated=True
+            cls, values, field="content_hash", digest=canonical_hash, validated=not maps
         )
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
@@ -108,6 +164,9 @@ class LocalQAMarketSnapshot(_Contract):
             not axis
             or axis != tuple(sorted(listing_scope))
             or keys != tuple(sorted(set(keys)))
+            or not set(self.listing_terms) <= listing_scope
+            or not set(self.later_split_basis) <= listing_scope
+            or any(not 0 < v < float("inf") for v in self.later_split_basis.values())
             or not sessions
             or sessions != tuple(sorted(set(sessions)))
             or self.through not in sessions

@@ -10,7 +10,7 @@ from uuid import UUID
 import pytest
 
 from alphalattice.control.product_host.composition import company_name_display
-from alphalattice.control.product_host.composition.company_name_display import company_names
+from alphalattice.control.product_host.composition.company_name_display import names_to_write
 from alphalattice.control.product_host.composition.research_delivery import (
     export_research_delivery,
     score_names,
@@ -59,8 +59,10 @@ def test_a_company_has_the_name_it_uses_today(monkeypatch, tmp_path, symbol, lab
     )
     entry = SimpleNamespace(ticker=symbol.replace(".", "-"), legal_name=filed)
     registry = SimpleNamespace(entries=() if filed is None else (entry,))
-    assert company_names(tmp_path, registry) == {symbol: shown or label}
-    assert company_names(tmp_path, None) == {symbol: re.sub(r"(?<=\w)\(", " (", label)}
+    listed = re.sub(r"(?<=\w)\(", " (", label)
+    of_file = shown is not None and shown != listed
+    assert names_to_write(tmp_path, registry) == {symbol: (shown or label, of_file)}
+    assert names_to_write(tmp_path, None) == {symbol: (listed, False)}
 
 
 @pytest.mark.proves("product_host.a_company_and_a_score_have_one_name_on_every_page")

@@ -26,9 +26,69 @@
     "zh": "价差是否收敛、半衰期，以及固定比例后的表现。"
   },
   "how": {
-    "en": "Fit the log prices in the first half by Engle and Granger. Compare the Engle–Granger, ADF and KPSS p-values with {level}. Fit a first-order gap coefficient for the half-time. In the second half count gaps beyond {wide} earlier standard deviations and closures within {closure} half-times. Flag a break if the time from the first wide observation without a center crossing reaches {closure} half-times, or {no_half_time} sessions if no half-time is available.",
-    "zh": "按 Engle 和 Granger 的方法，在前半段拟合对数价格。对照 {level} 比较 Engle–Granger、ADF 和 KPSS 的 p 值，并用一阶模型估计半衰期。后半段统计超过前半段 {wide} 倍标准差的价差，以及在 {closure} 个半衰期内收敛的次数。价差首次超出阈值后，若一直未回到中心水平，且已过去至少 {closure} 个半衰期（无法估计半衰期时为 {no_half_time} 个交易日），则提示比例失稳。"
+    "en": "The ratio between two prices is fitted on the first half of the days, and the gap around it is tested. The ratio is then held fixed and followed through the second half.",
+    "zh": "用前半段数据拟合两者的价格比例，并检验围绕它的价差是否会收敛。之后保持比例不变，在后半段继续跟踪。"
   },
+  "formulas": [
+    {
+      "gives": {
+        "en": "Price ratio and gap",
+        "zh": "价格比例与价差"
+      },
+      "tex": "\\log P_{1,t} = a + \\beta \\log P_{2,t} + z_t, \\qquad \\hat z_t = \\log P_{1,t} - \\hat a - \\hat\\beta \\log P_{2,t}",
+      "where": {
+        "en": "$P_{{1,t}}$ and $P_{{2,t}}$ are the adjusted prices of the two on day $t$. Over the first half of the days, least squares gives the ratio $\\hat\\beta$ between their logarithms and the intercept $\\hat a$. $\\hat z_t$ is the gap that is left, in logarithms.",
+        "zh": "$P_{{1,t}}$ 和 $P_{{2,t}}$ 为两者第 $t$ 日的复权价格。用前半段数据作最小二乘拟合，得到对数价格之间的比例 $\\hat\\beta$ 和截距 $\\hat a$。$\\hat z_t$ 为余下的价差，以对数表示。"
+      },
+      "source": "engle-granger87"
+    },
+    {
+      "gives": {
+        "en": "Hypotheses",
+        "zh": "原假设与备择假设"
+      },
+      "tex": "H_0:\\ \\phi = 0, \\qquad H_1:\\ \\phi < 0",
+      "where": {
+        "en": "Under the null hypothesis $H_0$, the coefficient $\\phi$ of (3) is zero and the gap wanders without a center. Under the alternative $H_1$, it is drawn back.",
+        "zh": "原假设 $H_0$ 下，(3) 中的系数 $\\phi$ 为零，价差没有固定的中心。备择假设 $H_1$ 下，价差会被拉回。"
+      },
+      "states": true
+    },
+    {
+      "gives": {
+        "en": "Engle–Granger statistic",
+        "zh": "Engle–Granger 统计量"
+      },
+      "tex": "\\Delta \\hat z_t = \\phi\\, \\hat z_{t-1} + \\sum_{j=1}^{k} \\psi_j\\, \\Delta \\hat z_{t-j} + u_t, \\qquad T = \\frac{\\hat\\phi}{\\widehat{\\mathrm{se}}(\\hat\\phi)}",
+      "where": {
+        "en": "$\\Delta$ marks the change from the day before. The terms $\\psi_j$ take up the dependence between nearby days; the Akaike criterion chooses their number $k$. $u_t$ is the error, $T$ the test statistic and $\\widehat{{\\mathrm{{se}}}}(\\hat\\phi)$ the standard error. $T$ is held to the critical values for residuals of a fitted ratio, which are stricter than Student's. An ADF and a KPSS test of the same gap must agree at {level:.0%}.",
+        "zh": "$\\Delta$ 表示相对前一日的变化。各 $\\psi_j$ 项用于吸收相邻交易日之间的相关性，项数 $k$ 由赤池信息准则确定。$u_t$ 为误差项，$T$ 为检验统计量，$\\widehat{{\\mathrm{{se}}}}(\\hat\\phi)$ 为标准误。由于比例是拟合得到的，$T$ 须对照专用的临界值，比 $t$ 分布更严格。对同一价差还作 ADF 和 KPSS 检验，三者须在 {level:.0%} 水平上一致。"
+      },
+      "source": "engle-granger87"
+    },
+    {
+      "gives": {
+        "en": "Half-time",
+        "zh": "半衰期"
+      },
+      "tex": "\\hat z_t = \\mu + \\theta\\, \\hat z_{t-1} + v_t, \\qquad h = \\frac{\\ln(1/2)}{\\ln \\hat\\theta}",
+      "where": {
+        "en": "$\\theta$ is the part of a gap that is still there a day later, $\\mu$ the intercept and $v_t$ the error. $h$ is the number of days in which a gap halves, given when $\\hat\\theta$ lies between $0$ and $1$.",
+        "zh": "$\\theta$ 为价差在一日之后仍保留的比例，$\\mu$ 为截距，$v_t$ 为误差项。$h$ 为价差缩小一半所需的交易日数，仅当 $\\hat\\theta$ 在 $0$ 与 $1$ 之间时给出。"
+      }
+    },
+    {
+      "gives": {
+        "en": "Wide gaps in the second half",
+        "zh": "后半段的价差扩大"
+      },
+      "tex": "D_t = \\frac{\\hat z_t}{s_z}, \\qquad |D_t| > 2",
+      "where": {
+        "en": "With $\\hat a$ and $\\hat\\beta$ kept as fitted in (1), $D_t$ is the gap of the second half in units of $s_z$, the sample standard deviation of the first. A gap is wide beyond {wide} of them. The ratio is taken as broken when a gap stays on one side for {closure} half-times, or {no_half_time} days where none is known.",
+        "zh": "保持 (1) 中的 $\\hat a$ 和 $\\hat\\beta$ 不变，$D_t$ 为后半段的价差，以前半段的样本标准差 $s_z$ 为单位，超过 {wide} 倍即为扩大。价差扩大后在同一侧停留满 {closure} 个半衰期，视为比例失效；半衰期未知时按 {no_half_time} 个交易日计算。"
+      }
+    }
+  ],
   "numbers": {
     "level": "alphalattice.tools.gap.work:_LEVEL",
     "wide": "alphalattice.tools.gap.work:_WIDE",

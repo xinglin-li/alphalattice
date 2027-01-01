@@ -1,0 +1,179 @@
+# Every function the overview page names (docs/site/prose/*/guide/what-it-does.md, by its anchor): the page
+# that tells it, the commands that do it, the code, one test that holds it and the version that brought it.
+# The build refuses a function without a line here, and a line whose page, code or test is gone; a command
+# that changes without its page is refused by config/registries/user-pages.json.
+ask-performance:
+  page: ask/performance.md
+  commands: [analyze look]
+  code: src/alphalattice/tools/look/work.py
+  test: tests/unit/tools/look/test_work.py::test_a_look_counts_the_last_252_sessions_and_the_year_so_far_beside_them
+  since: 0.3.1
+ask-compare:
+  page: ask/compare.md
+  commands: [analyze compare]
+  code: src/alphalattice/tools/compare/work.py
+  test: tests/unit/tools/compare/test_work.py::test_a_lead_is_the_average_day_above_the_first_with_its_error_and_its_word
+  since: 0.3.1
+ask-relate:
+  page: ask/moves-with.md
+  commands: [analyze relate]
+  code: src/alphalattice/tools/relate/work.py
+  test: tests/unit/tools/relate/test_work.py::test_a_share_is_set_on_the_market_then_on_its_sector_without_itself
+  since: 0.3.1
+ask-range:
+  page: ask/range.md
+  commands: [analyze foretell]
+  code: src/alphalattice/tools/foretell/work.py
+  test: tests/unit/tools/foretell/test_work.py::test_eight_in_ten_ranges_hold_on_returns_drawn_at_random
+  since: 0.3.1
+ask-gap:
+  page: ask/price-gap.md
+  commands: [analyze gap]
+  code: src/alphalattice/tools/gap/work.py
+  test: tests/unit/tools/gap/test_work.py::test_the_fit_matches_statsmodels
+  since: 0.3.3
+ask-figures:
+  page: ask/company-figures.md
+  commands: [data ask]
+  code: src/alphalattice/evidence/alternative_evidence/sources/reported_figures.py
+  test: tests/integration/alternative_evidence/storage/test_company_figures.py::test_each_day_reads_the_value_that_was_public_by_then
+  since: 0.3.2
+ask-filings:
+  page: ask/filings.md
+  commands: [evidence search, evidence quote]
+  code: src/alphalattice/control/product_host/composition/filing_search_operations.py
+  test: tests/integration/product_host/composition/test_filing_search_operations.py::test_a_question_ends_in_companies_each_with_its_filings_sentence
+  since: 0.3.0
+ask-sql:
+  page: ask/sql.md
+  commands: [data ask, data take]
+  code: src/alphalattice/foundation/data_layer/sql_read.py
+  test: tests/integration/data_layer/test_reading.py::test_an_agent_statement_is_one_select_answered_with_no_file_network_or_path
+  since: 0.3.1
+research-table:
+  page: research/signal.md
+  commands: [analyze table]
+  code: src/alphalattice/tools/table/work.py
+  test: tests/unit/tools/table/test_work.py::test_a_question_is_answered_in_one_call_and_its_table_begins_the_next
+  since: 0.3.2
+research-outside:
+  page: research/outside.md
+  commands: [strategy check, strategy judge]
+  code: src/alphalattice/control/task_control/handed_over.py
+  test: tests/unit/task_control/test_handed_over.py::test_nothing_named_says_what_every_kind_needs_and_an_own_file_is_checked
+  answer: docs/site/outside-answer.json
+  since: 0.3.4
+research-strategy:
+  page: research/strategy.md
+  commands: [strategy new, strategy check, strategy judge, strategy watch]
+  code: src/alphalattice/control/product_host/composition/strategy_judge_task.py
+  test: tests/integration/portfolio_strategy_lab/application/test_strategy_trial.py::test_a_file_is_judged_from_a_year_in_to_a_year_before_the_end
+  since: 0.3.0
+research-factors:
+  page: research/factors.md
+  commands: [study run, study show]
+  code: src/alphalattice/interface/local_application/factor_page.py
+  test: tests/unit/local_application/test_factor_page.py::test_a_study_says_every_factor_it_tested_the_strongest_first
+  since: 0.1.0
+research-script:
+  page: research/scripts.md
+  commands: [script run]
+  code: src/alphalattice/control/product_host/scripts/runs.py
+  test: tests/integration/data_layer/test_scripts.py::test_a_run_is_kept_as_long_as_its_goal_and_no_key_with_it
+  since: 0.3.2
+daily-first:
+  page: positions/first.md
+  commands: [first-use prepare]
+  code: src/alphalattice/control/product_host/composition/first_use_road.py
+  test: tests/integration/product_host/composition/test_first_use_road.py::test_a_first_uses_date_is_kept_for_the_strategy_it_serves
+  since: 0.1.0
+daily-update:
+  page: positions/daily-update.md
+  commands: [automation set, research-update run]
+  code: src/alphalattice/control/product_host/composition/research_update_automation.py
+  test: tests/integration/product_host/composition/test_research_update_automation.py::test_a_schedule_stops_only_for_its_own_change_and_names_it
+  since: 0.2.0
+daily-review:
+  page: positions/review.md
+  commands: [review continue, review dossier]
+  code: src/alphalattice/control/product_host/composition/committee.py
+  test: tests/integration/product_host/composition/test_evidence_road.py::test_a_trial_goes_from_an_empty_folder_to_its_report
+  since: 0.2.0
+daily-own:
+  page: positions/own-strategy.md
+  commands: [strategy deploy, strategy days]
+  code: src/alphalattice/control/product_host/composition/strategy_file_daily.py
+  test: tests/integration/product_host/composition/test_strategy_file_daily.py::test_a_file_holds_what_it_asks_for_over_two_dailies
+  since: 0.3.1
+risk-analysis:
+  page: risk/analysis.md
+  commands: [portfolio risk]
+  code: src/alphalattice/tools/book_risk/work.py
+  test: tests/unit/tools/book_risk/test_work.py::test_a_books_risk_is_told_by_the_sectors_and_companies_that_carry_it
+  since: 0.3.1
+risk-limits:
+  page: risk/limits.md
+  commands: [strategy set-limit, strategy limits]
+  code: src/alphalattice/foundation/data_layer/owner_limits.py
+  test: tests/integration/data_layer/test_owner_limits.py::test_what_stands_is_each_limits_last_change
+  since: 0.3.3
+record-log:
+  page: record/log.md
+  commands: [record list, record show]
+  code: src/alphalattice/control/product_host/composition/record_operations.py
+  test: tests/integration/composition/test_record_operations.py::test_the_list_says_each_work_in_its_own_words
+  since: 0.3.0
+record-counts:
+  page: record/counts.md
+  commands: [record list, activity refusals]
+  code: src/alphalattice/control/product_host/counts/pages.py
+  test: tests/integration/product_host/counts/test_pages.py::test_the_works_are_counted_as_the_record_has_them
+  since: 0.3.4
+record-evaluation:
+  page: record/evaluation.md
+  commands: [record judge]
+  code: src/alphalattice/foundation/data_layer/work_words.py
+  test: tests/integration/data_layer/test_work_words.py::test_a_later_word_replaces_an_earlier_one_and_both_stay
+  since: 0.3.3
+record-lessons:
+  page: record/lessons.md
+  commands: [direction keep, experience record, experience recall]
+  code: src/alphalattice/interface/local_application/goals.py
+  test: tests/integration/composition/test_goals.py::test_a_lesson_rests_on_the_tries_it_names
+  since: 0.3.1
+record-handover:
+  page: record/go-on.md
+  commands: [goal take]
+  code: src/alphalattice/control/product_host/goals/taking.py
+  test: tests/integration/product_host/goals/test_taking.py::test_two_open_works_are_named_the_last_worked_first_and_none_is_bound
+  since: 0.3.2
+record-team:
+  page: record/team.md
+  commands: []
+  code: src/alphalattice/control/product_host/composition/workbench_team.py
+  test: tests/integration/composition/test_workbench_team.py::test_a_member_opens_on_its_newest_text_and_at_any_version
+  since: 0.3.2
+extend-strategy:
+  page: extend/strategy.md
+  commands: [strategy new, strategy check]
+  code: src/alphalattice/control/task_control/strategy_authoring.py
+  test: tests/integration/task_control/test_strategy_authoring.py::test_each_file_to_start_from_passes_its_check
+  since: 0.3.0
+extend-factor:
+  page: extend/factor.md
+  commands: [feature plan, feature run]
+  code: src/alphalattice/foundation/feature_engine/producers/factors/formula_language.py
+  test: tests/integration/feature_engine/test_formula_kernel.py::test_the_kernel_computes_what_the_independent_reference_states
+  since: 0.1.0
+extend-model:
+  page: extend/model.md
+  commands: [model new, model check]
+  code: src/alphalattice/control/task_control/model_authoring.py
+  test: tests/integration/task_control/test_model_authoring.py::test_the_file_to_start_from_passes_its_check_in_its_own_process
+  since: 0.3.1
+extend-data:
+  page: extend/data-source.md
+  commands: [plugin new, plugin verify]
+  code: src/alphalattice/control/product_host/plugins/authoring.py
+  test: tests/integration/task_control/test_source_authoring.py::test_a_new_source_is_verified_recorded_enabled_and_run
+  since: 0.3.2

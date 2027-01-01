@@ -75,6 +75,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.decision_updates
 from alphalattice.kernel.identity import blake3_filename
 from tests._support import scheduled_workspaces as scheduled
 from tests._support.identity_fixtures import fixture_digest
+from tests._support.portfolio_book_fixtures import entry_book_without_paper
 from tests.workspace_task_runner.task_control_support import compatibility, set_tasks_waiting
 
 
@@ -517,7 +518,8 @@ def test_history_tells_the_host_alone_which_sessions_an_unfinished_update_was_to
     (whole,), (told,) = (history.listing(limit=limit)["entries"] for limit in (None, 25))
     assert whole["decision_sessions"] == [plan.target.isoformat()]
     assert whole["checkpoint_hash"] == plan.checkpoint_hash
-    assert set(whole) - set(told) == {"decision_sessions", "checkpoint_hash"}
+    assert set(whole) - set(told) == {"decision_sessions", "checkpoint_hash", "producer_kind"}
+    assert told["strategy_name"] is None, "a book that cannot be opened names no row"
 
 
 def test_a_stopped_research_update_retains_the_selected_package_and_target(tmp_path):
@@ -545,7 +547,7 @@ def _planned_update(tmp_path, monkeypatch, *, target=date(2026, 9, 30)):
         content_hash=fixture,
         package=fixture,
         model_authority_hash=fixture,
-        initial_book=SimpleNamespace(schedule=SimpleNamespace(entry_session=target)),
+        initial_book=entry_book_without_paper(target),
         epoch_start=date(2026, 1, 2),
         epoch_end=date(2026, 12, 31),
         recipe=SimpleNamespace(components=(SimpleNamespace(weight_rule="equal"),)),
@@ -591,7 +593,7 @@ def _planned_update(tmp_path, monkeypatch, *, target=date(2026, 9, 30)):
         source_access=lambda data_plan: "NOT_REQUIRED",
     )
     status = SimpleNamespace(source_identity=fixture)  # the workspace's score source
-    monkeypatch.setattr(decision_advancement, "workspace_input_status", lambda workspace: status)
+    monkeypatch.setattr(decision_advancement, "workspace_input_status", lambda _w, **_named: status)
     app = decision_advancement.DecisionAdvancementApplication(updates, data)
     kept: dict[str, decision_advancement.DecisionAdvancementPlan] = {}
     app._save = lambda category, value: kept.setdefault(value.content_hash, value).content_hash
@@ -609,7 +611,7 @@ def test_a_models_day_is_planned_though_no_source_can_be_read(tmp_path, monkeypa
     a score kept for it, which nothing can be compared with, is asked for again."""
     app, plan, *_ = _planned_update(tmp_path, monkeypatch)
 
-    def refused(_workspace):
+    def refused(_workspace, **_named):
         raise ValueError("workspace_data_update.panel_binding_mismatch")
 
     monkeypatch.setattr(decision_advancement, "workspace_input_status", refused)
@@ -703,7 +705,9 @@ def test_an_undated_daily_answers_the_latest_settled_session(
             app._step = lambda held, stage: SimpleNamespace(source_hash=plan.catalog_hash)
             assert app.plan(plan.package_id)["cached"] is True
             revised = SimpleNamespace(source_identity=fixture_digest("revised sources"))
-            monkeypatch.setattr(decision_advancement, "workspace_input_status", lambda _w: revised)
+            monkeypatch.setattr(
+                decision_advancement, "workspace_input_status", lambda _w, **_named: revised
+            )
             due = app.plan(plan.package_id)
             assert (due["cached"], due["target_session"]) == (False, latest)
     elif named:
@@ -1218,6 +1222,11 @@ def test_a_book_begun_anew_while_a_plan_is_made_is_the_one_planned(tmp_path, mon
 def test_a_plan_whose_day_keeps_changing_is_refused_by_name(tmp_path, monkeypatch):
     """It begins anew three times, then says that another plan is changing the day and offers the
     same request, its date included."""
+    from alphalattice.control.product_host.composition import portfolio_operations
+    from alphalattice.control.product_host.composition.portfolio_operations_plans import (
+        PortfolioOperationsPlans,
+    )
+
     day = _WaitingDay(tmp_path, monkeypatch, "BUILD_DIED")
     looks = Mock(return_value={})  # something changed at every look
     day.app._ended_the_stopped = looks
@@ -1232,6 +1241,28 @@ def test_a_plan_whose_day_keeps_changing_is_refused_by_name(tmp_path, monkeypatc
     assert "Another plan is changing" in refusal_words(refused["failure_code"])["detail"]
     same = {k: getattr(asked, k) for k in ("operation", "strategy_package_id", "observed_through")}
     assert refused["next_requests"] == {"plan": same}
+
+    publish_pending = "market_data_ops.universe_manifest_publish_pending"
+    preparing_list = Mock(side_effect=ValueError(publish_pending))
+    waiting = research_update_automation.dated_plan(preparing_list, asked, day.app.clock())
+    assert (waiting["status"], waiting["failure_code"]) == ("REFUSED", publish_pending)
+    assert "storing the company list" in waiting["detail"] and "in a moment" in waiting["detail"]
+    assert waiting["next_requests"] == {"plan": same}
+    preparing_list.assert_called_once_with("chosen-package", date(2026, 10, 1))
+
+    # While an update stores that list, the refusal offers its wait, not the same plan again.
+    storing = SimpleNamespace(task_id=uuid4())
+    operations = SimpleNamespace(
+        service=True,
+        research_updates=SimpleNamespace(plan=preparing_list),
+        dispatcher=SimpleNamespace(clock=day.app.clock),
+        _settling=lambda: storing,
+    )
+    operations._inputs_way = lambda body: PortfolioOperationsPlans._inputs_way(operations, body)
+    met = portfolio_operations.execute(operations, asked, caller="INSTALLED_AGENT")
+    read = {"operation": "STATUS", "task_id": str(storing.task_id)}
+    assert (met["failure_code"], met["detail"]) == (publish_pending, waiting["detail"])
+    assert met["next_requests"] == {"read": read, "wait": {**read, "wait_seconds": 20}}
 
 
 @pytest.mark.proves("product_host.a_day_its_worker_left_unfinished_goes_on")
@@ -1645,7 +1676,9 @@ def test_a_queued_update_whose_binding_moved_is_refused_at_its_start_for_good(
     if code == _MOVED:  # the real start check: the workspace's bound fields moved since the plan
         initialize_research_workspace(tmp_path)
         manifest = read_research_workspace_manifest(tmp_path)
-        owner.manifest, owner.running = manifest, lambda *_a, **_k: None
+        checkpoint = SimpleNamespace(initial_book=entry_book_without_paper(plan.target))
+        owner.manifest = manifest
+        owner.running = lambda *_a, **_k: checkpoint
         with pytest.raises(ValueError, match=_MOVED) as met:
             app.compatibility(task)
         assert (type(met.value) is TaskStartRefused) is for_good
@@ -1744,6 +1777,7 @@ def _send_two_replans(app, plan, task, monkeypatch):
         ("feature_input_gateway", {"cycle_id": "another-cycle"}, False),
         ("workspace_readiness", {}, False),
         ("feature_input_gateway", {"receipt": None}, False),
+        ("", {"never_bound": True}, True),
     ],
     ids=[
         "completed",
@@ -1760,13 +1794,15 @@ def _send_two_replans(app, plan, task, monkeypatch):
         "another-cycle",
         "other",
         "unsealed",
+        "a-place-that-binds-no-list",
     ],
 )
 def test_a_resumed_update_follows_every_bind_of_its_own_data_stage(
     tmp_path, monkeypatch, authority, moved, followed
 ):
     """A stopped update whose first own move is recorded, as an earlier build left it, plans and
-    resumes on its data stage's last bind; any other last bind has its day planned in its place."""
+    resumes on its data stage's last bind; any other last bind has its day planned in its place.
+    One on another market's list, which no data stage binds, goes on as it was planned."""
     app, plan, updates, data, planned_on = _planned_update(tmp_path, monkeypatch)
     task = _stopped_task(decision_advancement.task_contract(plan), TaskLifecycle.RECOVERY_REQUIRED)
     updates.session.task_control_registry = SimpleNamespace(
@@ -1814,6 +1850,14 @@ def test_a_resumed_update_follows_every_bind_of_its_own_data_stage(
         app._require(app.resuming(plan.content_hash))
         return app.resumed(task.task_id)["resumed_on_own_move"]["to_checkpoint_hash"]
 
+    if moved.get("never_bound"):
+        updates.running = lambda _package, current=True: planned_on
+        app._require(app.resuming(plan.content_hash))
+        # beside a list of the workspace's own, whose last update is another's, it does the same
+        binds.append(SimpleNamespace(authority="own", cycle_id="its-own", owner_task="another"))
+        app._require(app.resuming(plan.content_hash))
+        assert app._moves(plan) == []
+        return
     first = bind("first", "candidate_preparation")
     if moved.get("held"):
         from alphalattice.control.product_host.composition import portfolio_operations
@@ -1865,9 +1909,11 @@ def test_a_resumed_update_follows_every_bind_of_its_own_data_stage(
             operations, PortfolioResearchOperationRequest(**run), caller="INSTALLED_AGENT"
         )
         assert answer["failure_code"] == "task_control.recovery_waits_for_the_running_task"
+        said = refusal_words(answer["failure_code"])["detail"]
+        assert answer["detail"] == said != answer["failure_code"]
         assert answer["running_place_holder"] == str(holder_id)
-        assert answer["next_requests"] == {"replan": offered}
-        _assert_request(answer["next_requests"]["replan"], offered)
+        read = {"operation": "STATUS", "task_id": str(holder_id)}
+        assert answer["next_requests"] == {"read": read, "wait": {**read, "wait_seconds": 20}}
         assert refusal_problem(answer, operation="RESEARCH_UPDATE_RUN") is None
         assert app._moves(plan) == [] and app._confirmed == {}
         registry.may_start = lambda _id: True

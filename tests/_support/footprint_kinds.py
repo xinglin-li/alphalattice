@@ -15,6 +15,7 @@ from alphalattice.control.product_host.composition.research_experiments import P
 from alphalattice.control.product_host.composition.task_kinds import VERIFICATION_LEDGER_DIRECTORY
 from alphalattice.control.workspace_runtime.network_access import CONTROL_PATH
 from alphalattice.evidence.alternative_evidence.sources.admission import CONSENT
+from alphalattice.foundation.data_layer.private_store import FILE as PRIVATE_FILE
 from alphalattice.investment.portfolio_strategy_lab.publication.portfolio_ledger import (
     PUBLIC_NAMESPACE,
 )
@@ -22,6 +23,7 @@ from alphalattice.investment.portfolio_strategy_lab.publication.portfolio_ledger
 ARTIFACTS = Path("runtime") / "artifacts"
 KINDS: tuple[tuple[str, str, str], ...] = (
     ("data-root", "data/derived/factor_cov/ducklake-0.parquet", "stores"),
+    ("data-root", f"machine/{PRIVATE_FILE}", "log"),
     (
         "workspace",
         f"{ARTIFACTS.as_posix()}/alternative-evidence/snapshots/0.json",
@@ -37,7 +39,6 @@ KINDS: tuple[tuple[str, str, str], ...] = (
         f"{ARTIFACTS.as_posix()}/portfolio-strategy-lab/{PUBLIC_NAMESPACE}/lanes/0.parquet",
         "workspace files",
     ),
-    ("workspace", f"{ARTIFACTS.as_posix()}/product-host/goals/0.json", "workspace files"),
     (
         "workspace",
         f"{ARTIFACTS.as_posix()}/product-host/portfolio-research/index/0.json",

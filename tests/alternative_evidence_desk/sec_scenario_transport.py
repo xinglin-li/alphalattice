@@ -15,6 +15,7 @@ import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from urllib.parse import parse_qs, urlsplit
 
 from alphalattice.evidence.alternative_evidence.sources.sec_edgar import SecOfficialResponse
 
@@ -54,6 +55,8 @@ class SecScenarioTransport:
         self.shard_ranges = shard_ranges or {}
         self.calls: list[str] = []
         self.failures: dict[str, Callable[[], Exception]] = {}
+        self.searchable = False
+        """Whether the SEC's full-text search answers; it fails until a scenario opens it."""
         self.retrieved_at = NOW
         self.before_get: Callable[[str], None] | None = None
         """A scenario's hook before each request -- to hold a transfer until
@@ -67,6 +70,10 @@ class SecScenarioTransport:
     @property
     def inventory_calls(self) -> int:
         return sum(1 for url in self.calls if "/submissions/" in url)
+
+    @property
+    def search_calls(self) -> int:
+        return sum(1 for url in self.calls if "efts.sec.gov" in url)
 
     @property
     def body_calls(self) -> list[str]:
@@ -109,6 +116,8 @@ class SecScenarioTransport:
                 for index, (ticker, (cik, title)) in enumerate(sorted(self.registry.items()))
             }
             return self._json(payload)
+        if "efts.sec.gov" in url and self.searchable:
+            return self._json(self._search(url))
         if "/submissions/" in url:
             name = url.rsplit("/", 1)[-1]
             if name.startswith("CIK") and name.endswith(".json") and "-submissions-" not in name:
@@ -135,6 +144,30 @@ class SecScenarioTransport:
         if "/companyfacts/" in url:
             return self._json({"facts": {"us-gaap": {}}})
         raise ValueError(f"scenario url not declared: {url}")
+
+    def _search(self, url: str) -> dict[str, object]:
+        """The declared filings of the companies, forms and days a search address names."""
+        asked = {key: value[0] for key, value in parse_qs(urlsplit(url).query).items()}
+        hits = [
+            {
+                "_id": f"{filing.accession}:{filing.primary_document}",
+                "_source": {
+                    "adsh": filing.accession,
+                    "ciks": [cik],
+                    "display_names": [f"COMPANY  (CIK {cik})"],
+                    "file_date": filing.filed_on,
+                    "file_type": filing.form,
+                    "form": filing.form,
+                },
+            }
+            for cik in asked["ciks"].split(",")
+            for filing in self.filings.get(cik, [])
+            if asked["startdt"] <= filing.filed_on <= asked["enddt"]
+            and filing.form.removesuffix("/A") in asked["forms"].split(",")
+        ]
+        total = {"value": len(hits), "relation": "eq"}
+        shards = {"total": 1, "successful": 1, "skipped": 0, "failed": 0}
+        return {"timed_out": False, "_shards": shards, "hits": {"total": total, "hits": hits}}
 
     def _submissions(self, cik: str) -> dict[str, object]:
         recent = self.filings.get(cik, [])

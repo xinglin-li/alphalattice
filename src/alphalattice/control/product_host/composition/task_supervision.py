@@ -235,6 +235,14 @@ class TaskSupervisor:
                 seen.add(key)
                 remedies = _remedies(view)
                 kept = self.store.get(key)
+                if (
+                    finding.code == "task_runtime.parked"
+                    and (kept is None or kept.state == "RESOLVED")
+                    and self.operations.dispatcher.may_drive(task.task_id)
+                ):
+                    # Asked after the view was read: one just submitted has its command by now, or
+                    # is about to; the next pass opens it if none came. An open incident stays so.
+                    continue
                 if kept is None or kept.state == "RESOLVED":
                     kept = IncidentRecord.create(
                         key=key,
@@ -528,6 +536,7 @@ def register_wake(
     observed_at: datetime,
     observer: OperationObserver | None = None,
     codex_path: str | None = None,
+    vendor: str | None = None,
     awaited_request: str | None = None,
 ) -> dict[str, object]:
     """Hold a lead's wake on a Task that still moves by itself (WAKE), and with
@@ -537,7 +546,9 @@ def register_wake(
     way on; an unknown Task is refused by name.
     """
     task_id, thread, read = wake
-    ready = {} if observer is None else observer.wake_readiness(codex_path, thread=thread)
+    ready = (
+        {} if observer is None else observer.wake_readiness(codex_path, thread=thread, host=vendor)
+    )
     if not ready.get("present"):
         reason = ready.get("reason")
         code = {
@@ -568,6 +579,7 @@ def register_wake(
             read,
             observed_at=observed_at,
             codex_path=codex_path,
+            vendor=vendor,
             awaited_request=awaited_request,
         )
     except TaskNotFoundError:

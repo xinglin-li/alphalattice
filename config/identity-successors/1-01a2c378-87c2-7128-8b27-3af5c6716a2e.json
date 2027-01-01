@@ -1,0 +1,13 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alternative_evidence.acquisition_binding",
+   "predecessor": "blake3:605ec419604fee7430bc2508b1458032d55c5bd27044e49c1631a235b9304706",
+   "successor": "blake3:67cb8bc946b84183910300c2ef9aaa732af03e14d44553163d489f8d023f9193",
+   "change": "Turning the network off also stops a filing request that is waiting to be sent",
+   "reason": "The development replay found all records and market families equal. The client asks its owner's permission again as a request leaves; what it reads, keeps and seals is as before."
+  }
+ ]
+}

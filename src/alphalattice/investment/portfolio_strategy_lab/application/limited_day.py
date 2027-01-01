@@ -84,6 +84,8 @@ class DayLimits:
     """The names among them whose Sector nobody knows, each counted as a Sector of its own."""
     changed: tuple[Changed, ...] = ()
     past: tuple[HeldPast, ...] = ()
+    issuers: Annotated[tuple[tuple[str, str], ...], Field(exclude_if=lambda value: not value)] = ()
+    """Listing-to-issuer links where the book has more than one listing of the issuer."""
 
     @property
     def met(self) -> tuple[Limit, ...]:
@@ -110,6 +112,8 @@ class DayRules:
     fall: Fall | None = None
     sectors: Mapping[str, str] = field(default_factory=dict)
     """The Sector of every name that has a known one, where one Sector is limited."""
+    issuers: Mapping[str, str] = field(default_factory=dict)
+    """The issuer links a proposal admitted, kept for its settlement."""
 
 
 class _Step(NamedTuple):
@@ -249,6 +253,8 @@ def hold_to_limits(
         sold = np.maximum(held - wanted, 0.0)
         if (cut := _cut(float(sold.sum()), limits.traded_a_day)) < 1.0:
             wanted = step("traded_a_day", np.where(sold > 0.0, held - sold * cut, wanted))
+    if limits.largest_name is not None and rules.issuers:
+        wanted = step("largest_name", _issuers_held(rules, axis, wanted, held))
     if limits.largest_sector is not None:
         wanted = step("largest_sector", _sectors_held(rules, axis, wanted, held))
     if limits.traded_a_day is not None:
@@ -261,6 +267,27 @@ def hold_to_limits(
 def _cut(total: float, most: float) -> float:
     """What brings `total` down to `most`; 1 where it is not past it."""
     return most / total if total > most + TOLERANCE else 1.0
+
+
+def _issuer_names(rules: DayRules, axis: Sequence[str]) -> list[str]:
+    """A stable issuer key for a linked listing, and a separate key for each other listing."""
+    return [rules.issuers.get(one, f"listing/{one}") for one in axis]
+
+
+def _issuers_held(
+    rules: DayRules, axis: Sequence[str], wanted: FloatArray, held: FloatArray
+) -> FloatArray:
+    """Cut purchases across the listings of one issuer after the day's sales are limited."""
+    assert rules.limits.largest_name is not None
+    _, groups = np.unique(_issuer_names(rules, axis), return_inverse=True)
+    bought = np.maximum(wanted - held, 0.0)
+    stays = np.bincount(groups, np.minimum(wanted, held))
+    prior = np.bincount(groups, held)
+    requests = np.bincount(groups, bought)
+    room = np.maximum(np.maximum(rules.limits.largest_name, prior) - stays, 0.0)
+    over = requests > room + TOLERANCE
+    fraction = np.divide(room, requests, out=np.ones_like(room), where=over)
+    return np.where(over[groups] & (bought > 0.0), held + bought * fraction[groups], wanted)
 
 
 def _sector_names(rules: DayRules, axis: Sequence[str]) -> list[str]:
@@ -291,9 +318,18 @@ def day_limits(
     shown = np.flatnonzero((held > TOLERANCE) | (asked > TOLERANCE))
     past: list[HeldPast] = []
     if limits.largest_name is not None:
+        if rules.issuers:
+            names, groups = np.unique(_issuer_names(rules, axis), return_inverse=True)
+            name_weights = np.bincount(groups, held)
+        else:
+            names, name_weights = axis, held
         past += (
-            HeldPast(limit="largest_name", name=axis[int(at)], share=float(held[at]))
-            for at in np.flatnonzero(held > limits.largest_name + TOLERANCE)
+            HeldPast(
+                limit="largest_name",
+                name=str(names[at]).removeprefix("listing/"),
+                share=float(name_weights[at]),
+            )
+            for at in np.flatnonzero(name_weights > limits.largest_name + TOLERANCE)
         )
     sectors: tuple[tuple[str, str], ...] = ()
     unknown: tuple[str, ...] = ()
@@ -314,12 +350,13 @@ def day_limits(
         unknown=unknown,
         changed=kept.changed(axis),
         past=tuple(past),
+        issuers=tuple(sorted(rules.issuers.items())),
     )
 
 
 def rules_of(day: DayLimits) -> DayRules:
     """What a sealed day was held to, for its settlement."""
-    return DayRules(day.limits, day.fall, dict(day.sectors))
+    return DayRules(day.limits, day.fall, dict(day.sectors), dict(day.issuers))
 
 
 __all__ = [

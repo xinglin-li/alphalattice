@@ -105,8 +105,11 @@ def record(changes: dict[str, tuple[str, str]], change: str, reason: str) -> lis
     return sorted(changes)
 
 
-def reach(table: Path = TABLE) -> tuple[dict[str, set[str]], dict[tuple[str, str], str]]:
-    """Which roles an edit to each area may move, and how each area is reached (GB, ID8).
+def reach(
+    table: Path = TABLE, *, known: dict[str, list[str]] | None = None
+) -> tuple[dict[str, set[str]], dict[tuple[str, str], str]]:
+    """Which roles an edit to each area may move, and how each area is reached (GB, ID8); with
+    ``known``, how is asked only of what that recorded reach does not hold.
 
     Each role's installed value is computed with both rule closures watched (form 1's walk and
     form 2's): every module either reaches is one whose code the role hashes. A module's area is
@@ -127,7 +130,9 @@ def reach(table: Path = TABLE) -> tuple[dict[str, set[str]], dict[tuple[str, str
             for module in sorted(modules):
                 area = _area(module)
                 areas.setdefault(area, set()).add(role)
-                edges.setdefault((area, role), _how_reached(module, modules))
+                asked = known is None or role not in known.get(area, ())
+                if asked and (area, role) not in edges:  # one importer, never one per module
+                    edges[(area, role)] = _how_reached(module, modules)
     return areas, edges
 
 
@@ -208,12 +213,13 @@ def main(argv: list[str] | None = None) -> int:
     reach_mode.add_argument("--reach-record", action="store_true")
     args = parser.parse_args(argv)
     if args.reach_check or args.reach_shrink or args.reach_record:
-        areas, edges = reach()
+        recorded = {} if args.reach_record else recorded_reach()
+        areas, edges = reach(known=recorded)
         if args.reach_record:
             write_reach(areas)
             print(f"identity reach recorded: {len(areas)} areas")
             return 0
-        grown = reach_growth(areas, edges, recorded_reach())
+        grown = reach_growth(areas, edges, recorded)
         if grown:
             print("identity reach grew (LAWS.md ID8):\n  " + "\n  ".join(grown))
             return 1

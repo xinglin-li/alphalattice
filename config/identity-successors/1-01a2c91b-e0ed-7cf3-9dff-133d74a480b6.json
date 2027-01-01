@@ -1,0 +1,90 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:47c92c0e50856d7d1613e4560e52e629c46ea68c8239e5d852e930ddfa6a1c42",
+   "successor": "blake3:c831316febb5fb2046bd6c088c39bb83f036c7c593b9b87181747a6270ac534a",
+   "change": "An earlier day's risk is worked out from what was known when its holdings were chosen.",
+   "reason": "An earlier day's risk is worked out from what was known when its holdings were chosen."
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:8ff57c1ebb30a7632accece8493caf9a94e46814fd6456973dd795dd88125d52",
+   "successor": "blake3:aed9000837c03f7a3be68e532d5a1c0b560b98e020e8ec78fe4284444c738c5f",
+   "change": "An earlier day's risk is worked out from what was known when its holdings were chosen.",
+   "reason": "An earlier day's risk is worked out from what was known when its holdings were chosen."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:9b2b280074e9ba74883c3ebeaaf6c9c2978b150e76d5da476830fc26c4dbfea7",
+   "successor": "blake3:67c5ca83c106f159ff122d9b5a7db800df820a079549e470b6eb4609c3e3f03a",
+   "change": "An earlier day's risk is worked out from what was known when its holdings were chosen.",
+   "reason": "An earlier day's risk is worked out from what was known when its holdings were chosen."
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:f4a5a3a5a9c8ebac23689f6ca051cacf7ebf8cdbf312f9920ea2a581be8a4180",
+   "successor": "blake3:3be098c31121fe07429ff25f0b2e56ffd1d54a95756dd4cce2c55cc2ebb5fea0",
+   "change": "An earlier day's risk is worked out from what was known when its holdings were chosen.",
+   "reason": "An earlier day's risk is worked out from what was known when its holdings were chosen."
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:0397df9b7a7d48f118905252bd2c006a83aa5722c1aabced506777bcecd455a8",
+   "successor": "blake3:d3fb2bfe174aa0b3f1177f95ea7e7009aaa4a21560837c2c11bd29f2d79126fc",
+   "change": "An earlier day's risk is worked out from what was known when its holdings were chosen.",
+   "reason": "An earlier day's risk is worked out from what was known when its holdings were chosen."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:0d8dab4afb2c55acc0c7d3c69447c67f56b6194fc947f12ca6d6088411ecc751",
+   "successor": "blake3:7645fce932419b474b2429aacceda5e2ccdb61256b194c64dc7d57e0d675b68f",
+   "change": "An earlier day's risk is worked out from what was known when its holdings were chosen.",
+   "reason": "An earlier day's risk is worked out from what was known when its holdings were chosen."
+  },
+  {
+   "role": "product_host.strategy_file_daily",
+   "predecessor": "blake3:e8828e48764189f7aa236f94010828c9fd58f7f33c2bf0608674ea1623fe29ee",
+   "successor": "blake3:7dd7a1ffc7040851ce37f44cc237d216a016a73febaf3a1b0dd6ea943fe48d2f",
+   "change": "An earlier day's risk is worked out from what was known when its holdings were chosen.",
+   "reason": "An earlier day's risk is worked out from what was known when its holdings were chosen."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:e67b41411e257ad2ec4cbe0018eadd49d253edd1f4af3f7516d2308feee5d98f",
+   "successor": "blake3:01723a190d2fddac53f820a2c997fa73e30985f30b79a4253fbcf733416cecf4",
+   "change": "An earlier day's risk is worked out from what was known when its holdings were chosen.",
+   "reason": "An earlier day's risk is worked out from what was known when its holdings were chosen."
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:aaac626f54f766b50b1786b9d04ab996578440487267621ed5fbba059310abb6",
+   "successor": "blake3:33c16011a635a2eab1a1067e817d4c2f3f10ef511ab3bba83001362198101dbd",
+   "change": "An earlier day's risk is worked out from what was known when its holdings were chosen.",
+   "reason": "An earlier day's risk is worked out from what was known when its holdings were chosen."
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:c230881891423bd62bbba4a3bca900977ad3793823b42baad30cbe80eb15b52c",
+   "successor": "blake3:bccd62f786b1a8d4ec96807538e1254463c902406f424eb9daf8d233e2f91e40",
+   "change": "An earlier day's risk is worked out from what was known when its holdings were chosen.",
+   "reason": "An earlier day's risk is worked out from what was known when its holdings were chosen."
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:6c977eb6e44f782c2244bfc7061e0fa35f9425c4ba1fbfa21ea433a434ed9f66",
+   "successor": "blake3:0611e80081aff42e963df5b3ee81dd6420a093a74ddc3fa7fbfe36a330efbe3b",
+   "change": "An earlier day's risk is worked out from what was known when its holdings were chosen.",
+   "reason": "An earlier day's risk is worked out from what was known when its holdings were chosen."
+  },
+  {
+   "role": "sector_research.development_execution",
+   "predecessor": "blake3:f066647331b05cd9957221cfc34599a1476995acac1f3e0c27d112401b9edce5",
+   "successor": "blake3:35c7bceafd2703fc24d5cea50f4f336adc366e771b876d7eaeefff958bcb23f2",
+   "change": "An earlier day's risk is worked out from what was known when its holdings were chosen.",
+   "reason": "An earlier day's risk is worked out from what was known when its holdings were chosen."
+  }
+ ]
+}

@@ -12,7 +12,7 @@ from typing import Final
 from alphalattice.capabilities.domain_contracts.project_layout import tool_command
 from alphalattice.interface.local_application.cli_contract import join, shell
 from alphalattice.interface.local_application.message_catalog import catalog_words
-from alphalattice.kernel.config import AGENT_HOSTS, longest_wait
+from alphalattice.kernel.config import agent_app, longest_wait
 
 COMMAND: Final = join(list(tool_command()), shell())
 RULE_WORDS: Final = {
@@ -245,14 +245,19 @@ DAILY_OFF: Final = "committee.daily.off"
 """The person's daily no, worded from the message catalog."""
 DAILY_VIEW: Final = {
     False: "The committee is optional.",
-    True: "Daily committee is off and this date has no floor. Give the PM's view. The person "
-    "can ask to convene the committee for this date.",
+    True: "Daily committee is off and this date has no floor, so its review ends with the PM's "
+    "view. The person can ask to convene the committee for this date.",
 }
 """Added to the PM's view, by whether the person declined the daily committee."""
 
-DAILY_REPORT: Final = (
-    "Send `report` first: it saves the date's report as a page, which you give the person."
-)
+CONVENES: Final = {
+    "FLOOR": "The committee's floor on these positions is open.",
+    "DAILY": "The person has the committee meet on each daily update's published review.",
+    "FIRST_USE": "A first use's goal is complete only after its date's committee.",
+}
+"""Why a date's committee is owed, beside its request: a fact only the product knows."""
+
+DAILY_REPORT: Final = "`report` saves the date's report as a page, for the person."
 """Added to the PM's view of a date with no committee: its report is a page all the same."""
 
 LEAD_PUBLISHED: Final = (
@@ -285,6 +290,26 @@ ROUTE_STANCE: Final = (
 )
 """A member route's first step, its stance, for its role and the floor's kind of point."""
 
+_SENT: Final = (
+    "When you send positions, write `committee_message.positions` as a JSON object keyed by "
+    'agenda point, for example `{"H3":"OBJECT","H5":"SUPPORT"}`. Use one position word per '
+    "point. The Host renders every number. A message resent as it stands is answered with its "
+    "first admission and spends nothing; a refusal names its rule and offers its way back, which "
+    "you send as it stands. "
+)
+_STAYS: Final = (
+    "Your position on each point stays in the report verbatim until you change it on that point."
+)
+ROUTE_SENT: Final = {
+    "ALPHA": _SENT + "Name a component by its C alias. " + _STAYS,
+    "RISK": _SENT + _STAYS,
+    "CRO": _SENT + "A major negative you raise, by an objection you have not changed on its point "
+    "or a challenge the PM does not adopt, stays in the report verbatim; your bundle names the "
+    "review of this proposal as it stands now.",
+}
+"""How a member's message is sent and what of it stays, by its role: each read it on its role
+card until 0.3.4, so a bundle of before has no such line."""
+
 ROUTE_END: Final = (
     "This route is the bundle's only final action: there is no answer file and nothing for "
     "the lead to submit. Its steps: send your STANCE, wait, then take the turn the wait "
@@ -296,9 +321,9 @@ ROUTE_END: Final = (
 
 def member_start(host: object) -> str:
     """Use the call the PM's app declares to start each seat with its own bundle."""
-    app = AGENT_HOSTS.get(str(host))
-    if app is None:
+    if host is None:
         return MEMBER_START
+    app = agent_app(host)
     if app.start_member is None:
         return HOLD_EVERY_SEAT
     call = (
@@ -325,7 +350,7 @@ def opens_with(host: object) -> str:
 def floor_wait(host: object) -> tuple[str, str]:
     """The seconds one wait on the floor may take in this app, and its own words for a wait
     where the route's do not already serve it."""
-    app = AGENT_HOSTS.get(str(host))
-    if app is None or str(host) in {"codex", "claude-code"}:
+    app = agent_app(host)
+    if host is None or app.behavior.first_use_launch_message:
         return "540", ""
     return str(longest_wait(host, 540)), f" {app.follow[0].upper()}{app.follow[1:]}."

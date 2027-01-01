@@ -27,9 +27,22 @@
   "zh": "统计区间内的日均成交额。"
  },
  "how": {
-  "en": "Multiply the share price by the number of shares traded each day. Average the results over the last {traded} trading sessions with volume data.",
-  "zh": "将每天的股价乘以当日成交股数，再取最近 {traded} 个有成交量数据的交易日的均值。"
+  "en": "The value traded each day, averaged over the last {traded} trading days.",
+  "zh": "对最近 {traded} 个交易日的成交额取平均。"
  },
+ "formulas": [
+  {
+   "gives": {
+    "en": "Mean traded value",
+    "zh": "日均成交额"
+   },
+   "tex": "\\bar Q = \\frac{1}{n} \\sum_{t=1}^{n} Q_t",
+   "where": {
+    "en": "$Q_t$ is the value traded on day $t$, the share price times the number of shares, and $\\bar Q$ its mean over the last $n$ = {traded} days with a volume.",
+    "zh": "$Q_t$ 为第 $t$ 日的成交额，即股价乘以成交股数。$\\bar Q$ 为最近 $n$ = {traded} 个有成交量的交易日的均值。"
+   }
+  }
+ ],
  "numbers": {
   "traded": "alphalattice.tools.look.work:TRADED"
  },

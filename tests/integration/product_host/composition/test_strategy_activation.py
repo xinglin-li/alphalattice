@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -157,6 +159,35 @@ def test_one_stop_ends_whatever_runs_and_says_no_daily_follows(tmp_path: Path) -
     assert owner.deactivate(BOOK)["stopped"] == [BOOK] and not owner.manifest().decision_updates
 
 
+@pytest.mark.parametrize("beside", ["started-as-it-asked", "moved"])
+def test_a_stop_that_names_none_of_several_touches_none(tmp_path: Path, beside: str) -> None:
+    """It chooses among what is bound as it writes: one started since it was sent counts, and so
+    does one whose package has changed, which its name alone still ends."""
+    owner = _owner(tmp_path, book(BOOK, "first"))
+    both = (book(BOOK, "first"), book(DRAFTED, "second"))
+    if beside == "moved":
+        both = (
+            both[0],
+            both[1].model_copy(update={"strategy_package_hash": fixture_digest("changed")}),
+        )
+    gate = owner.session.mutation_gate
+
+    @contextmanager
+    def held() -> Iterator[None]:
+        with gate.hold():
+            now = owner.manifest()
+            publish_research_workspace_manifest(tmp_path, now.with_bindings(decision_updates=both))
+            yield
+
+    owner.session = SimpleNamespace(workspace=tmp_path, mutation_gate=SimpleNamespace(hold=held))
+    answer = owner.deactivate()
+    assert answer["failure_code"] == "strategy_activation.strategy_package_required"
+    assert answer["strategy_package_ids"] == [BOOK, DRAFTED]
+    assert owner.manifest().decision_updates == both
+    owner.session = SimpleNamespace(workspace=tmp_path, mutation_gate=gate)
+    assert owner.deactivate(DRAFTED)["stopped"] == [DRAFTED]
+
+
 def test_a_kept_workspace_that_runs_two_keeps_both(tmp_path: Path) -> None:
     """Each of the two still takes its own newer book, and one goes only where it is named."""
     old = _closed(book(BOOK, "first"))
@@ -198,7 +229,9 @@ def test_a_start_cut_after_its_write_is_answered_as_done(tmp_path: Path) -> None
     assert owner.started(BOOK, taken.approved_at) is None and owner.manifest() == before
 
 
-def test_a_second_strategy_starts_only_in_the_firsts_place(tmp_path: Path) -> None:
+def test_a_second_strategy_starts_only_in_the_firsts_place(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Without the person's yes to a swap, no second one starts beside the one that runs."""
     owner = _owner(tmp_path, _closed(book(BOOK, "first")), book(DRAFTED, "second"))
     before = owner.manifest()
@@ -206,6 +239,10 @@ def test_a_second_strategy_starts_only_in_the_firsts_place(tmp_path: Path) -> No
     way = explain(f"strategy_activation.another_runs:{BOOK}")
     assert f"alphalattice strategy deploy {BOOK}" in way["detail"]
     assert way["next_requests"]["deploy"]["strategy_name"] == BOOK
+    monkeypatch.setenv("ALPHALATTICE_SHELL", "powershell")
+    words = explain("strategy_activation.another_runs:the person's a..b")["detail"]
+    named = words.partition("`alphalattice strategy deploy ")[2].partition("`")[0]
+    assert named in ('"the person\'s a..b"', "'the person''s a..b'")  # PowerShell reads both alike
     with pytest.raises(ValueError, match=rf"strategy_activation\.another_runs:{BOOK}"):
         owner.resume(BOOK)
     assert owner.manifest() == before

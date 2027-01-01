@@ -78,6 +78,7 @@ from alphalattice.control.product_host.publication.goals import (
     GoalStore,
     session_work_declaration,
 )
+from alphalattice.control.product_host.strategies import strategy_sources
 from alphalattice.control.task_control.contracts import TaskLifecycle
 from alphalattice.control.task_control.registry import TaskNotFoundError
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
@@ -85,11 +86,13 @@ from alphalattice.control.workspace_runtime.verified_readbacks import VerifiedRe
 from alphalattice.evidence.alternative_evidence.publication.artifacts import (
     AlternativeEvidenceArtifactStore,
 )
+from alphalattice.foundation.causal_outcomes.execution.contracts import CapturedMarketBar
 from alphalattice.foundation.data_layer import history as data_history
+from alphalattice.foundation.data_layer import private_store
 from alphalattice.foundation.feature_engine.runtime import strategy_days
 from alphalattice.foundation.market_data_ops.sources.contracts import CorporateActionEvent
 from alphalattice.foundation.market_data_ops.storage.market_moments import MarketAt
-from alphalattice.interface.local_application import cli_contract
+from alphalattice.interface.local_application import cli_contract, client
 from alphalattice.interface.local_application.activity import (
     ExternalActivityEventDocument,
     ExternalActivityReadQuery,
@@ -149,8 +152,10 @@ from alphalattice.protocols.actor_execution.bundles import (
 from alphalattice.protocols.research_authoring.contracts import AuthoringError
 from devtools.evaluation.committee import _expected_suggestions, fact_findings, thread_findings
 from tests._support.committee_fixtures import committee_readback
+from tests._support.goal_stores import goal_store
 from tests._support.identity_fixtures import fixture_digest
 from tests._support.listed_company import BY_LISTING, CHINESE, ENGLISH, ROWS, reviewer
+from tests._support.old_goal_folder import OldGoals, on_the_log
 from tests._support.person_report import disputes_shown, label
 from tests._support.workspace_reporting import assert_tryout_page, report_workspace
 from tests.portfolio_strategy_lab.local_web_support import _manifest, _resolved, _Resolver
@@ -216,10 +221,11 @@ def risk_source(
     rows = {d: i for i, d in enumerate(days)}
     state = SimpleNamespace(positions=positions, k=days.index(session), days=days, table=table)
     state.sessions, state.bars, state.listings = days, set(listings), listings
+    state.issued_table, state.market_available = table.copy(), True
     surface_hash = fixture_digest("committee Risk surface")
     manifest_revision = fixture_digest("committee universe")
     authority = SimpleNamespace(
-        authority_hash=fixture_digest(uuid4().hex),
+        authority_hash=readback["source_authority_hash"],
         risk_return_surface_hash=surface_hash,
         sector_map_hash=fixture_digest("committee sector map"),
     )
@@ -239,41 +245,42 @@ def risk_source(
     )
     state.epoch = surface.epoch
 
-    def carried(_universe: Any, listing: Any, sessions: Any, _sources: Any) -> Any:
+    def carried(_universe: Any, listing: Any, sessions: Any, sources: Any) -> Any:
         state.derived += 1
-        if listing.listing_id not in state.bars:
+        values = {
+            bar["session_date"]: bar["open"] for bar in sources[listing.listing_id][0].to_pylist()
+        }
+        if not set(sessions) <= values.keys():
             raise RiskReturnSurfaceError("risk_research.return_bars_missing")
-        column = listings.index(listing.listing_id)
         return tuple(
             {
-                "open_total_return_log": table[rows[d], column],
-                "row_hash": canonical_hash((d.isoformat(), float(table[rows[d], column]))),
+                "open_total_return_log": values[d],
+                "row_hash": canonical_hash((d.isoformat(), values[d])),
             }
             for d in sessions[1:]
         )
 
-    def bars(starts: Any, *, through: Any) -> Any:
-        state.reads += 1
-        kept = {v: [d for d in days if since <= d <= through] for v, since in starts.items()}
-        return {
-            v: pa.table(
-                {
-                    "listing_id": pa.array([v for _ in at], pa.string()),
-                    "session_date": pa.array(at, pa.date32()),
-                    "open": pa.array([table[rows[d], listings.index(v)] for d in at], pa.float64()),
-                }
-            )
-            for v, at in ((v, at if v in state.bars else []) for v, at in kept.items())
-        }
+    def issued(snapshot_hash: str) -> Any:
+        assert snapshot_hash == readback["publication"]["source_snapshot_hash"]
+        if not state.market_available:
+            raise ValueError("content_store.artifact_missing")
+        return SimpleNamespace(
+            bars=tuple(
+                CapturedMarketBar(listing, "fixture", day, price, price, price, price, 1)
+                for day in days[max(0, state.k - 8) : state.k + 1]
+                for column, listing in enumerate(listings)
+                if listing in state.bars
+                for price in (float(state.issued_table[rows[day], column]),)
+            ),
+            actions=tuple(event for events in state.actions.values() for event in events),
+        )
 
-    state.reads, state.derived, state.actions, state.symbols = 0, 0, {}, {}
+    state.derived, state.actions, state.symbols = 0, {}, {}
     market = SimpleNamespace(
         load_universe_manifest_revision=lambda revision: SimpleNamespace(revision_sha256=revision),
         listing_scope=lambda _u, listing_ids: [
             SimpleNamespace(listing_id=v, symbol=state.symbols.get(v, v)) for v in listing_ids
         ],
-        raw_bar_tables=bars,
-        actions_by_listing=lambda ids: {v: state.actions.get(v, ()) for v in ids},
     )
     reader = SimpleNamespace(
         available_sessions=lambda _surface: tuple(state.sessions),
@@ -282,15 +289,15 @@ def risk_source(
     history = SectorHistory(classification.sector_revision, {v: v[-1] for v in listings})
     stores = SimpleNamespace(load_manifest=lambda _hash: surface)
     relative_path = (
-        f"artifacts/portfolio-strategy-lab/{context.CATEGORY}/"
+        f"artifacts/portfolio-strategy-lab/{strategy_sources.CATEGORY}/"
         f"{blake3_filename(authority.authority_hash)}.json"
     )
-    monkeypatch.setattr(context.PortfolioResearchArtifactStore, "load", lambda *_a, **_k: authority)
     monkeypatch.setattr(
-        context.PanelClosureArtifactStore, "load_model", lambda *_a, **_k: classification
+        strategy_sources.PortfolioResearchArtifactStore, "load", lambda *_a, **_k: authority
     )
+    monkeypatch.setattr(context, "named_map", lambda *_a, **_k: classification)
     monkeypatch.setattr(
-        context, "sector_history_as_of", lambda *_a: SimpleNamespace(subset=lambda _v: history)
+        context, "sector_history", lambda *_a: SimpleNamespace(subset=lambda _v: history)
     )
     monkeypatch.setattr(context, "RiskReturnArtifactStore", lambda _root: stores)
     monkeypatch.setattr(context, "CausalRiskReturnReader", lambda _root: reader)
@@ -298,22 +305,32 @@ def risk_source(
     monkeypatch.setattr(context, "listing_returns", carried)
     manifest = SimpleNamespace(
         strategy_artifacts=(
-            SimpleNamespace(artifact_key=context.ARTIFACT_KEY, relative_path=relative_path),
+            SimpleNamespace(
+                artifact_key=strategy_sources.ARTIFACT_KEY, relative_path=relative_path
+            ),
         ),
         research_strategies=None,
+        decision_updates=None,
     )
-    state.risk = lambda body=readback, held=positions: date_risk(tmp_path, manifest, body, held)
+    updates = SimpleNamespace(
+        final_names=lambda _task: (),
+        publication_task=lambda _of: None,
+        updates=SimpleNamespace(store=SimpleNamespace(load_decision_observation=issued)),
+    )
+    state.risk = lambda body=readback, held=positions: date_risk(
+        tmp_path, manifest, updates, body, held
+    )
     host = SimpleNamespace(
         workspace_session=SimpleNamespace(workspace=tmp_path),
         manifests=SimpleNamespace(current=manifest),
-        research_updates=object(),
-        _advancement_readback=lambda task: state.update[str(task)],
+        research_updates=updates,
+        _advancement_readback=lambda task, **_: state.update[str(task)],
         application=None,
     )
-    state.update = {TASK: readback}
+    state.host, state.update = host, {TASK: readback}
     asked = Request(operation="BOOK_RISK", task_id=UUID(TASK))
     state.ask = lambda: tool_calls.route(WorkspaceOperationCall(host, asked, "HUMAN"))
-    state.parts = lambda: context.dated_risk(tmp_path, manifest, readback, positions)
+    state.parts = lambda: context.dated_risk(tmp_path, manifest, updates, readback, positions)
     data_history.open_history("committee", "committee", tmp_path)
     try:
         _registered(listings)
@@ -460,8 +477,8 @@ def test_a_dates_risk_stands_at_its_formation_or_dated_at_the_surfaces_next_sess
     readback: dict[str, Any],
     request,
 ) -> None:
-    """requirement: dated Risk follows its return history, corrections and recipe; without later
-    returns it stands at the session after the surface ends."""
+    """Dated Risk carries the issued prices and recipe. Without those prices it stands at the
+    session after the surface ends."""
     s = risk_source
     context.configure_projection_memos(capacity=1)
     request.addfinalizer(context.configure_projection_memos)
@@ -498,6 +515,8 @@ def test_a_dates_risk_stands_at_its_formation_or_dated_at_the_surfaces_next_sess
     s.sessions = s.days[: s.k - 2]
     largest = int(np.argmax(np.abs(s.positions.weights)))
     s.table[s.k - 1, largest] += 0.1
+    assert s.risk() == carried, "a correction outside the issued snapshot cannot change its Risk"
+    s.issued_table[s.k - 1, largest] = s.table[s.k - 1, largest]
     corrected = s.risk()
     assert corrected["source_hash"] != carried["source_hash"]
     assert corrected["volatility_per_session"] != carried["volatility_per_session"]
@@ -511,10 +530,28 @@ def test_a_dates_risk_stands_at_its_formation_or_dated_at_the_surfaces_next_sess
     revised = s.risk()
     assert revised["source_hash"] == corrected["source_hash"]
     assert revised["volatility_per_session"] != corrected["volatility_per_session"]
-    s.bars = set()
+    # The report falls back to the earlier surface if its issued observations cannot be read.
+    s.market_available = False
+    unknown = s.risk()
+    assert unknown["risk_as_of"] == s.days[s.k - 2].isoformat()
+    s.market_available, s.bars = True, set()
     stale = s.risk()
     assert stale["risk_as_of"] == s.days[s.k - 2].isoformat()
     assert stale["sessions_before_the_positions"] == 3
+    # the day the book was chosen on stays its own, with the moment its record gives that day
+    chosen, publication = s.days[s.k], readback["publication"]["content_hash"]
+    lived = {"publication": publication, "day": chosen.isoformat(), "at": 5}
+    patch = request.getfixturevalue("monkeypatch").setattr
+    patch(context, "read_forward_record", lambda: {"records": [{"days": [lived]}]})
+    patch(context, "lived_days", lambda _own: {chosen: 5})
+    plan = {"data_plan": {"binding": {"feature_catalog_hash": "made with"}}}
+    made = SimpleNamespace(input=SimpleNamespace(payload={"plan": plan}))
+    registry = SimpleNamespace(task={TASK: made}.get)
+    s.host.research_updates.publication_task = {publication: TASK}.get
+    s.host.research_updates.session = SimpleNamespace(task_control_registry=registry)
+    book = context.book_day(s.host, UUID(TASK))
+    assert (book.formation, book.decided) == (s.days[s.k - 2], chosen)
+    assert (book.known_us, book.factors) == (5, "made with")
 
 
 @pytest.mark.proves("product_host.a_days_risk_is_derived_once_while_its_market_data_stands")
@@ -536,7 +573,7 @@ def test_a_dates_risk_derives_its_returns_only_where_what_they_follow_from_moved
     assert (first["risk_status"], derived) == ("EVALUATED", len(held))
     split = CorporateActionEvent(held[1], "fixture", s.days[s.k - 1], "SPLIT", 2.0)
     moves = {
-        "a corrected bar": lambda: s.table.__setitem__((s.k - 1, 0), 0.05),
+        "a different issued bar": lambda: s.issued_table.__setitem__((s.k - 1, 0), 0.05),
         "a new action": lambda: s.actions.update({held[1]: (split,)}),
         "a listing without any": lambda: setattr(s, "bars", s.bars - {held[2]}),
         "a new symbol": lambda: s.symbols.update({held[3]: "NEW"}),
@@ -571,6 +608,7 @@ def test_a_files_day_is_weighed_again_once_its_returns_are_read_on_another_basis
     known = int(datetime(day.year, day.month, day.day, 23, tzinfo=UTC).timestamp()) * 1_000_000
     body = json.loads(json.dumps(readback, default=str))
     body["publication"]["pending_proposal"]["input"] |= {"kind": "FileDayAnswer", "known_us": known}
+    body["source_authority_hash"] = None  # a file's book was trained on none
     paths = np.cumprod(1.0 + s.table, axis=0)
     split, largest = s.k - 40, int(np.argmax(s.positions.weights))
     paths[split:, largest] /= 2.0
@@ -587,18 +625,17 @@ def test_a_files_day_is_weighed_again_once_its_returns_are_read_on_another_basis
         actions,
     )
     profile = SimpleNamespace(daily_price_basis="raw")
-    listed = SimpleNamespace(profile=profile)
-    sector = SimpleNamespace(sector_revision=fixture_digest("committee sector revision"))
+    listed = SimpleNamespace(profile=profile, revision_sha256=fixture_digest("committee list"))
     holds = SimpleNamespace(
         path=tmp_path, current_quality_filtered_research_manifest=lambda **_: listed
     )
-    kept = context.PanelClosureArtifactStore.load_model()
+    kept = (context.named_map(), context.sector_history())
     for owner, name, answer in (
         (context, "MarketDataRepository", holds),
-        (context, "FeatureStateRepository", SimpleNamespace(current_sector_state=lambda _: sector)),
         (context, "sessions_held", (s.days[0], s.days[-1])),
         (context, "listed", {day: held}),
-        (context.PanelClosureArtifactStore, "find_models", [kept]),
+        (context, "workspace_manifest", listed),
+        (context, "sectors_of", kept),
         (strategy_days, "MarketDataRepository", holds),
         (strategy_days, "workspace_manifest", listed),
         (strategy_days, "markets_at", (market,)),
@@ -608,11 +645,16 @@ def test_a_files_day_is_weighed_again_once_its_returns_are_read_on_another_basis
     monkeypatch.setattr(
         context.risk_desk, "day_risks", lambda *of: made.append(of) or day_risks(*of)
     )
-    manifest: Any = SimpleNamespace(strategy_artifacts=(), research_strategies=None)
+    manifest: Any = SimpleNamespace(
+        strategy_artifacts=(), research_strategies=None, decision_updates=None
+    )
+    monkeypatch.setattr(  # one installed beside the file: its Risk is another book's
+        context, "installed_authority", lambda *_: pytest.fail("the file's own list comes first")
+    )
 
     def press() -> tuple[Any, int]:
         before = len(made)
-        told = context.dated_risk(tmp_path, manifest, body, s.positions)
+        told = context.dated_risk(tmp_path, manifest, s.host.research_updates, body, s.positions)
         return told, len(made) - before
 
     raw, models = press()
@@ -708,12 +750,17 @@ def _trial_floor_inputs() -> tuple[dict[str, Any], dict[str, Any]]:
 
 
 def _floor(
-    tmp_path: Path, readback: dict[str, Any], *, host: str = "claude-code", one_pass: bool = False
+    tmp_path: Path,
+    readback: dict[str, Any],
+    *,
+    host: str = "claude-code",
+    one_pass: bool = False,
+    workspace: str = "workspace",
 ) -> tuple[GoalStore, list[datetime]]:
     """A floor opened in a research goal's ledger, the clock the test moves."""
     now = [NOW]
     app = GoalApplication(
-        GoalStore(tmp_path, "workspace"),
+        goal_store(tmp_path, workspace),
         lambda: now[0],
         lambda *_: {},
         lambda _: now[0],
@@ -774,6 +821,64 @@ def _say(
     )
 
 
+@pytest.mark.proves("product_host.a_committee_open_at_the_upgrade_goes_on")
+def test_a_floor_open_at_the_upgrade_goes_on_with_its_members_keys(
+    tmp_path: Path, readback: dict[str, Any]
+) -> None:
+    """An earlier release opened the floor and briefed its members. After the move each speaks with
+    the key it has, on the same update, after what was said before."""
+    with data_history.own_root(tmp_path / "the data of before"):
+        store, now = _floor(tmp_path / "before", readback)
+        _say(store, now, "ALPHA", "STANCE")
+        floor, head = committee.floor_of(store, TASK), store.head(UUID(int=7))
+        assert floor is not None and head is not None
+        keys = {role: floor.key(role) for role in ("RISK", "PM")}
+        entries, placed = store.attributed(UUID(int=7)), store.committee(TASK)
+        assert placed is not None
+    workspace = tmp_path / "after"
+    goal_store(workspace / "artifacts", "workspace")
+    old = OldGoals(workspace / "artifacts")
+    old.revise(head)
+    old.enter(UUID(int=7), *entries)
+    old.place(TASK, placed)
+
+    after = on_the_log(workspace, "workspace")
+    for role, key in keys.items():
+        _say(after, now, role, "STANCE", key)
+
+    went_on = committee.floor_of(after, TASK)
+    assert went_on is not None and went_on.opened == floor.opened
+    assert [m["role"] for m in went_on.messages] == ["ALPHA", "RISK", "PM"]
+
+
+@pytest.mark.proves("product_host.a_committee_restored_without_its_keys_ends_by_name")
+def test_a_floor_restored_without_its_keys_is_read_and_takes_no_message(
+    tmp_path: Path, readback: dict[str, Any]
+) -> None:
+    """No backup has the seed. What was said is still read, a member with its old key is refused by
+    name, opening the floor again makes no other seed, and it closes at its own time."""
+    store, now = _floor(tmp_path, readback)
+    floor = committee.floor_of(store, TASK)
+    assert floor is not None
+    key = floor.key("RISK")
+    _say(store, now, "ALPHA", "STANCE")
+    root = data_history.data_root()
+    private_store.forget(root, "workspace")
+    restored = goal_store(tmp_path, "workspace")
+
+    with pytest.raises(ValueError, match=r"^committee\.restored_without_keys$"):
+        _say(restored, now, "RISK", "STANCE", key)
+    committee.open_floor(
+        restored, UUID(int=7), readback, EVIDENCE, session=("claude-code", "s-1"), now=now[0]
+    )
+
+    assert private_store.kept(root, "workspace", private_store.SEED, TASK) is None
+    kept = committee.floor_of(restored, TASK)
+    assert kept is not None and [m["role"] for m in kept.messages] == ["ALPHA"]
+    now[0] = datetime.fromisoformat(kept.opened["closes_at"])
+    assert _read(restored, now, None, 0)["stage"] == "CLOSED"
+
+
 def _operate_as(
     store: GoalStore, now: list[datetime], role: str, kind: str, text: str, **said: Any
 ) -> dict[str, Any]:
@@ -794,6 +899,34 @@ def _operate_as(
         dated=lambda: None,
         file_floor=lambda: None,
     )
+
+
+@pytest.mark.proves("product_host.a_floor_asks_about_each_exception_of_its_book")
+@pytest.mark.parametrize(
+    ("ranks", "top_k", "turnover", "found"),
+    [
+        ({"a": 1, "b": 3}, 2, 0.1, {"KEPT_BY_RULE": ["H2"]}),  # past the top, and still held
+        ({"a": 1, "b": 2}, 2, 0.1, {"LARGEST_POSITION": ["H1", "H2", "H3", "H4", "H5"]}),
+        ({"a": 1, "f": 9}, 2, 0.1, {"LARGEST_POSITION": ["H1", "H2", "H3", "H4", "H5"]}),
+        ({"a": 1}, 2, 0.1, {"KEPT_BY_RULE": ["H2"]}),  # it has no score at all
+        ({"a": 1, "b": 3}, 0, 0.1, {"LARGEST_POSITION": ["H1", "H2", "H3", "H4", "H5"]}),
+        ({"a": 1, "b": 3}, 2, 0.3, {"TURNOVER_ABOVE_MEDIAN": ["H1"], "KEPT_BY_RULE": ["H2"]}),
+    ],
+    ids=["kept", "in-the-top", "sixth-largest", "no-score", "a-files-book", "turnover-too"],
+)
+def test_a_floor_asks_about_each_exception_of_its_book(ranks, top_k, turnover, found) -> None:
+    """Its large changes and each of the five largest names held past the top of the ranking;
+    a book with neither, or a strategy file's own, is asked about its largest."""
+    held = [{"alias": f"H{n}", "listing_id": name} for n, name in enumerate("abcdef", 1)]
+    mine = {"a", *ranks, *(["b"] if "f" not in ranks else [])}
+    book = {
+        "settled": [0.1, 0.2, 0.3],
+        "turnover": turnover,
+        "recipe": SimpleNamespace(top_k=top_k),
+        "components": [{"rank": ranks, "mine": mine}],
+    }
+    points = committee_materials._outliers(held, ["H1"], book)
+    assert {kind: names for kind, _, _, names in points} == found
 
 
 def test_a_populated_floor_bounds_stances_and_discloses_every_other_point(tmp_path, readback):
@@ -1165,7 +1298,10 @@ def test_a_refused_floor_message_carries_its_repair(tmp_path, readback, vendor, 
             file_floor=lambda: None,
         )
 
+    exercised: set[str] = set()
+
     def refused(document, rule):
+        exercised.add(rule)
         with patch.object(committee, "floor_of", wraps=committee.floor_of) as read:
             answer = send(document)
         assert answer["failure_code"] == f"committee.message_refused:{rule}", answer
@@ -1173,7 +1309,16 @@ def test_a_refused_floor_message_carries_its_repair(tmp_path, readback, vendor, 
         assert answer_problem("COMMITTEE_SUBMIT", answer) is None
         token = cli_contract.ANSWER_LANGUAGE.set(language)
         try:
-            detail = worded(answer["detail"])
+            detail = cli_contract.envelope(
+                operation="COMMITTEE_SUBMIT",
+                outcome="REFUSED",
+                body=answer,
+                elapsed_seconds=0,
+            )["detail"]
+            if rule in {"REPLY_TO", "SHAPE"} and "corrected" in (
+                answer.get("next_templates") or {}
+            ):
+                assert worded("committee.repair.send") in detail
         finally:
             cli_contract.ANSWER_LANGUAGE.reset(token)
         assert detail is not None
@@ -1211,7 +1356,7 @@ def test_a_refused_floor_message_carries_its_repair(tmp_path, readback, vendor, 
         "CRO", "CHALLENGE", "Look again at H1.", reply_to="M1", targets=["H1"], **why
     )
     answer, detail = refused(challenge, "SHAPE")
-    assert "next_templates" in detail
+    assert "`corrected`" in detail  # its name alone, wherever the reader's own answer holds it
     repair = answer["next_templates"]["corrected"]
     assert repair["committee_message"] == challenge["committee_message"] | {
         "reply_to": None,
@@ -1263,6 +1408,12 @@ def test_a_refused_floor_message_carries_its_repair(tmp_path, readback, vendor, 
         assert repair["committee_message"]["reply_to"] == asked
         assert repair["committee_message"]["text"] == "Proceed."
     assert send(repair)["status"] == "COMMITTEE_MESSAGE_ACCEPTED"
+
+    assert {
+        rule
+        for rule in committee.RULE_WORDS
+        if f"committee.{rule.lower()}.detail" in cli_contract.message_catalog.id_only_messages()
+    } <= exercised
 
 
 @pytest.mark.proves("product_host.a_short_line_stays_with_its_first_admitted_stance")
@@ -1348,16 +1499,20 @@ def test_every_author_is_told_the_persons_language_at_its_head(
             asks += [line for line in part.current if is_line_ask(line)]
             fields = [line for line in part.current if is_fields_ask(line)]
             assert len(fields) == (subject is None and example != "New export limits")
-            unasked, before = (
+            *carded, unasked, before = (
                 compose_bundle(("# Bundle", *lines), ()).text(BUNDLE_INDEX)
                 for lines in part.previous
             )
+            # A member's bundle says what its card said until 0.3.4; one of before is kept.
+            sent = [line for line in part.current if line in committee.ROUTE_SENT.values()]
+            assert len(sent) == len(carded) == (subject is not None)
+            assert all("resent as it stands" not in was for was in (*carded, unasked, before))
             assert [line for line in unasked.splitlines() if line in told] == told
             assert "The person reads these" not in unasked + before
             assert ("holding you speak of" in unasked) is (subject is not None)
             assert "Write every line" not in before, "an earlier bundle is read as it was written"
             taken = compose_bundle(("# Bundle", part), ()).previous_indexes
-            for was in {unasked, before} - {"\n".join(lines) + "\n"}:
+            for was in {*carded, unasked, before} - {"\n".join(lines) + "\n"}:
                 assert blake3_digest(was.encode("utf-8")) in {digest for digest, _ in taken}
     finally:
         REQUEST_PROVENANCE.reset(token)
@@ -1482,6 +1637,8 @@ def test_the_pm_starts_and_waits_for_its_members_as_its_app_does(
                 assert "answer file" not in text and "Read Analyst bundle" not in text, host
                 if "description=" in app.start_member:
                     assert 'description="<seat title>"' in text, host
+                if host == "codex":
+                    assert 'task_name="<task name>"' in text
 
 
 @pytest.mark.parametrize("sender", ["s-1", "child-alpha"])
@@ -1694,10 +1851,12 @@ def test_the_line_a_bundle_gives_runs_from_a_fresh_shell(
     on_goal: bool,
 ) -> None:
     """The copied line names the Host, its workspace and the applicable goal on its own."""
-    from alphalattice.interface.local_application import client, native_setup, request_offers
+    from alphalattice.interface.local_application import native_setup, request_offers
     from alphalattice.interface.local_application.cli_contract import entry
 
-    store, clock = _floor(tmp_path, readback)
+    data_root, workspace = tmp_path / "machine data", tmp_path / "O\u2019Brien Research"
+    with data_history.own_root(data_root):  # the log its Host serves the workspace from
+        store, clock = _floor(tmp_path, readback)
     now = clock[0]
     quoting = "powershell" if os.name == "nt" else "posix"
     monkeypatch.setattr(request_offers, "environment", lambda: {"ALPHALATTICE_SHELL": quoting})
@@ -1740,7 +1899,6 @@ def test_the_line_a_bundle_gives_runs_from_a_fresh_shell(
         assert Path(bash).is_file()
     project = Path(__file__).resolve().parents[3]
     role_cards = project / ".claude" / "agents"
-    data_root, workspace = tmp_path / "machine data", tmp_path / "O\u2019Brien Research"
     elsewhere = tmp_path / "fresh shell"
     workspace.mkdir()
     elsewhere.mkdir()
@@ -1807,15 +1965,17 @@ def test_the_line_a_bundle_gives_runs_from_a_fresh_shell(
 
     def legacy_command(words):
         if words[-1] in {"<message.yaml>", "<seen>"}:
-            return f"{join(list(words[:-1]), quoting)} {words[-1]}"
-        return join(list(words), quoting)
+            return f"{request_offers.shells_own(list(words[:-1]), quoting)} {words[-1]}"
+        return request_offers.shells_own(list(words), quoting)
 
     def prepare_bundle(bundles, *, role, directory, route, **_fields):
         assert route is not None, directory
         if legacy_layout:
-            # A bundle written before the short lines were asked for.
+            # A bundle written before the short lines were asked for, and before a member's bundle
+            # said how a message is sent.
             written = (line for part in route for line in getattr(part, "current", (part,)))
-            route = tuple(line for line in written if not is_line_ask(line))
+            sent = committee.ROUTE_SENT.values()
+            route = tuple(line for line in written if not is_line_ask(line) and line not in sent)
         return bundles.store_bundle(
             role=role,
             directory=directory,
@@ -3008,7 +3168,9 @@ def test_the_update_follows_the_recorded_road(
             inputs = {"book_task_id": str(UUID(int=19))}
             road = ledger.approve(EVIDENCE_REVIEW, inputs, caller=_CALLER, wake=None, requester={})
             store.attribute(first.goal_id, {"review_road": road})
-            ledger.amended(road, {**inputs, "update_task_id": TASK})
+            opened = ledger.read(road)
+            assert opened is not None
+            ledger.amended(opened, {**inputs, "update_task_id": TASK})
             if road_state == "REVIEW_PUBLISHED":
                 ledger.ended(road, "ENDED", {"status": "REVIEW_PUBLISHED"})
             elif road_state is not None and road_state != "OPEN":
@@ -3056,6 +3218,9 @@ def _assert_update_road_answer(
     selector = readback["review_selector"]
     if operation == "readback":
         result = host._positions(app, dict(readback), "HUMAN")["next_requests"]
+        # A day still worked out shows the one before it: nothing of it is there to review yet.
+        before = {**readback, "status": "RUNNING", "publication_is_previous": True}
+        assert not host._positions(app, before, "HUMAN").get("next_requests")
         if road_state == "OPEN":
             assert result == {"review": run}
         else:  # an unheld date is reviewed only through a new road on it
@@ -3105,6 +3270,7 @@ def _assert_update_road_answer(
     app._export_parts = partial(host._export_parts, app)
     app._positions = lambda body, **_: body
     app.data_issues = SimpleNamespace(rule_decisions=lambda **_: {}, left_out=lambda *_, **__: [])
+    app._research_history = lambda: SimpleNamespace(checkpoint=lambda _: None)
     app.data_update = None
     exported = {"status": "EXPORTED"}
     monkeypatch.setattr(research_delivery, "export_update_delivery", lambda **_: exported)
@@ -3470,18 +3636,16 @@ def test_a_silent_member_reads_not_addressed_when_the_time_boxes_end(
     assert (closed["members"]["PM"], closed["members"]["ALPHA"]) == ("IN", "NOT_ADDRESSED")
     ended, earlier = offered(selector), offered({**selector, "update_publication_hash": "e" * 64})
     assert ended["next_requests"] == {"committee_report": closed["delivery"]}
-    assert [opened["next_action"], ended["next_action"], earlier["next_action"]] == [
-        "CONVENE_THE_COMMITTEE",
-        "REPORT_THE_COMMITTEE",
-        "COMPLETE_THE_GOAL",  # no floor on this publication, a daily date, the setting unanswered
-    ]
+    # No floor on the earlier publication, a daily date, the setting unanswered: its goal ends.
+    assert not {"next_action"} & {*opened, *ended} and earlier["next_action"] == "COMPLETE_THE_GOAL"
+    assert committee.CONVENES["FLOOR"] in opened["detail"]
     # requirement (COMMITTEE-DAILY-SETTING): unanswered, the PM's view with the committee offered;
     # the person's no, the PM's view with none offered; the person's yes, or the first use's own
     # date, convenes it.
     assert earlier["next_requests"]["committee"] == opened["next_requests"]["committee"]
     other = {**selector, "update_publication_hash": "e" * 64}
     committee.set_daily(tmp_path, enabled=True, relayed_by="claude-code:s-1")
-    assert offered(other)["next_action"] == "CONVENE_THE_COMMITTEE"
+    assert committee.CONVENES["DAILY"] in offered(other)["detail"]
     committee.set_daily(tmp_path, enabled=False, relayed_by="claude-code:s-1")
     viewed = offered(other)
     assert viewed["next_action"] == "COMPLETE_THE_GOAL"
@@ -3502,7 +3666,7 @@ def test_a_silent_member_reads_not_addressed_when_the_time_boxes_end(
     assert "MET, NOT_MET or NOT_ASSESSED" in viewed["detail"]
     has_open_goal = False
     without_goal = offered(other)
-    assert without_goal["next_action"] == "GIVE_THE_PM_VIEW"
+    assert "next_action" not in without_goal
     # regression (12-23): a date with no committee ended with no report offered, so the person got
     # its positions as JSON.
     report = {"operation": "EXPERIMENT_DELIVERY_EXPORT", "review_publication_hash": "r" * 64}
@@ -3526,7 +3690,7 @@ def test_a_silent_member_reads_not_addressed_when_the_time_boxes_end(
     )
     first[0] = SimpleNamespace(goal_id=UUID(int=7))
     store.attribute(UUID(int=7), {"operation": "RESEARCH_UPDATE_RUN", "task_id": TASK})
-    assert offered(other)["next_action"] == "CONVENE_THE_COMMITTEE"
+    assert committee.CONVENES["FIRST_USE"] in offered(other)["detail"]
 
     def unreadable(*_: Any) -> None:
         raise ValueError("goal.attribution_invalid")
@@ -3577,7 +3741,7 @@ def test_only_the_leads_superseded_refusal_is_offered_its_published_committee(
             produced=lambda task, name: (task, name) == (UUID(TASK), "p" * 64)
         ),
         goals=SimpleNamespace(
-            store=GoalStore(tmp_path, "workspace"),
+            store=goal_store(tmp_path, "workspace"),
             clock=lambda: NOW,
             first_use=lambda: None,
             attributed_goal=lambda _: open_goal[0],
@@ -3597,7 +3761,7 @@ def test_only_the_leads_superseded_refusal_is_offered_its_published_committee(
     assert (offered["failure_code"], offered["message"], offered["next_action"]) == (
         "agent_bundle.preparation_stale",
         committee.LEAD_PUBLISHED,
-        "CONVENE_THE_COMMITTEE",
+        "SEND_THE_OFFERED_REQUEST",
     )
     assert offered["next_requests"]["committee"]["update_task_id"] == TASK
     # The person's daily no: the PM's view goes on in the review's words, the committee unnamed,
@@ -3606,7 +3770,7 @@ def test_only_the_leads_superseded_refusal_is_offered_its_published_committee(
     viewed = way("agent_bundle.preparation_stale")
     assert (viewed["failure_code"], viewed["next_action"], viewed["next_requests"]) == (
         "agent_bundle.preparation_stale",
-        "GIVE_THE_PM_VIEW",
+        "SEND_THE_OFFERED_REQUEST",
         {"report": report},
     )
     assert committee.DAILY_VIEW[True] in viewed["message"]
@@ -3916,10 +4080,14 @@ def test_a_roles_bundle_carries_its_view_of_a_dates_positions(
         patch.object(
             EvidenceReviewBundles,
             "prepare_agent_bundle",
-            lambda _, **given: {"view": given["view"]},
+            lambda _, **given: {
+                "view": given["view"],
+                "directory": given["directory"],
+                "selector": given["selector"],
+            },
         ),
     ):
-        for index, (label, task_id, role, generation, status, read_count) in enumerate(
+        for index, (told, task_id, role, generation, status, read_count) in enumerate(
             (
                 ("same sealed book ALPHA", first, "ALPHA", "original", {}, 1),
                 ("same sealed book RISK", first, "RISK", "original", {}, 1),
@@ -3930,18 +4098,54 @@ def test_a_roles_bundle_carries_its_view_of_a_dates_positions(
             1,
         ):
             app.goals.store = store if task_id == first else later_store
+            explicit = str(directory) if told == "advanced book" else None
             request = Request(
                 operation="AGENT_BUNDLE_PREPARE",
                 task_id=task_id,
                 agent_role=role,
-                bundle_directory=str(directory),
+                bundle_directory=explicit,
             )
             actual = specialist.run(review_operations.execute, app, request, **caller)
-            assert len(verified) == read_count, label
-            assert len(standing_reads) == len(generation_reads) == index, label
+            chosen = app.workspace_session.workspace / "output" / "review" / str(task_id)
+            expected = explicit or str((chosen / role.lower()).resolve())
+            assert actual["directory"] == expected, told
+            assert len(verified) == read_count, told
+            assert len(standing_reads) == len(generation_reads) == index, told
             assert standing_reads[-1] == (task_id, status) and generation_reads[-1] == generation
-            assert "review_standing" not in books[task_id], label
-            readings[label] = actual["view"]
+            assert "review_standing" not in books[task_id], told
+            readings[told] = actual["view"]
+
+        book_directories = []
+        for result_hash in (fixture_digest("a"), fixture_digest("b"), fixture_digest("a")):
+            selected = Request(
+                operation="AGENT_BUNDLE_PREPARE",
+                task_id=later,
+                agent_role="ALPHA",
+                result_hash=result_hash,
+            )
+            ready = specialist.run(review_operations.execute, app, selected, **caller)
+            book_directories.append(Path(ready["directory"]))
+        one, another, again = book_directories
+        assert one.parent == another.parent == (chosen / "alpha").resolve()
+        assert one != another and one == again
+
+        from alphalattice.oversight.chief_risk_officer.decision.book_evidence import BookSelector
+
+        books_by_default = [BookSelector(result_hash=fixture_digest(name)) for name in ("a", "b")]
+        defaults = iter([*books_by_default, books_by_default[0]])
+        app.review._review_selector = lambda _: next(defaults)
+        implicit = Request(
+            operation="AGENT_BUNDLE_PREPARE",
+            task_id=later,
+            agent_role="ANALYST",
+            evidence_unit_id="u01",
+        )
+        first_default, second_default, repeated = [
+            specialist.run(review_operations.execute, app, implicit, **caller) for _ in range(3)
+        ]
+        assert [first_default["selector"], second_default["selector"]] == books_by_default
+        assert first_default["directory"] != second_default["directory"]
+        assert repeated["directory"] == first_default["directory"]
 
         absent = UUID(int=123)
         unknown = Request(
@@ -4019,7 +4223,7 @@ def test_the_risk_member_reads_the_dates_predicted_risk(tmp_path: Path, readback
     positions = portfolio_update_positions(
         PortfolioUpdatePublication.model_validate(readback["publication"])
     )
-    absent = date_risk(tmp_path, manifest, readback, positions)
+    absent = date_risk(tmp_path, manifest, None, readback, positions)
     assert absent["reason"] == "risk_research.installed_risk_surface_absent"
     gap = committee.tension_points(held, EVIDENCE, absent)
     assert any(p["kind"] == "RISK_GAP" and absent["reason"] in p["text"] for p in gap)
@@ -4180,9 +4384,19 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
     row |= {"raw_rebases": split, "caveat": "Its bars were scaled by the split's factor."}
     shown = {"words": "The rule decided.", "decided": [row]}
 
-    def read(**seen: Any) -> dict[str, Any]:
+    published_list, later_list = "a" * 64, "b" * 64
+    active_list = [published_list]
+    populations = {published_list: (470, 469), later_list: (472, 471)}
+
+    def read(*, manifest_revision: str | None = None, **seen: Any) -> dict[str, Any]:
         decided.update(seen)
-        return shown | kept_observation_rows(seen["retained"], {})
+        source, effective = populations[manifest_revision or active_list[0]]
+        return {
+            **shown,
+            **kept_observation_rows(seen["retained"], {}),
+            "source_population": source,
+            "effective_population": effective,
+        }
 
     delivered = export_update_delivery(
         request=request,
@@ -4274,7 +4488,7 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
     app = SimpleNamespace(
         readbacks=VerifiedReadbacks(),
         review=None,
-        updates=object(),
+        updates=SimpleNamespace(publication_manifest_revision=lambda _: published_list),
         research_updates=SimpleNamespace(
             readback=lambda *_, **__: {**readback, **facts},
             final_names=lambda _: (publication["content_hash"], publication["publication_hash"]),
@@ -4282,6 +4496,7 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
         dispatcher=SimpleNamespace(clock=lambda: now[0]),
         goals=SimpleNamespace(store=store),
         data_issues=SimpleNamespace(rule_decisions=read, left_out=lambda *_, **__: []),
+        _research_history=lambda: SimpleNamespace(checkpoint=lambda _: None),
         data_update=None,
         _date_risk=lambda *_: facts["date_risk"],
         _file_floor=lambda *_: None,
@@ -4305,6 +4520,19 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
             host._delivery_export(app, replace(request, update_publication_hash=name), "HUMAN")
             for name in names
         ]
+        original_clock = now[0]
+        opened = positions.schedule.entry_open_at
+        now[0] = opened - timedelta(minutes=1)
+        before_entry = host._delivery_export(app, request, "HUMAN")
+        active_list[0] = later_list
+        now[0] = opened + timedelta(days=1)
+        reopened = host._delivery_export(app, request, "HUMAN")
+        active_list[0], now[0] = published_list, original_clock
+        assert (
+            before_entry["data_decisions"]["effective_population"],
+            reopened["data_decisions"]["effective_population"],
+            reopened["export_hash"] == before_entry["export_hash"],
+        ) == (469, 469, True)
         # What the schedule said of itself as it admitted a day is in that session's report alone.
         admitted = {"authority": SCHEDULE, "operation": "RESEARCH_UPDATE_RUN"}
         told = {"notices": {"schedule_decides": {"cases": 10, "share": "2%"}}}
@@ -4317,6 +4545,32 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
             host._delivery_export(app, replace(request, update_publication_hash=name), "HUMAN")
             for name in names
         ]
+    entry = positions.schedule.entry_session
+    reviewed = entry + timedelta(days=1)
+    replaced = {
+        "entry_session": reviewed.isoformat(),
+        "replaced": [
+            {"entry_session": entry.isoformat(), "review_selector": readback["review_selector"]}
+        ],
+    }
+    app.research_updates.readback = lambda *_, **__: {**readback, **facts, "update": replaced}
+    app.readbacks = VerifiedReadbacks()
+    with patch.object(
+        committee,
+        "delivery_completed",
+        side_effect=lambda _goals, _task, answer, _caller: {
+            **answer,
+            "detail": committee.COMPLETE_DATE,
+            "next_action": "COMPLETE_THE_GOAL",
+        },
+    ) as complete:
+        earlier = host._delivery_export(app, request, "HUMAN")
+    assert earlier["detail"] == str(worded("evidence_review.day_was_replaced")).format(
+        asked=entry.isoformat(), newest=reviewed.isoformat()
+    )
+    assert earlier["sections"]["evidence_cro"]["status"] == "NOT_SELECTED"
+    complete.assert_not_called()
+
     assert scheduled[0] == scheduled[1] and scheduled[0]["export_hash"] != exports[0]["export_hash"]
     assert scheduled[0]["schedule_notices"]["schedule_decides"]["cases"] == 10
     assert exports[0] == exports[1] and exports[0]["commentary"] == said
@@ -4350,7 +4604,7 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
     # A floor opened on a published review offers the report that carries it.
     reviewed = {**readback, "review_standing": {"status": "REVIEWED"}}
     reviewed["review_standing"]["review_publication_hash"] = "c" * 64
-    store, now = _floor(tmp_path / "reviewed", reviewed)
+    store, now = _floor(tmp_path / "reviewed", reviewed, workspace="reviewed")
     assert _read(store, now, None, 0)["delivery"]["review_publication_hash"] == "c" * 64
     assert delivered["commentary"] == said
     assert delivered["sections"]["positions"]["value"] == {
@@ -4467,7 +4721,7 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
         ),
     )
     artifacts = AlternativeEvidenceArtifactStore(tmp_path)
-    issuers = SimpleNamespace(entries=())
+    issuers = SimpleNamespace(entries=(), registry_hash="issuers")
     app.review = SimpleNamespace(clock=lambda: now[0], artifacts=artifacts, registry=issuers)
     read_view = (review_export, None, (analysis,))
     with (
@@ -4698,6 +4952,8 @@ def test_the_alpha_strength_reads_the_books_study_or_names_why_not(
 
 
 @pytest.mark.proves("product_host.the_alpha_strength_reads_its_books_study")
+# An exploration sample of a study's names holds at least a hundred of them.
+@pytest.mark.parametrize("input_seed", ["sufficient"], indirect=True)
 def test_the_alpha_strength_reads_a_sealed_study_by_its_books_own_task_and_program(
     sampled_alpha_case: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:

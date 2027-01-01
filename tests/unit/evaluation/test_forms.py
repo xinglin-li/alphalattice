@@ -7,7 +7,6 @@ from datetime import datetime
 from io import BytesIO
 
 import pytest
-from inspect_ai.dataset import Sample
 
 from alphalattice.kernel.identity import whole_digest
 from devtools.evaluation import (
@@ -111,9 +110,7 @@ def test_indexed_samples_keep_recorded_calls_together_until_capture(tmp_path):
     write_index(first, second, journey)
     assert indexed_samples(path, split="development") == ()
     (sample,) = indexed_samples(path, split="held-out")
-    assert isinstance(sample, Sample)
-    assert sample.id == journey["id"] and sample.target == journey["target"]
-    assert sample.metadata["setup"]["kind"] == "qa-workspace" and sample.setup is None
+    assert sample == journey
 
     write_index(first, second, journey | {"input": ""})
     assert indexed_samples(path, split="development") == ()

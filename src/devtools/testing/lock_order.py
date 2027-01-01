@@ -37,6 +37,7 @@ ORDER: tuple[str, ...] = (
     "control.product_host.composition.workspace_activity.WorkspaceActivity._road_wake_lock",
     "foundation.data_layer.history_runtime._once",
     "foundation.data_layer.governance.COPYING",
+    "foundation.data_layer.operation_folder.ONE_WRITER",
     "foundation.data_layer.arrays._writing",
     "foundation.data_layer.store.StorePort._writer",
     "foundation.data_layer.log.HostLog._guard",
@@ -69,17 +70,19 @@ BEFORE: dict[str, tuple[str, ...]] = {
         "control.product_host.composition.strategy_watch._ONE_PROMISE",
         "control.product_host.composition.task_supervision.TaskSupervisor._lock",
         "control.product_host.composition.verification_sweep.StudyVerificationSweep.admission",
-        "control.product_host.composition.workspace_activity.WorkspaceActivity._keeping",
-        "control.product_host.publication.goals.GoalStore.lock",
         "control.product_host.verdicts.strategy_set._ASKING",
         "control.workspace_runtime.mutation_gate.WorkspaceMutationGate._lock",
         "evidence.alternative_evidence.sources.campaign.SecCampaignLedger._turn",
         "interface.local_application.web.LocalWebApplication._offers",
+        "kernel.door.decisions.Decisions.answering",
     ),
     "one call of an installed plugin at a time, whose caller records the answer under it": (
         "control.product_host.plugins.recorded_source.RecordedSourceAdmission._lock",
         "control.product_host.plugins.registry._Activation.lock",
         "control.task_control.child.KeptWorker._lock",
+    ),
+    "one fetch of the prices of asked companies at a time, which reads, writes and records them": (
+        "foundation.market_data_ops.runtime.asked_names.AskedNames.fetch.turn",
     ),
     "one idle observer at a time, whose work reads and records": (
         "interface.local_application.dispatcher.LocalBackgroundDispatcher._idle",
@@ -124,6 +127,9 @@ AFTER: dict[str, tuple[str, ...]] = {
         "control.product_host.composition.tool_calls._FIRST",
     ),
     "a memo or cache of what its holder already read or proved": (
+        # a calendar is built from the library and this release's own files: a publish holds the
+        # store's writer as it asks, and what holds this waits for the calendars' memo alone
+        "capabilities.data.calendar._BUILDING",
         "capabilities.domain_contracts.bounded_memo.BoundedMemo._lock",
         "capabilities.domain_contracts.bounded_memo._CANONICAL_PROOF_LOCK",
         "capabilities.domain_contracts.source_identity._LISTING",
@@ -140,7 +146,6 @@ AFTER: dict[str, tuple[str, ...]] = {
         "._ledger_lock",
         "control.product_host.composition.resource_estimates.ResourceGate._lock",
         "control.product_host.composition.resource_estimates._GATES_LOCK",
-        "control.product_host.publication.goals._ENTRIES_READING",
         "control.product_host.storage.inventory._StageMeasure.lock",
         "control.product_host.storage.plan_previews.PreviewRegistry._lock",
         "control.workspace_runtime.content_store._ProvedValues.lock",
@@ -167,7 +172,6 @@ AFTER: dict[str, tuple[str, ...]] = {
         "control.workspace_runtime.database._Instance.catalog_lock",
         "control.workspace_runtime.database._STATE",
         "control.workspace_runtime.lock._LOCK_INITIALIZATION_GUARD",
-        "control.workspace_runtime.reader_threads._DIGEST_REGISTRATION",
         "control.task_control.source_child.HostLine._lock",
         "control.workspace_runtime.reader_threads._LOCK",
         "foundation.data_layer.arrays._placing",
@@ -176,6 +180,7 @@ AFTER: dict[str, tuple[str, ...]] = {
         "foundation.data_layer.history_runtime._catalog_lock",
         "foundation.data_layer.log._committed_guard",
         "foundation.data_layer.passages.Passages._lock",
+        "foundation.data_layer.reading.CatalogReader._lending",
         "foundation.data_layer.reading.CatalogReader._lock",
         "foundation.data_layer.reading.LogReader._turn",
         "kernel.storage.port._LOCK",
@@ -229,6 +234,9 @@ AFTER: dict[str, tuple[str, ...]] = {
         "kernel.execution.timers.Timers._condition",
         "kernel.telemetry.meter._KINDS_LOCK",
     ),
+    "one connection tried at a time, whose holder waits for the net and for the two below": (
+        "kernel.egress.yahoo.yahoo_session.probing",  # its pace, and the session's own fields
+    ),
     "a few fields in memory, set or read together": (
         "control.product_host.composition.evidence_review_application"
         ".EvidenceReviewApplication._answer_turns_lock",
@@ -256,6 +264,7 @@ AFTER: dict[str, tuple[str, ...]] = {
         "kernel.config.port._startup_lock",
         "kernel.door.port._Family.lock",
         "kernel.egress.pace.Pace._lock",
+        "kernel.egress.yahoo.yahoo_session.state",
     ),
 }
 """The locks outside the order a thread takes last, by the reason: none is held by a thread that

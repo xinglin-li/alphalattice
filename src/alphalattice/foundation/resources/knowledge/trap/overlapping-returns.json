@@ -8,11 +8,50 @@
    "overlapping windows",
    "Newey-West",
    "holding period",
-   "standard error"
+   "standard error",
+   "overlapping returns",
+   "overlapping observations"
   ],
   "zh": [
    "重叠窗口",
-   "标准误"
+   "标准误",
+   "收益重叠",
+   "重叠收益"
+  ]
+ },
+ "asks": {
+  "en": [
+   "I took the return over the following month from every day, how many observations is that?",
+   "My holding periods run into each other, is the t-value still right?",
+   "I use rolling 12-month returns, can I test them as usual?",
+   "The returns overlap, how certain is their average?",
+   "Each trade lasts three weeks and a new one starts daily, does that change the test?",
+   "I compute the return over the next ten days for every day, are those samples independent?",
+   "Every window shares most of its days with the one before, do I really have thousands of data points?",
+   "I measure weekly returns every day.",
+   "How many separate observations do I really have?",
+   "Does it matter that my windows share days?"
+  ],
+  "zh": [
+   "每天都算一次之后一个月的收益，样本有重叠怎么办？",
+   "滚动窗口的收益能直接做 t 检验吗？",
+   "持有期互相重叠，显著性还可靠吗？",
+   "每天都算未来十天的收益，这些样本是独立的吗？",
+   "窗口之间大部分日期重复，样本数该怎么算？"
+  ]
+ },
+ "lookups": {
+  "en": [
+   "Compute the return over the next ten days for each stock.",
+   "Show rolling three-month returns.",
+   "What is the weekly return of this share?",
+   "Plot the 50-day moving average.",
+   "Give me monthly returns for last year."
+  ],
+  "zh": [
+   "算一下每只股票未来十天的收益。",
+   "画出滚动三个月的收益。",
+   "列出去年每个月的收益。"
   ]
  },
  "claim": {
@@ -47,13 +86,31 @@
    "britten"
   ]
  },
+ "enough": {
+  "en": "The days divided by h say how many h-day windows share no day; they are no count of independent observations, since windows side by side can still be related. Judge the mean by an error made for the overlap and for that relation, with blocks several times h long. `test` in `analyze table` keeps four times h sessions together, 21 at least, takes its bar from Student's t by the number of such blocks, and gives no verdict where they are too few. Past its bar there is an effect; under it, or without a verdict, it is undecided. The usual 1.96 holds only for many blocks. A plain t-test over all the rows decides nothing.",
+  "zh": "总天数除以 h，得到的是互不重叠的 h 日窗口数，并不是独立观测数，因为相邻窗口之间仍可能相关。检验均值时，标准误必须同时考虑重叠和这种相关，区块长度应为 h 的数倍。`analyze table` 的 `test` 以 4h 个交易日为一个区块，至少 21 个，临界值按区块数取自 t 分布；区块太少时不给判断。超过临界值，说明存在效应；未超过或不给判断时，尚无定论。通常所说的 1.96 只适用于区块很多的情形。对全部行直接做 t 检验，不能说明任何问题。"
+ },
  "measured": {
-  "en": "20,000 simulated histories of 756 days with no effect, two-sided at 1.96: 21-day windows every day 67.5%, with Newey-West errors at 20 lags 12.3%, every 21st day 5.9%, single days 5.1%.",
-  "zh": "模拟 20,000 段各 756 天、不含任何效应的历史，双侧临界值 1.96：每日取 21 日窗口，误报率 67.5%；采用 20 阶 Newey-West 标准误，12.3%；每 21 天取一次，5.9%；单日收益，5.1%。",
+  "en": "20,000 simulated histories of 756 days with no effect, two-sided at 1.96: 21-day windows every day 67.5%, with Newey-West errors at 20 lags 12.3%, every 21st day 5.9%, single days 5.1%. Ten years hold about 2,500 such windows, and only 119 that share no day.",
+  "zh": "模拟 20,000 段各 756 天、不含任何效应的历史，双侧临界值 1.96：每日取 21 日窗口，误报率 67.5%；采用 20 阶 Newey-West 标准误，12.3%；每 21 天取一次，5.9%；单日收益，5.1%。十年约有 2,500 个这样的窗口，互不重叠的只有 119 个。",
   "when": "2026-12-25"
  },
  "use": [
+  "analyze table",
   "study run"
  ],
+ "call": {
+  "command": "analyze table",
+  "fields": {
+   "rows_from": "SELECT symbol, day, close FROM price WHERE symbol = 'KO'",
+   "steps": [
+    {
+     "do": "test",
+     "when": "close > ts_mean(close, 200)",
+     "outcome": "after_21"
+    }
+   ]
+  }
+ },
  "checked": "2026-12-25"
 }

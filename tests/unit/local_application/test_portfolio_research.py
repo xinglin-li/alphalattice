@@ -9,6 +9,7 @@ import pytest
 from jsonschema import Draft202012Validator
 from pydantic import ValidationError
 
+from alphalattice.interface.local_application import answers, operations
 from alphalattice.interface.local_application.answers import ExperienceRecallAnswer
 from alphalattice.interface.local_application.cli import schema
 from alphalattice.interface.local_application.portfolio_research import (
@@ -19,6 +20,37 @@ from alphalattice.interface.local_application.portfolio_research import (
 from tests.portfolio_strategy_lab.cli_support import strategy_readback_operations
 
 TEST_SOURCE = "src/alphalattice/interface/local_application/portfolio_research.py"
+
+
+@pytest.mark.proves("local_application.an_answer_model_is_built_only_on_first_use")
+def test_an_answers_model_is_made_when_it_is_asked_for_and_kept(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A declared answer builds once using its own operation's grammar entry."""
+
+    class DeclaredAnswers(answers._Answers):
+        @property
+        def _rows(self):
+            return {"GOAL_SHOW": {"fields": []}, "ANALYZE_TABLE": {"fields": []}}
+
+    own, create, made = DeclaredAnswers({}), answers.create_model, []
+
+    def created(name, **fields):
+        made.append(name)
+        return create(name, **fields)
+
+    monkeypatch.setattr(answers, "create_model", created)
+    monkeypatch.setattr(
+        operations, "table", lambda: pytest.fail("rebuilds the full operation table")
+    )
+    assert "GOAL_SHOW" in own and "NO_SUCH" not in own and len(own) == len(set(own))
+    assert made == []
+    read = own["GOAL_SHOW"]
+    assert read is own["GOAL_SHOW"] and made == ["GoalShowAnswer"]
+    assert read.__doc__ == operations.GRAMMAR["GOAL_SHOW"].purpose
+    assert "read_request" in read.model_fields
+    assert "read_request" in own["ANALYZE_TABLE"].model_fields
+    assert own.get("NO_SUCH") is None
 
 
 @pytest.mark.proves("local_application.a_recall_query_and_limit_are_bounded_before_a_model_runs")

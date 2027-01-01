@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
-from dataclasses import asdict, dataclass
+from collections import defaultdict, deque
+from dataclasses import asdict
 from datetime import datetime
 from functools import partial
 from typing import TYPE_CHECKING, Any, Protocol, cast
@@ -20,6 +20,7 @@ from alphalattice.control.product_host.composition.research_update_automation im
     first_update,
 )
 from alphalattice.control.product_host.composition.task_kinds import STRATEGY_ACTIVATION_TASK_KIND
+from alphalattice.control.product_host.strategies.started import SEALS
 from alphalattice.control.task_control.contracts import (
     ResearchGoal,
     ResearchPlan,
@@ -27,6 +28,7 @@ from alphalattice.control.task_control.contracts import (
     TaskExecution,
     TaskExecutionCompatibility,
     TaskInputEnvelope,
+    TaskLifecycle,
     TaskRecord,
     TaskReplan,
     WorkItemDefinition,
@@ -59,12 +61,10 @@ from alphalattice.kernel.identity import canonical_json, identity_blake3, tagged
 from alphalattice.kernel.resources import ResourceLeftOpen
 
 if TYPE_CHECKING:
-    from alphalattice.control.task_control.registry import TaskControlRegistry
-
     from .strategy_activation import StrategyActivation
 
 
-_STAGES = ("activate", "first_update")
+_STAGES = (SEALS, "first_update")
 _CATEGORY = "strategy-activation"
 _VERIFIERS = tuple(f"{STRATEGY_ACTIVATION_TASK_KIND}.{stage}" for stage in _STAGES)
 _WORKFLOW_ID = tagged_blake3(identity_blake3(canonical_json(_STAGES).encode()))
@@ -74,40 +74,21 @@ _CONTRACT_ID = tagged_blake3(
 )
 
 
-@dataclass(frozen=True, slots=True)
-class StartedFile:
-    """A strategy file that went to work."""
-
-    runs_as: str
-    """The strategy its days are kept under."""
-    trial: str
-    """The try its bytes were judged under."""
-    name: str
-    """What it calls itself."""
-    at: datetime
-
-
-def started_files(
-    registry: TaskControlRegistry, records: Sequence[TaskRecord]
-) -> dict[str, StartedFile]:
-    """Each strategy file whose start was sealed, by the strategy it runs as: the newest start among
-    `records` that opened a book, since one that goes on keeps the book it had. A start under way,
-    refused or cut before its seal is none."""
-    found: dict[str, StartedFile] = {}
-    for task in sorted(records, key=lambda task: task.admitted_at):
-        if task.task_kind != STRATEGY_ACTIVATION_TASK_KIND:
-            continue
-        deployment = cast("dict[str, Any]", task.input.payload.get("deployment") or {})
-        terms = deployment.get("terms") or {}
-        if (file := terms.get("file")) is None or terms["record"] == "GOES_ON":
-            continue
-        if any(
-            one.stage_id == _STAGES[0] and one.status == "VERIFIED"
-            for one in registry.stage_receipts(task.task_id)
-        ):
-            runs_as = file["runs_as"]
-            found[runs_as] = StartedFile(runs_as, file["trial"], file["title"], task.admitted_at)
-    return found
+def _same_first_use_activation(old: dict[str, Any], new: dict[str, Any]) -> bool:
+    """A renewed first-use request can change session and time while keeping the same terms."""
+    old_sender, new_sender = old.get("provenance"), new["provenance"]
+    if not isinstance(old_sender, dict) or any(
+        old_sender.get(key) != new_sender[key] for key in ("goal_id", "delegation")
+    ):
+        return False
+    if any(old.get(key) != new[key] for key in ("book_task_id", "bundle_directory")):
+        return False
+    previous, proposed = old.get("deployment"), new.get("deployment")
+    if not isinstance(previous, dict) or not isinstance(proposed, dict):
+        return previous is None and proposed is None
+    return {k: v for k, v in previous.items() if k != "approved_at"} == {
+        k: v for k, v in proposed.items() if k != "approved_at"
+    }
 
 
 class _ActivationHost(_Host, Protocol):
@@ -188,8 +169,14 @@ class StrategyActivationCommand:
                 for i, stage in enumerate(_STAGES)
             ),
         )
+        stopped, request = self._blocked_first_use(envelope)
         admission = self.session.task_control_registry.admit(
-            input_envelope=envelope, goal=goal, plan=plan, observed_at=now
+            input_envelope=envelope,
+            goal=goal,
+            plan=plan,
+            observed_at=now,
+            continues=stopped,
+            admission_request=request,
         )
         record = admission.record
         return CommandAdmission(
@@ -197,6 +184,66 @@ class StrategyActivationCommand:
             lifecycle=record.lifecycle.value,
             joined=admission.duplicate_active,
         )
+
+    def _blocked_first_use(
+        self, envelope: TaskInputEnvelope
+    ) -> tuple[tuple[TaskRecord, ...], dict[str, Any] | None]:
+        """Link the same first use's held-file stop to its new, independently admitted Task."""
+        given = self.provenance
+        if given is None or given.goal_id is None or given.delegation is None:
+            return (), None
+        registry = self.session.task_control_registry
+        matching = {
+            task.task_id: task
+            for task in registry.tasks()
+            if task.task_kind == self.task_kind
+            and _same_first_use_activation(task.input.payload, envelope.payload)
+        }
+        stopped = [
+            task
+            for task in matching.values()
+            if task.lifecycle is TaskLifecycle.BLOCKED
+            and task.failure_code == "catalog.replace_blocked"
+        ]
+        if not stopped:
+            return (), None
+        earlier: dict[UUID, list[UUID]] = defaultdict(list)
+        for link in registry.recovery_links():
+            source = matching.get(link.source_task_id)
+            child = link.successor_task_id
+            if (
+                source is not None
+                and link.source_record_hash == source.record_hash
+                and child is not None
+                and child in matching
+            ):
+                earlier[child].append(source.task_id)
+        # A live or successful successor covers every exact stop that reaches it.
+        # A stop or an interrupted writer can still leave the earlier stop owed a continuation.
+        covered = {
+            key
+            for key, task in matching.items()
+            if task.lifecycle
+            not in {TaskLifecycle.BLOCKED, TaskLifecycle.CANCELLED, TaskLifecycle.RECOVERY_REQUIRED}
+        }
+        queue = deque(covered)
+        while queue:
+            for key in earlier.get(queue.popleft(), ()):
+                if key not in covered:
+                    covered.add(key)
+                    queue.append(key)
+        unlinked = tuple(task for task in stopped if task.task_id not in covered)
+        request: dict[str, Any]
+        if self.deployment is None:
+            request = {"operation": "STRATEGY_ACTIVATE_RUN", "task_id": str(self.book_task_id)}
+        else:
+            request = {
+                "operation": "STRATEGY_DEPLOY",
+                "strategy_name": cast("dict[str, Any]", self.deployment["terms"])["strategy"],
+            }
+        if self.bundle_directory is not None:
+            request["bundle_directory"] = self.bundle_directory
+        return unlinked, request
 
     def execute(self, task_id: UUID, *, expected_task_hash: str | None = None) -> None:
         """Dispatch or recover the Task through the workspace's existing runner."""

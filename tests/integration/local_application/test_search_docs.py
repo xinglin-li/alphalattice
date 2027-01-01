@@ -4,40 +4,54 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Sequence
 from contextlib import suppress
 from itertools import batched
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 from uuid import UUID
 
+import duckdb
+import numpy as np
 import pytest
 
+from alphalattice.capabilities.knowledge.known import known_entries
 from alphalattice.capabilities.knowledge.methods import method_told
-from alphalattice.interface.local_application import cli, client, example_host, search_docs
+from alphalattice.foundation.data_layer.passages import Passages
+from alphalattice.interface.local_application import (
+    cli,
+    client,
+    command_cards,
+    example_host,
+    search_docs,
+    tool_lines,
+)
 from alphalattice.interface.local_application.cli_contract import command_table, flag
 from alphalattice.interface.local_application.failure_codes import LocalResearchClientError
 
 TEST_SOURCE = "src/alphalattice/interface/local_application/search_docs.py"
+WHOLE = search_docs.ANSWER_BYTES + search_docs.STANDS_BYTES
+"""The room of a whole answer: what is found, and what stands here beside it."""
 EXAM = """\
 goal | how long did each stage of the goal take
 activity | what were the newest requests and what did each read
 experience record | before I start I need to know what was tried earlier on this idea
 plugin | new plugin scaffold pls
-experience | does an old finding still hold given the new one
+experience goal | does an old finding still hold given the new one
 committee | what does comitee think of the book
 workbench | get me a one-time link to the workbench
 goal | I want to open a goal for the filings signal and bind this session to it
-experience | find the older notes most related to tax-loss selling
+experience record | find the older notes most related to tax-loss selling
 goal | add note to goal momentum failed in small caps
-portfolio-update | show the latest portfolio update
-score | show the score snapshot the strategy published
+portfolio-update research-update | show the latest portfolio update
+score research-update | show the score snapshot the strategy published
 plugin | what plugins are installed and what do they take
 analyst-reads | who reads analyst bundles now
 plugin | run that installed capability with these parameters
 usage-reading | turn on reading the agents' usage for this workspace
 strategy | how's my strategy been doing lately
 activity | I have to wait for this task to end without a timer
-experience | this old lesson is about the wrong sector, fix it
+experience goal | this old lesson is about the wrong sector, fix it
 book | export a delivery report for the book
 data data-update | are the prices and filings current?
 strategy | turn the strategy on so it runs forward day by day
@@ -46,28 +60,28 @@ portfolio | I need to see where the portfolio book stands before the committee m
 decision | what is waiting on me right now
 model | I want to test this model on a copy of the workspace before anything else
 strategy | before I try the strategy I should check its file is fine
-portfolio-update | plan portfolio update for yesterdays sessions
+portfolio-update research-update | plan portfolio update for yesterdays sessions
 automation | turn daily update on for these pkgs
 goal | take this session to the open goal
 goal | stop the goal, it's not worth it, mark it abandoned
 research-update | show the latest research update and its book
 analyst-reads | I need the analyst bundles to be read by the lead from now on
-book | draft a book from one candidate of the study
-trial | run a trial on the factor I planned
+book study | draft a book from one candidate of the study
+trial feature | run a trial on the factor I planned
 goal | the goal's target changed, update its declaration
 committee | I'm on the committee, what's been said on the floor so far
-candidate | put these two saved candidates side by side
-review | the CRO wants a dossier for this book, send it to me
+candidate study | put these two saved candidates side by side
+review bundle | the CRO wants a dossier for this book, send it to me
 committee | send my view to the committee
 task activity | is anythng still running?
 experience | what did we learn from the last few runs
-result | compare two saved results whats diff
+result study | compare two saved results whats diff
 feature | list formula factors in plan
 session | print the exporter settings for claude code
 review | I have to request a CRO review of this book before publishing
 decision | I need to know whether the person already answered the question I asked
 study | compare two finished books on the same data
-portfolio-update | run the planned portfolio update
+portfolio-update research-update | run the planned portfolio update
 goal | I'm done with this goal, close it out
 experience | 把我对这次试验的复盘记下来
 committee | 投委会对仓位那块有什么意见
@@ -75,49 +89,49 @@ decision | 你问我的那个问题，我的答复是：是
 committee | 把我写的意见递交给投委会
 research-update | 先规划一下研究更新，对到最新一个交易日
 experience | 前面几次失败的尝试，结论都记在哪儿了
-data-update | 昨晚更新的那批行情数据入库完成没？
+data-update data | 昨晚更新的那批行情数据入库完成没？
 committee | 有没有人在投委会点我的名
 portfolio | 这个组合在大跌的月份最多能亏多少
 analyst-reads | 现在谁在读分析师的材料包
 session | 这次对话用了多少 token
 activity | 跑完了通知我的 codex 线程
 network | 工作区能不能联网，现在是开着还是关着
-score | 策略发布的打分快照给我看下
+score research-update | 策略发布的打分快照给我看下
 backup | 把工作区里重建不了的东西备份一份
 storage | 工作区占了多少盘
 decision | 等我回答那个问题，等到回答为止
 automation | 把这个组合的资金定成 200 万美元
 data experience | 用 SQL 查一下上周每只股票的收盘价
-portfolio-update | 为昨天的交易时段规划一次组合更新
+portfolio-update research-update | 为昨天的交易时段规划一次组合更新
 task activity | 机器上还有没有在跑的活儿？
-trial | 把我规划的因子跑一次试验
+trial feature | 把我规划的因子跑一次试验
 committee | 我在投委会里，台上现在讨论到哪一条了
-handoff | 基于这次因子决定的 alpha 声明，先预览一下，什么都别跑
+handoff study | 基于这次因子决定的 alpha 声明，先预览一下，什么都别跑
 portfolio | 投资组合现在是什么状况
-declaration | 把这个声明在 JSON 和 YAML 之间转一下
+declaration study | 把这个声明在 JSON 和 YAML 之间转一下
 model | 这个模型能不能在工作区的复制品上先试一下
 issue | 数据里有哪些待处理的问题
 schema operation | 这个命令要填哪些字段，给我看下模板
 evidence | SEC 文件里哪些提到了这个短语
 strategy | 拿 2018 年以来的数据回放这个策略，给我打个分
 strategy | 把这个策略挂上，让它开始逐日往前推
-result | 把这个结果导出成文件
-incident | 有没有没处理的事故记录
+result book | 把这个结果导出成文件
+incident task | 有没有没处理的事故记录
 strategy | 我想把一个选股规则写成代码文件，好让系统执行
 decision | 现在有什么在等我拍板
-risk-link | 把这份风险研究报告挂到组合上当证据
+risk-link strategy | 把这份风险研究报告挂到组合上当证据
 upgrade | 升级之后改了哪些研究，给我看一眼
 strategy | 眼下在跑的那个策略，停掉吧
-release | 把保存好的开发结果冻结成候选
+release strategy | 把保存好的开发结果冻结成候选
 evidence-consent | SEC 下载额度现在还剩多少
-curation | 这次因子研究里哪些因子该留下，给我看选择依据
+curation study | 这次因子研究里哪些因子该留下，给我看选择依据
 experience record | 这个想法以前试过没有，结果咋样
 study | 两份跑完的组合，同一份数据，比一比
-event | 把我刚做的这件事记进活动流
-calibration | 用打分快照校准组合输入
+event activity | 把我刚做的这件事记进活动流
+calibration research-update | 用打分快照校准组合输入
 plugin | 装了哪些插件，各要什么输入
 review | 这个文件夹里分析师的回答都提交了吗
-review | 这个组合的 CRO 卷宗发给我
+review bundle | 这个组合的 CRO 卷宗发给我
 study history | 全部研究里，做过的回测一共几个
 """  # noqa: RUF001
 """A hundred sentences, half of them Chinese, each after the families that answer it. Their writer
@@ -728,12 +742,26 @@ def no_model(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ALPHALATTICE_MODEL_STORE", str(tmp_path / "models"))
 
 
+class _Meaning:
+    """An encoder to which a text means the kinds its words are of."""
+
+    kinds = ("cheap inexpensive bargain", "calm quiet still", "cap limit")
+
+    def embed_query(self, text: str) -> np.ndarray:
+        words = set(re.findall(r"[a-z]+", text))
+        return np.array([len(words & set(kind.split())) + 0.01 for kind in self.kinds])
+
+    def embed_passages(self, texts: Sequence[str]) -> np.ndarray:
+        return np.array([self.embed_query(one) for one in texts]).reshape(-1, len(self.kinds))
+
+
 RESEARCH_ROUTES = {
     "analyze table": [
         ("Which stocks fell out of this comparison?", "比较时哪些股票缺失了\uff1f"),
         (
-            "Did last month's losers bounce back in weak markets too?",
-            "上个月跌得最狠的股票\uff0c在弱市也会反弹吗\uff1f",
+            "Make a factor: how far a price stands above its lowest close in two years."
+            " Do high scores go on to earn more?",
+            "做一个因子\uff1a现价高出两年内最低收盘价多少\uff0c得分高的股票后来收益更高吗\uff1f",
         ),
         (
             "Which industry fills most of the highest score group?",
@@ -766,11 +794,18 @@ def test_the_right_family_is_among_the_first_three(
     store: str, least: dict[str, int], request: pytest.FixtureRequest
 ) -> None:
     """Of a hundred sentences by a writer who saw none of those searched, ninety-five find a right
-    family among the first three, and eighty-five where no model is installed, each in 2 KB."""
+    family among the first three, and eighty-five where no model is installed, each in its room. A
+    sentence for a step has the family of the command that does the whole beside the step's own."""
     if store == "none":
         request.getfixturevalue("no_model")
+        # Pages, then tasks: each part of what is said is near by its own meaning, no word shared.
+        said = [["cheap."], ["calm."], ["a cap."], ["still."], ["a bargain."]]
+        meant = Passages(["prices"], _Meaning()).beside(said, ["read alone"], ["other"])
+        for asked, page, task in (("inexpensive a", 1, 5), ("quiet a", 2, 4)):
+            for places, found in ((range(1, 3), page), (range(3, 6), task)):
+                near = meant._nearer(asked, places)
+                assert max(near, key=near.__getitem__) == found
         for command, pairs in RESEARCH_ROUTES.items():
-            guide = search_docs.requests()["commands"][command]["reference"]
             for pair in pairs:
                 for language, sentence in zip(("en", "zh"), pair, strict=True):
                     told = search_docs.answer(sentence, cli.needs)
@@ -779,8 +814,17 @@ def test_the_right_family_is_among_the_first_three(
                         sentence,
                         commands,
                     )
-                    assert guide["when"][language] in commands[0]["does"]
-                    assert guide["example"]["line"] in commands[0]["does"]
+                    card = command_cards.command_card(command, language=language)
+                    assert card is not None and commands[0]["does"] == card["does"]
+                    calls = [
+                        {
+                            part: said
+                            for part, said in one.get("example", {}).items()
+                            if part != "line"
+                        }
+                        for one in (commands[0], card)
+                    ]
+                    assert calls[0] == calls[1], command  # the card's own, filled for nobody
 
     exam = [line.split(" | ") for line in EXAM.splitlines()]
     assert (len(exam), len(FRONT)) == (100, 4)
@@ -788,7 +832,7 @@ def test_the_right_family_is_among_the_first_three(
     for families, asked in exam:
         told = search_docs.answer(asked, cli.needs)
         ways.add(told["searched_by"])
-        assert len(json.dumps(told, ensure_ascii=False).encode()) <= 2_048
+        assert len(json.dumps(told, ensure_ascii=False).encode()) <= WHOLE
         assert "page" not in (told["found"] or [{}])[0], asked
         if not {*families.split()} & {entry.get("family") for entry in told["found"]}:
             missed.append(asked)
@@ -798,7 +842,99 @@ def test_the_right_family_is_among_the_first_three(
     for asked in FRONT:
         told = search_docs.answer(asked, cli.needs)
         named = {one.get("family") for one in told["found"]} | {*told.get("more", ())}
-        assert {"study", "feature"} & named, asked
+        assert {"analyze", "study", "feature"} & named, asked
+
+
+@pytest.mark.proves("local_application.a_task_leads_to_its_command_as_agents_say_it")
+@pytest.mark.parametrize("store", ["the run's", "none"])
+def test_one_name_asked_about_is_not_led_to_a_comparison(
+    store: str, request: pytest.FixtureRequest
+) -> None:
+    """A comparison takes two names or more: what one stock has done is its own command's, by the
+    commands told and by each call a method's answer carries."""
+    if store == "none":
+        request.getfixturevalue("no_model")
+    for asked in (
+        "What is the maximum drawdown of AAPL this year?",
+        "maximum drawdown TSLA",
+        "SPY total return since 2020",
+        "\u82f1\u4f1f\u8fbe\u4eca\u5e74\u4ee5\u6765\u7684\u6700\u5927\u56de\u64a4",
+    ):
+        found = search_docs.answer(asked, cli.needs)["found"]
+        told = [row["command"] for one in found for row in one.get("commands", ())]
+        called = [
+            use["command"] for one in found for use in one.get("given_by", ()) if "example" in use
+        ]
+        assert told[:1] == ["alphalattice analyze look"], (asked, told)
+        assert "alphalattice analyze compare" not in called, asked
+
+
+AGENTS_ASKED = Path(__file__).with_name("agents_asked.tsv")
+"""What agents put to the search while they worked: whether the ranking was `tried` on it or it was
+`kept` apart until that was done, what answers it and the sentence, word for word. The `own` are
+questions about a number a company counts in its own way, which no table here holds."""
+
+
+@pytest.mark.proves("local_application.a_task_leads_to_its_command_as_agents_say_it")
+@pytest.mark.parametrize("store", ["the run's", "none"])
+def test_what_an_agent_wrote_for_a_task_finds_its_command(
+    store: str, request: pytest.FixtureRequest
+) -> None:
+    """Of 150 sentences 85 in a hundred are told what does the task, or the whole of it, and 75 are
+    told it first, in the half tried on and in the half kept apart, with the model or by words
+    alone; a command's bare name is answered by it alone."""
+    if store == "none":
+        request.getfixturevalue("no_model")
+
+    def told(sentence: str) -> list[list[str]]:
+        return [
+            [row["command"].removeprefix("alphalattice ") for row in one.get("commands", ())]
+            or [f"refusal:{one['refusal']}" if "refusal" in one else next(iter(one))]
+            for one in search_docs.answer(sentence, cli.needs)["found"]
+        ]
+
+    def meets(wanted: list[str], names: list[str]) -> bool:
+        return any(f"{name} ".startswith(f"{one} ") for one in wanted for name in names)
+
+    count = dict.fromkeys(("tried", "kept", "own"), (0, 0, 0))
+    from alphalattice.interface.local_application.cli_profile import RETIRED_COMMANDS
+
+    for line in AGENTS_ASKED.read_text(encoding="utf-8").splitlines():
+        half, wants, sentence = line.split("\t")
+        if sentence.removeprefix("alphalattice ") in RETIRED_COMMANDS:
+            continue  # retired exact-name probes are covered by the command refusal cases
+        found = told(sentence)
+        wanted = [name for one in wants.split(",") for name in (one, search_docs.whole_of(one))]
+        if sentence.removeprefix("alphalattice ") in tool_lines.names():
+            assert found == [[sentence.removeprefix("alphalattice ")]]
+            continue
+        shown = any(meets(wanted, one) for one in found)
+        first = any(meets(wanted, one[:1]) for one in found[:1])
+        count[half] = tuple(map(sum, zip(count[half], (1, shown, first), strict=True)))
+    assert [whole for whole, _, _ in count.values()] == [70, 80, 13]
+    for whole, shown, first in count.values():
+        assert shown >= 0.85 * whole and first >= 0.75 * whole, count
+
+
+@pytest.mark.proves("local_application.a_task_leads_to_its_command_as_agents_say_it")
+@pytest.mark.parametrize("store", ["the run's", "none"])
+def test_a_second_strategy_beside_the_first_is_found_and_never_led_to_a_stop(
+    store: str, request: pytest.FixtureRequest
+) -> None:
+    """As a person and an agent said it: the start leads, though what should not stop is named."""
+    if store == "none":
+        request.getfixturevalue("no_model")
+    for asked in (
+        "\u628a\u521a\u624d\u90a3\u4e2a\u6700\u7a33 30 \u53ea\u7684\u7b56\u7565"
+        "\u4e5f\u7528\u8d77\u6765\uff0c\u548c\u73b0\u5728\u7684\u4e00\u8d77\u8dd1\u3002",
+        "\u518d\u52a0\u4e00\u4e2a\u7b56\u7565\uff0c\u539f\u6765\u90a3\u4e2a\u522b\u505c",
+        "\u4e24\u4e2a\u7b56\u7565\u4e00\u8d77\u8dd1",
+        "install a second strategy alongside the running drafted strategy without deactivating it",
+        "Add a second strategy without stopping the first",
+        "Can I have two strategies running at once?",
+    ):
+        first = search_docs.answer(asked, cli.needs)["found"][0]["commands"][0]["command"]
+        assert first == "alphalattice strategy deploy", asked
 
 
 @pytest.mark.proves("local_application.a_question_finds_what_is_known")
@@ -908,20 +1044,24 @@ def test_a_research_question_finds_its_entry(store: str, request: pytest.Fixture
             )
 
 
+RULES_ASKED = Path(__file__).with_name("rules_asked.tsv")
+"""One question of each rule that left the agent's guide, by a writer who saw the rules and no page:
+the sections or the commands that tell it, and the sentence."""
+
+
 @pytest.mark.proves("local_application.a_question_about_the_product_finds_its_page")
 @pytest.mark.parametrize(
     ("store", "least"),
     [
-        pytest.param("the run's", {"words and meaning": 89, "words alone": 86}, id="as-installed"),
-        pytest.param("none", {"words alone": 86}, id="words-alone"),
+        pytest.param("the run's", {"words and meaning": 92, "words alone": 94}, id="as-installed"),
+        pytest.param("none", {"words alone": 94}, id="words-alone"),
     ],
 )
 def test_a_question_about_the_product_is_told_its_page(
     store: str, least: dict[str, int], request: pytest.FixtureRequest
 ) -> None:
-    """Of ninety-six questions by a writer who saw no page, eighty-nine are told the page that
-    answers them, eighty-six where no model is installed, most of them first; so is one that only
-    a page answers."""
+    """The page that answers a newcomer's question is told in no fewer of the 96 than before: the
+    ranking was tried on them, so these are floors against a regression, no measure of others."""
     if store == "none":
         request.getfixturevalue("no_model")
     exam = [line.split(" | ", 1) for line in PRODUCT.splitlines()]
@@ -930,7 +1070,9 @@ def test_a_question_about_the_product_is_told_its_page(
     for page, asked in exam:
         told = search_docs.answer(asked, cli.needs)
         ways.add(told["searched_by"])
-        assert len(json.dumps(told, ensure_ascii=False).encode()) <= 2_048
+        whole = "question" in told["found"][0]  # has the room to be told in full
+        room = WHOLE + whole * (search_docs.SETTLES_BYTES - search_docs.ANSWER_BYTES)
+        assert len(json.dumps(told, ensure_ascii=False).encode()) <= room
         at = [f"/{page}/" in one.get("address", "") for one in told["found"]]
         first += at[:1] == [True]
         if not any(at):
@@ -940,6 +1082,16 @@ def test_a_question_about_the_product_is_told_its_page(
     assert first >= least[way] - 5
     told = search_docs.answer("What does ALPHALATTICE_RETENTION_DAYS do?", cli.needs)["found"][0]
     assert "/docs/guide/handbook/" in told["address"] and "RETENTION_DAYS" in told["says"]
+    # A rule that left the agent's guide is told among the three: of 199 questions, nine of ten.
+    rules = [line.split("\t") for line in RULES_ASKED.read_text(encoding="utf-8").splitlines()]
+    lost = []
+    for places, asked in rules:
+        three = search_docs.answer(asked, cli.needs)["found"][:3]
+        lines = {one["command"] for each in three for one in each.get("commands", ())}
+        named = {line.removeprefix("alphalattice ") for line in lines}
+        if not (named | {each.get("address") for each in three}) & set(places.split(",")):
+            lost.append(asked)
+    assert len(rules) == 199 and len(lost) <= 24, lost
 
 
 @pytest.mark.proves("local_application.a_lookup_takes_one_said_sentence")
@@ -1000,7 +1152,7 @@ def test_a_line_adds_its_workspaces_lessons_and_starts_no_host(
     assert _line("what did we learn about costs", *named) == 0
     printed = capsys.readouterr().out
     answer = json.loads(printed)
-    assert len(printed.encode()) <= search_docs.ANSWER_BYTES
+    assert len(printed.encode()) <= WHOLE
     assert answer["outcome"] == "OK" and answer["data"]["found"]
     told = [{"lesson": f"成本 {n}", "state": "verified", "experience": "e1"} for n in (0, 1)]
     kept = told if where == "served" else None
@@ -1027,8 +1179,22 @@ def test_a_printed_line_fills_its_room_and_never_passes_it(
     while left - told > 1:
         middle = (told + left) // 2
         told, left = (middle, left) if line(middle)[0] else (told, middle)
-    assert line(told) == (True, search_docs.ANSWER_BYTES)
-    assert line(left)[1] <= search_docs.ANSWER_BYTES
+    whole = search_docs.ANSWER_BYTES + len(json.dumps(search_docs.stands_here("en")))
+    assert line(told) == (True, whole)
+    assert line(left)[1] <= whole <= WHOLE
+
+
+@pytest.mark.proves("local_application.a_sentence_finds_its_command")
+@pytest.mark.parametrize("asked", ["first-use prepare", "first-use prepare --\u80a1\u7968"])
+def test_the_longest_card_is_printed_within_the_room_of_a_bare_name(
+    no_model: None, capsys: pytest.CaptureFixture[str], asked: str
+) -> None:
+    """The line counts its envelope, and gives up what cautions before any field."""
+    assert _line(asked) == 0
+    printed = capsys.readouterr().out
+    assert search_docs.ANSWER_BYTES < len(printed.encode()) <= search_docs.NAMED_BYTES
+    card = json.loads(printed)["data"]["found"][0]["commands"][0]
+    assert card["needs"] and card["takes"] and card["example"]
 
 
 class _Reached(BaseException):
@@ -1099,3 +1265,236 @@ def test_no_command_asks_for_more_than_its_answer_names(
                 )
     # Two read what their input names, a model this folder has none of; no other stops at its input.
     assert asked.keys() == {"model check", "model scaffold"}, asked
+
+
+@pytest.mark.proves("local_application.a_sentence_never_opens_an_example")
+def test_the_name_of_an_example_or_a_graph_in_plain_words_is_searched(no_model: None) -> None:
+    """Over every one: the reader is given what is near it, and never one of them opened for it."""
+    names = (*search_docs.shapes(), *search_docs.graphs())
+    assert len(names) == 27
+    for name in names:
+        asked = f"{name.replace('-', ' ').capitalize()}."
+        told = search_docs.answer(asked, cli.needs)
+        assert not [one for one in told["found"] if {"example", "graph"} & one.keys()], asked
+        assert "searched_by" in told or told["found"][0].keys() & {"page", "commands"}, asked
+    for asked in (
+        "Is test-a-rule the one for my idea?",
+        "The problem was broken down yesterday. Show NVDA's revenue.",
+        "How do I take a problem like this apart?",
+        "这类问题怎么拆解？",  # noqa: RUF001 - as people ask it
+    ):  # and no words bring the library: its eight names stand beside every answer as a fact
+        told = search_docs.answer(asked, cli.needs)
+        assert "graphs" not in told and "graph" not in {key for one in told["found"] for key in one}
+        assert [*told["task_graphs"]] == ["about", *search_docs.graphs()]
+
+
+ABSENT = """\
+economy | How fast did Portugal's economy grow in 2024?
+industry | How many cars were registered in Norway last month?
+rates | What does a ten-year German government bond yield?
+commodity | Spot price of a barrel of Brent crude today
+contract | How many days until the March copper futures contract expires?
+index | At how many points did the Nikkei 225 close?
+foreign | What revenue did Kweichow Moutai report for 2024?
+text | Who signed Reddit's listing prospectus?
+bars | Write a strategy on five-minute candles for Tesla
+news | What price target do analysts have for Nike?
+fund | What are the ten largest holdings of the QQQ fund?
+economy | 去年西班牙的失业率是多少？
+industry | 全国上个月新能源汽车销量多少辆？
+rates | 十年期国债到期收益率现在多少？
+contract | 沪铜三月合约的保证金比例是多少？
+index | 上证指数昨天收于多少点？
+foreign | 比亚迪去年的净利润是多少？
+bars | 用十五分钟 K 线写一个突破策略
+news | 分析师给特斯拉的目标价是多少？
+here | How has Nike done this year?
+here | What does Nike's 10-K say about its suppliers?
+here | How much debt does Boeing carry?
+here | Is my portfolio too risky?
+here | Buy the twenty steadiest stocks each month and test it
+here | Which did better, gold or bond funds?
+here | 耐克今年涨了多少？
+here | 波音的长期负债是多少？
+here | 我的组合风险大吗？"""  # noqa: RUF001 - as people ask it
+
+
+@pytest.mark.proves("local_application.a_question_for_what_is_not_here_is_told_so")
+def test_a_question_for_what_is_not_built_in_is_told_so_first(no_model: None) -> None:
+    """The kind it asks for with what comes nearest, in the first line of the answer; a question
+    for what is here is told nothing of the kind."""
+    told = []
+    for line in ABSENT.splitlines():
+        kind, _, asked = line.partition(" | ")
+        kinds = search_docs.absent("zh" if asked[-1] > "z" or asked[0] > "z" else "en")
+        said = search_docs.answer(asked, cli.needs).get("kind_asked")
+        told.append((kind, next((name for name, one in kinds.items() if one.if_asked == said), "")))
+    asked_for = [(kind, name) for kind, name in told if kind != "here"]
+    assert (len(asked_for), sum(kind == name for kind, name in asked_for)) >= (19, 16)
+    assert not [name for kind, name in told if kind == "here" and name]
+
+
+DATA_ASK = search_docs.requests()["commands"]["data ask"]
+FIGURES = """\
+How much did Starbucks take in last fiscal year?
+What was Netflix's net income in 2023?
+How many shares does Costco have outstanding?
+Has Pfizer's operating profit grown over the last three years?
+How much debt does Boeing carry on its balance sheet?
+What did Adobe spend on research and development last year?
+Give me Caterpillar's gross profit by quarter for 2025.
+What were Walmart's earnings per share in the latest quarter?
+How much cash did Salesforce generate from operations in 2024?
+Which paid more in dividends last year, Merck or AbbVie?
+星巴克上个财年收入多少？
+奈飞 2023 年净利润是多少？
+波音账上有多少负债？
+辉瑞近三年的营业利润有没有增长？
+Adobe 去年研发花了多少钱？
+卡特彼勒 2025 年每个季度的毛利分别是多少？
+沃尔玛最近一季的每股收益是多少？
+赛富时 2024 年经营现金流有多少？
+好市多的总资产和股东权益各是多少？
+默沙东去年回购了多少股票？"""  # noqa: RUF001 - as people ask it
+
+
+@pytest.mark.proves("local_application.a_reported_figure_leads_to_the_command_that_reads_it")
+def test_a_question_for_a_figure_a_company_reports_leads_to_its_command(no_model: None) -> None:
+    """Whichever company and figure it names, in either language; its own call is the one shown."""
+    asked = FIGURES.splitlines()
+    first = [
+        next((one["commands"][0] for one in told["found"] if "commands" in one), {})
+        for told in (search_docs.answer(one, cli.needs) for one in asked)
+    ]
+    led = [one for one in first if one.get("command") == "alphalattice data ask"]
+    assert (len(asked), len(led)) >= (20, 18)
+    assert {one["example"]["read"]["fields"]["sql"] for one in led} == {
+        DATA_ASK["example"]["fields"]["sql"]
+    }
+    generated = "How much cash did Salesforce generate from operations in 2024?"
+    entry = first[asked.index(generated)]["figure"]  # named by no word of its own, so the nearest
+    assert entry["figure"] == "operating_cash_flow"
+
+
+OF_ONES_OWN = """\
+What's the loss on my portfolio?
+Show the top line of my CSV
+How many sales did the strategy make?
+How big was the largest loss of this strategy?
+What is the profit of my strategy after costs?
+How much cash does my portfolio hold?
+Show me the first line of the file I uploaded.
+Did the backtest end with a loss or a profit?
+What tax rate should the backtest assume on gains?
+How much interest does a margin account cost in the test?
+How many shares of each stock should I buy?
+Which of my positions lost the most money?
+What did the last rebalance cost?
+我的组合亏了多少？
+这个策略的利润是多少？
+我的持仓里还有多少现金？
+回测里的卖出次数是多少？"""  # noqa: RUF001 - as people ask it
+
+
+@pytest.mark.proves("local_application.a_reported_figure_leads_to_the_command_that_reads_it")
+def test_a_question_on_ones_own_strategy_or_file_is_not_led_to_a_companys_reports(
+    no_model: None,
+) -> None:
+    """A portfolio, a test and a file have a profit, a cost and cash too, and report none."""
+    for one in OF_ONES_OWN.splitlines():
+        told = search_docs.answer(one, cli.needs)
+        assert "FROM figure" not in json.dumps(told["found"]), one
+
+
+@pytest.mark.proves("local_application.a_reported_figure_leads_to_the_command_that_reads_it")
+def test_every_example_written_for_a_figure_reads_a_year_or_its_last_day() -> None:
+    """Each statement as it stands in the figure's entry. A quarter beside the year is left out,
+    and so is a day with a balance and no year; what nobody reports is worked out of two."""
+    flows = {"revenue": 200, "cost_of_sales": 120, "operating_income": 50, "tax": 10}
+    flows |= {"net_income": 40, "operating_cash_flow": 60, "capital_spending": 25, "dividends": 8}
+    flows |= {"research": 5, "interest": 3, "earnings_per_share": 2, "diluted_shares": 20}
+    flows |= {"buybacks": 7}
+    held = {"equity": 160, "long_term_debt": 80, "cash": 30, "receivables": 9, "inventory": 6}
+    held |= {"assets": 400}
+    day, year, quarter = "DATE '2025-12-31'", "DATE '2025-01-01'", "DATE '2025-10-01'"
+    rows = [(one, year, day, value) for one, value in flows.items()]
+    rows += [(one, quarter, day, value / 4) for one, value in flows.items()]
+    for one, value in held.items():
+        rows += [(one, on, on, value * more) for on, more in ((day, 1), ("DATE '2025-09-30'", 2))]
+    covers = (("DATE '2026-01-20'", 21), ("DATE '2025-10-20'", 22), ("DATE '2025-07-20'", 23))
+    rows += [("shares_outstanding", on, on, value) for on, value in covers]
+    values = ", ".join(
+        f"('AAPL', '{one}', {start}, {end}, {value}, 'USD', NULL)"
+        for one, start, end, value in rows
+    )
+    with duckdb.connect() as session:
+        columns = "symbol, figure, period_start, period_end, value, unit, until"
+        session.execute(f"CREATE TABLE figure AS SELECT * FROM (VALUES {values}) t({columns})")
+        told = {
+            name: [float(row[1]) for row in session.execute(one["example"]).fetchall()]
+            for name, one in DATA_ASK["figures"].items()
+        }
+    assert told.pop("shares_outstanding") == [21, 22]  # the last count of each year
+    worked = {"gross_profit": 80, "gross_margin": 0.4, "operating_margin": 0.25}
+    worked |= {"net_margin": 0.2, "tax_rate": 0.2, "return_on_equity": 0.25}
+    worked |= {"debt_to_equity": 0.5, "free_cash_flow": 35, "payout_ratio": 0.2}
+    assert told == {one: [value] for one, value in (flows | held | worked).items()}
+
+
+JUDGED: Final = """\
+trap/too-short-a-span | How many years of results do I need before I can say the strategy works?
+trap/best-of-many | I let the computer search for the best parameters and it found great ones
+trap/overlapping-returns | my returns overlap, how sure can I be
+trap/only-the-survivors | I downloaded prices for the companies in the index and tested back to 2005
+trap/looking-ahead | could investors have known this at the time
+trap/what-happens-anyway | in 14 of 20 cases the stock went up after the signal
+trap/many-small-wins | my strategy wins on 85% of its trades, is it a good one
+trap/two-rising-lines | the two price charts have a correlation of 0.95, does one follow the other
+trap/a-few-days-made-it | if I take out the best trade the profit is gone, what does that say
+trap/what-a-p-value-says | the t-test gave p = 0.02, how probable is it that I have an edge
+trap/hidden-bets | my account rose 40% while the market rose 35%, am I a good stock picker
+trap/the-wrong-benchmark | is it fair to measure my dividend stocks against the Nasdaq
+trap/after-publication | the factor worked in the paper, will it still work
+"""
+"""What somebody says who has to judge a result and knows no name of what is wrong with it. Each
+stands in no entry's own words."""
+
+
+@pytest.mark.proves("local_application.a_question_finds_what_is_known")
+@pytest.mark.parametrize("store", ["the run's", "none"])
+def test_who_has_to_judge_is_told_the_case_what_to_do_and_the_call(
+    store: str, request: pytest.FixtureRequest
+) -> None:
+    """The entry leads each time with the model and ten times of thirteen by words alone, and says
+    what to do with a call where it names one. Who only looks a figure up or has a thing done
+    on the same subject is shown no such entry first."""
+    if store == "none":
+        request.getfixturevalue("no_model")
+    led, judging = [], [name for name, one in known_entries().items() if one.asks]
+    for line in JUDGED.splitlines():
+        name, asked = line.split(" | ")
+        entry = known_entries()[name]
+        assert asked not in {*entry.asks.en, *entry.asks.zh}
+        answer = search_docs.answer(asked, cli.needs)
+        first, by = answer["found"][0], answer["searched_by"]
+        if first.get("knowledge") == name:
+            led.append(name)
+            assert first["instead"] and ("call" in first) is (entry.call is not None), asked
+    assert len(led) >= (13 if "meaning" in by else 10), (by, led)
+    for asked in (
+        "Here is my account, how am I doing?",
+        "I found this rule online: buy when RSI is under 28. Worth running with 40k?",
+        "Find me something that beats holding them all",
+        "how do i even start with alphalattice",
+    ):
+        assert "needs_to_know" in search_docs.answer(asked, cli.needs)["found"][0], asked
+    for asked in (
+        "How has Nvidia done over the past year?",
+        "Which is better, JPM or BAC?",
+        "what's the win rate of this strategy",
+        "which parameter set gave the highest annual return",
+        "plot the two price lines on one chart",
+        "run the test from 2015 to 2020",
+    ):
+        first = search_docs.answer(asked, cli.needs)["found"][0]
+        assert first.get("knowledge") not in dict.fromkeys(judging), asked

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from datetime import UTC, date, datetime, timedelta
+from io import BytesIO
 
 import pyarrow as pa
 import pytest
@@ -14,6 +15,8 @@ from alphalattice.foundation.market_data_ops.runtime.universe_onboarding import 
     publish_in_halves,
     quality_verdicts,
 )
+from alphalattice.foundation.market_data_ops.storage import listing_terms
+from tests._support.hkex_workbooks import write_workbook
 
 TEST_SOURCE = "src/alphalattice/foundation/market_data_ops/runtime/universe_onboarding.py"
 OBSERVED_AT = datetime(2026, 8, 2, tzinfo=UTC)
@@ -209,3 +212,31 @@ def test_a_refused_group_publishes_its_halves_apart(
         assert alone == [6, 7, 8]
     assert len(alone) <= 3 * len(refused)
     assert publish_in_halves([], publish, single) == []
+
+
+@pytest.mark.proves("market_data_ops.listing_workbook_fallback_is_dated")
+def test_the_optional_workbook_keeps_the_date_and_terms_it_supplies(tmp_path, monkeypatch) -> None:
+    path = tmp_path / listing_terms.WORKBOOK_FILE
+    path.parent.mkdir()
+    listings = {"0700.HK": "listed", "0005.HK": "missing"}
+    kept = []
+
+    def keep(workspace, body, digest, names, observed, *, session):
+        day, terms = listing_terms.read_listing_terms(BytesIO(body), names)
+        assert day == observed.date() == session
+        assert set(terms) == {"0700.HK"} and terms["0700.HK"].stamp_duty
+        kept.append((terms["0700.HK"].board_lot, digest))
+        return day
+
+    def read(at):
+        return listing_terms.keep_workspace_hkex_terms(
+            tmp_path, "fixture", listings, session=at.date(), observed_at=at
+        )
+
+    monkeypatch.setattr(listing_terms, "keep_hkex_terms", keep)
+    assert read(OBSERVED_AT) is None and not kept
+    for at, lot in ((OBSERVED_AT, 100), (OBSERVED_AT + timedelta(days=1), 200)):
+        write_workbook(path, at.date(), ("00700", lot, "Y"))
+        assert read(at) == at.date()
+    assert [lot for lot, _ in kept] == [100, 200]
+    assert kept[0][1] != kept[1][1]

@@ -5,11 +5,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from alphalattice.foundation.feature_engine.panels.feature_closure_coordinator import (
-    feature_row_identities,
-)
 from alphalattice.foundation.feature_engine.panels.materialization_identity import (
     feature_row_content_hash,
+    feature_row_identities,
     feature_source_values_hash,
 )
 
@@ -48,7 +46,11 @@ def test_binary64_feature_rows_keep_their_recorded_hashes():
         }
     )
     actual = feature_row_identities(
-        rows, catalog_hash="catalog", factor_ids=factor_ids, cutoff_sets={}
+        rows,
+        catalog_hash="catalog",
+        factor_ids=factor_ids,
+        cutoff_sets={},
+        input_digests=["digest"] * len(rows),
     )
     expected = [
         feature_row_content_hash(

@@ -20,14 +20,26 @@ import sys
 from collections.abc import Mapping
 from copy import deepcopy
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final, NamedTuple, TypedDict
+from typing import TYPE_CHECKING, Any, Final
 from uuid import UUID
 
 from alphalattice.capabilities.domain_contracts.project_layout import command_prefix
+from alphalattice.interface.local_application import cli_invocation
 from alphalattice.interface.local_application.cli_contract import schema_request
 from alphalattice.interface.local_application.thin_cli import HostContact, host_contact_failure
-from alphalattice.kernel.identity import identity_blake3
+from alphalattice.kernel.config import backup_root, cache_root, data_root
+from alphalattice.kernel.files import resolved_path
+from alphalattice.kernel.identity import identity_blake3, is_blake3
 
+from .cli_contract import (
+    LocalResearchClientError as LocalResearchClientError,
+)
+from .cli_contract import (
+    OccupiedHost as OccupiedHost,
+)
+from .cli_contract import (
+    WorkspaceAbsence as WorkspaceAbsence,
+)
 from .cli_contract import (
     command_table,
     entry,
@@ -36,6 +48,7 @@ from .cli_contract import (
     refusal_words,
     schema_error_path,
     shell,
+    worded,
 )
 
 if TYPE_CHECKING:
@@ -44,42 +57,20 @@ if TYPE_CHECKING:
 FAILURE_DETAIL_WITHHELD = "activity.failure_detail_withheld"
 """Served or persisted in place of any failure text that is not a typed product code."""
 
+DOCUMENT_REFUSALS: Final = frozenset(
+    {
+        "local_client.document_empty",
+        "local_client.document_not_mapping",
+        "local_client.document_unreadable",
+        "local_client.request_invalid",
+    }
+)
+
 _FAILURE_CODE = re.compile(
     r"^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*(?::[A-Za-z0-9_.,:<>=+\- ]{1,160})?$"
 )
 _FIELD = re.compile(r"^[A-Za-z0-9_]{1,64}$")
 _FAILURE_FIELDS = frozenset({"failure_code", "refused", "latest_failure_code"})
-
-
-class OccupiedHost(TypedDict, total=False):
-    workspace: str
-    stop_command: str
-
-
-class WorkspaceAbsence(NamedTuple):
-    """The missing workspace path and the Session context for its refusal."""
-
-    named: Path
-    bound: Path | None
-    binding_project: Path | None
-
-
-class LocalResearchClientError(ValueError):
-    """A bounded client failure, never an exception containing connection secrets."""
-
-    document_location: dict[str, int | str] | None = None
-    document_size: dict[str, int | None] | None = None
-    """Oversized document bytes (None for stdin) and limit_bytes."""
-    short_reference: dict[str, object] | None = None
-    """Ambiguous short reference: field, value and candidates."""
-    sections: list[str] | None = None
-    """The available sibling paths when a saved answer lacks the requested section."""
-    binding_context: dict[str, Any] | None = None
-    workspace_absence: WorkspaceAbsence | None = None
-    occupied_host: OccupiedHost | None = None
-    next_commands: list[str] | None = None
-    transport_request: dict[str, Any] | None = None
-    transport_timeout: float | None = None
 
 
 def host_contact_error(contact: HostContact) -> LocalResearchClientError:
@@ -90,7 +81,29 @@ def host_contact_error(contact: HostContact) -> LocalResearchClientError:
         workspace = contact.record["workspace"]
         stop = join([*entry(workspace, ("host", "stop"), full=True)], shell())
         error.occupied_host = {"workspace": workspace, "stop_command": stop}
+        if contact.other_build:
+            error.occupied_host["serve_command"] = join(
+                [*entry(workspace, ("serve",), full=True)], shell()
+            )
+            version = contact.record.get("build_version")
+            if isinstance(version, str) and re.fullmatch(r"[0-9][0-9A-Za-z.!+-]{0,63}", version):
+                error.occupied_host["build_version"] = version
+            code = contact.record.get("build_code")
+            if isinstance(code, str) and is_blake3(code):
+                error.occupied_host["build_code"] = code
     return error
+
+
+def host_contact_detail(holder: OccupiedHost, default: str) -> str:
+    # The existing serve command names the targeted workspace.
+    if "serve_command" not in holder:
+        return str(worded(default))
+    build = " / ".join(
+        item for item in (holder.get("build_version"), holder.get("build_code")) if item
+    )
+    if build:
+        return str(worded("host.contact.other_build", slots={"build": build}))
+    return str(worded("host.contact.other_build_unknown"))
 
 
 def client_recovery_fields(error: LocalResearchClientError) -> dict[str, Any]:
@@ -271,6 +284,42 @@ def public_failure(error: BaseException, fallback: str, *, traceback: bool = Fal
     )
 
 
+def unforeseen_refusal(error: Exception) -> dict[str, Any]:
+    """The answer to a failure that no owner of the call had foreseen, at a door's outermost catch.
+
+    Args:
+        error: What reached the door.
+
+    Returns:
+        The owner's code, or the kind of the error and the digest under which the local log keeps
+        its text. Of a system's error also the standard word of its number and, inside a folder
+        that the answers name anyway, the path.
+    """
+    of_system = isinstance(error, OSError)
+    kind = "local_client.system_refused" if of_system else "local_client.unforeseen_failure"
+    code = public_failure(error, kind, traceback=True)
+    words = refusal_words(code)
+    if isinstance(error, OSError) and "detail" in words:
+        told = type(error).__name__ if error.errno is None else os.strerror(error.errno)
+        if (at := _own_path(error.filename)) is not None:
+            told = f"{told}: {at}"
+        words["detail"] = str(words["detail"]).replace("{told}", told)
+    return {"status": "REFUSED", "failure_code": code, **words}
+
+
+def _own_path(name: object) -> Path | None:
+    """The path a system's error names, where it lies in a folder of AlphaLattice's own or in the
+    one that is worked in; any other may be private, and only the local log has it."""
+    if not isinstance(name, str):
+        return None
+    try:
+        at = resolved_path(name)
+        own = (data_root(), cache_root(), backup_root(), cli_invocation.cwd())
+        return at if any(at.is_relative_to(resolved_path(one)) for one in own) else None
+    except (OSError, ValueError, RuntimeError):
+        return None
+
+
 _UNTYPED: Final = re.compile(r"^[a-z0-9_.]+:[A-Z][A-Za-z0-9_]*:[0-9a-f]{8}$")
 """A code `public_failure` gives an exception without a product code: `fallback:Type:digest`."""
 
@@ -306,6 +355,7 @@ def bind_request_failure(
         schema = {"properties": {wrapper: schema}, "$defs": schema.get("$defs", {})}
         error.__dict__["request_location_prefix"] = (wrapper,)
     error.__dict__["request_location_schema"] = schema
+    error.__dict__["request_location_operation"] = request.get("operation")
 
 
 def bound_failure_details(error: BaseException, code: str) -> dict[str, object]:
@@ -347,7 +397,14 @@ def located_failure(
     reasons: dict[str, str] = {}
     allowed: dict[str, list[str]] = {}
     words: list[str] = []
-    items = error.errors(include_input=False, include_url=False)
+    operation = (
+        request.get("operation")
+        if request is not None
+        else error.__dict__.get("request_location_operation")
+    )
+    judge = operation == "STRATEGY_JUDGE"
+    lengths: dict[str, dict[str, int]] = {}
+    items = error.errors(include_input=judge, include_url=False)
     prefix = error.__dict__.get("request_location_prefix", ())
     locations = [(*prefix, *item["loc"]) for item in items]
     located = [tuple(map(str, path)) for path in locations]
@@ -393,21 +450,36 @@ def located_failure(
             if bound_schema is not None or kind == "value_error"
             else str(item.get("msg", kind))
         )
+        field = ".".join(location)
+        maximum = (item.get("ctx") or {}).get("max_length")
+        value = item.get("input")
+        if (
+            judge
+            and kind == "string_too_long"
+            and isinstance(maximum, int)
+            and isinstance(value, str)
+        ):
+            over = len(value) - maximum
+            lengths[field] = {"max_length": maximum, "over_by": over}
+            said = str(
+                worded("strategy_judge.field_too_long", slots={"maximum": maximum, "over": over})
+            )
         # An owner's code says what its rule expects, in its own words.
         expected = refusal_words(code).get("detail") if code is not None else None
-        words.append(f"{'.'.join(location)}: {said}" + (f" ({expected})" if expected else ""))
+        words.append(f"{field}: {said}" + (f" ({expected})" if expected else ""))
     answer: dict[str, object] = {
         "failure_code": fallback,
         "fields": fields,
         "reasons": reasons,
         "message": "; ".join(words)[:600],
         **({"allowed_fields": allowed} if allowed else {}),
+        **({"lengths": lengths} if lengths else {}),
     }
     if reasons == {"experience_known_at": "experience.known_at_invalid"}:
         code = reasons["experience_known_at"]
         answer["message_id"] = code
         answer.update(refusal_words(code))
-    if request is not None:
+    if request is not None and not judge:
         answer["next_action"] = "READ_CAPABILITIES_SCHEMA"
         answer.update(_way_back(fields, reasons, request, fallback))
     return {

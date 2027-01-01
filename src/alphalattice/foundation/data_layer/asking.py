@@ -207,20 +207,37 @@ class StatementReader:
         """One exchange within `seconds`; whatever ends the process first is said by its cause."""
         assert session.child is not None and session.child.stdout is not None
         session.timeout = seconds
+        preview = None
         try:
             session.send(reading.framed(request))
             answer = reading.received(session.child.stdout, at_most=ANSWER_BYTES)
+            if answer[0] is None:
+                preview = answer[1]
+                answer = reading.received(session.child.stdout, at_most=ANSWER_BYTES)
             session.rest()
+            if preview is not None and not answer[0]:
+                self._said(answer)
             return answer
         except reading.TooLong as error:
-            raise DataError(
+            failure = DataError(
                 f"its answer is larger than the {ANSWER_BYTES / 1e6:.0f} MB one may be; name the"
                 " columns you need, or ask for fewer rows",
                 code="experience.sql_too_large",
-            ) from error
+            )
+            if preview is None:
+                raise failure from error
+            self._drop()
+        except DataError as error:
+            if preview is None:
+                raise
+            failure = error
         except Exception as error:  # its limits, a pipe it closed, an answer cut short
             session.__exit__(None, None, None)  # its end brings the memory's verdict
-            raise self._why(session, seconds) from error
+            failure = self._why(session, seconds)
+            if preview is None:
+                raise failure from error
+            self._drop()
+        return True, {**preview, "file_issue": {"code": failure.failure.code}}
 
     def _why(self, session: spawn.InteractiveSession, seconds: float) -> DataError:
         if self._stopping:

@@ -177,7 +177,6 @@ def test_members_join_and_leave_from_their_effective_session_and_the_rest_is_reu
         catalog_hash=workspace.service.catalog.binding.catalog_hash,
         start=SESSIONS[0],
         end=t1,
-        include_lineage=False,
     ).to_pylist()
     assert len(base_rows) > 100
     # Availability counts members, and a finite value for a non-member is not a row.
@@ -187,7 +186,7 @@ def test_members_join_and_leave_from_their_effective_session_and_the_rest_is_reu
             for chunk in day_two["chunks"]
             for item in chunk["cross_sections"]
         ),
-        catalog_hash=workspace.service.catalog.binding.catalog_hash,
+        catalogs=(workspace.service.catalog.binding.catalog_hash,),
         policy_hash=workspace.service.panel.policy_hash,
         start=t0,
         end=t1,

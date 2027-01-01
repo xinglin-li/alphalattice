@@ -1,26 +1,58 @@
-"""A question asked of a list's filings through the Host, to the sentences that answer it."""
+"""A question asked of a list's filings through the Host, or of one company's own, to the sentences
+that answer it."""
+
+from __future__ import annotations
 
 import threading
+from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
+import httpx
 import pytest
 
-from alphalattice.control.product_host.composition import filing_search_operations
+from alphalattice.control.product_host.composition import data_question, filing_search_operations
+from alphalattice.control.product_host.composition.operation_route_families import (
+    WorkspaceOperationCall,
+)
+from alphalattice.control.product_host.composition.portfolio_research_operations import (
+    PortfolioResearchOperations,
+)
 from alphalattice.control.workspace_runtime.network_access import set_network_access
-from alphalattice.evidence.alternative_evidence.sources import filing_search
+from alphalattice.evidence.alternative_evidence.sources import admission, filing_search
 from alphalattice.evidence.alternative_evidence.sources.admission import (
+    DEFAULT_SOURCE_CONSENT,
+    REVOKED,
+    HeldOfficialTransport,
     OfficialSourceAdmission,
     admit_official_source,
+    evidence_source_consent,
+    record_evidence_source_consent,
 )
 from alphalattice.evidence.alternative_evidence.sources.sec_edgar import SecEdgarSource
+from alphalattice.interface.local_application.answers import ANSWERS
+from alphalattice.interface.local_application.cli_contract import (
+    REQUEST_PROVENANCE,
+    RequestProvenance,
+)
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
 )
 from tests._support.sec_full_text_search import Filed, SmallSec
+from tests.integration.market_data_ops.runtime.test_asked_names import NOW
+from tests.integration.product_host.composition.test_data_question import (
+    _ALLOWED,
+    _OFF,
+    _host,
+    workspace,
+)
+
+__all__ = ["workspace"]
 
 TEST_SOURCE = "src/alphalattice/control/product_host/composition/filing_search_operations.py"
 DAY = date(2026, 11, 2)
@@ -330,3 +362,328 @@ def test_an_idle_release_and_a_call_with_the_source_both_end(live) -> None:
             assert released.result(20) is runtime and closed == admitted
             assert after is not before and operations.review is after
             assert len(runtimes) == 1 and runtimes[0] is not runtime
+
+
+ROCKET = "0001819994"
+_filing = partial(Filed, cik=ROCKET, company="Rocket Lab Corp")
+BACKLOG = "Our backlog was $1.1 billion."
+
+
+@pytest.fixture
+def small_sec(monkeypatch: pytest.MonkeyPatch) -> SmallSec:
+    """A small SEC behind the product's own client, whose permission is asked at every request."""
+    monkeypatch.delenv("ALPHALATTICE_NETWORK_DISABLED", raising=False)
+    source = SmallSec(_filing(1, form="10-Q", filed_on=date(2026, 7, 30), text=BACKLOG))
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        served = source.get(str(request.url), maximum_bytes=32_000_000)
+        kind = {"Content-Type": served.content_type}
+        return httpx.Response(200, content=served.content, headers=kind)
+
+    def client(admitted: Any, **given: Any) -> HeldOfficialTransport:
+        wire, wait = httpx.MockTransport(answer), lambda _seconds: source.waits()
+        return HeldOfficialTransport(admitted, transport=wire, sleeper=wait, **given)
+
+    monkeypatch.setattr(admission, "HeldOfficialTransport", client)
+    return source
+
+
+def _asked(host: SimpleNamespace, *, caller: str = "HUMAN", **fields: Any) -> dict[str, Any]:
+    request = PortfolioResearchOperationRequest(operation="EVIDENCE_SEARCH", **fields)
+    answer = filing_search_operations.route(WorkspaceOperationCall(host, request, caller))
+    if "failure_code" not in answer:
+        ANSWERS["EVIDENCE_SEARCH"].model_validate(answer)
+    return answer
+
+
+_backlog = partial(_asked, companies=("RKLB",), filing_phrases=("backlog",))
+
+
+def _agreed(actor: str) -> Callable[..., None]:
+    def recorded(folder: Path, _host: Any, _patch: pytest.MonkeyPatch) -> None:
+        set_network_access(folder, enabled=True, now=NOW)
+        consent = replace(DEFAULT_SOURCE_CONSENT, actor=actor)
+        record_evidence_source_consent(folder, consent)
+
+    return recorded
+
+
+_CASES = {name: case for name, case in _ALLOWED.items() if name != "a-source-that-is-asked-for"} | {
+    "filings-agreed-to": (_agreed("HUMAN"), "PERSON"),
+    "filings-stopped": (_agreed(REVOKED), _OFF),
+    "a-consent-that-does-not-read": (_agreed("UNREADABLE"), _OFF),
+}
+
+
+@pytest.mark.proves("product_host.a_companys_filings_are_read_under_its_question_alone")
+@pytest.mark.parametrize("case", _CASES, ids=str)
+def test_a_question_that_names_a_company_is_the_yes_to_its_filings(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch, small_sec: SmallSec, case: str
+) -> None:
+    """For that answer alone: no consent is written, and the person's own off, their stop, their
+    earlier no and whatever does not read stand above it, with nothing sent."""
+    host, (arrange, wanted) = _host(workspace, None), _CASES[case]
+    arrange(workspace, host, monkeypatch)
+    before = evidence_source_consent(workspace)
+    answer = _backlog(host)
+    assert evidence_source_consent(workspace) == before
+    if wanted == _OFF:
+        assert answer["failure_code"] == "evidence_search.source_not_open"
+        assert not small_sec.asked and "network_use" not in answer
+        return
+    assert answer["filings"][0]["sentences"] == [BACKLOG]
+    whose = "PERSON" if case == "filings-agreed-to" else "ASKED"
+    assert answer["network_use"]["under"] == whose
+    assert answer["network_use"]["words"] == (
+        "The SEC's filings of RKLB were searched just now, and the text of 1 was read."
+    )
+
+
+@pytest.mark.proves("product_host.a_companys_filings_are_read_under_its_question_alone")
+def test_a_question_of_a_list_and_a_stop_meanwhile_are_not_covered(
+    workspace: Path, small_sec: SmallSec
+) -> None:
+    """Where one company's question reads, a list's still waits for the person's yes; and a stop
+    that comes between two requests ends the answer before the next one."""
+    host = _host(workspace, None)
+    host.official_source = host.review.official_source = None
+    host.sec_source = partial(PortfolioResearchOperations.sec_source, host)
+    assert _backlog(host)["status"] == "SENTENCES_FOUND"
+    small_sec.asked.clear()
+    days = {"filed_from": "2026-07-01", "filed_to": "2026-08-01"}
+    listed = {"phrases": ["backlog"], "companies": ["RKLB"], **days}
+    assert _asked(host, filing_question=listed)["failure_code"] == "evidence_search.source_not_open"
+    assert not small_sec.asked
+    small_sec.meanwhile = lambda: set_network_access(workspace, enabled=False, now=NOW)
+    assert _backlog(host)["failure_code"] == "evidence_search.source_not_open"
+    assert small_sec.counts() == {"search": 1}
+
+
+@pytest.mark.proves("product_host.a_companys_filings_are_read_under_its_question_alone")
+@pytest.mark.parametrize(
+    ("failing", "sent"),
+    [((), {"search": 1}), ((2,), {"search": 1, "body": 1}), (None, {"search": 1, "body": 1})],
+    ids=["a-wait-for-its-turn", "a-wait-to-try-again", "what-was-read-last"],
+)
+def test_a_stop_that_comes_meanwhile_holds_the_request_and_the_answer(
+    workspace: Path, small_sec: SmallSec, failing: tuple[int, ...] | None, sent: dict[str, int]
+) -> None:
+    """The person's setting is read as each request leaves, not only when it was asked for, and
+    once more before what the last one brought is told."""
+
+    def stops() -> None:
+        if len(small_sec.asked) == sum(sent.values()):
+            set_network_access(workspace, enabled=False, now=NOW)
+        elif failing is None:
+            small_sec.meanwhile = stops
+
+    if failing is None:
+        small_sec.meanwhile = stops
+    else:
+        small_sec.fail_at, small_sec.waits = set(failing), stops
+    answer = _backlog(_host(workspace, None))
+    assert answer["failure_code"] == "evidence_search.source_not_open"
+    assert small_sec.counts() == sent
+
+
+@pytest.mark.proves("product_host.a_companys_filings_are_read_under_its_question_alone")
+@pytest.mark.parametrize(
+    ("caller", "reading"),
+    [("AGENT", True), ("SERVICE_AUTOMATION", False)],
+    ids=["a-session-that-reads", "the-service-itself"],
+)
+def test_who_asks_no_question_of_their_own_reads_no_filing(
+    workspace: Path, small_sec: SmallSec, caller: str, reading: bool
+) -> None:
+    """Their answer names the command for the person's own terminal."""
+    given = REQUEST_PROVENANCE.set(RequestProvenance(reads_only=reading))
+    try:
+        answer = _backlog(_host(workspace, None), caller=caller)
+    finally:
+        REQUEST_PROVENANCE.reset(given)
+    assert answer["failure_code"] == data_question.READS_ONLY and not small_sec.asked
+    assert answer["command"] == "alphalattice evidence search RKLB --phrase backlog"
+
+
+def _table(*rows: str) -> str:
+    """A table as a filing writes it: a column of its own for each sign, and a first row of none."""
+    cells = ("".join(f"<td>{one}</td>" for one in row.split("|")) for row in ("||", *rows))
+    return f"</p><table>{''.join(f'<tr>{row}</tr>' for row in cells)}</table><p>"
+
+
+def _airbnb(number: int, year: int, nights: str, value: str) -> Filed:
+    unit = "The following table summarizes our key business metrics (in millions):"
+    rows = _table(
+        f"|{year - 1}|{year}",
+        f"<div>Nights and Experiences Booked</div>|1&nbsp;||{nights}&nbsp;|",
+        f"Gross Booking Value|$|1&nbsp;||$|{value}&nbsp;|",
+    )
+    text = f"{unit}</p><p>38</p>{rows}"
+    ends = date(year, 12, 31)
+    return Filed(
+        number, "0001559720", "Airbnb, Inc.", "10-K", date(year + 1, 2, 15), text, period_end=ends
+    )
+
+
+_AIRBNB = [
+    _airbnb(1, 2021, "300.6", "46,877"),
+    _airbnb(2, 2022, "393.7", "63,212"),
+    _airbnb(3, 2023, "448.2", "73,252"),
+    _airbnb(4, 2024, "492", "81,784"),
+]
+_MICROSOFT = Filed(
+    1,
+    "0000789019",
+    "MICROSOFT CORP",
+    "10-K",
+    date(2024, 7, 30),
+    "Human capital matters. As of June 30, 2024, we employed approximately 228,000 people on a "
+    "full-time basis, 126,000 in the U.S. and 102,000 internationally. See Note 7.",
+    period_end=date(2024, 6, 30),
+)
+_CLOUDFLARE = Filed(
+    1,
+    "0001477333",
+    "Cloudflare, Inc.",
+    "10-K",
+    date(2025, 2, 20),
+    "Our channel partners are listed in Note 14."
+    + _table(
+        "|Year Ended December 31,",
+        "|2024||2023",
+        "|(dollars in thousands)",
+        "|Amount||Percentage<br>of Revenue||Amount||Percentage<br>of Revenue",
+        "<div>Channel partners</div>|$|337,394&nbsp;|||20&nbsp;|%||$|202,404&nbsp;|||16&nbsp;|%",
+        "<div>Direct customers</div>|1,332,232&nbsp;|||80&nbsp;|%||1,094,341&nbsp;|||84&nbsp;|%",
+    ),
+    period_end=date(2024, 12, 31),
+)
+_FLOOR = Filed(
+    1,
+    "0001507079",
+    "Floor & Decor Holdings, Inc.",
+    "8-K",
+    date(2025, 2, 20),
+    "For the Fiscal Quarter Ended December 26, 2024</p><p>&#8226;Net sales of $1,107.4 million "
+    "increased 5.7%.</p><p>&#8226;Comparable store sales decreased 0.8%.</p><p>For the Fiscal Year "
+    "Ended December 26, 2024</p><p>&#8226;Comparable store sales decreased 7.1%.",
+    kind="EX-99.1",
+)
+_PAPER: dict[str, tuple[list[Filed], dict[str, Any], list[list[str]]]] = {
+    "a-rate-over-three-years": (
+        _AIRBNB,
+        {"companies": ("ABNB",), "filing_phrases": ("gross booking value",)}
+        | {"filing_years": (2022, 2023, 2024)},
+        [["2023 | 2024", "Gross Booking Value | $ 1 | $ 81,784"], ["$ 73,252"], ["$ 63,212"]],
+    ),
+    "a-value-a-night": (
+        _AIRBNB,
+        {"companies": ("ABNB",), "filing_years": (2024,)}
+        | {"filing_phrases": ("gross booking value", "nights and experiences booked")},
+        [["(in millions)", "Nights and Experiences Booked | 1 | 492", "$ 81,784"]],
+    ),
+    "a-count-in-a-sentence": (
+        [_MICROSOFT],
+        {"companies": ("MSFT",), "filing_phrases": ("full time",), "filing_years": (2024,)},
+        [["228,000 people on a full-time basis, 126,000 in the U.S. and 102,000"]],
+    ),
+    "a-share-in-a-table": (
+        [_CLOUDFLARE],
+        {"companies": ("NET",), "filing_phrases": ("channel partners",), "filing_years": (2024,)},
+        [["Year Ended December 31,\n2024 | 2023\n(dollars in thousands)", "$ 337,394 | 20%"]],
+    ),
+    "a-quarter-in-a-press-release": (
+        [_FLOOR],
+        {"companies": ("FND",), "filing_phrases": ("comparable store sales",)},
+        [
+            [
+                "Quarter Ended December 26, 2024\n\u2022Comparable store sales decreased 0.8%.",
+                "Year Ended December 26, 2024\n\u2022Comparable store sales decreased 7.1%.",
+            ]
+        ],
+    ),
+}
+"""Questions on a company's own number, the SEC's answers in the form these filings have, and what
+the answer must hold of each filing it opens."""
+
+
+@pytest.mark.proves("product_host.one_call_quotes_what_a_companys_filings_say")
+@pytest.mark.parametrize("case", _PAPER, ids=str)
+def test_a_companys_own_number_is_quoted_in_one_call(
+    workspace: Path, small_sec: SmallSec, case: str
+) -> None:
+    """Each number comes with its period, its unit and the filing it stands in, for as many reads
+    as there are phrases and filings opened."""
+    filed, asked, wanted = _PAPER[case]
+    small_sec.filed = tuple(filed)
+    host = _host(workspace, None)
+    named = {"ABNB": "0001559720", "MSFT": "0000789019", "NET": "0001477333", "FND": "0001507079"}
+    host.review.registry.entries = [
+        SimpleNamespace(ticker=symbol, legal_name=symbol, cik=cik) for symbol, cik in named.items()
+    ]
+    host.goals.clock = lambda: NOW.replace(year=2025, month=7)
+    answer = _asked(host, **asked)
+    assert answer["status"] == "SENTENCES_FOUND", answer
+    assert small_sec.counts() == {"search": len(asked["filing_phrases"]), "body": len(wanted)}
+    assert len(answer["filings"]) == len(wanted)
+    for filing, words in zip(answer["filings"], wanted, strict=True):
+        said = "\n".join(filing["sentences"])
+        assert all(one in said for one in words), said
+        assert filing["link"].startswith("https://www.sec.gov/Archives/edgar/data/")
+    kept = [one.name for one in (workspace / "runtime").glob("*")]
+    assert "filing-searches" not in kept, "nothing of the filings' text is kept"
+
+
+_ASKED_WRONG: dict[str, tuple[dict[str, Any], str]] = {
+    "two-companies": (
+        {"companies": ("RKLB", "ABNB"), "filing_phrases": ("backlog",)},
+        "evidence_search.one_company",
+    ),
+    "no-company": ({"filing_phrases": ("backlog",)}, "evidence_search.one_company"),
+    "no-words": ({"companies": ("RKLB",)}, "evidence_search.question_invalid"),
+    "a-year-to-come": (
+        {"companies": ("RKLB",), "filing_phrases": ("backlog",), "filing_years": (2027,)},
+        "evidence_search.question_invalid",
+    ),
+    "a-company-nobody-knows": (
+        {"companies": ("Some Private Firm",), "filing_phrases": ("backlog",)},
+        "asked_names.no_such_company",
+    ),
+    "a-name-of-two": (
+        {"companies": ("Alphabet",), "filing_phrases": ("backlog",)},
+        "asked_names.several_fit",
+    ),
+}
+
+
+@pytest.mark.proves("product_host.one_call_quotes_what_a_companys_filings_say")
+@pytest.mark.parametrize("case", _ASKED_WRONG, ids=str)
+def test_a_question_of_no_one_company_is_refused_by_name(
+    workspace: Path, small_sec: SmallSec, case: str
+) -> None:
+    """Nothing is searched for it; where two companies fit a name, both are told."""
+    asked, code = _ASKED_WRONG[case]
+    answer = _asked(_host(workspace, None), **asked)
+    assert answer["failure_code"] == code and not small_sec.asked
+    fits = "GOOGL (Alphabet Inc.), GOOG (Alphabet Inc.)" in answer.get("detail", "")
+    assert fits == (case == "a-name-of-two")
+
+
+@pytest.mark.proves("product_host.one_call_quotes_what_a_companys_filings_say")
+def test_a_company_that_does_not_say_it_is_told_so(workspace: Path, small_sec: SmallSec) -> None:
+    """No sentence is made up: words no filing holds, a year whose annual report lacks them and an
+    SEC that does not answer are each told as that, with why another word may be held."""
+    host = _host(workspace, None)
+    nothing = _asked(host, companies=("RKLB",), filing_phrases=("paid members",))
+    assert nothing["status"] == "NO_SENTENCE_FOUND" and nothing["filings"] == []
+    assert "next_action" not in nothing and "another word" in nothing["claim_limit"]
+    small_sec.fail_at = {len(small_sec.asked) + again for again in (1, 2, 3)}
+    assert _backlog(host)["failure_code"] == "evidence_search.sec_did_not_answer"
+    ends = date(2025, 12, 31)
+    small_sec.filed = (_filing(2, form="10-K", filed_on=date(2026, 2, 26), text=BACKLOG),)
+    small_sec.filed = (replace(small_sec.filed[0], period_end=ends),)
+    some = _asked(
+        host, companies=("rocket lab",), filing_phrases=("backlog",), filing_years=(2024, 2025)
+    )
+    assert [one["period_end"] for one in some["filings"]] == ["2025-12-31"]
+    assert some["left_out"] == {"years_with_no_report_that_says_it": [2024]}

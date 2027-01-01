@@ -45,7 +45,7 @@ from devtools.evaluation.round_trip import (
     plan_admission_problem as observed_plan_admission_problem,
 )
 from devtools.pipeline import run_below_the_person
-from devtools.testing import isolation, lock_order
+from devtools.testing import isolation, lock_order, log_questions, own_process
 from devtools.testing.collection import CONTRACT as LAYER_CONTRACT
 from devtools.testing.collection import LANE_CONTRACT
 from tests import pytest_environment as environment
@@ -61,6 +61,7 @@ except ModuleNotFoundError as missing:  # a test's own small checkout, built wit
 
 
 run_below_the_person()  # before a run starts its workers, which take this process's class
+own_process.install()
 
 # Initial conftests import shared fixtures before pytest_sessionstart makes this process's roots in
 # its basetemp. Until then they are named, never made, so a run stopped before its session starts
@@ -400,8 +401,10 @@ _RUNNING: list[pytest.Item] = []
 @pytest.hookimpl(wrapper=True)
 def pytest_runtest_protocol(item: pytest.Item, nextitem: pytest.Item | None) -> Iterator[Any]:
     _RUNNING.append(item)
+    unit = item.nodeid.startswith("tests/unit/")
     try:
-        return (yield)
+        with environment.as_shipped() if unit else nullcontext():
+            return (yield)
     finally:
         _RUNNING.pop()
 
@@ -485,6 +488,22 @@ def _one_lock_order(request: pytest.FixtureRequest) -> Iterator[None]:
     orders.test = request.node.nodeid
     yield
     if refused := orders.take_refused():
+        pytest.fail("\n".join(refused), pytrace=False)
+
+
+@pytest.fixture(autouse=True)
+def _no_test_replaces_its_process() -> Iterator[None]:
+    """A test fails by each `os.exec*` it reached, though the product caught the refusal."""
+    yield
+    if refused := own_process.take_refused():
+        pytest.fail("\n".join(refused), pytrace=False)
+
+
+@pytest.fixture(autouse=True)
+def _each_log_question_reads_what_it_names() -> Iterator[None]:
+    """A test fails by each question its product code asks that reads a whole workspace's events."""
+    yield
+    if refused := log_questions.take_refused():
         pytest.fail("\n".join(refused), pytrace=False)
 
 
@@ -625,6 +644,7 @@ def plan_admission_problem(operation, body, replans, routes):
             },
             runnable_states={"PLANNED", "CONFIRMATION_REQUIRED", "DEFINITION_PLANNED", "AVAILABLE"},
             inaccessible_confirmation=("WORKSPACE_PREPARE_PLAN", "CONFIRMATION_REQUIRED"),
+            personal_confirmation=("DATA_UPDATE_PLAN", "CONFIRMATION_REQUIRED", "UNIVERSE"),
         ),
         offered_requests=offered_requests,
         request_problem=request_problem,
@@ -846,6 +866,7 @@ def pytest_configure(config: pytest.Config) -> None:
     unnamed = {"ALPHALATTICE_WORK_CENSUS", "ALPHALATTICE_PERFORMANCE_RUN"}
     if not (lock_order.installed() or any(map(os.environ.get, unnamed))):
         raise pytest.UsageError("lock_order.installed_late: a product lock was made first")
+    log_questions.install()
     # The test process's DuckDB driver, as each product process's entry installs it.
     from alphalattice.control.workspace_runtime import reader_threads
     from alphalattice.kernel import storage

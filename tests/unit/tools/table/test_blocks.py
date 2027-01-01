@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import replace
 from typing import Any
 
@@ -104,9 +105,9 @@ def _check_regression_panels(monkeypatch, *, trials, fit, hac=None):
         )
         return stack(parts, *args, **kwargs)
 
-    def recorded(values, spans):
+    def recorded(values, spans, **how):
         daily.append(values.copy())
-        return judged(values, spans)
+        return judged(values, spans, **how)
 
     def scale(values):
         return (values - values.mean(axis=0)) / values.std(axis=0)
@@ -404,6 +405,37 @@ def test_a_share_is_grouped_among_its_days_until_then():
     assert np.array_equal(blocks.among_its_past(changed[:, None], 5)[:400, 0], placed[:400])
 
 
+@pytest.mark.proves("tools.a_figure_says_how_many_names_it_compared")
+def test_each_figure_says_the_names_it_compared_and_no_day_it_left_out():
+    """Thirty names: two have no outcome on the first day, all signals are one on the second, and
+    six have no signal on the third."""
+    rng = np.random.default_rng(1230)
+    signal, came = rng.normal(size=(2, 40, 30))
+    came[0, :2] = np.nan
+    signal[0, :2] = (-9.0, 9.0)  # one at each end of the groups
+    signal[1] = 1.0
+    signal[2, :4] = np.nan
+    came[3:, :1] = np.nan
+    days = np.arange(np.datetime64("2024-01-01"), np.datetime64("2024-01-01") + 40)
+    found = table(
+        {
+            "day": Column(np.repeat(days, 30)),
+            "symbol": Column(np.tile([f"S{one:02d}" for one in range(30)], 40)),
+            "signal": Column(signal.ravel()),
+            "came": Column(came.ravel(), 1, 1),
+        },
+        days,
+    )
+    told = blocks.sort(found, ["signal"], "came", groups=5)(1)
+    # every name with a signal is ranked, outcome or not, on the days that make five groups
+    assert told["ranked_a_day"] == {"fewest": 26, "most": 30}
+    assert told["without_an_outcome"] == 2 + 37
+    # the day of one signal has no correlation, so its 30 pairs are none of this figure's
+    assert told["rank_correlation"].days == 39
+    assert told["rank_correlation"].names == {"fewest": 26, "most": 29}
+    assert told["spread"].names["most"] <= 12
+
+
 @pytest.mark.proves("tools.a_block_reads_no_later_day")
 def test_what_was_known_later_or_not_said_never_drives():
     found, daily = _list()
@@ -443,6 +475,52 @@ def test_a_return_ahead_counts_sessions_and_a_name_without_a_price_there_has_non
     assert ahead[8, 0] == pytest.approx((1 + daily[9, 0]) * (1 + daily[11, 0]) - 1)
     beyond = blocks.after(found, "beyond", 3, daily, daily[:, 1])
     assert beyond.panel("beyond")[20, 1] == 0.0
+
+
+@pytest.mark.proves("tools.a_table_says_what_it_carries")
+def test_rows_left_out_because_prices_stop_are_counted_and_no_figure_moves():
+    """High scores that fall by half and stop: each step that judges says how many rows it lost."""
+    found, daily = _list(names=60, days=400)
+    ends = np.full(61, -1)
+    ends[:20], ends[-1] = np.arange(250, 270), 390
+    for name in range(20):
+        daily[ends[name], name] = -0.5
+        daily[ends[name] + 1 :, name] = np.nan
+    daily[100, 40] = np.nan
+    score = np.random.default_rng(4).normal(size=daily.shape)
+    score[240:270, :20] += 5
+    score[~np.isfinite(daily)] = np.nan
+    card = Column(np.empty(0), in_shares=0)
+    high = np.where(np.isfinite(score), score > 2, np.nan)
+    found = found.with_panels({"score": (score, card), "high": (high, card)})
+    before = blocks.after(found, "after_5", 5, daily, None)
+    now = blocks.after(found, "after_5", 5, daily, None, ends)
+    np.testing.assert_array_equal(now.panel("after_5"), before.panel("after_5"))
+    stopped = now.stopped("after_5")
+    assert before.stopped("after_5") is None and (stopped == -1.0).sum() == 20 * 5
+    assert np.isfinite(stopped[:, 0]).nonzero()[0].tolist() == list(range(246, 251))
+    assert np.isnan(stopped[95, 40])  # one day without a price is no stop
+    falls = np.full(len(daily), -0.04)  # a share worth nothing led such a market by what it lost
+    beside = blocks.after(found, "less", 5, daily, falls, ends).stopped("less")
+    np.testing.assert_allclose(beside[np.isfinite(beside)], -(0.96**5))
+    ends[-1] = 252  # the market has no price here after that, so no later horizon has ended
+    cut = blocks.after(found, "after_5", 5, daily, None, ends).stopped("after_5")
+    assert np.isfinite(cut).any(axis=1).nonzero()[0].max() == 247
+    for ask, counts in (
+        (lambda t: blocks.sort(t, ["score"], "after_5", groups=5), ("highest", "lowest")),
+        (lambda t: blocks.test(t, "high", "after_5"), ("held", "beside")),
+        (lambda t: blocks.regress(t, "score", ["volume"], "after_5"), ()),
+        (lambda t: blocks.sort(t, ["score", "volume"], "after_5", groups=2), ()),
+    ):
+        told, was = ask(now)(1), ask(before)(1)
+        said = told.pop("prices_stopped")
+        assert "prices_stopped" not in was
+        assert re.sub("0x[0-9A-F]+", "", str(told)) == re.sub("0x[0-9A-F]+", "", str(was))
+        lost = said.pop("if_all_lost", None)
+        own = was.get("spread") or was.get("gap")
+        assert (lost is None) is (not counts) and (lost is None or lost < own.value)
+        assert said["rows"] == 100 and set(said) == {"rows", *counts}
+        assert not counts or said[counts[0]] >= 80
 
 
 @pytest.mark.proves("tools.a_table_says_what_it_carries")
@@ -683,3 +761,31 @@ def test_check_follows_the_dated_roster_when_a_company_left():
     assert parts["data_cases"]["examples"][0]["symbol"] == "LEFT"
     assert question["summary"] == "check_against"
     assert len(reads) == 1 and result["looks"] is None
+
+
+@pytest.mark.proves("tools.a_table_says_what_it_carries")
+def test_a_sort_without_a_spread_says_whether_ties_or_missing_returns_left_it():
+    """A flag most names carry leaves the lowest group empty; a list whose returns have come on
+    one day alone has both groups and too few days."""
+    found, daily = _list(names=60, days=30)
+    card = Column(np.empty(0), in_shares=0)
+    flag = np.ones(daily.shape)
+    flag[:, :6] = 0.0
+    one_day = np.where(np.arange(30)[:, None] == 4, daily, np.nan)
+    made = found.with_panels(
+        {
+            "flag": (flag, card),
+            "came": (one_day, replace(card, known=1, spans=1)),
+            "whole": (daily, replace(card, known=1, spans=1)),
+        }
+    )
+    tied = blocks.sort(made, ["flag"], "whole", groups=5)(1)
+    few = blocks.sort(made, ["volume"], "came", groups=5)(1)
+    assert (tied["spread"], tied["tied"], few["spread"], few["tied"]) == (None, True, None, False)
+    assert "tied" not in blocks.sort(made, ["volume"], "whole", groups=5)(1)
+    rising = _one(np.arange(600.0))
+    returns = np.full((605, 1), 0.001)
+    alone = blocks.sort(
+        blocks.after(rising, "after_1", 1, returns, None), ["x"], "after_1", groups=5
+    )(1)
+    assert alone["spread"] is None and "tied" not in alone  # no low day, and no two values alike

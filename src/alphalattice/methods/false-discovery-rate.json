@@ -29,19 +29,31 @@
   "zh": "经多重检验校正后通过的因子。"
  },
  "how": {
-  "en": "Sort all factors by the p-value of their rank correlation. Exclude the group return spread from this calculation. For rank k, multiply {alpha:.0%} by k divided by the number of factors, then divide by the sum of the reciprocal ranks. The rule allows arbitrary dependence among tests.",
-  "zh": "按秩相关的 p 值从小到大排列研究中的全部因子。分组收益差不参与计算。第 k 位的临界值等于 {alpha:.0%} 乘以 k 与因子总数之比，再除以所有名次的倒数之和。检验之间可以存在任意相关结构。"
+  "en": "The p-values of all factors tested are put in order, and each is held to a limit that depends on its rank. The rule holds whatever the dependence between the tests. The group return spread is left out of it.",
+  "zh": "把全部受检因子的 p 值由小到大排列，每个 p 值与其排名对应的界限比较。无论检验之间如何相关，这一规则都成立。组间收益差不参与这项计算。"
  },
  "formulas": [
   {
    "gives": {
-    "en": "Cutoff condition at rank k",
-    "zh": "第 k 位的临界值条件"
+    "en": "How many factors pass",
+    "zh": "通过的因子数"
    },
-   "tex": "p_{(k)} \\le \\frac{k}{m \\sum_{i=1}^{m} 1/i}\\, \\alpha",
+   "tex": "k^{*} = \\max\\left\\{ k : p_{(k)} \\le \\frac{k\\, \\alpha}{m\\, h_m} \\right\\}, \\qquad h_m = \\sum_{i=1}^{m} \\frac{1}{i}",
    "where": {
-    "en": "Sort the p-values in ascending order. Here m is the number of factors and α = {alpha:.0%}. Find the largest k that satisfies the inequality. All factors through rank k pass.",
-    "zh": "p 值按升序排列，m 为因子总数，α = {alpha:.0%}。找出满足条件的最大 k，排名从首位到第 k 位的因子均通过。"
+    "en": "$p_{{(k)}}$ is the $k$-th smallest $p$-value among $m$ tests, one for each factor, and $\\alpha$ = {alpha:.0%} the level of false findings allowed. $h_m$, the sum of $1/i$, allows for any dependence between the tests. The factors ranked first to $k^{{*}}$ pass. If no $k$ satisfies the condition, none does.",
+    "zh": "对 $m$ 个因子各作一次检验，$p_{{(k)}}$ 为第 $k$ 小的 $p$ 值。$\\alpha$ = {alpha:.0%} 为允许的错误发现率。$h_m$ 为 $1/i$ 之和，使结论在检验之间存在任意相关时仍然成立。从首位到第 $k^{{*}}$ 位的因子通过。没有 $k$ 满足条件时，无因子通过。"
+   },
+   "source": "benjamini01"
+  },
+  {
+   "gives": {
+    "en": "Adjusted p-value",
+    "zh": "校正后的 p 值"
+   },
+   "tex": "\\tilde p_{(k)} = \\min\\left\\{ 1,\\ \\min_{j \\ge k} \\frac{m\\, h_m\\, p_{(j)}}{j} \\right\\}",
+   "where": {
+    "en": "$\\tilde p_{{(k)}}$ is the smallest level at which the factor of rank $k$ would pass, taken over all ranks $j \\ge k$, with $p_{{(j)}}$, $m$ and $h_m$ from (1). A factor passes when it is $\\alpha$ or less.",
+    "zh": "$\\tilde p_{{(k)}}$ 为使排名第 $k$ 的因子通过所需的最低水平，在所有 $j \\ge k$ 中取最小，$p_{{(j)}}$、$m$ 和 $h_m$ 含义同 (1)。它不超过 $\\alpha$ 时，因子通过。"
    }
   }
  ],
@@ -75,7 +87,7 @@
  },
  "fails": {
   "when": {
-   "en": "The conservative cutoff can exclude weak but genuine signals.",
+   "en": "The conservative threshold can exclude weak but genuine signals.",
    "zh": "临界值较严格，较弱的真实信号可能未通过检验。"
   },
   "seen": {
@@ -126,7 +138,7 @@
   },
   {
    "against": {
-    "en": "The cutoff rule and adjusted p-values identify the same factors.",
+    "en": "The threshold rule and adjusted p-values identify the same factors.",
     "zh": "按临界值和按校正后的 p 值判定，通过的因子相同。"
    },
    "test": "tests/unit/validation/test_screening_statistics.py::test_the_mark_of_many_tests_lets_through_those_their_adjusted_values_do"

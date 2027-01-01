@@ -1,0 +1,169 @@
+{
+ "name": {
+  "en": "Look up one figure",
+  "zh": "查询单项数据"
+ },
+ "asks": {
+  "en": [
+   "What did Costco take in membership fees in its last fiscal year?",
+   "When did Apple last pay a dividend, and how much?",
+   "How many employees does Apple have?"
+  ],
+  "zh": [
+   "好市多上个财年收了多少会员费？",
+   "苹果上一次分红是什么时候，分了多少？",
+   "苹果现在有多少员工？"
+  ]
+ },
+ "gives": {
+  "en": "The figure, the period it covers and where it comes from; or the sentence of the company's own filing that states it.",
+  "zh": "数值、对应的报告期和来源；或公司公告中写明该数值的原文。"
+ },
+ "steps": {
+  "a": {
+   "kind": "identify",
+   "says": {
+    "en": "Confirm the company and its symbol",
+    "zh": "确认公司名称与代码"
+   },
+   "option": "name-or-symbol",
+   "commands": [
+    "analyze look"
+   ]
+  },
+  "b": {
+   "kind": "get",
+   "says": {
+    "en": "Look up last quarter's net income",
+    "zh": "查询上一财季的净利润"
+   },
+   "option": "us-reported-figures",
+   "commands": [
+    "data ask"
+   ]
+  },
+  "g": {
+   "kind": "get",
+   "says": {
+    "en": "Is the figure there?",
+    "zh": "是否取得所需数据"
+   },
+   "option": "us-reported-figures",
+   "gate": true,
+   "commands": [
+    "data ask"
+   ]
+  },
+  "f": {
+   "kind": "get",
+   "says": {
+    "en": "Quote the company's own filings",
+    "zh": "引用公司自己的公告原文"
+   },
+   "option": "us-filing-texts",
+   "commands": [
+    "evidence search"
+   ]
+  },
+  "h": {
+   "kind": "get",
+   "says": {
+    "en": "Do they say it?",
+    "zh": "公告是否写明"
+   },
+   "option": "us-filing-texts",
+   "gate": true,
+   "commands": [
+    "evidence search"
+   ]
+  },
+  "c": {
+   "kind": "report",
+   "says": {
+    "en": "Give the figure, its period and source",
+    "zh": "列出数值、报告期与来源"
+   },
+   "option": "text",
+   "commands": []
+  },
+  "x": {
+   "kind": "report",
+   "says": {
+    "en": "Say what is missing",
+    "zh": "说明缺失的数据"
+   },
+   "option": "text",
+   "commands": []
+  }
+ },
+ "roads": [
+  {
+   "from": "in",
+   "to": "a"
+  },
+  {
+   "from": "a",
+   "to": "b"
+  },
+  {
+   "from": "b",
+   "to": "g"
+  },
+  {
+   "from": "g",
+   "to": "c",
+   "when": {
+    "en": "Yes",
+    "zh": "是"
+   }
+  },
+  {
+   "from": "g",
+   "to": "f",
+   "when": {
+    "en": "No",
+    "zh": "否"
+   }
+  },
+  {
+   "from": "f",
+   "to": "h"
+  },
+  {
+   "from": "h",
+   "to": "c",
+   "when": {
+    "en": "Yes",
+    "zh": "是"
+   }
+  },
+  {
+   "from": "h",
+   "to": "x",
+   "when": {
+    "en": "No",
+    "zh": "否"
+   }
+  },
+  {
+   "from": "c",
+   "to": "out"
+  },
+  {
+   "from": "x",
+   "to": "out"
+  }
+ ],
+ "carries": {
+  "en": "The company's symbol, and the period the question means.",
+  "zh": "公司的代码，以及问题所指的报告期。"
+ },
+ "edges": [
+  "known-then"
+ ],
+ "walked": {
+  "right": 1,
+  "of": 3,
+  "day": "2026-12-28"
+ }
+}

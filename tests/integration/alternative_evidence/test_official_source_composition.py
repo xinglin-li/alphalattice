@@ -933,7 +933,8 @@ def test_a_holding_packed_on_its_reservation_that_filed_nothing_leaves_its_unit_
         assert (unit["state"], unit["failed_stage"]) == ("FAILED", "acquire_source_evidence")
         assert unit["failure_code"] == (
             "alternative_evidence.minimum_entity_coverage_not_met:"
-            f"{counted - 1} of {counted} issuers hold a source, {counted} needed, 1 filed nothing"
+            f"{counted - 1} of {counted} issuers hold a source, {counted} needed, "
+            "1 filed nothing to read"
         )
         assert unit["uncovered_entity_ids"] == (failed,)
     finally:

@@ -13,7 +13,8 @@ a Host stopped at any moment comes back to one or the other, never to both or ne
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections import Counter
+from collections.abc import Mapping, Sequence
 from datetime import date
 from typing import TYPE_CHECKING, Annotated, Any, Final, Protocol
 from uuid import UUID
@@ -26,7 +27,10 @@ from alphalattice.control.product_host.composition.plain_refusals import refused
 from alphalattice.control.product_host.composition.research_workspace import (
     ResearchWorkspaceTakeover,
 )
-from alphalattice.control.product_host.composition.strategy_activation import Record
+from alphalattice.control.product_host.composition.strategy_activation import (
+    Record,
+    StrategyActivation,
+)
 from alphalattice.control.product_host.composition.strategy_file_start import (
     FileHost,
     example_file,
@@ -43,12 +47,14 @@ from alphalattice.control.task_control.strategy_guard import StrategyRefused
 from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE
 from alphalattice.interface.local_application.failure_codes import located_failure
 from alphalattice.interface.local_application.message_catalog import catalog_words, filled
+from alphalattice.interface.local_application.person_report import Language
 from alphalattice.interface.local_application.questions import (
     BESIDE,
     DEPLOY_QUESTION,
     REPLACES,
     person_question,
 )
+from alphalattice.interface.local_application.strategy_page import strategy_name
 from alphalattice.investment.portfolio_strategy_lab.application.file_day import DayList
 from alphalattice.kernel.identity import BLAKE3_PATTERN
 from alphalattice.kernel.telemetry import resolved_input
@@ -78,6 +84,8 @@ class FileTerms:
     opened: date | None = Field(default=None, exclude=True)
     """The day an earlier yes opened them. The question says it and it is no term: the start's
     own opening comes before the terms are read again."""
+    seen: date | None = Field(default=None, exclude=True)
+    """The last session of them another version of the file was shown, said as `opened` is."""
 
 
 @dataclass(frozen=True, config=ConfigDict(extra="forbid"))
@@ -110,6 +118,8 @@ class DeployTerms:
     """The one line on its own past, in each language."""
     file: FileTerms | None = Field(default=None, exclude_if=lambda value: value is None)
     """What only a judged file's have."""
+    called: dict[str, dict[str, str]] = Field(default_factory=dict, exclude=True)
+    """What the question calls each that runs now, in each language; no term, as its id is one."""
 
     def document(self) -> dict[str, Any]:
         """The terms as the question keeps them."""
@@ -171,6 +181,7 @@ def deploy_terms(
     own = name if file is None else file.runs_as
     said, slots = opening.past
     settings = host.automation.settings() if host.automation is not None else None
+    replaces = tuple(each for each in activations.running() if each != own)
     return DeployTerms(
         strategy=name,
         version=opening.package_hash,
@@ -182,7 +193,8 @@ def deploy_terms(
         record=opening.record,
         since=opening.since,
         behind=opening.behind,
-        replaces=tuple(each for each in activations.running() if each != own),
+        replaces=replaces,
+        called=_called(activations, replaces),
         schedule=settings.content_hash if settings is not None and settings.enabled else None,
         past={
             "en": filled(said, slots, locale="en"),
@@ -198,6 +210,7 @@ def deploy_terms(
             year=opening.year,
             judged_on=opening.judged_on,
             opened=opening.opened,
+            seen=opening.seen,
         ),
     )
 
@@ -207,6 +220,20 @@ _RECORD: Final[dict[Record, str]] = {
     "GOES_ON": "strategy_deploy.goes_on",
     "BEGINS_AGAIN": "strategy_deploy.begins_again",
 }
+
+
+def _called(activations: StrategyActivation, running: Sequence[str]) -> dict[str, dict[str, str]]:
+    """What a person knows each running strategy by, in each language: its own name, with its id
+    where two have the same one."""
+    names: dict[str, dict[str, str]] = {each: {} for each in running}
+    own = activations.own_names() if running else {}
+    languages: dict[str, Language] = {"en": "en", "zh-CN": "zh"}
+    for locale, language in languages.items():
+        said = {each: own.get(each) or strategy_name(each, language) for each in running}
+        alike = Counter(said.values())
+        for each, name in said.items():
+            names[each][locale] = name if alike[name] == 1 or name == each else f"{name} ({each})"
+    return names
 
 
 def deploy_question(terms: DeployTerms, minutes: int | None = None) -> dict[str, Any]:
@@ -241,6 +268,11 @@ def deploy_question(terms: DeployTerms, minutes: int | None = None) -> dict[str,
             if opened is None
             else ("strategy_deploy.the_year_is_open",)
         ),
+        *(
+            ()
+            if year is None or file is None or file.seen is None
+            else ("strategy_deploy.the_year_was_seen",)
+        ),
         "strategy_deploy.replaces_nothing"
         if not terms.replaces
         else "strategy_deploy.replaces_or_beside"
@@ -253,13 +285,16 @@ def deploy_question(terms: DeployTerms, minutes: int | None = None) -> dict[str,
         else "strategy_deploy.schedule_moves"
         if len(terms.replaces) < 2 and not beside
         else "strategy_deploy.schedule_joins",
+        *(("strategy_deploy.schedule_may_leave_out",) if terms.schedule and beside else ()),
     )
     question = person_question(DEPLOY_QUESTION)
 
     def worded(language: str, asked: str) -> str:
         said = {
             "name": terms.strategy if file is None else file.title,
-            "replaced": (", " if language == "en" else "、").join(terms.replaces),
+            "replaced": (", " if language == "en" else "、").join(
+                terms.called[each][language] for each in terms.replaces
+            ),
             "universe": terms.universe,
             "decides_on": terms.decides_on.isoformat(),
             "enters_on": terms.enters_on.isoformat(),
@@ -269,6 +304,7 @@ def deploy_question(terms: DeployTerms, minutes: int | None = None) -> dict[str,
             "after": year and year[0].isoformat(),
             "through": year and year[1].isoformat(),
             "opened": opened and opened.isoformat(),
+            "seen": file and file.seen and file.seen.isoformat(),
         }
         if judged_on is not None:
             out = sorted({*judged_on.not_held, *judged_on.lacking})
@@ -297,8 +333,11 @@ def deploy_question(terms: DeployTerms, minutes: int | None = None) -> dict[str,
         instead = catalog["strategy_deploy.in_place_of"]
         question["choices"] = {
             **{
-                REPLACES + name: {lang: words.format(name=name) for lang, words in instead.items()}
-                for name in terms.replaces
+                REPLACES + each: {
+                    locale: words.format(name=terms.called[each][locale])
+                    for locale, words in instead.items()
+                }
+                for each in terms.replaces
             },
             **({BESIDE: dict(catalog["strategy_deploy.beside"])} if beside else {}),
             "NO": question["choices"]["NO"],
@@ -343,7 +382,7 @@ def takeover(
     return ResearchWorkspaceTakeover(
         replaced=tuple(agreed["replaced"]),
         closes_after=terms.closes_after,
-        schedule=terms.schedule,
+        schedule=None if agreed.get("off_schedule") else terms.schedule,
         approved_at=agreed["approved_at"],
         relayed=agreed["relayed"],
         delegation=delegation,
@@ -410,6 +449,8 @@ def route(call: WorkspaceOperationCall[_Host]) -> dict[str, Any]:
         if chosen is not None:  # one goes, or none does
             return refused("strategy_deploy.which_goes")
         goes = ()
+    elif request.strategy_off_schedule:  # the schedule goes on without it as it stood before
+        return refused("strategy_deploy.off_schedule_beside")
     if len(goes) > 1 or not set(goes) <= set(terms.replaces):
         return refused("strategy_deploy.which_goes")
     if chosen is not None:
@@ -435,6 +476,7 @@ def route(call: WorkspaceOperationCall[_Host]) -> dict[str, Any]:
             "replaced": list(goes),
             "approved_at": at,
             "relayed": relayed,
+            **({"off_schedule": True} if request.strategy_off_schedule else {}),
         },
     )
 

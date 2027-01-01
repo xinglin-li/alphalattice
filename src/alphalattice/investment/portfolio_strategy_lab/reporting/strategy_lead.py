@@ -32,11 +32,14 @@ passes, the word is that it cannot be told from the files before it (`REPEATS_SA
 
 from __future__ import annotations
 
+from bisect import bisect_left
 from enum import StrEnum
+from functools import partial
 from typing import Final, NamedTuple
 
 import numpy as np
 
+from alphalattice.capabilities.domain_contracts.runtime_resources import message_entries
 from alphalattice.capabilities.portfolio_backtesting.active_metrics import (
     TRADING_SESSIONS_PER_YEAR,
 )
@@ -58,25 +61,19 @@ class Word(StrEnum):
     LUCK = "cannot be told from luck"
 
 
-UNTOLD_SAID: Final = (
-    "Whether it is better cannot be told on this list: it holds today's companies in years before"
-    " they joined it, and those that left are missing."
-)
+UNTOLD_SAID: Final = message_entries()["report.strategy.untold"]["words"]["en"]
 """What a person or an agent reads where the word is `UNTOLD`, the same everywhere."""
-UNTOLD_WAY: Final = (
-    "A strategy file that does not learn from the past can be judged in a workspace of the"
-    " Nasdaq-100, whose members are known for each day."
-)
+UNTOLD_WAY: Final = message_entries()["report.strategy.untold_way"]["words"]["en"]
 """Where it can be told. The sectors of those earlier days are not known, which a file that learns
 needs; a model and a study read today's members on every list."""
 
 
-REPEATS_SAID: Final = (
-    "A file joined from the best of earlier ones looks like this whether it is good or not. What"
-    " can tell is the year kept shut, which is opened when it is put to work, and the days from"
-    " then on."
-)
+REPEATS_SAID: Final = message_entries()["report.strategy.repeats"]["words"]["en"]
 """What a person or an agent reads where the word is `REPEATS`, the same everywhere."""
+
+
+MANY: Final = 100
+"""The most tries `tries_borne` tells apart: this many says so many or more."""
 
 
 class Lead(NamedTuple):
@@ -87,7 +84,22 @@ class Lead(NamedTuple):
     """None over `TOGETHER` sessions or fewer, which hold no two runs of them to compare."""
 
 
-def lead(strategy: FloatArray, held_list: FloatArray) -> Lead:
+class Adds(NamedTuple):
+    """What a file earned a year beyond the files judged before it, and that number's error."""
+
+    yearly: float
+    error: float | None
+    sessions: int | None = None
+    """How many of the file's sessions it stands on; None for all of them."""
+
+
+def lead(
+    strategy: FloatArray,
+    held_list: FloatArray,
+    *,
+    annual_sessions: float = TRADING_SESSIONS_PER_YEAR,
+    together: int = TOGETHER,
+) -> Lead:
     """The lead of a strategy's daily returns over its list's, both after costs, on the same days.
 
     The error is the one a circular block bootstrap of the daily difference tends to, worked out
@@ -98,16 +110,28 @@ def lead(strategy: FloatArray, held_list: FloatArray) -> Lead:
     ahead = np.asarray(strategy, dtype=np.float64) - np.asarray(held_list, dtype=np.float64)
     if ahead.ndim != 1 or not ahead.size:
         raise ValueError("a lead is of sessions, one after another")
-    found = error_of(ahead)
+    found = error_of(ahead, together=together)
     return Lead(
-        float(ahead.mean()) * TRADING_SESSIONS_PER_YEAR,
-        None if found is None else found * TRADING_SESSIONS_PER_YEAR,
+        float(ahead.mean()) * annual_sessions,
+        None if found is None else found * annual_sessions,
     )
 
 
-def added_needs(found: Lead, adds: Lead, files: int, sessions: int) -> float:
-    """What a file must add to those before it, once `files` were tried, for its lead to be more
-    than theirs.
+def tries_borne(found: Lead, sessions: int, *, together: int = TOGETHER) -> int:
+    """How many files could have been tried, at the most, for a lead over `sessions` still to pass
+    its bar: none where it does not pass as the only one, and `MANY` where it passes as one of
+    that many or more. It is what can be said of a lead whose maker tried nobody knows how many. A
+    lead over longer stretches than a session has as many of them, and keeps `together` so many."""
+    if not found.error:
+        return 0
+    errors = found.yearly / found.error
+    needs = partial(bar, sessions=sessions, together=together)
+    return bisect_left(range(1, MANY + 1), errors, key=needs)
+
+
+def added_needs(found: Lead, adds: Adds, files: int, sessions: int) -> float:
+    """What a file must add to those before it, once `files` were tried, for its lead over
+    `sessions` to be more than theirs.
 
     That it is asked at all is the published spanning test; that it is held to the wider of its own
     error and the whole lead's is ours. By its own error alone, the ten best of a hundred files
@@ -115,7 +139,8 @@ def added_needs(found: Lead, adds: Lead, files: int, sessions: int) -> float:
     real returns with no edge: the saving is tiny, and so steady that no error is left. By the
     wider, none did, and a true edge of two deviations a year was still found in 86.5% of them over
     five years, where its own error alone found 88%."""
-    return bar(files, sessions) * max(adds.error or 0.0, found.error or 0.0)
+    over = sessions if adds.sessions is None else adds.sessions
+    return bar(files, over) * max(adds.error or 0.0, found.error or 0.0)
 
 
 def word(
@@ -123,7 +148,7 @@ def word(
     files: int,
     sessions: int,
     *,
-    adds: Lead | None,
+    adds: Adds | None,
     todays_members: bool,
     together: int = TOGETHER,
 ) -> Word:
@@ -147,12 +172,15 @@ def word(
 
 
 __all__ = [
+    "MANY",
     "REPEATS_SAID",
     "UNTOLD_SAID",
     "UNTOLD_WAY",
+    "Adds",
     "Lead",
     "Word",
     "added_needs",
     "lead",
+    "tries_borne",
     "word",
 ]

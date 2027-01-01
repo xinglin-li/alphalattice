@@ -16,10 +16,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from time import perf_counter
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Final, TypedDict
+from typing import TYPE_CHECKING, Any, Final, NamedTuple, TypedDict
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.domain_contracts.environment import package_versions
 from alphalattice.foundation.data_layer.chain import canonical
+from alphalattice.foundation.data_layer.root import mark_moved
 
 if TYPE_CHECKING:
     from alphalattice.foundation.data_layer.log import HostLog
@@ -42,8 +44,31 @@ _FACT_PART_CHARACTERS: Final = 1800
 """An ASCII fragment can at most double when put in an attr string (log attrs allow 4096)."""
 
 
+_RESTS_ON: Final = {
+    "machine": ("generation", "head"),
+    "workspaces": ("workspace", "workspace_id", "root", "generation"),
+}
+"""What says which backups an upgrade rests on: of the machine's, and of each workspace's."""
+
+
+def rests_on(verified: Mapping[str, Any]) -> dict[str, Any]:
+    """Of the backups a check verified, what a run records and a resumed one compares: which they
+    are, by the fields `_RESTS_ON` names. Any other says how something went, as whether a file
+    took its mark; it is told, and compared by nobody."""
+
+    def of(name: str, row: Mapping[str, Any]) -> dict[str, Any]:
+        return {field: row[field] for field in _RESTS_ON[name] if field in row}
+
+    named = {name: value for name, value in verified.items() if name in _RESTS_ON}
+    return {
+        name: of(name, value) if isinstance(value, Mapping) else [of(name, row) for row in value]
+        for name, value in named.items()
+    }
+
+
 def workspace_files(workspace: Path) -> Iterator[Path]:
-    """Enumerate a workspace without suppressing unreadable directories or following aliases."""
+    """Every file of a workspace, and each link as itself: what it leads to, be it lost, outside
+    or a circle, is never entered. An unreadable directory is raised, never read as empty."""
 
     def unreadable(error: OSError) -> None:
         raise error
@@ -79,7 +104,8 @@ def start_records(
     Each family has its own subject. Its newest row points at the beginning of the last
     atomically written set of facts, so even the SQL range read excludes superseded bodies.
     Only the machine's unfinished plan can name workspaces beyond the one being opened.
-    A folder's exact plan subject points to its unfinished start row or records completion.
+    A folder's exact plan subject points to its accepted or started run until completion.
+    Read the latest progress beside the anchor so a named end survives a restart.
     Older versions used one fixed subject per workspace and deferred family, also exact
     lookups. Keep fact heads as the outer join loop so the log uses their row IDs.
     """
@@ -87,13 +113,20 @@ def start_records(
     legacy = f"{TARGET}/{legacy_id}"
     rows = log.read(
         """
-        WITH machine AS (
+        WITH machine_started AS (
             SELECT seq, attrs FROM event
             WHERE type=?1 AND subject_id=?3
                 AND json_extract(attrs,'$.kind') IN ('started','completed')
             ORDER BY seq DESC LIMIT 1
+        ), machine AS (
+            SELECT * FROM machine_started
+            UNION ALL
+            SELECT seq, attrs FROM event WHERE NOT EXISTS (SELECT 1 FROM machine_started)
+                AND seq=(SELECT seq FROM event WHERE type=?1 AND subject_id=?3
+                    AND json_extract(attrs,'$.kind')='accepted' ORDER BY seq DESC LIMIT 1)
         ), own AS (
-            SELECT json_extract(attrs,'$.started_seq') AS started_seq FROM event
+            SELECT coalesce(json_extract(attrs,'$.started_seq'),
+                json_extract(attrs,'$.accepted_seq')) AS progress_seq FROM event
             WHERE type=?1 AND subject_id=?4 ORDER BY event.seq DESC LIMIT 1
         ), legacy_subjects AS (
             SELECT ?5 AS subject_id
@@ -122,11 +155,18 @@ def start_records(
                 WHERE type=?2 AND subject_id=json_array(?3,folders.path,names.value)
                 ORDER BY seq DESC LIMIT 1) AS seq
             FROM folders, json_each(?8) names
+        ), anchors AS MATERIALIZED (
+            SELECT seq, subject_id, attrs FROM event WHERE seq IN (
+                SELECT seq FROM machine
+                UNION ALL SELECT progress_seq FROM own
+                UNION ALL SELECT seq FROM legacy
+            )
         )
         SELECT type,subject_id,attrs,seq FROM event WHERE seq IN (
-            SELECT seq FROM machine
-            UNION ALL SELECT started_seq FROM own
-            UNION ALL SELECT seq FROM legacy
+            SELECT seq FROM anchors
+            UNION SELECT (SELECT seq FROM event WHERE type=?1 AND subject_id=anchor.subject_id
+                ORDER BY seq DESC LIMIT 1)
+                FROM anchors anchor WHERE json_extract(anchor.attrs,'$.kind')<>'completed'
         )
         UNION ALL
         SELECT part.type,part.subject_id,part.attrs,part.seq FROM fact_heads
@@ -177,6 +217,28 @@ class InputStamp(TypedDict):
     files: dict[str, InputFileStamp]
 
 
+class UpgradeEnded(DataError):
+    """An upgrade that ends by name: history that is missing, a source that cannot be read, too
+    little room. Its progress keeps the reason and no start takes it up by itself; the same
+    acknowledgement runs it again, from its first family not done."""
+
+
+class Switch(NamedTuple):
+    """How a run's new home is taken, after every family is verified. Its one durable `switched`
+    record is the boundary: before it nothing the families proved stands where it is read. The data
+    root takes the number the releases before the move refuse in the same transaction."""
+
+    ready: Callable[[UpgradeRunner], None]
+    """Ask the new home for all of it and leave it as it was; raise where it would not take it."""
+    take: Callable[[UpgradeRunner], Mapping[str, object]]
+    """Write what the families proved where it is read, all of it or none, and name the commit for
+    the `taken` record. Restart-safe: a stop before that record makes the next start take it
+    again."""
+    settle: Callable[[UpgradeRunner], Mapping[str, object]]
+    """Say what stays of the old home, for the `completed` record. Restart-safe: it runs until the
+    run is completed."""
+
+
 @dataclass(frozen=True)
 class Family:
     """One declared family: its step is restart-safe and reads the old data itself.
@@ -225,17 +287,31 @@ class UpgradeRunner:
             dict[str, dict[str, InputStamp]],
         ]
         | None = None,
+        switch: Switch | None = None,
+        acknowledged: str | None = None,
+        acknowledged_plan: Mapping[str, Any] | None = None,
     ) -> None:
         """Read this upgrade's indexed progress once; the caller retains the writer's lifetime.
 
         `subject` names one run's progress: the machine's first start is TARGET, and a workspace
         that first appears after it completed runs the same families alone under
-        `TARGET/<workspace_id>`, so the machine run's recorded plan never changes."""
+        `TARGET/<workspace_id>`, so the machine run's recorded plan never changes.
+
+        `acknowledged` names the plan the person said yes to. It is recorded before the backups,
+        and again after an end by name, so a stop while they are written or checked goes on, and
+        an end by name before them is kept."""
         self.root, self.log, self.workspaces = root, log, workspaces
         self.subject = subject
         self.families, self.backup_check = families, backup_check
         self._completion_inputs = completion_inputs
         self._settled_inputs = settled_inputs
+        self._switch = switch
+        self._switched = self._taken = False
+        self._acknowledged, self._accepted = acknowledged, None
+        self._acknowledged_plan = acknowledged_plan
+        self.accepted_plan: dict[str, Any] | None = None
+        self._ended: str | None = None
+        self._ended_code: str | None = None
         self._ids: dict[tuple[str, str], str] = {}
         self._done: set[str] = set()
         self._verified_inputs: dict[str, dict[str, InputStamp]] = {}
@@ -252,13 +328,22 @@ class UpgradeRunner:
                 )
             ]
         for event in records:
-            if event["kind"] == "started":
+            self._ended = event["reason"] if event["kind"] == "ended" else None
+            self._ended_code = event.get("failure_code") if event["kind"] == "ended" else None
+            if event["kind"] == "accepted":
+                self._accepted = event["plan"]
+                self.accepted_plan = event.get("offer")
+            elif event["kind"] == "started":
                 self._plan = event["families"]
                 self._backups = event.get("backups")
             elif event["kind"] == "family_done":
                 self._done.add(event["family"])
             elif event["kind"] == "id_mapped":
                 self._ids[event["family"], event["old_id"]] = event["new_id"]
+            elif event["kind"] == "switched":
+                self._switched = True
+            elif event["kind"] == "taken":
+                self._taken = True
             elif event["kind"] == "completed":
                 self._complete = True
             elif event["kind"] == "none_due":
@@ -269,8 +354,18 @@ class UpgradeRunner:
 
         False means the recorded run was already complete: its steps and comparisons are
         not rerun. A failed verification ends this start; a later explicit start resumes its
-        first not-done family.
+        first not-done family. One that ends by name (`UpgradeEnded`) records its reason first.
         """
+        try:
+            return self._run(began)
+        except UpgradeEnded as error:
+            if self._plan is not None or self._accepted is not None:
+                self._ended = error.failure.message
+                self._ended_code = error.failure.code
+                self._record("ended", reason=self._ended, failure_code=self._ended_code)
+            raise
+
+    def _run(self, began: float | None) -> bool:
         names = [family.name for family in self.families]
         if len(set(names)) != len(names) or (self._plan is not None and self._plan != names):
             raise DataError(
@@ -286,16 +381,25 @@ class UpgradeRunner:
                 "recover its original progress record before resuming.",
                 code="upgrade.refused",
             )
+        if self._acknowledged is not None and (self._accepted is None or self._ended is not None):
+            self._register()
+            offer = {"offer": dict(self._acknowledged_plan)} if self._acknowledged_plan else {}
+            self._record("accepted", plan=self._acknowledged, **offer)
+            self._accepted, self._ended, self._ended_code = self._acknowledged, None, None
         verified: dict[str, Any] | None
         try:
             self.log.flush()
             verified = self.backup_check(self.root, self.workspaces, self._backups)
+        except UpgradeEnded:
+            raise
+        except DataError as error:
+            raise UpgradeEnded(error.failure.message, code=error.failure.code) from error
         except Exception:
             verified = None
         if (
             not isinstance(verified, dict)
             or not verified
-            or (self._backups is not None and verified != self._backups)
+            or (self._backups is not None and rests_on(verified) != rests_on(self._backups))
         ):
             raise DataError(
                 "Verified pre-upgrade backups of the data root and every workspace are "
@@ -305,9 +409,9 @@ class UpgradeRunner:
             )
         self._register()
         if self._plan is None:
-            self._record("started", families=names, backups=verified)
+            self._backups = rests_on(verified)
+            self._record("started", families=names, backups=self._backups)
             self._plan = names
-            self._backups = verified
         for family in self.families:
             if family.name in self._done:
                 continue
@@ -330,6 +434,8 @@ class UpgradeRunner:
                     facts = {(folder, family.name): stamp for folder, stamp in inputs.items()}
                 self._record_facts("family_done", facts, family=family.name, verdict="ALL EQUAL")
                 self._done.add(family.name)
+            except UpgradeEnded:
+                raise
             except Exception:
                 try:
                     self._record("family_failed", family=family.name, point=point)
@@ -341,6 +447,19 @@ class UpgradeRunner:
                         "serve. Repair the named family before starting again.",
                         code="upgrade.refused",
                     ) from None
+        stays: Mapping[str, object] = {}
+        if self._switch is not None:
+            if not self._switched:
+                self._switch.ready(self)
+                ((_, release),) = package_versions(("alphalattice",))
+                with self.log.unit() as con:
+                    self._record("switched", release=release)
+                    mark_moved(con)
+                self._switched = True
+            if not self._taken:
+                self._record("taken", **self._switch.take(self))
+                self._taken = True
+            stays = self._switch.settle(self)
         final = (
             self._settled_inputs(self.families, self.workspaces, self._verified_inputs)
             if self._settled_inputs is not None
@@ -352,7 +471,7 @@ class UpgradeRunner:
             for name, stamp in inputs.items()
         }
         timing = {"upgrade_seconds": perf_counter() - began} if began is not None else {}
-        self._record_facts("completed", settled, **timing)
+        self._record_facts("completed", settled, **timing, **stays)
         self._complete = True
         return True
 
@@ -360,6 +479,36 @@ class UpgradeRunner:
     def complete(self) -> bool:
         """Whether this run's `completed` is recorded."""
         return self._complete
+
+    @property
+    def ended(self) -> str | None:
+        """Why this run ended by name, until it is run again; None while it goes on."""
+        return self._ended
+
+    @property
+    def ended_code(self) -> str | None:
+        """The failure code retained by a named end, where the release recorded one."""
+        return self._ended_code
+
+    @property
+    def accepted(self) -> str | None:
+        """The plan the person said yes to, where this run recorded it."""
+        return self._accepted
+
+    @property
+    def switched(self) -> bool:
+        """Whether this run's new home is the one in use, which the releases before it refuse."""
+        return self._switched
+
+    @property
+    def taken(self) -> bool:
+        """Whether this run's new home, in use since `switched`, holds all its rows."""
+        return self._taken
+
+    @property
+    def done(self) -> frozenset[str]:
+        """The families whose comparison is recorded."""
+        return frozenset(self._done)
 
     @property
     def started(self) -> dict[str, Any] | None:
@@ -434,11 +583,12 @@ class UpgradeRunner:
             self._record(kind, **attrs)
 
     def _record(self, kind: str, **attrs: object) -> None:
-        # A start and its folder's pointer commit together. Completion clears the pointer
-        # in the same transaction, including any final input decisions that commit with it.
+        # The acceptance before backups, start and completion share their folder's pointer.
+        points_to_acceptance = kind == "accepted" and self._plan is None
         scope = (
             self.subject.rpartition("/")[0]
-            if kind in {"started", "completed"} and self.subject.startswith(_WORKSPACE_PLANS)
+            if (points_to_acceptance or kind in {"started", "completed"})
+            and self.subject.startswith(_WORKSPACE_PLANS)
             else None
         )
         with self.log.unit() if scope is not None else nullcontext():
@@ -453,7 +603,11 @@ class UpgradeRunner:
                 self.log.record(
                     PROGRESS,
                     ("upgrade", scope),
-                    {"kind": "plan_state", "started_seq": seq if kind == "started" else None},
+                    {
+                        "kind": "plan_state",
+                        "started_seq": seq if kind == "started" else None,
+                        **({"accepted_seq": seq} if points_to_acceptance else {}),
+                    },
                     actor=("host", "upgrade"),
                     node="upgrade",
                 )

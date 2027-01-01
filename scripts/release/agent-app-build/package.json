@@ -1,0 +1,9 @@
+{
+  "name": "alphalattice-agent-app-build",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "rulesync": "56.0.0"
+  }
+}

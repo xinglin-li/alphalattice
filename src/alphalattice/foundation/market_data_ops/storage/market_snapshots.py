@@ -30,7 +30,6 @@ from alphalattice.control.workspace_runtime.database import (
     MarketProjection,
     WorkspaceDatabase,
     bind_each_connection,
-    leave_out,
     market_projection_owner,
     table_columns,
 )
@@ -41,6 +40,7 @@ from alphalattice.control.workspace_runtime.verified_facts import (
 )
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.root import attached_output
+from alphalattice.foundation.data_layer.store_move import left
 from alphalattice.kernel import storage
 from alphalattice.kernel.execution import execution_port
 from alphalattice.kernel.identity import canonical_json, fold_file, identity_blake3, tagged_blake3
@@ -339,29 +339,42 @@ def _write_archived_table(
     return digests
 
 
+def _drop_left(connection: Any, catalog: str, tables: list[str]) -> None:
+    """Drop these tables from a copy, and the views an earlier release kept that read them."""
+    (views,) = storage.first(
+        connection.execute(
+            "SELECT coalesce(list(view_name), []) FROM duckdb_views() WHERE NOT internal"
+            " AND database_name = ? AND list_has_any(regexp_extract_all(sql, '\\w+'), ?)",
+            [catalog, tables],
+        )
+    )
+    gone = [*(("VIEW", name) for name in views), *(("TABLE", name) for name in tables)]
+    connection.execute(";".join(f'DROP {kind} {catalog}.main."{name}"' for kind, name in gone))
+
+
 @spanned("write", "selection_index")
 def write_selection_index(
     connection: Any,
     database: Path,
     destination: Path,
     *,
-    omit: frozenset[str],
     scratch: Path | None,
     archive: Mapping[str, pa.Table] | None = None,
 ) -> tuple[int, int, str]:
     """Freeze the published index and supporting tables without any market bodies: the
     selection's snapshot and cutoff, and the frozen file's logical content (`content_hash`, its
-    spill in `scratch`), hashed from the copy's inputs in the same transaction. A table to `omit`
-    is in neither: reading it is refused by name (`leave_out`). The copied tables have no key: it
-    guards a table that is written, and its index took a quarter of the file. Refused by name with
-    no scratch before anything is written. Its archived universe rows have the same columns
-    and values as a workspace that kept them locally."""
+    spill in `scratch`), hashed from the copy's inputs in the same transaction. The copied tables
+    have no key: it guards a table that is written, and its index took a quarter of the file.
+    Refused by name with no scratch before anything is written. Its archived universe rows have the
+    same columns and values as a workspace that kept them locally. It takes none of the tables an
+    upgrade left behind for the release before it: a file that holds them answers from them, as one
+    that release froze does."""
     if scratch is None:
         raise ValueError("market_data_ops.content_hash_scratch_unowned")
     if destination.exists():
         raise ValueError("market_data_ops.catalog_selection_unpublished")
     (source,) = storage.first(connection.execute("SELECT current_database()"))
-    archive = archive or {}
+    archive = dict(archive or {})
     quoted = '"' + source.replace('"', '""') + '"'
     contents = {}
     with attached_output(connection, destination, name="frozen_selection"):
@@ -375,6 +388,9 @@ def write_selection_index(
                 raise ValueError("market_data_ops.catalog_selection_unpublished")
             connection.execute(f"COPY FROM DATABASE {quoted} TO frozen_selection (SCHEMA)")
             names = _main_tables(connection, source)
+            if stays := left(database.parent).intersection(names):
+                _drop_left(connection, "frozen_selection", sorted(stays))
+                names = [name for name in names if name not in stays]
             if UNIVERSE_SELECTION in names:
                 if "universe_manifest" not in archive and storage.first(
                     connection.execute(f"SELECT 1 FROM {UNIVERSE_SELECTION} LIMIT 1")
@@ -382,13 +398,14 @@ def write_selection_index(
                     raise ValueError("market_data_ops.catalog_selection_unavailable")
                 connection.execute("DROP TABLE frozen_selection.universe_manifest_selection")
             live_columns = {
-                table: column
-                for table, column in (
-                    ("market_profile", "input_revision"),
-                    ("market_delta", "row_key"),
-                    (ANCHOR, INDEX_REVISION),
+                table: ", ".join(held)
+                for table, columns in (
+                    ("market_profile", ("input_revision", "told_through")),
+                    ("market_delta", ("row_key",)),
+                    (ANCHOR, (INDEX_REVISION,)),
                 )
-                if column in dict(table_columns(connection, table))
+                for has in (dict(table_columns(connection, table)),)
+                if (held := [column for column in columns if column in has])
             }
             for table in ("bar_revision", "corporate_action_revision"):
                 if "reapplied_seq" in dict(table_columns(connection, table)) and not storage.first(
@@ -397,6 +414,8 @@ def write_selection_index(
                     )
                 ):
                     live_columns[table] = "reapplied_seq"
+                    if table in archive:
+                        archive[table] = archive[table].drop_columns("reapplied_seq")
             for name in names:
                 if name == UNIVERSE_SELECTION:
                     continue
@@ -405,16 +424,16 @@ def write_selection_index(
                 column = live_columns.get(name)
                 select = f"SELECT * EXCLUDE ({column})" if column is not None else "SELECT *"
                 query = f"{select} FROM {quoted}.main.{table}"
-                if name in omit:
-                    leave_out(connection, "frozen_selection", name)
-                elif name in OVERLAYS:
+                if name in OVERLAYS:
                     contents[name] = _table_digests(connection, f"{query} LIMIT 0", 0, spill)
-                elif name in archive:
+                    continue
+                if column is not None or name not in archive:  # without its live column
+                    connection.execute(f"CREATE OR REPLACE TABLE {target} AS {query} WITH NO DATA")
+                if name in archive:
                     contents[name] = _write_archived_table(
                         connection, target, archive[name], spill=spill
                     )
                 else:
-                    connection.execute(f"CREATE OR REPLACE TABLE {target} AS {query} WITH NO DATA")
                     (rows,) = storage.first(connection.execute(f"INSERT INTO {target} {query}"))
                     contents[name] = _table_digests(connection, query, int(rows), spill)
         return (*selected, _content_digest(contents))

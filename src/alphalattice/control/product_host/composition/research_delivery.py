@@ -45,6 +45,7 @@ from alphalattice.interface.local_application.person_report import (
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
 )
+from alphalattice.interface.local_application.strategy_page import strategy_name
 from alphalattice.investment.portfolio_strategy_lab.policies.post_observed_authority import (
     FAST_REBOUND_COMPONENT_ID,
     TREND_CANDIDATE_COMPONENT_ID,
@@ -621,7 +622,8 @@ def _shown(reading: Reading, parts: Mapping[str, Any], reader: Language | None =
     language = reader or BROWSER_LANGUAGE.get() or reading.language
     rows = [*position_names(parts["readback"]), *reading.put_off]
     names = page_companies(rows, parts["review"], reading.companies, language)
-    return replace(reading, companies=names, language=language)
+    called = parts.get("strategy") or _package_name(parts["readback"], language)
+    return replace(reading, companies=names, language=language, strategy=called)
 
 
 def _index(
@@ -652,6 +654,7 @@ def update_delivery(
     put_off: Sequence[Mapping[str, Any]] = (),
     read_update: Callable[[UUID, str], dict[str, object]] | None = None,
     day: PublishedDay | None = None,
+    strategy: str | None = None,
 ) -> tuple[dict[str, object], Reading]:
     """A date's published positions, and what its page is read with.
 
@@ -661,7 +664,8 @@ def update_delivery(
     Its page speaks the person's language (`GoalStore.persons_words`), else the one most of its
     short lines are written in, else the command's, and names each holding by its recorded name
     (`companies`) beside its share before (`before`), and each score by its own (`scores`), with
-    the companies the entry before could not buy (`put_off`). A page gives the `day` it opened,
+    the companies the entry before could not buy (`put_off`); its strategy is called by the name
+    its file gives it (`strategy`), or by its package's. A page gives the `day` it opened,
     whose review is read as it was published; an export gives none, and its review and analyses are
     proved whole.
     """
@@ -682,7 +686,7 @@ def update_delivery(
         else:
             entries = floor.rules
         ruled = GoalStore.ruled(str(request.update_task_id), (*entries, *ledger))
-        data_decisions = read_data_decisions(**ruled._asdict())
+        data_decisions = read_data_decisions(**ruled._asdict()) if any(ruled) else None
     publication = readback.get("publication")
     if not isinstance(publication, dict) or request.update_publication_hash not in (
         publication["content_hash"],
@@ -811,4 +815,10 @@ def update_delivery(
         if said
         else page_language(snapshot, reading.objections, REQUEST_LANGUAGE.get())
     )
-    return snapshot, replace(reading, language=language, put_off=put_off)
+    called = strategy or _package_name(readback, language)
+    return snapshot, replace(reading, language=language, put_off=put_off, strategy=called)
+
+
+def _package_name(readback: Mapping[str, Any], language: Language) -> str:
+    package = readback.get("strategy_package_id")
+    return strategy_name(str(package), language) if package else ""

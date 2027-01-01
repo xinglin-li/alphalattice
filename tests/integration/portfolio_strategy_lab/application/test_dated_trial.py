@@ -6,10 +6,10 @@ inputs they make together show which names, prices and moments a part of the lis
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import date
 from pathlib import Path
-from types import SimpleNamespace
+from types import MappingProxyType, SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -43,11 +43,15 @@ def priced_whole() -> SimpleNamespace:
 def part(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Callable[..., Any]:
     """The inputs of a file that names a part of a list of ten: two days of a filing, then two the
     workspace saw. `waits` are the names whose prices are still to come in, `industries` each
-    day's."""
+    day's, and `apart` the names on no list that have prices of their own."""
     monkeypatch.setattr(file_lists, "LEAST_NAMES", 3)
 
     def read(
-        of: FileList | None, *waits: str, industries: Any = None, settled: bool = False
+        of: FileList | None,
+        *waits: str,
+        industries: Any = None,
+        settled: bool = False,
+        apart: Mapping[str, str] = MappingProxyType({}),
     ) -> tuple[Any, SimpleNamespace]:
         asked = SimpleNamespace(days=[], largest=[])
         dated = priced_whole()
@@ -61,7 +65,8 @@ def part(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Callable[..., Any]:
         dated.market = SimpleNamespace(bars={}, actions={}, revision="")
         dated.days = lambda *said: asked.days.append(said) or iter(())
 
-        def seen(_of: FileList, own: Any, known: Any, *_: object) -> NamedList:
+        def seen(_of: FileList, own: Any, known: Any, *_: object, now_us: int) -> NamedList:
+            assert now_us == 9
             asked.largest.append((tuple(own), dict(known)))
             return NamedList({day: ("n7", "n8", "n9") for day in own}, {})
 
@@ -70,6 +75,8 @@ def part(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Callable[..., Any]:
 
         for owner, stands in {
             "own_list_since": lambda _: SEEN[0],
+            "written_apart": lambda *_: dict(apart),
+            "companies_of": lambda named: tuple(named.called.values()),
             "listed": lambda _, days, **__: {day: WHOLE[day] for day in days},
             "read_at": lambda _, days, **__: ReadAt({day: 9 - (day in SEEN) for day in days}, None),
             "DatedMarket": SimpleNamespace(read=lambda *_, **__: dated),
@@ -106,6 +113,16 @@ def test_a_part_of_the_list_waits_for_its_own_prices_alone(
         with pytest.raises(DataError, match="prices of 1 of the list's companies") as refused:
             part(of, waits, settled=settled)
         assert refused.value.failure.code == dated_trial.YEARS_NOT_IN
+
+
+@pytest.mark.proves("portfolio_strategy_lab.a_part_of_a_dated_list_hangs_on_its_own_names_and_days")
+def test_a_name_on_no_list_stands_beside_the_dated_lists_own(part: Callable[..., Any]) -> None:
+    """It is there on the days of the filing and on those the workspace saw, under its own id; one
+    nobody has prices of is counted as absent on each."""
+    made, _ = part(FileList(Form.NAMES, "GONE, N0, SPY"), apart={"asked/s": "SPY"})
+
+    assert dict(made.on.members) == dict.fromkeys(WHOLE, ("asked/s", "n0"))
+    assert made.on.absent == {"GONE": len(WHOLE)}
 
 
 @pytest.mark.proves("portfolio_strategy_lab.a_part_of_a_dated_list_hangs_on_its_own_names_and_days")

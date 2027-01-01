@@ -52,6 +52,7 @@ from alphalattice.foundation.feature_engine.inputs.gateway import (
     QuarantineContinuationRefusal,
 )
 from alphalattice.foundation.feature_engine.storage.repositories import PanelStateRepository
+from alphalattice.foundation.feature_engine.storage.value_store import rows_apart
 from alphalattice.foundation.market_data_ops.runtime.remediation import (
     PolicyDecision,
     RemediationAction,
@@ -63,6 +64,7 @@ from alphalattice.foundation.market_data_ops.sources.contracts import (
 )
 from alphalattice.foundation.market_data_ops.sources.manifest import UniverseManifest
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.foundation.market_data_ops.storage.world import world_listing
 from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
     refusal_words,
@@ -193,39 +195,26 @@ _RULE_SAID: Final = "data.issues.decided_by_rule"
 """The rule's disclosure in one sentence of the catalog, each slot filled by its name, so a page
 and a command find its Chinese by it; held cases count toward no bound and are named apart."""
 _RULE_CAVEATS: Final = {
-    RETAIN: "An unexplained one-day move is kept as reported; it may be a data error.",
-    QUARANTINE: "Set aside until its next recheck; the original inputs are kept.",
+    RETAIN: filled("data.decision.kept_as_reported", {}, locale="en"),
+    QUARANTINE: filled("data.decision.set_aside", {}, locale="en"),
     AUDIT: "Its source changed a stored price or dividend; its whole history was read again.",
-    KEPT: "Its provider re-sent stored adjusted closes within the rule's precision; they stand.",
+    KEPT: filled("data.decision.precision_kept", {}, locale="en"),
 }
 """What each choice of the Host's rule means for the research, said beside the listing."""
 _TOO_FEW_LEFT: Final = frozenset({"PANEL_COVERAGE_BELOW_MINIMUM", "PANEL_SECTOR_BELOW_MINIMUM"})
 """The Panel's own floors, which refuse setting one more listing aside."""
 _ASIDE_FOR: Final = {
-    "data.unexplained_raw_move": (
-        "A large one-day move has no known cause: set aside until its next recheck; the original "
-        "inputs are kept."
-    ),
+    "data.unexplained_raw_move": (filled("data.decision.set_aside_for_a_move", {}, locale="en")),
     "data.price_action_sentinel_quarantine": (
-        "Its source's newest price or payment does not fit its history: set aside until it reads "
-        "clean; the original inputs are kept."
+        filled("data.decision.set_aside_for_a_price", {}, locale="en")
     ),
 }
 """Why the rule set a listing aside, by its case's own code; any other says only that it did."""
-_PANEL_CAVEAT: Final = (
-    "Some of its stored Feature values stand in place of recomputed ones that differed only "
-    "within the rule's agreement."
-)
+_PANEL_CAVEAT: Final = filled("data.decision.panel_kept", {}, locale="en")
 """The caveat beside a listing's stored Feature values kept, with how many."""
-_FACTOR_CAVEAT: Final = (
-    "Its provider back-adjusted its history; the stored closes were scaled by its factors, "
-    "so their returns stand."
-)
+_FACTOR_CAVEAT: Final = filled("data.decision.history_scaled", {}, locale="en")
 """A kept back-adjustment's caveat, beside its segments: each first and last session and factor."""
-_REBASE_CAVEAT: Final = (
-    "Its provider reported a split and rescaled its history; the stored bars were scaled by the "
-    "split's factor, so their returns and Features stand."
-)
+_REBASE_CAVEAT: Final = filled("data.decision.split_scaled", {}, locale="en")
 """A kept split's caveat, beside its rebases: each ex-date, first and last session rebased, price
 and volume factor and receipt."""
 _KEPT_OBSERVATIONS_CAVEAT: Final = (
@@ -607,6 +596,7 @@ class WorkspaceDataIssueApplication:
         every: tuple[FeatureInputAgentCase, ...] | None = None,
         *,
         input_available: bool = True,
+        manifest_revision: str | None = None,
         choices=None,
         case_tokens: set[str] | None = None,
         audits: Sequence[tuple[str, str]] | None = None,
@@ -627,20 +617,28 @@ class WorkspaceDataIssueApplication:
         """
         if not input_available:
             return None
-        manifest = manifest or self._active_manifest()
+        if manifest_revision is not None:
+            manifest = self.market.load_universe_manifest_revision(manifest_revision)
+        elif manifest is None:
+            manifest = self._active_manifest()
         if manifest is None:
             return None
-        if every is None:
+        if every is None and manifest_revision is None:
             every = self._cases(manifest_revision=manifest.revision_sha256)
         choices = choices if choices is not None else self.panel.feature_input_decisions()
-        active = {
-            q.listing_id
-            for q in self.panel.active_listing_quarantines(
-                manifest.revision_sha256, include_profile_history=True
-            )
-        }
+        active = (
+            None
+            if manifest_revision is not None
+            else {
+                q.listing_id
+                for q in self.panel.active_listing_quarantines(
+                    manifest.revision_sha256, include_profile_history=True
+                )
+            }
+        )
         manifests = {manifest.revision_sha256: manifest}
         symbols = {item.listing_id: item.symbol for item in manifest.listings}
+        names = set(symbols)
         decided, rules, aside, seen = [], set(), set(), dict[Any, dict[str, Any]]()
         for document, saved in choices:
             case = FeatureInputAgentCase.read_document(document)
@@ -651,8 +649,12 @@ class WorkspaceDataIssueApplication:
                 continue
             option, rule = choice
             rules.add(rule)
+            # In a dated report, membership in the published list decides whether an
+            # earlier quarantine excluded a listing from that update.
+            listings = set(case.listing_ids)
+            excluded = listings - names if active is None else listings & active
             if option == QUARANTINE:
-                aside.update(set(case.listing_ids) & active)
+                aside.update(excluded)
             if not set(case.listing_ids) <= symbols.keys():  # set aside: its own manifest names it
                 if case.manifest_revision not in manifests:
                     manifests[case.manifest_revision] = self.market.load_universe_manifest_revision(
@@ -662,7 +664,7 @@ class WorkspaceDataIssueApplication:
                     item.listing_id: item.symbol
                     for item in manifests[case.manifest_revision].listings
                 }
-            decided += self._rule_rows(case, choice, symbols, active, seen)
+            decided += self._rule_rows(case, choice, symbols, excluded, seen)
         configured = self._configured()
         audit_rows, audit_rules, held, unreadable = self._audit_rows(
             choices, (audits, held, kept, panel), symbols, configured, days
@@ -670,7 +672,6 @@ class WorkspaceDataIssueApplication:
         decided, rules = decided + audit_rows, rules | audit_rules
         if not (decided or unreadable):  # a split's kept observations come with its kept row
             return None
-        names = {item.listing_id for item in manifest.listings}
         source, left = len(names | aside), len(names - aside)
         whose, origins = self._rule_origins(rules, configured)
         bounds = self._rule_bounds(decided, configured, held)
@@ -1504,6 +1505,8 @@ class WorkspaceDataIssueApplication:
             ]
         if refused_cases:
             answer["refused_cases"] = refused_cases
+        if apart := self._factor_rows_apart(active_manifest):
+            answer["factor_rows_apart"] = apart
         return answer
 
     def _failure_reason(self, code: str | None, task_kind: str) -> dict[str, object] | None:
@@ -1526,7 +1529,7 @@ class WorkspaceDataIssueApplication:
         recorded = None
         if self.market.path.is_file():
             recorded = DuckDbWorkspaceMaintenanceRegistry(
-                self.market.path, gate=self.session.mutation_gate
+                self.session.task_control_registry.workspace_id
             ).latest_data_remediation_failure()
         matching = recorded if recorded is not None and recorded.failure_code == code else None
         preparation_truth_review = (
@@ -1752,6 +1755,22 @@ class WorkspaceDataIssueApplication:
 
         return self.session.mutation_gate.run(issue)
 
+    def _factor_rows_apart(self, manifest: UniverseManifest | None) -> dict[str, object] | None:
+        """The stored factor rows the newest sample worked out otherwise, by company and day."""
+        found = rows_apart(self.market.path)
+        if not found:
+            return None
+        named = self._symbols(manifest) if manifest is not None else {}
+        symbols = {world_listing(listing): symbol for listing, symbol in named.items()}
+        return {
+            "detail": (
+                f"{len(found)} stored factor rows differ from what the last update worked out from"
+                " the same prices. Research goes on with the stored values. Report these rows with"
+                " this version of AlphaLattice."
+            ),
+            "rows": [{"symbol": symbols.get(row["listing"]), **row} for row in found],
+        }
+
     def _personal_quarantines(
         self, manifest: UniverseManifest, choices: Iterable[tuple[str, dict[str, object]]]
     ) -> dict[str, list[ListingQuarantine]]:
@@ -1958,7 +1977,7 @@ class WorkspaceDataIssueApplication:
                         "receipt_hash": receipt.receipt_hash,
                         "case_token": case_token,
                         "effect": prior["effect"],
-                        "next_action": "DATA_ISSUES",
+                        "next_action": "DATA_ISSUES" if failed else None,
                         "next_requests": {"issues": {"operation": "DATA_ISSUES"}},
                         "claim_limit": "HISTORICAL_EFFECT_NOT_CURRENT_CLEARANCE",
                     }

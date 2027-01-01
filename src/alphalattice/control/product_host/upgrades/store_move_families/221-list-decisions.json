@@ -1,0 +1,14 @@
+{
+  "name": "list-decisions",
+  "factory": "alphalattice.foundation.data_layer.input_decisions_move:moved_family",
+  "tables": [
+    "listing_quarantine",
+    "feature_input_agent_case",
+    "feature_input_provider_deferred",
+    "feature_input_admission",
+    "feature_input_candidate_binding",
+    "feature_input_delegation"
+  ],
+  "bytes_per_row": 13000,
+  "seconds_per_million_rows": 1600
+}

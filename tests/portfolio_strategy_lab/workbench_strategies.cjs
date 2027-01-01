@@ -37,7 +37,7 @@ run('workbench_strategies',async()=>{
     assert.ok(text.includes(RUNS.said+' Annual 22.3% S&P 500 14.8% Excess +7.5%'),text);
     assert.deepEqual(figuresOf(markup)[0],['Annual','22.3%','S&P 500 14.8%'],'each figure beside the index\'s own');
     assert.ok(markup.includes('data-tip="What Sharpe means"'),'what a term means is on its hover');
-    const about=words(markup.split('class="panel-about">')[1].split('</aside>')[0]);assert.ok(about.includes(said(RUNS.built))&&about.includes(RUNS.key),about);
+    const about=words(markup.split('class="panel-about">')[1].split('</aside>')[0]);assert.ok(about.includes(said(RUNS.built))&&about.includes('Copy the reference'),about);assert.ok(pressed(markup,'copy-text').some(([id])=>id===RUNS.key));
     assert.deepEqual(figuresOf(markup).map(([name])=>name),['Annual','Excess','Sharpe','Max drawdown'],'what trading takes stands with its rule');
     assert.equal(r.reads.filter(url=>url.includes('strategies')).length,1,'one read of the strategies');
   });
@@ -64,6 +64,7 @@ run('workbench_strategies',async()=>{
     assert.deepEqual(kept(markup),[['S&P 500'],[FILE.against]]);
     const beside=(all)=>words(all.split('class="panel-about">')[1].split('</aside>')[0]);
     for(const fact of [r.word('tries_dearer'),'+6.1%','+4.8%',r.word('tries_since'),'16','504',said(FILE.read)])assert.ok(beside(markup).includes(fact),fact+' beside its verdict: '+beside(markup));
+    assert.ok(markup.includes(r.word('tries_since_tip',{day:'2026-12-01'}).replaceAll("'",'&#39;')),'the day its file is known from stands with what the count is of');
     assert.ok(!beside(await reader({strategies:[RUNS]}).open()).includes(r.word('tries_robust')),'an installed strategy has no such verdict');
     const own=markupNodes(markup).filter(n=>n.tag==='a').map(n=>new URLSearchParams((n.attrs.href||'').slice(1))).find(to=>to.get('page')==='portfolio');assert.deepEqual([own.get('strategy'),own.get('book'),own.get('performance')],['try-9',null,null],'what it holds is asked by its own ID: it has no saved book');
     assert.deepEqual(kept(await reader({strategies:[RUNS,PASSED]}).open()),[[],[]],'where all stand beside the same, no column says it');
@@ -183,10 +184,10 @@ run('workbench_strategies',async()=>{
   await check('two or more at work stand in one list under the course of the one in view, the one below its history before the rest with the one amber mark, each with its days, its last month in its range, its fall and its state',async()=>{
     const four=[as(IN_LINE,'low'),BELOW,as(FEW,'file.calm'),as(UNREAD,'gone')],held={strategies:[RUNS,LOW,FILE_RUNS,PASSED],work:four},markup=await reader(held).open(),table=partOf(markup,'at_work');
     assert.ok(markup.indexOf('data-part="line"')<markup.indexOf('data-part="at_work"')&&markup.indexOf('data-part="at_work"')<markup.indexOf('data-part="holds"'),'so that its course stands as high with five as with one');
-    assert.deepEqual(rowsOf(markup,'at_work'),[['Trend Rebound','24','+1.3%','\u22123.0% to +5.0%','\u22121.8%','\u221225.2%','Below its history since 12-17'],['Low volatility 50','24','+1.3%','\u22123.0% to +5.0%','\u22121.8%','\u221225.2%','In line with its history'],['Calm names','4','+1.3%','\u2013','\u22121.8%','\u221225.2%','Under 20 days'],['gone','\u2013','\u2013','\u2013','\u2013','\u2013','The history this strategy was put to work on is no longer in the workspace.']]);
+    assert.deepEqual(rowsOf(markup,'at_work'),[['Trend Rebound','24','+1.3%','\u22123.0% to +5.0%','\u22121.8%','\u221225.2%','Warning threshold first crossed on 2026-12-18 in settled results'],['Low volatility 50','24','+1.3%','\u22123.0% to +5.0%','\u22121.8%','\u221225.2%','In line with its history'],['Calm names','4','+1.3%','\u2013','\u22121.8%','\u221225.2%','Under 20 days'],['gone','\u2013','\u2013','\u2013','\u2013','\u2013','The history this strategy was put to work on is no longer in the workspace.']]);
     assert.deepEqual([amber(table),/is-(?:loss|failed|bad)|class="loss"/.test(table)],[1,false],'one mark, and no red for a state');
     assert.deepEqual(ways(table).map(to=>to.get('strategy')),[RUNS.key,'task-8','try-9','gone'],'a press opens it, one without a backtest by the name it runs as');
-    assert.deepEqual(rowsOf(await zh(reader(held)).open(),'at_work').map(cells=>cells.at(-1)),['\u81ea 12-17 \u8d77\u4f4e\u4e8e\u5386\u53f2\u8868\u73b0','\u4e0e\u5386\u53f2\u8868\u73b0\u4e00\u81f4','\u4e0d\u8db3 20 \u5929','\u5de5\u4f5c\u533a\u91cc\u5df2\u7ecf\u6ca1\u6709\u8fd9\u4e2a\u7b56\u7565\u4e0a\u7ebf\u524d\u7684\u5386\u53f2\u3002']);
+    assert.deepEqual(rowsOf(await zh(reader(held)).open(),'at_work').map(cells=>cells.at(-1)),['已结算结果中，异常指标于 2026-12-18 首次超出界限','\u4e0e\u5386\u53f2\u8868\u73b0\u4e00\u81f4','\u4e0d\u8db3 20 \u5929','\u5de5\u4f5c\u533a\u91cc\u5df2\u7ecf\u6ca1\u6709\u8fd9\u4e2a\u7b56\u7565\u4e0a\u7ebf\u524d\u7684\u5386\u53f2\u3002']);
     assert.equal(rowsOf(markup,'strategies').length,4,'the table of every strategy stays under it');
     const young=await reader({strategies:[RUNS,LOW],work:[NO_DAY,as(NO_DAY,'low')]}).open();assert.deepEqual(rowsOf(young,'at_work'),[['Trend Rebound','0','\u221225.2%','Under 20 days'],['Low volatility 50','0','\u221225.2%','Under 20 days']],'and no column that none of them fills');
   });
@@ -194,9 +195,12 @@ run('workbench_strategies',async()=>{
     const r=reader({work:[BELOW]}),markup=await r.open(),since=partOf(markup,'since');
     assert.deepEqual(r.reads.filter(url=>url.startsWith('/api/strategy/watch')),['/api/strategy/watch','/api/strategy/watch?strategy_package_id='+RUNS_AS],'one answer, with the days of the one opened');
     assert.ok(markup.indexOf('data-part="since"')<markup.indexOf('data-part="line"'));
-    assert.equal(cardOf(markup,'since'),'Performance in use \u22123.1% Below its history since 12-17');
+    assert.ok(cardOf(markup,'since').startsWith('Performance in use \u22123.1% '+r.word('watch_below',{day:'2026-12-18'})));
+    assert.ok(words(since).includes(r.word('watch_estimated_start',{day:'2026-12-17'})));
+    assert.ok(words(since).includes(r.word('watch_recent_in_range')));
+    assert.ok(words(since).includes(r.word('watch_estimate_evidence')));
     const range=markupNodes(since).find(n=>hasClass(n,'plot-usual'));assert.equal(range.attrs.d.split('L').length,8,'the range of each day, there and back');assert.ok(range.attrs.d.match(/ -?[\d.]+/g).map(Number).every(y=>y>=0&&y<=300),'and none of it past the picture: '+range.attrs.d);
-    assert.ok(words(since).includes('Since 12-17'));assert.match(since,/class="plot-since" style="left:33\.33%"/);
+    assert.ok(words(since).includes(r.word('watch_from',{day:'12-17'})));assert.match(since,/class="plot-since" style="left:33\.33%"/);
     const key=markupNodes(since).find(n=>hasClass(n,'hint'));assert.ok(words(since).endsWith('Usual range vs. S&P 500 with dividends'),words(since));
     assert.ok(words(markup.split('class="panel-about"')[1].split('</aside>')[0]).includes([r.word('watch_since'),r.word('watch_days'),'24',r.word('watch_month'),'+1.3%',r.word('watch_range_word'),r.word('watch_range',{low:'\u22123.0%',high:'+5.0%'})].join(' ')),'what a list would say of it stands among its facts');assert.equal(key.attrs['data-tip'],"Usual range: of the whole excess since it went into use, where eight in ten stand. Status: whether each day's excess has lately kept below the average of its history.",'the two are told apart where the ground is named');
     const fall=since.split('class="plot-part"')[2];assert.ok(words(fall.replace(/^[^>]*>/,'')).startsWith(r.word('watch_fall_since')+' \u00b7 '+r.word('watch_fall_note')),'its fall in a lower field: '+words(fall));assert.ok(words(fall).includes(r.word('watch_deepest_is',{value:'\u221225.2%'}))&&fall.includes('class="plot-mark"')&&/plot-ended[^>]*>\u22121\.8%</.test(fall));assert.ok(!fall.includes('plot-usual'));
@@ -204,7 +208,9 @@ run('workbench_strategies',async()=>{
     assert.equal(words(tip.innerHTML),'2026-12-18 Excess \u22122.0% Usual range \u22121.7% to +2.0% Drawdown \u22122.0%');
     assert.match(partOf(await reader({work:[{...BELOW,below_since:'2026-12-16'}]}).open(),'since'),/class="plot-since" style="left:0\.00%"/,'one that fell short from its first day is marked there');
     const usual=await reader().open();assert.equal(cardOf(usual,'since'),'Performance in use \u22123.1% 24 days in use, in line with its history');assert.ok(usual.includes('plot-usual')&&!partOf(usual,'since').includes('plot-since'),'its line may stand under the range and its state be in line: no day is marked');
-    assert.equal(cardOf(await zh(reader({work:[BELOW]})).open(),'since'),'\u4e0a\u7ebf\u540e\u8868\u73b0 \u22123.1% \u81ea 12-17 \u8d77\u4f4e\u4e8e\u5386\u53f2\u8868\u73b0');
+    const chinese=zh(reader({work:[BELOW]})), chineseCard=cardOf(await chinese.open(),'since');
+    assert.ok(chineseCard.startsWith(chinese.word('watch_since')+' \u22123.1% '+chinese.word('watch_below',{day:'2026-12-18'})));
+    assert.ok(chineseCard.includes(chinese.word('watch_recent_in_range')));
   });
   await check('under twenty days it has one line under its name and no card: what its days came to, against what, and from which day its history counts; with none that counts, why the others do not',async()=>{
     const few=await reader({work:[FEW]}).open();assert.equal(lineOf(few),'Performance in use \u00b7 Excess \u22123.1% vs. S&P 500 with dividends \u00b7 Drawdown now \u22121.8% \u00b7 4 days in use; compared with its history from day 20 \u00b7 Deepest historical drawdown \u221225.2%');
@@ -244,7 +250,7 @@ run('workbench_strategies',async()=>{
       assert.ok(words(viewed(markup)).startsWith(lone+' ')&&markup.includes(part),part+': '+words(viewed(markup)).slice(0,160));assert.ok(!markup.includes('data-part="line"')&&!markup.includes('data-part="at_work"'),'nothing of another strategy, and no list of one');
       assert.equal(new URLSearchParams(vm.runInContext('shownAddress()',r.c)).get('strategy'),lone);assert.equal(pressed(markup,'strategy-choose').length,2,'the others are there to choose'); }
     const [old,mature]=await opened([as(IN_LINE,lone)]);assert.ok(words(mature.split('class="panel-about"')[1]).includes(old.word('watch_month')+' +1.3%'),'and what a list would say of it');
-    const [,asked]=await opened([as(BELOW,lone)],{hash:'#page=strategies&strategy=task-2'});assert.ok(words(viewed(asked)).startsWith('Low volatility'));assert.deepEqual(rowsOf(asked,'at_work').map(row=>[row[0],row.at(-1)]),[[lone,'Below its history since 12-17']]);
+    const [,asked]=await opened([as(BELOW,lone)],{hash:'#page=strategies&strategy=task-2'});assert.ok(words(viewed(asked)).startsWith('Low volatility'));assert.deepEqual(rowsOf(asked,'at_work').map(row=>[row[0],row.at(-1)]),[[lone,'Warning threshold first crossed on 2026-12-18 in settled results']]);
     const [,known]=await opened([IN_LINE],{strategies:[RUNS,PASSED],hash:'#page=strategies&strategy=task-2'});assert.ok(!known.includes('data-part="at_work"'),'one the page can choose needs no list');
     const lost={work:Error('fixture.unreadable: Not read.')},[r,unread]=await opened(null,lost);assert.ok(cardOf(unread,'at_work').includes(r.word('watch_not_read')));
     const early=reader({...held,work:new Promise(()=>{})}),first=await early.open();assert.ok(first.includes('aria-busy="true"')&&!words(first).includes('Low volatility'),'nor another for a moment, while that is asked');

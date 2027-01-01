@@ -1,0 +1,152 @@
+{
+ "question": {
+  "en": "a rule to be written, not tested",
+  "zh": "写出一条规则，不作检验"
+ },
+ "such_as": {
+  "en": [
+   "Write down when to buy back a share that was sold at a loss.",
+   "Turn three signals into code that gives each name a weight."
+  ],
+  "zh": [
+   "写明亏损卖出的股票在什么情况下重新买入。",
+   "把三个信号写成代码，为每只股票给出权重。"
+  ]
+ },
+ "not_for": {
+  "en": "Whether the rule would have paid (test-a-rule).",
+  "zh": "规则在过去能否获利（test-a-rule）。"
+ },
+ "nodes": {
+  "say-what-it-is-for": {
+   "settles": {
+    "en": "What it holds or trades, how often it decides, and what it must avoid.",
+    "zh": "持有或交易什么、多久决策一次、必须避免什么。"
+   },
+   "gives": {
+    "en": "Its aim and its bounds.",
+    "zh": "规则的目标与边界。"
+   },
+   "commands": []
+  },
+  "read-the-form": {
+   "settles": {
+    "en": "The form it is handed over in: what it is given, what it must return, what calls it.",
+    "zh": "交付形式：输入什么、必须返回什么、由谁调用。"
+   },
+   "gives": {
+    "en": "One working example of that form.",
+    "zh": "该形式的一个可运行示例。"
+   },
+   "commands": [
+    "strategy new",
+    "model new"
+   ]
+  },
+  "state-each-part": {
+   "settles": {
+    "en": "What makes it enter, how much it takes, what makes it leave, and what it does when parts disagree or a value is missing.",
+    "zh": "何时进入、数量多少、何时退出，以及各部分冲突或缺少数值时如何处理。"
+   },
+   "needs": {
+    "en": "Its aim and its bounds.",
+    "zh": "规则的目标与边界。"
+   },
+   "gives": {
+    "en": "Its parts, each number with where it comes from.",
+    "zh": "规则各部分，以及每个数字的来源。"
+   },
+   "sure": {
+    "en": "Two people would act alike on it.",
+    "zh": "任何人照做结果都相同。"
+   },
+   "commands": []
+  },
+  "write-it": {
+   "settles": {
+    "en": "The rule itself, in that form.",
+    "zh": "按该形式写成的规则。"
+   },
+   "needs": {
+    "en": "The parts and the form.",
+    "zh": "规则各部分与交付形式。"
+   },
+   "gives": {
+    "en": "A file.",
+    "zh": "一个文件。"
+   },
+   "sure": {
+    "en": "Every part can be pointed at in it, and no decision reads a value from later.",
+    "zh": "每一部分都能在文件中找到对应，且任何决策都不读取之后的数值。"
+   },
+   "commands": [
+    "strategy new",
+    "script run"
+   ]
+  },
+  "see-it-act": {
+   "settles": {
+    "en": "Whether it runs and does what was stated.",
+    "zh": "能否运行，行为是否与陈述一致。"
+   },
+   "needs": {
+    "en": "The file, and made-up or real days.",
+    "zh": "规则文件，以及模拟或真实的交易日。"
+   },
+   "gives": {
+    "en": "A few of its decisions, followed by hand, and how often it acts.",
+    "zh": "手工核对的若干次决策，以及触发频率。"
+   },
+   "commands": [
+    "strategy check",
+    "script run"
+   ]
+  },
+  "say": {
+   "settles": {
+    "en": "What is handed over.",
+    "zh": "交付什么。"
+   },
+   "gives": {
+    "en": "The rule, the numbers chosen without evidence, and that it is not tested.",
+    "zh": "规则、缺少依据而选定的数字，以及尚未检验的说明。"
+   },
+   "commands": []
+  }
+ },
+ "ways": [
+  {
+   "from": "see-it-act",
+   "to": "write-it",
+   "when": {
+    "en": "It fails, or acts otherwise than stated",
+    "zh": "运行失败，或行为与陈述不符"
+   },
+   "ends": {
+    "en": "The decisions followed by hand are the stated ones.",
+    "zh": "手工核对的决策与陈述一致为止。"
+   }
+  },
+  {
+   "from": "see-it-act",
+   "to": "state-each-part",
+   "when": {
+    "en": "It never acts, or always does",
+    "zh": "从不触发，或始终触发"
+   },
+   "ends": {
+    "en": "The part that causes it is named and settled.",
+    "zh": "找出造成该情况的部分并确定处理方式。"
+   }
+  }
+ ],
+ "wrong": {
+  "en": "Numbers that look usual told as if they had been found. A choice made on a day's close and traded at that same close. The first days, with too little history, traded all the same. A test nobody asked for told as proof.",
+  "zh": "把惯用数字说成研究所得；用当日收盘价决策又按同一价格成交；历史不足的最初几天照常交易；把未经要求的测试当作证明。"
+ },
+ "joins": {
+  "en": "test-a-rule asks whether it pays; what it chooses by may come from a test-a-claim.",
+  "zh": "能否获利见 test-a-rule；选择依据可以来自 test-a-claim。"
+ },
+ "examples": []
+}

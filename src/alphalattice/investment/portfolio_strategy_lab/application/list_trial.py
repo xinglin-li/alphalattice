@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
@@ -32,6 +33,7 @@ from alphalattice.foundation.feature_engine.runtime.strategy_days import (
     factors_held,
     named_list,
     own_list_since,
+    require_built,
 )
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.investment.portfolio_strategy_lab.application.dated_trial import (
@@ -71,11 +73,16 @@ def entered_list(
         DataError: `strategy_judge.list_not_held`; `strategy_judge.list_too_short`, with the day;
             `strategy_judge.list_not_prepared`, with the names that lack prices or factors;
             `strategy_judge.list_without_industries`, with the first such day; or as
-            `dated_inputs`.
+            `require_built` or `dated_inputs`.
     """
-    sessions = closed_sessions(first, last, known_us=now_us)
+    sessions = closed_sessions(first, last, known_us=now_us, of=of.venue)
     named = _read(workspace, catalog, of, sessions, now_us, lived, model=model)
-    require_whole(named, lacking(workspace, catalog, named, now_us, lived))
+    named = replace(named, ranked=named.ranked or model)
+    lacks = lacking(workspace, catalog, named, now_us, lived)
+    if too_many_lacking(named, lacks):
+        # Else no other list would do either.
+        require_built(workspace, catalog, named.union, now_us=now_us, of=named.venue)
+    require_whole(named, lacks)
     many = len(named.members[sessions[0]]) >= BY_INDUSTRY_FROM and of.form is not Form.INDUSTRY
     ranks = "industry" if many else "list"
     if many:
@@ -112,7 +119,7 @@ def still_the_same(
     if (of := read_list(entered.universe)) is None:
         return True
     span = date.fromisoformat(entered.first), date.fromisoformat(entered.last)
-    sessions = closed_sessions(*span, known_us=now_us)
+    sessions = closed_sessions(*span, known_us=now_us, of=of.venue)
     try:
         named = _read(workspace, catalog, of, sessions, now_us, lived, model=model)
     except DataError:
@@ -131,7 +138,7 @@ def _read(
     model: bool,
 ) -> NamedList:
     """The list a file names; on a dated workspace with how much of it had a price."""
-    dated = is_dated(workspace)
+    dated = of.venue is None and is_dated(workspace)
     if dated and of.form is Form.INDEX:
         raise refuse_another_index()  # a model's too, which reads the list of today
     if not dated or model:
@@ -170,6 +177,7 @@ def list_facts(of: FileList, named: NamedList, lacks: Lacks) -> dict[str, Any]:
         "names_a_day": {"fewest": min(counts), "most": max(counts)},
         "ranks": "list" if named.across else "industry",
         "chosen_today": of.chosen_today,
+        **({"companies": list(named.companies)} if of.form is Form.NAMES else {}),
         "known_from": None if named.known_from is None else named.known_from.isoformat(),
         "stood_in": named.stood_in,
         "roster_held": named.roster_held,
@@ -217,7 +225,14 @@ def lacking(
         [np.isin(days, bars[one].column("session_date").to_numpy()) for one in listings]
     )
     made = factors_held(
-        workspace, catalog, listings, sessions, now_us=now_us, lived=lived, at=named.at
+        workspace,
+        catalog,
+        listings,
+        sessions,
+        now_us=now_us,
+        lived=lived,
+        at=named.at,
+        of=named.venue,
     )
     gone = on & ~(has_price & made) if unpriced is None else on & has_price & ~made
     with market.database.read_transaction(bind_relations=False) as connection:
@@ -227,6 +242,7 @@ def lacking(
             [listings],
         ).fetchnumpy()
     symbols = dict(zip(held["listing_id"], held["display_symbol"], strict=True))
+    symbols |= named.called
     counts = zip(listings, np.count_nonzero(gone, axis=1).tolist(), strict=True)
     found = Counter({name: count for name, count in counts if count})
     if unpriced is None:
@@ -244,7 +260,9 @@ def require_whole(named: NamedList, lacks: Lacks) -> None:
     if missing := too_many_lacking(named, lacks):
         raise DataError(
             f"more than a tenth of the list has no price or no factor here: {missing}. Take them"
-            " off the line, or judge the file in a workspace whose own list has them",
+            " off the line, or judge the file in a workspace whose own list has them. A fund that"
+            f" began after {min(named.members).isoformat()}, the first day judged, has no years to"
+            " be judged on: name an older one that follows the same thing",
             code="strategy_judge.list_not_prepared",
         )
     require_enough(named)

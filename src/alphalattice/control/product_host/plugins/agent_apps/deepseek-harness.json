@@ -1,5 +1,12 @@
 {
   "host_id": "deepseek-harness",
+  "first_request": {
+    "version": "0.4.0-alpha.1",
+    "guidance": "project",
+    "tools": "explicit",
+    "overlay": ".dsh/alphalattice-mcp.patch.yml"
+  },
+  "patch": "cordis",
   "title": "DeepSeek Harness",
   "session_variable": "DSH_SESSION_ID",
   "configuration": ".dsh/settings.json",
@@ -10,5 +17,6 @@
   "role_effort": null,
   "home_variable": "DSH_HOME",
   "default_home": ".dsh",
-  "provider": "deepseek"
+  "provider": "deepseek",
+  "display_message": "workbench.app.deepseek_harness"
 }

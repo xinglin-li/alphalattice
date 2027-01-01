@@ -42,7 +42,7 @@ from alphalattice.interface.local_application.cli_contract import (
 from alphalattice.interface.local_application.cli_profile import LOCAL_COMMANDS, ROOT_COMMANDS
 from alphalattice.interface.local_application.thin_cli import loopback_connection
 from alphalattice.kernel.clock import wall_time_ns
-from alphalattice.kernel.config import AGENT_HOSTS, Change, declare
+from alphalattice.kernel.config import AGENT_HOSTS, Change, agent_app, declare
 from alphalattice.kernel.identity import BLAKE3_PATTERN
 from alphalattice.kernel.telemetry import observing_call_inputs
 
@@ -359,7 +359,7 @@ def _send_end(
     headers = {
         "Content-Type": "application/json",
         CLIENT_HEADER: connection.token,
-        WORKSPACE_HEADER: client.workspace_connection_key(workspace),
+        WORKSPACE_HEADER: connection.workspace_key,
         INSTANCE_HEADER: connection.instance,
         **agent_provenance_headers(environ),
     }
@@ -490,7 +490,7 @@ def record(
         ids[telemetry.GEN_AI_CONVERSATION_ID] = who.session
         if (provider := AGENT_HOSTS[who.vendor].provider) is not None:
             ids[telemetry.GEN_AI_PROVIDER_NAME] = provider
-        if who.vendor == "codex":  # its thread is one agent's; Claude Code names no subagent
+        if agent_app(who.vendor).behavior.helper_sessions:
             ids[telemetry.GEN_AI_AGENT_ID] = who.session
     if who.goal_id is not None:
         ids[telemetry.GOAL_ID] = who.goal_id

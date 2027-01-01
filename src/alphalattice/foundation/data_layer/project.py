@@ -97,8 +97,31 @@ PROJECTED: Final = (
     "knowledge_workspace_source",
     "knowledge_snapshot",
     "knowledge_snapshot_revision",
+    "maintenance_cycle",
+    "action_audit",
+    "listing_set_aside",
+    "input_question",
+    "input_source_deferral",
+    "input_admission",
+    "input_candidate",
+    "input_grant",
+    "feature_panel",
+    "feature_panel_in_use",
+    "feature_panel_snapshot",
+    "operation_file",
+    "list_work",
+    "list_work_company",
+    "list_work_put_off",
+    "list_reading",
+    "list_waiting",
+    "list_change",
+    "foundation_rebuild",
+    "company_audit",
+    "provisional_bar",
 )
-"""Every table replay rebuilds from the events alone."""
+"""Every table replay rebuilds from the events alone; a new one goes at the end."""
+LATER_TABLES: Final = PROJECTED[PROJECTED.index("maintenance_cycle") :]
+"""Those that a log of the same version made by an earlier release may lack."""
 UNCONFIRMED_DELETION: Final = (
     "w.status = 'deleted' AND (SELECT json_extract(d.attrs, '$.plan_hash') FROM event d"
     " WHERE d.seq = w.status_seq) IS NULL"
@@ -118,6 +141,37 @@ MACHINE_TEXT: Final = frozenset(
         "command.accepted",
         "knowledge.revision_published",
         "knowledge.snapshot_published",
+        "maintenance.admitted",
+        "maintenance.moved",
+        "maintenance.settled",
+        "maintenance.noted",
+        "action_audit.received",
+        "data_update.received",
+        "remediation.failed",
+        "listing.set_aside",
+        "input_question.asked",
+        "input_question.decided",
+        "input_source.put_off",
+        "input.admitted",
+        "input_grant.given",
+        "operation_file.kept",
+        "list_work.begun",
+        "list_work.taken_over",
+        "list_work.tried",
+        "list_work.told",
+        "list_work.written",
+        "list_work.moved",
+        "list_work.carried",
+        "list_work.tried_again",
+        "list_waiting.kept",
+        "list_change.proposed",
+        "list_change.approved",
+        "company_audit.sealed",
+        "company_audit.bound",
+        "company_fetch.answered",
+        "goal.revised",
+        "goal.entry_recorded",
+        "update.entry_recorded",
     }
 )
 """The types whose text is never forgotten: a definition's, which replay rebuilds the registry
@@ -583,7 +637,7 @@ def _withdraw_deletion(con: Con, e: Row) -> None:
         "INSERT OR IGNORE INTO live_ref"
         " SELECT h.subject_id, 'workspace', h.workspace_id, max(h.seq)"
         " FROM event h JOIN artifact a ON a.artifact_id = h.subject_id AND a.body_state = 'present'"
-        " WHERE h.workspace_id = ? AND (h.type IN ('artifact.held', 'artifact.restored')"
+        " WHERE +h.workspace_id = ? AND (h.type IN ('artifact.held', 'artifact.restored')"
         " OR h.type = 'artifact.produced' AND json_extract(h.attrs, '$.held'))"
         " AND NOT EXISTS (SELECT 1 FROM event r WHERE r.type = 'artifact.released'"
         " AND r.subject_id = h.subject_id AND r.workspace_id = h.workspace_id AND r.seq > h.seq)"
@@ -603,12 +657,43 @@ def _setting(con: Con, e: Row, a: Attrs, text: str | None) -> None:
 @on("goal.set")
 def _goal(con: Con, e: Row, a: Attrs, text: str | None) -> None:
     """A goal as it is opened; set again, it is the same goal. Its words of any moment are read
-    from the `goal.set` event that stood then, never from this row."""
+    from its event that stood then, a `goal.revised` or an earlier release's `goal.set`, never
+    from this row."""
     con.execute(
         "INSERT INTO goal VALUES (?, ?, ?, 'open', ?, ?, NULL, NULL)"
         " ON CONFLICT (goal_id) DO NOTHING",
         (e["subject_id"], e["workspace_id"], a["title"], a.get("deadline_us"), e["seq"]),
     )
+
+
+GOAL_WORDS: Final = "('goal.set', 'goal.revised')"
+"""The events that say a goal's title and question: `goal.set` is an earlier release's."""
+QUESTION: Final = (
+    "CASE {event}.type WHEN 'goal.revised'"
+    " THEN json_extract({text}.text, '$.declaration.objective') ELSE {text}.text END"
+)
+"""The question such an event holds in its text, by their names in a statement; NULL for none."""
+_REVISED_BEFORE: Final = (
+    "SELECT json_extract(attrs, '$.revision'), json_extract(attrs, '$.goal_hash') FROM event"
+    " WHERE type = 'goal.revised' AND workspace_id = ? AND subject_id = ? AND seq < ?"
+    " ORDER BY seq DESC LIMIT 1"
+)
+
+
+@on("goal.revised")
+def _goal_revised(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    """A goal's first revision opens it. Each names the one before it, so two that follow the same
+    one never both stand, whoever writes them."""
+    before = con.execute(_REVISED_BEFORE, (e["workspace_id"], e["subject_id"], e["seq"])).fetchone()
+    revision, parent = (0, None) if before is None else before
+    if (a["revision"], a.get("parent_hash")) != (revision + 1, parent):
+        raise _refuse(
+            "goal_revision_apart",
+            f"revision {a['revision']} of goal {e['subject_id']} does not follow the one that"
+            " stands",
+        )
+    if before is None:
+        _goal(con, e, a, text)
 
 
 @on("goal.closed")
@@ -1697,6 +1782,623 @@ def _knowledge_snapshot(con: Con, e: Row, a: Attrs, text: str | None) -> None:
         " CAST(key AS INTEGER) FROM json_each(?, '$.members')",
         (e["subject_id"], text),
     )
+
+
+@on("maintenance.admitted")
+def _maintenance_admitted(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    con.execute(
+        "INSERT INTO maintenance_cycle VALUES"
+        " (?, ?, ?, ?, ?, ?, 'preflight', 'running', NULL, '[]', NULL, NULL, 4, ?, ?, ?)",
+        (
+            *(e["workspace_id"], e["subject_id"], a["request_hash"]),
+            *(a["market_profile"], a["target_session"], text),
+            *(e["occurred_us"], e["occurred_us"], e["seq"]),
+        ),
+    )
+
+
+@on("maintenance.moved", "maintenance.settled")
+def _maintenance_moved(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    """Its text holds what this step gave of the change set and the effects; what it does not
+    give stands as an earlier step left it."""
+    given = json.loads(text) if text else {}
+    _one(
+        con.execute(
+            "UPDATE maintenance_cycle SET phase = :phase, status = :status,"
+            " status_seq = CASE WHEN status <> :status THEN :seq ELSE status_seq END,"
+            " change_set_json = coalesce(:change_set, change_set_json),"
+            " effects_json = coalesce(:effects, effects_json), retry_us = :retry,"
+            " failure_code = :failure, updated_us = coalesce(:updated, updated_us),"
+            " transport_workers = coalesce(:workers, transport_workers)"
+            " WHERE workspace_id = :workspace AND cycle_id = :cycle",
+            {
+                "phase": a["phase"],
+                "status": a["status"],
+                "seq": e["seq"],
+                "change_set": _json(given.get("change_set")),
+                "effects": _json(given.get("effect_receipts")),
+                "retry": a.get("retry_us"),
+                "failure": a.get("failure_code"),
+                "updated": a.get("updated_us"),
+                "workers": a.get("transport_workers"),
+                "workspace": e["workspace_id"],
+                "cycle": e["subject_id"],
+            },
+        ),
+        "maintenance_unknown",
+        "a step names an update of a list this workspace never began",
+    )
+
+
+@on("action_audit.received")
+def _action_audit(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    con.execute(
+        "INSERT INTO action_audit VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            *(e["seq"], e["workspace_id"], e["subject_id"], a["listing_id"], a["provider"]),
+            *(a["audit_scope"], a.get("previous_receipt_hash"), a["full_anchor_receipt_hash"]),
+            *(a["covered_session"], e["occurred_us"]),
+        ),
+    )
+
+
+@on("listing.set_aside")
+def _listing_set_aside(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    """The first record under a name stands; a later one gives it the day it had none of."""
+    con.execute(
+        "INSERT INTO listing_set_aside VALUES"
+        " (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL)"
+        " ON CONFLICT DO UPDATE"
+        " SET first_session = coalesce(first_session, excluded.first_session)",
+        (
+            *(e["workspace_id"], e["subject_id"], e["seq"], a["manifest_revision"]),
+            *(a.get("market_profile"), a["listing_id"], _json(a["reasons"]), a["evidence_hash"]),
+            *(a.get("agent_proposal_hash"), a["execution_receipt_hash"], a["recheck_us"]),
+            *(a.get("first_session"), a.get("continued_from"), e["occurred_us"]),
+        ),
+    )
+
+
+_CLEARED_BY: Final = {"listing.taken_back": "evidence", "listing.withdrawn": "person"}
+
+
+@on("listing.taken_back", "listing.withdrawn", "listing.set_aside_again")
+def _listing_taken_back(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    """Undone, it stands set aside as it was."""
+    by = _CLEARED_BY.get(e["type"])
+    _one(
+        con.execute(
+            "UPDATE listing_set_aside SET cleared_us = ?, cleared_session = ?,"
+            " qualification_receipt_hash = ?, cleared_by = ?"
+            " WHERE workspace_id = ? AND aside_id = ?",
+            (
+                *(e["occurred_us"] if by else None, a.get("cleared_session")),
+                *(a.get("qualification_receipt_hash"), by, e["workspace_id"], e["subject_id"]),
+            ),
+        ),
+        "listing_set_aside_unknown",
+        "a company is used again that this workspace never set aside",
+    )
+
+
+@on("input_question.asked")
+def _input_question(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    con.execute(
+        "INSERT INTO input_question VALUES"
+        " (?, ?, ?, ?, ?, ?, ?, 'open', ?, NULL, NULL, NULL, NULL, ?)",
+        (
+            *(e["workspace_id"], e["subject_id"], a["manifest_revision"], a["case_kind"]),
+            *(a["failure_code"], a.get("case_hash"), e["seq"], e["seq"], e["occurred_us"]),
+        ),
+    )
+
+
+@on("input_question.moved", "input_question.decided")
+def _input_question_moved(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    """An answer stands beside how the question does: what came of it is read from its text."""
+    answer = json.loads(text) if text else {}
+    effect = answer.get("effect") or {}
+    _one(
+        con.execute(
+            "UPDATE input_question SET status = :status,"
+            " status_seq = CASE WHEN status <> :status THEN :seq ELSE status_seq END,"
+            " decided_seq = CASE WHEN :answered THEN :seq ELSE decided_seq END,"
+            " resolution_hash = coalesce(:hash, resolution_hash),"
+            " effect_status = CASE WHEN :answered THEN :effect ELSE effect_status END,"
+            " execution_receipt_hash = CASE WHEN :answered THEN :receipt"
+            " ELSE execution_receipt_hash END"
+            " WHERE workspace_id = :workspace AND case_token = :token",
+            {
+                "status": a["status"],
+                "seq": e["seq"],
+                "answered": e["type"] == "input_question.decided",
+                "hash": a.get("resolution_hash"),
+                "effect": effect.get("status"),
+                "receipt": effect.get("execution_receipt_hash"),
+                "workspace": e["workspace_id"],
+                "token": e["subject_id"],
+            },
+        ),
+        "input_question_unknown",
+        "an answer names a question this workspace never asked",
+    )
+
+
+@on("input_source.put_off")
+def _input_source_put_off(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    con.execute(
+        "INSERT INTO input_source_deferral VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)",
+        (
+            *(e["workspace_id"], e["subject_id"], e["seq"], a["manifest_revision"]),
+            *(a["provider"], a["failure_code"], a["retry_us"], e["occurred_us"]),
+        ),
+    )
+
+
+@on("input_source.tried_again")
+def _input_source_tried(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    _one(
+        con.execute(
+            "UPDATE input_source_deferral SET ended_us = ?, ended_by = ?"
+            " WHERE workspace_id = ? AND retry_id = ?",
+            (e["occurred_us"], a["why"], e["workspace_id"], e["subject_id"]),
+        ),
+        "input_source_unknown",
+        "a source was tried again that this workspace never put off",
+    )
+
+
+@on("input.admitted")
+def _input_admission(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    con.execute(
+        "INSERT INTO input_admission VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            *(e["seq"], e["workspace_id"], e["subject_id"], a["candidate_revision"]),
+            *(a["manifest_id"], a["manifest_revision"], a["market_session"]),
+            *(a["admitted"], a["set_aside"], e["occurred_us"]),
+        ),
+    )
+
+
+@on("input_candidate.bound")
+def _input_candidate(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    con.execute(
+        "INSERT OR REPLACE INTO input_candidate VALUES (?, ?, ?, ?, ?)",
+        (
+            *(e["workspace_id"], e["subject_id"]),
+            *(a["manifest_id"], a["manifest_revision"], e["occurred_us"]),
+        ),
+    )
+
+
+@on("input_grant.given")
+def _input_grant(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    con.execute(
+        "INSERT INTO input_grant VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)",
+        (
+            *(e["workspace_id"], e["subject_id"], e["seq"], a["question"], a["task_id"]),
+            *(a["document_hash"], a["workspace_digest"], e["occurred_us"]),
+        ),
+    )
+
+
+@on("input_grant.taken_back")
+def _input_grant_revoked(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    _one(
+        con.execute(
+            "UPDATE input_grant SET revoked_us = ? WHERE workspace_id = ? AND grant_id = ?",
+            (e["occurred_us"], e["workspace_id"], e["subject_id"]),
+        ),
+        "input_grant_unknown",
+        "a grant was taken back that this workspace never gave",
+    )
+
+
+@on("feature_panel.built")
+def _feature_panel(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    con.execute(  # one built again from the same is the same Panel, and keeps its first hour
+        "INSERT OR IGNORE INTO feature_panel VALUES (?, ?, ?, ?)",
+        (e["workspace_id"], e["subject_id"], e["seq"], e["occurred_us"]),
+    )
+
+
+@on("feature_panel.activated")
+def _feature_panel_in_use(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    con.execute(
+        "INSERT OR REPLACE INTO feature_panel_in_use VALUES (?, ?, ?, ?)",
+        (e["workspace_id"], e["subject_id"], e["seq"], e["occurred_us"]),
+    )
+
+
+@on("feature_panel.published")
+def _feature_panel_snapshot(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    """One published again stands again with its files, by the hour and the binding it had."""
+    con.execute(
+        "INSERT INTO feature_panel_snapshot VALUES"
+        " (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'AVAILABLE', NULL)"
+        " ON CONFLICT (workspace_id, snapshot_hash) DO UPDATE SET"
+        " panel_binding_hash = coalesce(panel_binding_hash, excluded.panel_binding_hash),"
+        " state = excluded.state, reason = excluded.reason, moved_us = excluded.moved_us,"
+        " files = 'AVAILABLE', eviction_plan_hash = NULL",
+        (
+            *(e["workspace_id"], e["subject_id"], e["seq"], e["occurred_us"]),
+            *(a.get("panel_binding_hash"), a["panel_content_hash"], a["manifest_uri"]),
+            *(a["metadata_hash"], a.get("as_of_session"), a.get("knowledge_cutoff_us")),
+            *(a.get("temporal_identity_hash"), a["state"], a.get("reason"), e["occurred_us"]),
+        ),
+    )
+
+
+@on("feature_panel.moved", "feature_panel.files_checked")
+def _feature_panel_moved(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    if e["type"] == "feature_panel.moved":
+        sets = "state = ?, reason = ?, moved_us = ?"
+        values = (a["state"], a.get("reason"), e["occurred_us"])
+    else:
+        sets, values = (
+            "files = ?, eviction_plan_hash = ?",
+            (a["files"], a.get("eviction_plan_hash")),
+        )
+    _one(
+        con.execute(
+            f"UPDATE feature_panel_snapshot SET {sets}"
+            " WHERE workspace_id = ? AND snapshot_hash = ?",
+            (*values, e["workspace_id"], e["subject_id"]),
+        ),
+        "feature_panel_unknown",
+        "an event names a Panel this workspace never published",
+    )
+
+
+@on("operation_file.kept")
+def _operation_file(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    con.execute(
+        "INSERT INTO operation_file VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)",
+        (
+            *(e["workspace_id"], e["subject_id"], a["place"], e["seq"], a["table"], a["state"]),
+            *(a["rows"], a.get("first_session"), a.get("last_session"), a["file_digest"]),
+        ),
+    )
+
+
+@on("operation_file.ended")
+def _operation_files_ended(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    ended = con.execute(
+        "UPDATE operation_file SET ended_us = ?, ended_by = ?"
+        " WHERE workspace_id = ? AND operation_id = ? AND ended_us IS NULL"
+        " AND place IN (SELECT value FROM json_each(?))",
+        (e["occurred_us"], a["why"], e["workspace_id"], e["subject_id"], _json(a["places"])),
+    )
+    if ended.rowcount != len(a["places"]):
+        raise _refuse("operation_file_unknown", "an operation ends a file that does not stand")
+
+
+@on("list_work.begun")
+def _list_work(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    con.execute(
+        "INSERT INTO list_work VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'RUNNING', NULL,"
+        " NULL, NULL, ?, ?)",
+        (
+            *(e["workspace_id"], e["subject_id"], a["kind"], e["seq"], a.get("candidate_hash")),
+            *(a["manifest_id"], a["manifest_revision"], a.get("history_start")),
+            *(a["as_of_session"], a["listed"], e["occurred_us"], e["occurred_us"]),
+        ),
+    )
+    con.execute(
+        "INSERT INTO list_work_company (workspace_id, work_id, listing_id, symbol, calendar_id,"
+        " state, attempts, updated_us) SELECT ?1, ?2, value ->> 0, value ->> 1, value ->> 2,"
+        " 'PENDING', 0, ?3 FROM json_each(?4, '$.companies')",
+        (e["workspace_id"], e["subject_id"], e["occurred_us"], text),
+    )
+
+
+@on("list_work.taken_over")
+def _list_work_taken_over(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    con.execute(
+        "INSERT INTO list_work VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            *(e["workspace_id"], e["subject_id"], a["kind"], e["seq"], a.get("candidate_hash")),
+            *(a["manifest_id"], a["manifest_revision"], a.get("history_start")),
+            *(a["as_of_session"], a["listed"], a["lifecycle"], a.get("quality_hash")),
+            *(a.get("taken_manifest_id"), a.get("taken_manifest_revision")),
+            *(a["created_us"], e["occurred_us"]),
+        ),
+    )
+    con.execute(
+        "INSERT INTO list_work_company SELECT :workspace, :work, value ->> 0, value ->> 1,"
+        " value ->> 2, value ->> 3, value ->> 4, value ->> 5, value ->> 6, value ->> 7,"
+        " value ->> 8, value ->> 9, CASE WHEN changed AND NOT value ->> 11 THEN :seq END,"
+        " CASE WHEN value ->> 11 THEN :seq END, value ->> 10 FROM (SELECT given.value, EXISTS"
+        " (SELECT 1 FROM json_each(:text, '$.changes') said WHERE said.key = given.value ->> 0)"
+        " AS changed FROM json_each(:text, '$.companies') given)",
+        _said(e, text),
+    )
+
+
+def _said(e: Row, text: str | None) -> dict[str, Any]:
+    """What an event of an operation on a list gives each statement by name."""
+    named = {"workspace": e["workspace_id"], "work": e["subject_id"], "seq": e["seq"]}
+    return named | {"now": e["occurred_us"], "text": text}
+
+
+def _companies_go(con: Con, e: Row, a: Attrs, text: str | None, change: str) -> None:
+    """Write one event's change to each company its text names, `given.value` being what the text
+    says of it."""
+    gone = con.execute(
+        f"UPDATE list_work_company SET {change}, updated_us = :now"
+        " FROM json_each(:text, '$.companies') AS given"
+        " WHERE workspace_id = :workspace AND work_id = :work"
+        " AND listing_id = CASE given.type WHEN 'array' THEN given.value ->> 0"
+        " ELSE given.value END",
+        _said(e, text),
+    )
+    if gone.rowcount != a["companies"]:
+        raise _refuse("list_work_company_unknown", "an operation moves a company it has not")
+
+
+@on("list_work.tried")
+def _list_work_tried(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    spent = (
+        "attempts = attempts + 1, grant_used_us = CASE WHEN grant_receipt_hash IS NOT NULL"
+        " THEN coalesce(grant_used_us, :now) END"
+    )
+    _companies_go(con, e, a, text, spent)
+
+
+@on("list_work.told")
+def _list_work_told(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    _companies_go(con, e, a, text, "through = given.value ->> 1, told_seq = :seq")
+
+
+@on("list_work.written")
+def _list_work_written(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    stands = "state = 'UPDATED', failure_code = NULL, change_seq = told_seq, told_seq = NULL"
+    _companies_go(con, e, a, text, stands)
+
+
+@on("list_work.moved")
+def _list_work_moved(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    stands = (
+        "state = given.value ->> 1, failure_code = given.value ->> 2,"
+        " through = coalesce(given.value ->> 3, through), change_seq = CASE WHEN EXISTS (SELECT 1"
+        " FROM json_each(:text, '$.changes') said WHERE said.key = listing_id) THEN :seq"
+        " ELSE change_seq END"
+    )
+    _companies_go(con, e, a, text, stands)
+
+
+@on("list_work.carried")
+def _list_work_carried(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    carried = con.execute(
+        "UPDATE list_work_company SET failure_code = NULL, through = first.through,"
+        " state = CASE WHEN first.told_seq IS NULL THEN first.state ELSE 'PENDING' END,"
+        " change_seq = first.change_seq, told_seq = first.told_seq, updated_us = :now"
+        " FROM json_each(:text, '$.companies') AS given, list_work_company AS first"
+        " WHERE list_work_company.workspace_id = :workspace AND list_work_company.work_id = :work"
+        " AND list_work_company.listing_id = given.value AND first.workspace_id = :workspace"
+        " AND first.work_id = :first AND first.listing_id = given.value",
+        _said(e, text) | {"first": a["from"]},
+    )
+    if carried.rowcount != a["companies"]:
+        raise _refuse("list_work_company_unknown", "an operation carries a company neither has")
+
+
+@on("list_work.tried_again")
+def _list_work_tried_again(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    granted = "CASE WHEN given.value ->> 1 IS NULL THEN {0} ELSE {1} END"
+    stands = (
+        "state = 'PENDING', failure_code = NULL,"
+        f" grant_wait_us = {granted.format('grant_wait_us', 'given.value ->> 2')},"
+        f" grant_used_us = {granted.format('grant_used_us', 'NULL')},"
+        " grant_receipt_hash = coalesce(given.value ->> 1, grant_receipt_hash)"
+    )
+    _companies_go(con, e, a, text, stands)
+
+
+@on("list_work.went", "list_work.completed")
+def _list_work_went(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    _one(
+        con.execute(
+            "UPDATE list_work SET lifecycle = ?, quality_hash = coalesce(?, quality_hash),"
+            " taken_manifest_id = coalesce(?, taken_manifest_id),"
+            " taken_manifest_revision = coalesce(?, taken_manifest_revision), updated_us = ?"
+            " WHERE workspace_id = ? AND work_id = ?",
+            (
+                *(a.get("lifecycle", "COMPLETED"), a.get("quality_hash"), a.get("manifest_id")),
+                *(a.get("manifest_revision"), e["occurred_us"]),
+                *(e["workspace_id"], e["subject_id"]),
+            ),
+        ),
+        "list_work_unknown",
+        "an operation on a list goes on that never began",
+    )
+
+
+@on("list_work.put_off")
+def _list_work_put_off(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    con.execute(
+        "INSERT INTO list_work_put_off VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
+        (
+            *(e["workspace_id"], e["subject_id"], a["retry_id"], a["failure_code"], a["retry_us"]),
+            *(a["observed_workers"], a["next_workers"], a["companies_hash"], a["policy_hash"]),
+            e["occurred_us"],
+        ),
+    )
+
+
+@on("list_work.put_off_ended")
+def _list_work_put_off_ended(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    _one(
+        con.execute(
+            "UPDATE list_work_put_off SET ended_us = ? WHERE workspace_id = ? AND work_id = ?"
+            " AND retry_id = ? AND ended_us IS NULL",
+            (e["occurred_us"], e["workspace_id"], e["subject_id"], a["retry_id"]),
+        ),
+        "list_work_put_off_unknown",
+        "a wait ends that no operation stands in",
+    )
+
+
+@on("list_source.read")
+def _list_source_read(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    con.execute(
+        "INSERT INTO list_reading VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            *(e["workspace_id"], e["seq"], a["observation_hash"], e["subject_id"]),
+            e["occurred_us"],
+            *(a.get("previous_us"), a["membership_hash"], a["source_hash"]),
+            a["first_eligible_session"],
+        ),
+    )
+
+
+@on("list_waiting.kept")
+def _list_waiting_kept(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    whose = (e["workspace_id"], e["subject_id"])
+    says = (json.dumps(a["read_on"]), int(a["settled"]))
+    if text is not None:
+        con.execute(
+            "INSERT OR REPLACE INTO list_waiting VALUES (?, ?, ?, ?, ?)", (*whose, e["seq"], *says)
+        )
+        return
+    _one(
+        con.execute(
+            "UPDATE list_waiting SET read_on = ?, settled = ?"
+            " WHERE workspace_id = ? AND market_profile = ?",
+            (*says, *whose),
+        ),
+        "list_waiting_unknown",
+        "the list that waits is not said",
+    )
+
+
+@on("list_waiting.ended")
+def _list_waiting_ended(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    _one(
+        con.execute(
+            "DELETE FROM list_waiting WHERE workspace_id = ? AND market_profile = ?",
+            (e["workspace_id"], e["subject_id"]),
+        ),
+        "list_waiting_unknown",
+        "a list waits no more that never did",
+    )
+
+
+@on("list_change.proposed")
+def _list_change_proposed(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    con.execute(
+        "INSERT INTO list_change (workspace_id, change_id, market_profile, proposed_seq,"
+        " prior_revision, fingerprint, joins, leaves, lifecycle, created_us)"
+        " VALUES (?1, ?2, ?3, ?4, ?5, ?6, json_array_length(?7, '$.additions'),"
+        " json_array_length(?7, '$.removals'), 'PROPOSED', ?8)",
+        (
+            *(e["workspace_id"], e["subject_id"], a["market_profile"], e["seq"]),
+            *(a.get("prior_manifest_revision"), a["membership_fingerprint"], text),
+            e["occurred_us"],
+        ),
+    )
+
+
+def _list_change_goes(con: Con, e: Row, change: str, *given: object) -> None:
+    _one(
+        con.execute(
+            f"UPDATE list_change SET {change} WHERE workspace_id = ? AND change_id = ?",
+            (*given, e["workspace_id"], e["subject_id"]),
+        ),
+        "list_change_unknown",
+        "a change of a list goes on that was never proposed",
+    )
+
+
+@on("list_change.approved")
+def _list_change_approved(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    stands = "lifecycle = 'ONBOARDING_IN_PROGRESS', approved_us = ?, approved_seq = ?"
+    _list_change_goes(con, e, stands, e["occurred_us"], e["seq"])
+
+
+@on("list_change.going")
+def _list_change_going(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    says = (e["occurred_us"], a["lifecycle"], a["manifest_revision"])
+    _list_change_goes(con, e, "going_us = ?, going_lifecycle = ?, going_revision = ?", *says)
+
+
+@on("list_change.in_force")
+def _list_change_in_force(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    stands = (
+        "activated_us = ?, lifecycle = ?, next_revision = ?, going_us = NULL,"
+        " going_lifecycle = NULL, going_revision = NULL"
+    )
+    _list_change_goes(con, e, stands, e["occurred_us"], a["lifecycle"], a["manifest_revision"])
+
+
+@on("foundation_rebuild.required")
+def _foundation_rebuild(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    con.execute(
+        "INSERT INTO foundation_rebuild (workspace_id, change_id, prior_revision, next_revision,"
+        " lifecycle, created_us, updated_us) VALUES (?, ?, ?, ?, 'REQUIRED', ?, ?)",
+        (
+            *(e["workspace_id"], e["subject_id"], a.get("prior_manifest_revision")),
+            *(a["manifest_revision"], e["occurred_us"], e["occurred_us"]),
+        ),
+    )
+
+
+@on("foundation_rebuild.began", "foundation_rebuild.fulfilled", "foundation_rebuild.blocked")
+def _foundation_rebuild_goes(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    lifecycle = {"began": "RUNNING"}.get(kind := e["type"].partition(".")[2], kind.upper())
+    _one(
+        con.execute(
+            "UPDATE foundation_rebuild SET lifecycle = ?, updated_us = ?, failure_code = ?,"
+            " panel_hash = ?, factor_result_hash = ?, factor_slate_hash = ?, outcome_hash = ?,"
+            " foundation_hash = ?, marker_hash = ? WHERE workspace_id = ? AND change_id = ?",
+            (
+                *(lifecycle, e["occurred_us"], a.get("failure_code"), a.get("panel_hash")),
+                *(a.get("factor_result_hash"), a.get("factor_slate_hash"), a.get("outcome_hash")),
+                *(a.get("foundation_hash"), a.get("marker_hash")),
+                *(e["workspace_id"], e["subject_id"]),
+            ),
+        ),
+        "foundation_rebuild_unknown",
+        "a rebuild goes on that nothing asked for",
+    )
+
+
+@on("company_audit.sealed")
+def _company_audit(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    con.execute(
+        "INSERT INTO company_audit SELECT :workspace, :seq, given.key, given.value ->> 0,"
+        " :manifest, given.value ->> 1, :provider, :asked, :as_of, given.value ->> 3, :now, :seq,"
+        " given.key"
+        " FROM json_each(:text) given",
+        {
+            **{"workspace": e["workspace_id"], "seq": e["seq"], "now": e["occurred_us"]},
+            **{"manifest": a["manifest_revision"], "provider": a["provider"], "text": text},
+            **{"as_of": a["requested_as_of"], "asked": int(a.get("asked", False))},
+        },
+    )
+
+
+@on("company_audit.bound")
+def _company_audit_bound(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    bound = con.execute(
+        "INSERT INTO company_audit SELECT o.workspace_id, ?1, given.key, given.value ->> 0, ?2,"
+        " o.listing_id, o.provider, o.asked, o.requested_as_of, o.history_start, o.observed_us,"
+        " o.audit_seq, o.audit_place FROM json_each(?3) given CROSS JOIN company_audit o"
+        " ON +o.workspace_id = ?4 AND o.receipt_hash = given.value ->> 1",
+        (e["seq"], a["manifest_revision"], text, e["workspace_id"]),
+    )
+    if bound.rowcount != a["companies"]:
+        raise _refuse("company_audit_unknown", "a list takes on an audit nobody told of")
+
+
+@on("company_fetch.answered")
+def _company_fetch(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    if e["subject_id"] == "PROVISIONAL_VOLUME_ESTIMATED":  # the one answer that is read again
+        con.execute(
+            "INSERT OR IGNORE INTO provisional_bar SELECT ?, value ->> 0, value ->> 1, ?"
+            " FROM json_each(?)",
+            (e["workspace_id"], e["occurred_us"], text),
+        )
 
 
 def differences(a: sqlite3.Connection, b: sqlite3.Connection) -> list[str]:

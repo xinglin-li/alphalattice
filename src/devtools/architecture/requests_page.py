@@ -15,7 +15,8 @@ from typing import Any, Final
 DECLARED: Final = "src/alphalattice/interface/local_application/requests.json"
 PAGE: Final = ".agents/skills/alphalattice-research/references/intents.md"
 EACH: Final = 3
-"""How many sentences a command has in each language."""
+"""How many sentences a command has at least in each language; more where people ask for one thing
+in ways that share no word."""
 _HAN: Final = re.compile(r"[\u4e00-\u9fff]")
 _NAMED: Final = re.compile(r"`([a-z][a-z -]*)`")
 
@@ -27,8 +28,14 @@ def missing(declared: Mapping[str, Any], commands: Sequence[str]) -> list[str]:
         for language in ("en", "zh"):
             own = [one.strip() for one in said.get(name, {}).get(language, ())]
             right = [one for one in own if one and bool(_HAN.search(one)) == (language == "zh")]
-            if len(set(right)) != EACH or len(own) != EACH:
-                out.append(f"{DECLARED}: `{name}` needs {EACH} sentences in {language}")
+            if len(set(right)) < EACH or len(set(right)) != len(own):
+                out.append(
+                    f"{DECLARED}: `{name}` needs {EACH} sentences or more in {language}, each once"
+                )
+        tasks = [one.strip() for one in said.get(name, {}).get("tasks", ("a task",))]
+        if not tasks or len({one for one in tasks if one and not _HAN.search(one)}) != len(tasks):
+            out.append(f"{DECLARED}: the tasks of `{name}` are English phrases, each once")
+        out += _astray(said, name, commands)
     families = {name.partition(" ")[0] for name in commands}
     out += [
         f"{DECLARED}: the family `{name}` needs a clause on what it does not answer"
@@ -45,6 +52,19 @@ def missing(declared: Mapping[str, Any], commands: Sequence[str]) -> list[str]:
         if sent not in commands
     ]
     return out
+
+
+def _astray(said: Mapping[str, Any], name: str, commands: Sequence[str]) -> list[str]:
+    """What is wrong with the way from a step, or a second command for one thing, to the command
+    that does the whole: it leads to one that stands by itself, and never round."""
+    passed = [name]
+    while named := [
+        one for part in ("step_of", "same_as") if (one := said.get(passed[-1], {}).get(part))
+    ]:
+        if len(named) > 1 or named[0] in passed or named[0] not in commands:
+            break
+        passed.append(named[0])
+    return [f"{DECLARED}: `{name}` is a part of `{one}`, which is no whole" for one in named[:1]]
 
 
 def page(declared: Mapping[str, Any], commands: Sequence[str]) -> str:

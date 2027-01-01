@@ -8,12 +8,56 @@
    "how many years",
    "sample length",
    "power",
-   "track record"
+   "track record",
+   "short track record",
+   "luck or skill",
+   "minimum track record length"
   ],
   "zh": [
    "样本长度",
    "检验功效",
-   "业绩期"
+   "业绩期",
+   "运气还是能力"
+  ]
+ },
+ "asks": {
+  "en": [
+   "Is this manager good, or did they just have a lucky run?",
+   "How long must a strategy run before I can believe its results?",
+   "Three good years, is that proof?",
+   "They beat the market by two points a year for five years, skill or chance?",
+   "Could a result like this come from chance alone?",
+   "The backtest covers only a few years, how much is it worth?",
+   "The new manager did well for a year and a half, can we call them skilled?",
+   "How sure can I be of a result that rests on little data?",
+   "It has only been live for six months but the numbers look great.",
+   "Is a short history enough to put money into it?",
+   "Anyone can be lucky for a while, how do I tell?",
+   "Is eighteen months of good performance meaningful?"
+  ],
+  "zh": [
+   "跑赢了三年，是本事还是运气？",
+   "回测只有几年，结果能信吗？",
+   "一个策略要跑多久才能说明有效？",
+   "新基金经理一年半业绩很好，算有能力吗？",
+   "样本这么短，结论站得住吗？",
+   "实盘才半年，成绩不错，能加仓吗？"
+  ]
+ },
+ "lookups": {
+  "en": [
+   "Show the return over the last three years.",
+   "How long has this strategy been running?",
+   "What did the fund return in its first year?",
+   "Give me the results of the past six months.",
+   "Run the backtest over ten years.",
+   "How much did I make this year?"
+  ],
+  "zh": [
+   "看看最近三年的收益。",
+   "这个策略跑了多久了？",
+   "把过去半年的业绩列出来。",
+   "今年一共赚了多少？"
   ]
  },
  "claim": {
@@ -39,13 +83,25 @@
   "en": "More years are no cure where the market has changed: old years can answer a question about a market that is gone.",
   "zh": "市场已经改变时，增加年份无济于事：较早的年份回答的可能是一个不复存在的市场。"
  },
+ "enough": {
+  "en": "What settles it is the bar for the tries made (best-of-many), and not a number of years. AlphaLattice gives no verdict on a strategy under 504 sessions, and asks more where a forecast looks further ahead. For planning: on average t grows as the yearly information ratio times the square root of the years, so the expected t reaches 1.64 after about 11 years at a ratio of 0.5, 2.7 at 1 and 0.7 at 2; at that point about half of such records have passed, and half have not. A record under the bar is undecided. A pass speaks of the conditions the span held: one of rising markets alone says nothing of a falling one.",
+  "zh": "决定结论的是按尝试次数计算的临界值（见 best-of-many），而不是年数。样本不足 504 个交易日时，AlphaLattice 不对策略下结论；预测期较长时要求更多。估算所需年数时可用：t 值的平均水平等于年化信息比率乘以年数的平方根，因此期望 t 值达到 1.64，比率 0.5 约需 11 年，1 约需 2.7 年，2 约需 0.7 年；到那时，这样的策略约有一半通过，另一半尚未通过。未达临界值属尚无定论。通过检验的结论只适用于样本所含的行情：只含上涨行情的样本，不能说明下跌时会怎样。"
+ },
  "measured": {
-  "en": "With a lead whose yearly ratio of return to risk is truly 0.5, a t-value of 1.96 was reached in 10% of simulated spans of 2 years, 20% of 5 years, 35% of 10 years and 61% of 20 years (100,000 spans each).",
-  "zh": "超额的年化信息比率真实值为 0.5 时，模拟中 t 值达到 1.96 的比例：2 年 10%，5 年 20%，10 年 35%，20 年 61%（各 100,000 段）。",
+  "en": "With a lead whose yearly ratio of return to risk is truly 0.5, a t-value of 1.96 was reached in 10% of simulated spans of 2 years, 20% of 5 years, 35% of 10 years and 61% of 20 years (100,000 spans each). Worked by hand: a lead of 18 points a year over 3 years, moving 22 points a year, is a t-value of 18/22 × √3 = 1.42; with no lead at all, 16 tests of 100 give as much one way or the other (normal approximation). After 5.7 years a lead of this size reaches 1.96 half of the time.",
+  "zh": "超额的年化信息比率真实值为 0.5 时，模拟中 t 值达到 1.96 的比例：2 年 10%，5 年 20%，10 年 35%，20 年 61%（各 100,000 段）。手算示例：三年中年均超额 18 个百分点、年波动 22 个百分点，t 值为 18/22 × √3 = 1.42；若根本没有超额，每 100 次检验仍有 16 次在正或负方向达到这一幅度（正态近似）。满 5.7 年时，这一幅度的超额有一半机会达到 1.96。",
   "when": "2026-12-25"
  },
  "use": [
+  "strategy check",
   "strategy judge"
  ],
+ "call": {
+  "command": "strategy check",
+  "fields": {
+   "plugin_name": "C:/work/daily-returns.csv",
+   "tries": 1
+  }
+ },
  "checked": "2026-12-25"
 }

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
@@ -12,9 +12,11 @@ import pytest
 from alphalattice.control.product_host.composition import record_operations as record
 from alphalattice.control.product_host.evaluation import words
 from alphalattice.foundation.data_layer import work_words
+from alphalattice.foundation.data_layer.history_entries import goal_spans
 from alphalattice.interface.local_application.answers import ANSWERS
+from tests._support.goal_stores import damaged
 from tests._support.history_fixtures import recording_history as recording_history
-from tests.integration.composition.test_record_operations import ENDED, NOW, Bench
+from tests.integration.composition.test_record_operations import ENDED, Bench
 from tests.integration.composition.test_record_operations import bench as bench
 from tests.integration.composition.test_record_operations import worked as worked
 
@@ -42,7 +44,10 @@ def _standing(bench: Bench) -> tuple[work_words.Judged, ...]:
 
 def _page(bench: Bench, days: int = 1) -> dict[str, list[str]]:
     """The names of the works of the page's two lists, this many days after they ended."""
-    bench.host.goals.clock = lambda: NOW + timedelta(days=days)
+    _, ended_us = goal_spans(bench.log, bench.workspace)[bench.keys[CALM]]
+    assert ended_us is not None
+    ended = datetime.fromtimestamp(ended_us / 1e6, UTC)
+    bench.host.goals.clock = lambda: ended + timedelta(days=days)
     called = {key: name for name, key in bench.keys.items()}
     answer: Any = words.read_workbench_words(bench.host, {})
     assert answer["counts"] == {name: len(answer[name]) for name in ("waiting", "judged")}
@@ -133,14 +138,12 @@ def test_a_work_taken_up_again_while_it_waits_goes_on_waiting(worked: Bench) -> 
 
 
 @pytest.mark.proves("product_host.a_finished_work_waits_for_the_persons_word")
-def test_a_work_whose_record_was_let_go_takes_no_word_and_says_why(worked: Bench) -> None:
+def test_a_work_whose_record_is_damaged_takes_no_word_and_says_why(worked: Bench) -> None:
     """The page still reads, and the work goes on waiting in it."""
-    store = worked.host.goals.store
-    revision = store.head(UUID(worked.keys[CALM])).goal_hash
-    next(store.content.root.rglob(f"*{revision[7:]}*")).unlink()
+    damaged(worked.keys[CALM], "{}")
     refused = _judge(worked, CALM, "adopted")
     assert refused["status"] == "REFUSED"
-    assert refused["failure_code"].startswith("content_store.artifact_missing")
+    assert refused["failure_code"] == f"goal.text_damaged:{worked.keys[CALM]}"
     assert _page(worked)["waiting"] == [CALM]
 
 

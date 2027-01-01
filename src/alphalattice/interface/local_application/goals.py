@@ -16,7 +16,6 @@ from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any, Final, Literal, Self, cast
 from uuid import UUID
-from zoneinfo import ZoneInfo
 
 from pydantic import (
     AfterValidator,
@@ -30,6 +29,7 @@ from pydantic import (
 
 from alphalattice.capabilities.causal_inputs.availability import information_available_at
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.project_layout import project_asked_in
 from alphalattice.capabilities.domain_contracts.sealing import (
     scoped_model_digest,
     seal_scoped_model,
@@ -45,7 +45,7 @@ from alphalattice.interface.local_application.cli_contract import (
     shell,
     worded,
 )
-from alphalattice.interface.local_application.message_catalog import catalog_words
+from alphalattice.interface.local_application.message_catalog import catalog_words, filled
 from alphalattice.interface.local_application.portfolio_request_fields.contracts import (
     EMBEDDED_OPERATION,
 )
@@ -68,8 +68,9 @@ from alphalattice.interface.local_application.questions import (
     relayed_question,
 )
 from alphalattice.kernel.clock import utc_now
-from alphalattice.kernel.config import AGENT_HOSTS, declared_host
+from alphalattice.kernel.config import TERMINAL_SETUP_APP, agent_app, declared_host
 from alphalattice.kernel.identity import BLAKE3_PATTERN, identity_blake3, tagged_blake3
+from alphalattice.markets import market
 
 if TYPE_CHECKING:
     from alphalattice.foundation.data_layer.history_file_research import ResearchTry
@@ -574,24 +575,29 @@ def delegated_downloads(plan: dict[str, Any], goal: str) -> tuple[dict[str, Any]
     return (consent,) if "confirm" in (plan.get("next_requests") or {}) else ()
 
 
-FIRST_USE_LAUNCH: Final = (
-    "On Claude Code, run the command in the foreground with --max-wait 540 and the Bash call's "
-    "timeout at 600000, and act on its printed answer; an answer at its cap offers the same "
-    "command again. On Codex, start it with exec_command's yield_time_ms at 30000 and read its "
-    "session with one write_stdin (chars empty, yield_time_ms 300000) at a time; in code mode, "
-    "wait on a running cell once with yield_time_ms 600000. For first-use prepare without an "
-    "active Codex goal, use --notify codex-queue so the Host wakes you; where it cannot, the "
-    "command goes on in the turn."
-)
+FIRST_USE_LAUNCH: Final = catalog_words()["first_use.launch_terminal"]["en"]
 
 
 def first_use_launch(host: object = None) -> str:
     """How the agent's app runs a first use's command: by its own file where these words do not
     name it."""
-    app = AGENT_HOSTS.get(str(host))
-    if app is None or f"On {app.title}," in FIRST_USE_LAUNCH:
+    app = agent_app(host)
+    if host is None:
         return FIRST_USE_LAUNCH
+    if message := app.behavior.first_use_launch_message:
+        return str(worded(message))
     return f"{app.follow[0].upper()}{app.follow[1:]}."
+
+
+def app_call(line: str) -> bool:
+    """Whether a next step is the app's own call, as `Agent(...)`, by its form: no shell runs it."""
+    return re.match(r"\w+\(", line) is not None
+
+
+def launched(answer: dict[str, Any], host: object) -> None:
+    """Say beside an answer's next command, where a shell runs it, how the app runs and waits."""
+    if (line := answer.get("next_command")) and not app_call(line):
+        answer["next_command_launch"] = first_use_launch(host)
 
 
 FIRST_USE_ASK_FIRST: Final = (
@@ -626,13 +632,21 @@ def first_use_begins(
         host: The app of the session that reads it. A Codex one's review finishes in a folder it
             only reads.
     """
-    begins = "first_use.begins_here_codex" if host == "codex" else "first_use.begins_here"
+    begins = agent_app(host).behavior.first_use_message
     started = workspace or project / "workspaces" / "my-research"
     return {
         "detail": str(worded(begins)),
         "next_command": first_use_command(started, "<their exact sentence>", "<date>"),
         "next_command_launch": first_use_launch(host),
     }
+
+
+def first_use_here(workspace: Path) -> dict[str, str]:
+    """The same for the workspace a Host serves: of one that holds a project's questions alone, the
+    first use begins in the project's own, which takes it over."""
+    if (project := project_asked_in(workspace)) is not None:
+        return first_use_begins(project)
+    return first_use_begins(workspace.parent, workspace)
 
 
 def _first_use_prompt(
@@ -670,7 +684,7 @@ def _first_use_prompt(
     def prompt(i: int, words: str) -> dict[str, Any]:
         if folder is not None:
             words = f"{folder[('en', 'zh-CN')[i]]} {words}"
-        if vendor == "claude-code":
+        if agent_app(vendor).behavior.question_form == "described_choices":
             offered = [
                 {"label": label[i], "description": detail[i]}
                 for label, detail in zip(options, details, strict=True)
@@ -701,7 +715,7 @@ def first_use_asks(
     questions: Iterable[dict[str, Any]] = (),
     *,
     roles: Mapping[str, tuple[str, ...]] | None = None,
-    vendor: str = "codex",
+    vendor: str = TERMINAL_SETUP_APP,
     plain: bool = False,
     folder: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
@@ -754,8 +768,7 @@ def first_use_asks(
             if on_home
             else FIRST_USE_ASK_NOW[0]
             if questions
-            else "When Evidence is not set up, reviewing positions may acquire recent SEC filings "
-            "within the default budget and download the retrieval model needed by its setup.",
+            else filled("first_use.evidence_setup_notice", {}, locale="en"),
             *(question["yes_waits"] for question in questions if "yes_waits" in question),
             *([folder["en"]] if folder is not None and (on_home or not questions) else []),
         ],
@@ -1133,7 +1146,7 @@ def target_sessions(
         raise ValueError("first_use.date_outside_calendar")
     ready = information_available_at(point.formation_close_at)
     available = ready <= (now or utc_now())
-    exchange, mine = ready.astimezone(ZoneInfo("America/New_York")), ready.astimezone(here)
+    exchange, mine = ready.astimezone(market(None).zone), ready.astimezone(here)
     yours = (
         ""
         if mine.utcoffset() == exchange.utcoffset()
@@ -1167,7 +1180,7 @@ def target_sessions(
     }
     if for_preparation:
         code, nearest = None, None
-        clock_date = None if now is None else now.astimezone(ZoneInfo("America/New_York")).date()
+        clock_date = None if now is None else now.astimezone(market(None).zone).date()
         if clock_date is not None and point.formation_session > clock_date:
             code = "first_use.date_after_clock"
             nearest = target_sessions(clock_date + timedelta(days=1), now)["entry_session"]
@@ -1189,12 +1202,12 @@ def _earliest_entry(formation: date) -> str | None:
     """The first entry whose formation's ten-year history the calendars plan, when this
     formation's history would start before their first session; else nothing."""
 
-    from alphalattice.capabilities.data.calendar import planned_history_floor  # lazy: calendar.
+    from alphalattice.capabilities.data.market_days import first_session  # lazy: calendar.
     from alphalattice.foundation.market_data_ops.runtime.universe_onboarding import (  # lazy: date.
         history_floor,
     )
 
-    floor = planned_history_floor()
+    floor = first_session(market(None))
     if history_floor(formation) >= floor:
         return None
     named = date(floor.year + 10, floor.month, min(floor.day, 28))
@@ -1403,6 +1416,91 @@ class GoalStatement(GoalContract):
         """A stated hypothesis begins open; its standing is recorded separately."""
         if self.kind == "HYPOTHESIS" and self.disposition != "OPEN":
             raise ValueError("goal.hypothesis_must_be_open")
+
+
+# Only exact read selections can be evidence. Plans, lists, newest-result defaults,
+# actor requests and current activation are deliberately not evidence references.
+REFERENCE_OPERATIONS = {
+    "EXPERIMENT_CONTROLS": ("DATA_FEATURES",),
+    "DATA_UPDATE_READBACK": ("DATA_FEATURES",),
+    "EXPERIMENT_READBACK": ("FACTOR_FOUNDATION", "ALPHA", "RISK", "PORTFOLIO"),
+    "EXPERIMENT_ALPHA_COMPARE": ("ALPHA",),
+    "EXPERIMENT_CURATION": ("FACTOR_FOUNDATION",),
+    "EXPERIMENT_FOUNDATION_READBACK": ("FACTOR_FOUNDATION",),
+    "EXPERIMENT_COMPARE": ("PORTFOLIO",),
+    "EXPERIMENT_RISK_EXPORT": ("RISK",),
+    "REPORT": ("PORTFOLIO",),
+    "COMPARE": ("PORTFOLIO",),
+    "EVIDENCE_CRO_EXPORT": ("EVIDENCE_CRO",),
+    "COMMITTEE_READ": ("EVIDENCE_CRO",),
+    "RESEARCH_UPDATE_READBACK": ("PORTFOLIO",),
+    # A formula factor's trial and its review packet, each read exactly.
+    "FEATURE_TRIAL_READBACK": ("DATA_FEATURES",),
+    "FEATURE_REVIEW": ("DATA_FEATURES",),
+    # What the goal's own research tried: its judged files and its studies.
+    "EXPERIENCE_RESEARCH": ("ALPHA", "PORTFOLIO"),
+}
+
+
+_DECLARATION_TEMPLATE: dict[str, object] = {
+    "title": "What the goal is called",
+    "objective": "What is to be achieved, in one sentence.",
+    "kind": "RESEARCH",
+    "criteria": [{"criterion_id": "done", "text": "What completes it, in one sentence."}],
+    "deliverables": [
+        {
+            "deliverable_id": "result",
+            "kind": "RESULT",
+            "description": "The exact result it delivers.",
+        }
+    ],
+}
+
+
+def _submission_grammar() -> dict[str, Any]:
+    """The words a submission is checked in, short enough to show whole in a compact view.
+
+    Returns:
+        The reference id grammar, a problem's fields and each stage's admitted reads.
+    """
+    stage_reads: dict[str, list[str]] = {}
+    for operation, stages in REFERENCE_OPERATIONS.items():
+        for stage in stages:
+            stage_reads.setdefault(stage, []).append(operation)
+    (pattern,) = (m.pattern for m in GoalReferenceRequest.model_fields["reference_id"].metadata)
+    return {
+        "reference_id": f"{pattern}: an id of the goal's own, never a Task or result id; "
+        "attach a stage's read under it first, or declare it in the submission's references.",
+        "deliverable": str(worded("goal.delivery.default_slot")),
+        "problem": {
+            "problem_id": "An id in the reference_id grammar.",
+            "text": "What stayed unresolved.",
+            "task_ids": "The whole Task ids it accounts for (`goal show --view full`); a stop a "
+            "later Task continued and finished needs none.",
+        },
+        "stage_reads": stage_reads,
+    }
+
+
+def goal_schema() -> dict[str, Any]:
+    """The existing declaration and submission schema, composed beside its grammar."""
+    return {
+        "status": "AVAILABLE",
+        "detail": worded("goal.schema.language"),
+        "grammar": _submission_grammar(),
+        "schemas": {
+            "declaration": GoalDeclaration.model_json_schema(),
+            "reference": GoalReferenceRequest.model_json_schema(),
+            "statement": GoalStatement.model_json_schema(),
+            "submission": GoalEnding.model_json_schema(),
+        },
+        "reference_operations": REFERENCE_OPERATIONS,
+        "template": GoalDeclaration.model_validate(_DECLARATION_TEMPLATE).model_dump(
+            mode="json", exclude_defaults=True
+        ),
+        "claim": "Contracts and declared budgets are not permission grants; the Host "
+        "checks a submission against its own record, never the truth of its summary.",
+    }
 
 
 class GoalSession(GoalContract):

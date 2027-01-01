@@ -26,9 +26,15 @@ from types import MappingProxyType
 from typing import Any, NamedTuple, TypeGuard
 from uuid import uuid4
 
-from alphalattice.control.task_control.file_list import read_list
+from alphalattice.control.task_control.file_list import LEAST_NAMES, read_list
 from alphalattice.control.task_control.plugin_child import NEXT
-from alphalattice.control.task_control.strategy_child import NO_ROOM, SLOW, UNANSWERED, UNHELD
+from alphalattice.control.task_control.strategy_child import (
+    ENDED,
+    NO_ROOM,
+    SLOW,
+    UNANSWERED,
+    UNHELD,
+)
 from alphalattice.control.task_control.strategy_guard import (
     FAILED,
     FIT,
@@ -75,12 +81,16 @@ _CHANGE = {
     "that opens files or databases by itself",
     FAILED: "correct the line; `day` holds pandas tables, and a value in them can be missing",
     MEMORY: "use less: a {noun}'s process has 2 GB for everything it holds",
-    SLOW: "do less work for each day; one answer has 10 seconds, and one fit five minutes",
+    SLOW: "do less work for each day: a Python loop over names or rows, and a fit made in "
+    "{asks}(day), are what takes long; use whole columns of `day`, and learn in fit. One answer "
+    "has 10 seconds, one fit five minutes, and all the days together 30 minutes",
     FIT: "return from fit what {asks}(day) needs as day.model, at most 16 MB: numbers, a "
     "table, or a fitted model of scikit-learn or statsmodels",
     TOO_LARGE: "learn from fewer sessions: a fit's past days must fit in its 2 GB of memory",
     UNANSWERED: "answer by returning from {asks}(day), and never end "
     "the process or write to its streams",
+    ENDED: "judge the same file again: it goes on from the saved answers. Where it ends again, "
+    "see whether the file ends its own process there, or a virus scanner or a lack of memory does",
     NO_ROOM: "wait for other work to finish, then ask again",
     UNHELD: "run it where systemd manages your user's processes, or on Windows or macOS: this "
     "Linux cannot stop a {noun} that takes too much memory",
@@ -138,6 +148,9 @@ class Kind[F: AuthoredFile]:
     may_say: Mapping[str, str | None] = MappingProxyType({})
     """What its top may say besides. One that names what `day` then has is read only of a file
     that asks `day` for it, so a name of a file's own keeps its meaning."""
+    fewest: int = LEAST_NAMES
+    """The fewest names a list by hand has: a kind that is judged by how it ranks them needs
+    `LEAST_NAMES`."""
 
     @property
     def absent(self) -> str:
@@ -167,6 +180,7 @@ class Top(NamedTuple):
     universe: str
     said: Mapping[str, object]
     fit: ast.FunctionDef | None
+    uses_folds: bool
 
 
 def file_name(value: str) -> str:
@@ -227,14 +241,14 @@ def read_top(source: bytes, kind: Kind[Any]) -> Top:
         raise wrong("name", "a line of at most 80 characters", _COMMON["name"])
     if isinstance(universe, str) and ":" in universe:
         try:
-            named = read_list(universe)
+            named = read_list(universe, least=kind.fewest)
         except ValueError as error:
             raise StrategyRefused(INVALID, f"`universe` {error}") from error
         assert named is not None  # it has a colon
         universe = named.line
     elif not isinstance(universe, str) or not _LIST.fullmatch(universe):
         raise wrong("universe", "a list's name", _COMMON["universe"])
-    return Top(name, universe, said, functions.get("fit"))
+    return Top(name, universe, said, functions.get("fit"), "folds" in asked_of)
 
 
 def read_learns(top: Top, kind: Kind[Any]) -> Learns | None:
@@ -283,7 +297,7 @@ def read_learns(top: Top, kind: Kind[Any]) -> Learns | None:
         what += " alone" if top_says else f" and `ahead` from 1 to {MOST_AHEAD}"
         raise StrategyRefused(INVALID, f"{what}, as in {kind.learn}", line)
     assert isinstance(every, str | int) and isinstance(sessions, int) and isinstance(ahead, int)
-    return Learns(every, sessions, ahead)
+    return Learns(every, sessions, ahead, uses_folds=top.uses_folds)
 
 
 def whole(value: object, least: int, most: int) -> TypeGuard[int]:

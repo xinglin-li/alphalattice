@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from contextlib import suppress
+from datetime import datetime
 from functools import partial
 from time import monotonic
 from typing import (
     TYPE_CHECKING,
     Any,
+    Final,
     cast,
 )
 from uuid import UUID
@@ -43,6 +45,7 @@ from alphalattice.control.product_host.composition.task_kinds import (
     STRATEGY_JUDGE_TASK_KIND,
     STRATEGY_REPRODUCE_TASK_KIND,
     STRATEGY_SET_TASK_KIND,
+    WORKSPACE_DATA_UPDATE_TASK_KIND,
 )
 from alphalattice.control.product_host.composition.task_recovery import (
     TaskAttentionFact,
@@ -59,8 +62,10 @@ from alphalattice.control.task_control.registry import (
     TaskQueueFull,
 )
 from alphalattice.control.task_control.timing import read_stage_spans, task_timing
+from alphalattice.foundation.feature_engine.runtime.strategy_days import supports_sector_research
 from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
+    waits_for,
 )
 from alphalattice.interface.local_application.portfolio_research import (
     LocalApplicationError,
@@ -80,11 +85,22 @@ from alphalattice.investment.portfolio_strategy_lab.application.strategy_package
 from alphalattice.investment.portfolio_strategy_lab.application.task import (
     portfolio_research_task_input,
 )
+from alphalattice.kernel.config import HOST_ITSELF
 from alphalattice.kernel.execution import EVENTS, EventDeadline
 from alphalattice.kernel.telemetry import resolved_input
 
 if TYPE_CHECKING:
     from alphalattice.control.product_host.composition.published_day import PublishedDay
+
+_JUDGES: Final = frozenset(
+    {STRATEGY_JUDGE_TASK_KIND, STRATEGY_REPRODUCE_TASK_KIND, STRATEGY_SET_TASK_KIND}
+)
+"""The Tasks that judge a file on its list's earlier years."""
+
+
+def _with_issues(answer: dict[str, Any]) -> dict[str, Any]:
+    """An answer's next requests with the read of the recorded price issues."""
+    return {**(answer.get("next_requests") or {}), "issues": {"operation": "DATA_ISSUES"}}
 
 
 class PortfolioOperationsPlans(_PortfolioOperationsCore):
@@ -319,7 +335,9 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
             body["failure_cause"] = cause.model_dump(mode="json")
         # The agent session that submitted it, where its request named one.
         agent = registry.submitted_by(task_id)
-        body["submitted_by"] = None if agent is None else agent.model_dump(mode="json")
+        body["submitted_by"] = (
+            None if agent is None or agent.vendor == HOST_ITSELF else agent.model_dump(mode="json")
+        )
         # Its open incident, as the Supervisor last found it (GY2, WK).
         incident = self.supervisor.open_incident(task_id)
         body["incident"] = (
@@ -362,8 +380,21 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
             body |= self.reproduce_task.reproduced(record, projection)
         if projection.task_kind == STRATEGY_SET_TASK_KIND:
             body |= self.set_task.set_status(record, projection, self.goals)
+        if (
+            projection.lifecycle is TaskLifecycle.BLOCKED
+            and projection.task_kind in _JUDGES
+            and projection.latest_failure_code in self.judge_task.waits_for_years
+        ):
+            body |= self.years_behind.way_on()
         if not body.get("next_requests"):
             body.update(self._onward(record))
+        if (
+            projection.task_kind == WORKSPACE_DATA_UPDATE_TASK_KIND
+            and projection.lifecycle not in _LIVE_LIFECYCLES
+            and self.data_update is not None
+            and (left_out := self.data_update.left_out(record))
+        ):
+            body |= {"left_out": left_out, "next_requests": _with_issues(body)}
         return body
 
     def _preparation_readback(self, task_id: UUID | None) -> dict[str, Any]:
@@ -393,6 +424,8 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
             updated["daily_health"] = daily_health_body(
                 self.workspace_session.task_control_registry, task_id
             )
+            if updated.get("left_out"):
+                updated["next_requests"] = _with_issues(updated)
         if updated.get("task_lifecycle") == "BLOCKED" and updated.get("task_id"):
             # A stop its plan's rerun resumes offers that rerun.
             offer = self._resume_offer(UUID(str(updated["task_id"])))
@@ -426,14 +459,16 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
             held=updated.get("inputs") is not None,
         )
 
-    def _research_update_readback(self, task_id: UUID | None) -> dict[str, Any]:
+    def _research_update_readback(
+        self, task_id: UUID | None, *, publication_hash: str | None = None
+    ) -> dict[str, Any]:
         """A research update's readback by its Task, with its way on (STATUS's deferral reader)."""
         from ..maintenance.daily_health import (  # lazy: to project a Daily receipt
             daily_health_body,
         )
 
         assert self.research_updates is not None and task_id is not None
-        read = self._advancement_readback(task_id)
+        read = self._advancement_readback(task_id, publication_hash=publication_hash)
         if read.get("status") == "RECOVERY_REQUIRED":
             visible = self.dispatcher.status(task_id)
             if visible.lifecycle in (TaskLifecycle.QUEUED, TaskLifecycle.RUNNING):
@@ -508,10 +543,13 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
         committee_context: dict[str, Any] | None = None,
         before: dict[str, str] | None = None,
         day: PublishedDay | None = None,
+        position_at: datetime | None = None,
     ) -> dict[str, object]:
-        """Owner position rows and Committee context at the Host clock, and a caller's offer;
-        `before` takes each listing's share before the date (`position_rows`), and a page's `day`
-        says how its review stands."""
+        """Owner position rows, Committee context and a caller's offer.
+
+        Position rows use the Host clock unless a dated report supplies its publication time.
+        `before` takes each listing's share before the date, and `day` carries its review standing.
+        """
         # lazy: only this operation needs evidence review delivery.
 
         from . import committee  # lazy: this operation reads the committee
@@ -540,7 +578,7 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
                 else None
             ),
             risk=self._date_risk,
-            now=self.dispatcher.clock(),
+            now=position_at or self.dispatcher.clock(),
             before=before,
         )
         body.pop("committee_context", None)
@@ -631,8 +669,14 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
             return None
 
     def _inputs_way(self, answer: dict[str, Any]) -> dict[str, Any]:
-        """Name the input owner's update, its retry time or its data case."""
+        """Name the input owner's update, its retry time or its data case; or the update that is
+        storing the list a plan needs, whose end a second plan would only be refused until."""
         code = str(answer.get("failure_code") or "")
+        if code == "market_data_ops.universe_manifest_publish_pending" and (
+            storing := self._settling()
+        ):
+            waits = "READ_OR_WAIT_FOR_THE_EXISTING_TASK"
+            return {**answer, "next_action": waits, **waits_for(str(storing.task_id))}
         if code != "strategy_score.workspace_inputs_not_ready":
             return answer
         state, holder = self._inputs_readiness(), self._settling()
@@ -708,6 +752,7 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
             projection.task_kind == RESEARCH_EXPERIMENT_TASK_KIND
             and projection.lifecycle is TaskLifecycle.RUNNING
             and self.experiments.risk_returns(projection.task_id) is not None
+            and supports_sector_research(self.workspace_session.workspace)
         )
 
     def _moved_on(

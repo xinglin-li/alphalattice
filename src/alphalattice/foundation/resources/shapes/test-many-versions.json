@@ -1,0 +1,192 @@
+{
+ "name": {
+  "en": "Test many versions of a strategy",
+  "zh": "批量检验策略版本"
+ },
+ "asks": {
+  "en": [
+   "Which mix of number of stocks and trading frequency works better?",
+   "Try this strategy with 10, 20 and 30 stocks.",
+   "Test it weekly and monthly, and tell me whether it matters."
+  ],
+  "zh": [
+   "持股数量和调仓频率怎么搭配更好？",
+   "这个策略分别持有 10、20、30 只，各检验一遍。",
+   "按周和按月调仓都试试，看有没有区别。"
+  ]
+ },
+ "gives": {
+  "en": "Every version's result side by side, judged by all the tries made.",
+  "zh": "全部版本的结果对照，并按总尝试次数判断是否显著。"
+ },
+ "steps": {
+  "a": {
+   "kind": "rule",
+   "says": {
+    "en": "List the versions to test",
+    "zh": "列出待检验的版本"
+   },
+   "option": "selection",
+   "commands": [
+    "strategy new"
+   ]
+  },
+  "b1": {
+   "kind": "test",
+   "says": {
+    "en": "Backtest version one",
+    "zh": "回测版本一"
+   },
+   "option": "backtest",
+   "commands": [
+    "strategy judge"
+   ]
+  },
+  "b2": {
+   "kind": "test",
+   "says": {
+    "en": "Backtest version two",
+    "zh": "回测版本二"
+   },
+   "option": "backtest",
+   "commands": [
+    "strategy judge"
+   ]
+  },
+  "b3": {
+   "kind": "test",
+   "says": {
+    "en": "Up to thirty",
+    "zh": "至多三十个"
+   },
+   "option": "backtest",
+   "commands": [
+    "strategy judge"
+   ]
+  },
+  "m": {
+   "kind": "test",
+   "says": {
+    "en": "Correct for the tries counted so far",
+    "zh": "按已计入的尝试次数校正显著性"
+   },
+   "option": "tries",
+   "commands": [
+    "strategy judge"
+   ]
+  },
+  "s": {
+   "kind": "test",
+   "says": {
+    "en": "Did any version pass?",
+    "zh": "有无通过检验的版本"
+   },
+   "option": "tries",
+   "gate": true,
+   "commands": [
+    "strategy judge"
+   ]
+  },
+  "d": {
+   "kind": "compare",
+   "says": {
+    "en": "Compare those that passed",
+    "zh": "比较通过检验的版本"
+   },
+   "option": "performance",
+   "commands": [
+    "strategy judge"
+   ]
+  },
+  "e": {
+   "kind": "report",
+   "says": {
+    "en": "Say that none passed",
+    "zh": "说明均未通过"
+   },
+   "option": "text",
+   "commands": []
+  },
+  "k": {
+   "kind": "record",
+   "says": {
+    "en": "Record every version's result",
+    "zh": "记录全部版本的结果"
+   },
+   "option": "lessons",
+   "commands": [
+    "experience record"
+   ]
+  }
+ },
+ "roads": [
+  {
+   "from": "in",
+   "to": "a"
+  },
+  {
+   "from": "a",
+   "to": "b1"
+  },
+  {
+   "from": "a",
+   "to": "b2"
+  },
+  {
+   "from": "a",
+   "to": "b3"
+  },
+  {
+   "from": "b1",
+   "to": "m"
+  },
+  {
+   "from": "b2",
+   "to": "m"
+  },
+  {
+   "from": "b3",
+   "to": "m"
+  },
+  {
+   "from": "m",
+   "to": "s"
+  },
+  {
+   "from": "s",
+   "to": "d",
+   "when": {
+    "en": "Found",
+    "zh": "有"
+   }
+  },
+  {
+   "from": "s",
+   "to": "e",
+   "when": {
+    "en": "None",
+    "zh": "无"
+   }
+  },
+  {
+   "from": "d",
+   "to": "k"
+  },
+  {
+   "from": "e",
+   "to": "k"
+  },
+  {
+   "from": "k",
+   "to": "out"
+  }
+ ],
+ "carries": {
+  "en": "Every version's file name, given in one call so that they are judged as one set.",
+  "zh": "全部版本的文件名，在一次调用中一并提交，作为一组判断。"
+ },
+ "edges": [
+  "seen-days",
+  "every-try"
+ ]
+}

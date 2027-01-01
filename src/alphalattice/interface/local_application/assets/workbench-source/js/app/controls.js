@@ -65,7 +65,7 @@ const Controls = (() => {
   function foldLines(root = document) {
     watchFolds();
     for (const el of root.querySelectorAll(FOLD_ROOTS)) {
-      if (el.closest('.list-row, tr, .card-list, .menu, .picker-pop, .object-lede, .lede')) continue;
+      if (el.closest('.list-row, tr, .card-list, .menu, .picker-pop, .object-lede, .lede, [data-part="limits"], [data-part="limits-entered"]')) continue; // what a limit did not change is as much its answer as what it did
       if (el.querySelector('button, a, input, textarea, details, pre, code, table, .hint, .hint-more')) continue;
       const text = el.textContent.replace(/\s+/g, ' ').trim();
       if (text.length <= FOLD_AT) continue;

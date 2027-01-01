@@ -32,7 +32,8 @@ _DATA_LAYER_FILE = re.compile(
     rf"(?:blobs/(?:{TOKEN['uuid']}|[0-9a-f]{{64}}|blake3-(?:{TOKEN['digest']}))"
     r"|data/(?:world|derived|results|telemetry)/(?:[a-z_0-9]+/)+(?:year=\d{4}/)?"
     rf"ducklake-{TOKEN['uuid']}\.parquet"
-    r"|machine/(?:log|catalog)\.sqlite(?:-wal|-shm)?)"
+    r"|operations/[0-9a-f]{32}/[0-9a-f]{64}\.parquet"
+    r"|machine/(?:identity|(?:log|catalog)\.sqlite(?:-wal|-shm)?))"
 )
 
 

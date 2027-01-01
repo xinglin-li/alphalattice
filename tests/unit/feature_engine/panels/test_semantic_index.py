@@ -14,6 +14,7 @@ from alphalattice.foundation.feature_engine.panels.semantic_index import (
     FeaturePanelSemanticIndexService,
 )
 from tests._support.identity_fixtures import fixture_digest as _hash
+from tests._support.named_documents import Documents
 
 TEST_SOURCE = "src/alphalattice/foundation/feature_engine/panels/semantic_index.py"
 
@@ -71,6 +72,10 @@ def test_a_next_days_semantic_index_reads_only_its_changed_chunk_and_equals_a_co
     manifests = dict([day1, day2, day3, day4])
 
     class _Manifests(ArtifactResolver):
+        def __init__(self) -> None:
+            super().__init__(tmp_path)
+            self._panel_files = cast(Any, Documents())
+
         def load_feature_panel_manifest(self, ref: str) -> dict[str, object]:
             return manifests[ref]
 
@@ -86,24 +91,24 @@ def test_a_next_days_semantic_index_reads_only_its_changed_chunk_and_equals_a_co
                     ]
                     yield pa.RecordBatch.from_pylist(rows, schema=schema)
 
-    def service(root: Path) -> FeaturePanelSemanticIndexService:
-        owner = FeaturePanelSemanticIndexService(_Manifests(root))
+    def service() -> FeaturePanelSemanticIndexService:
+        owner = FeaturePanelSemanticIndexService(_Manifests())
         owner.reader = cast(Any, _Reader())
         return owner
 
-    daily = service(tmp_path / "daily")
+    daily = service()
     daily.obtain(day1[0])
     extended, _uri, built = daily.obtain(day2[0])
     assert built and opened == ["y2025", "y2026-day1", "y2026-day2"], opened
     opened.clear()
-    cold, _cold_uri, _built = service(tmp_path / "cold").obtain(day2[0])
+    cold, _cold_uri, _built = service().obtain(day2[0])
     assert opened == ["y2025", "y2026-day2"], opened
     assert extended == cold
     opened.clear()
     daily.obtain(day3[0])  # the same 2025 chunk, claimed under another origin binding
     assert opened == ["y2025"], opened
     opened.clear()
-    metadata = service(tmp_path / "metadata")
+    metadata = service()
     metadata.obtain(day2[0])
     opened.clear()
     metadata.obtain(day4[0])  # the same 2025 chunk, claimed under another metadata hash

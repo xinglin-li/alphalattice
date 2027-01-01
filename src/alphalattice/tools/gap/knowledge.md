@@ -26,6 +26,8 @@ It answers:
 
 **The later years.** The first ratio and usual swings stay fixed. Later days are expressed in the earlier gap's standard deviations. The answer counts days over two standard deviations and later episodes that close by crossing the center within three half-times. The share excludes episodes without enough observed follow-up to judge them. The first-half verdict uses its own dates. A break is flagged when an excursion from the fitted center lasts at least three half-times, or 63 sessions if there is no half-time. The clock starts at the first observation beyond two standard deviations and stops at the center crossing. A narrowing without a crossing keeps the clock running, and a later crossing keeps any break already observed.
 
+**A file of your own** stands where a name does: `prices.csv`, or `prices.csv:close` for one column and `prices.csv:NVDA` for one symbol, a CSV or a Parquet with a column of days. 自己的 CSV 或 Parquet 文件可直接写在名称的位置。 Its close, what an account was worth or what each row returned is read, and `own_file` says which column, in what unit, how far apart its rows stand and what was left out. It needs a row a day, and either side or both may be a file.
+
 ## When it deceives
 
 The prices include dividend and split adjustments. The history must have at least three years in common. Unusable sessions in the overlap are counted and omitted, and one tenth missing makes the question unanswerable. The fit assumes a stable ratio and a pair chosen before seeing the data. Picking names after seeing a chart or checking many combinations makes a clear-looking result easier to find by chance.

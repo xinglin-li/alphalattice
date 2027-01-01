@@ -9,7 +9,7 @@ import threading
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, replace
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from functools import partial
 from pathlib import Path
 from threading import Lock
@@ -79,6 +79,10 @@ from alphalattice.control.product_host.composition.research_workspace import (
     ResearchWorkspaceModelTrainingInput,
     held,
     read_research_workspace_manifest,
+)
+from alphalattice.control.product_host.composition.result_standing import (
+    holdout_reading,
+    study_standing,
 )
 from alphalattice.control.product_host.composition.task_kinds import VERIFICATION_LEDGER_DIRECTORY
 from alphalattice.control.product_host.publication.goals import GoalStore
@@ -205,6 +209,7 @@ from alphalattice.investment.risk_research.experiments.identity import (
     risk_numerical_source_closure_hash,
 )
 from alphalattice.kernel.execution import EVENTS
+from alphalattice.kernel.files import path_spelling, resolved_path
 from alphalattice.kernel.identity import blake3_from_filename, is_blake3
 from alphalattice.protocols.actor_execution.contracts import (
     ActorKind,
@@ -551,6 +556,9 @@ class ResearchExperimentApplication:
         self._task_plans: BoundedMemo[
             tuple[UUID, str, str, str], tuple[ExperimentPlan, ActorSubmissionBinding]
         ] = BoundedMemo(capacity=task_plan_capacity, owner_lifetime=True)
+        self._factor_holdouts: BoundedMemo[str, tuple[str, SealedHoldoutDescriptor]] = BoundedMemo(
+            capacity=task_plan_capacity, owner_lifetime=True
+        )
         self._ledger: dict[tuple[UUID, bool], _VerifiedStudy] = {}
         self._ledger_lock = Lock()
         # Each study role's installed implementation, asked once: the code this Host serves.
@@ -772,7 +780,6 @@ class ResearchExperimentApplication:
                 else ", and this input has none current: EXPERIMENT_FOUNDATIONS "
                 "lists the sealed ones, and a curated Factor study previews and seals one."
             ),
-            "next_action": "DRAFT_FROM_A_FOUNDATION" if drafts else "SEAL_A_FOUNDATION",
             "next_requests": drafts or {"foundations": {"operation": "EXPERIMENT_FOUNDATIONS"}},
         }
 
@@ -800,8 +807,8 @@ class ResearchExperimentApplication:
             ),
         }
 
-    @staticmethod
     def _foundation_body(
+        self,
         admission: ResearchFoundationAdmission,
         status: str,
         *,
@@ -809,9 +816,15 @@ class ResearchExperimentApplication:
         standing: dict[str, str] | None = None,
     ) -> dict[str, object]:
         historical = standing is not None and standing["standing"] == "HISTORICAL"
+        task = self.session.task_control_registry.task(UUID(admission.factor_task_id))
+        plan, _actor = self._of(task)
+        sealed = self._factor_holdout(task, plan, receipt_hash=admission.factor_receipt_hash)
         return {
             "status": status,
             "admission": admission.model_dump(mode="json"),
+            "holdout_reading": holdout_reading(
+                self.manifest.workspace_id, (sealed.first_session, sealed.last_session)
+            ),
             "numerical_call_count": 0,
             "task_id": None,
             **(
@@ -840,7 +853,6 @@ class ResearchExperimentApplication:
                 "RESEARCH_ONLY_NOT_CURRENT",
                 "NO_PROSPECTIVE_VALIDATION",
                 "RISK_AND_STRATEGY_NOT_ADMITTED",
-                "SEALED_HOLDOUT_UNREAD",
             ],
         }
 
@@ -1480,7 +1492,7 @@ class ResearchExperimentApplication:
                 self._stored_evidence(plan).artifact_uris[0]
             )
             return (
-                output.resolve().relative_to(workspace).as_posix(),
+                resolved_path(output).relative_to(path_spelling(workspace)).as_posix(),
                 receipt.receipt_hash,
                 receipt.batch_result_hash,
             )
@@ -1947,7 +1959,7 @@ class ResearchExperimentApplication:
             "program": plan.program.model_dump(mode="json"),
             "document": normalized,
             "numerical_call_count": 0,
-            "execution_preview": preview,
+            "execution_preview": self._qualification_preview(plan),
             # The goal's studies the qualification's family leaves out, and why.
             **({"family_excluded_studies": list(excluded)} if excluded else {}),
             "task_id": None,
@@ -1982,7 +1994,7 @@ class ResearchExperimentApplication:
                 if model_training_source
                 else {}
             ),
-            "next_action": "EXPERIMENT_RUN",
+            "next_action": None,
             "next_requests": {
                 "run": {"operation": "EXPERIMENT_RUN", "experiment_plan_hash": plan.plan_hash},
                 "inspect": _preview_readback_request(plan.plan_hash),
@@ -1994,6 +2006,97 @@ class ResearchExperimentApplication:
                 if research_lane(normalized) == "EXPLORATION"
                 else []
             ),
+        }
+
+    def _factor_holdout(
+        self, task: TaskRecord, plan: ExperimentPlan, *, receipt_hash: str | None = None
+    ) -> SealedHoldoutDescriptor:
+        """Read a completed Factor Task's date bounds from its named publication."""
+        from ....foundation.factor_research.experiments.development_evidence import (  # lazy: use
+            FactorDevelopmentReceiptReader,
+        )
+
+        if (
+            task.lifecycle is not TaskLifecycle.SUCCEEDED
+            or plan.program.kind != FACTOR_EXPERIMENT_KIND
+        ):
+            raise AuthoringError("factor_research.completed_experiment_required")
+        held = self._factor_holdouts.get(task.record_hash)
+        if held is None:
+            evidence, output = self._published(task.task_id, plan)
+            receipt, result = FactorDevelopmentReceiptReader(output).load(evidence.artifact_uris[0])
+            if receipt.program != plan.program:
+                raise AuthoringError("factor_research.verified_readback_receipt_mismatch")
+            held = receipt.receipt_hash, result.walk_forward_plan.formal_split.sealed_holdout
+            self._factor_holdouts[task.record_hash] = held
+        actual, sealed = held
+        if receipt_hash is not None and receipt_hash != actual:
+            raise AuthoringError("factor_research.verified_readback_receipt_mismatch")
+        return sealed
+
+    def holdout_query_cutoff(self, days: tuple[date, date]) -> date | None:
+        """The last day before this query reaches a recorded Factor study's sealed days."""
+        from alphalattice.foundation.data_layer.calls import study_holdout_start  # lazy: notice
+
+        opened = history.opened_log()
+        recorded = (
+            None
+            if opened is None
+            else study_holdout_start(opened[0], self.manifest.workspace_id, days)
+        )
+        # Older plans have no date projection. Use any windows already verified in this Host.
+        held = (self._factor_holdouts.get(key) for key in self._factor_holdouts)
+        known = (
+            sealed.first_session
+            for pair in held
+            if pair is not None
+            for _, sealed in (pair,)
+            if days[0] <= sealed.last_session and sealed.first_session <= days[1]
+        )
+        first = min(known, default=recorded)
+        if recorded is not None and first is not None:
+            first = min(first, recorded)
+        return None if first is None else first - timedelta(days=1)
+
+    def _alpha_holdout(self, plan: ExperimentPlan) -> tuple[date, date] | None:
+        """Compare the recorded Alpha split's calendar and tail length to its Factor source.
+
+        Both split owners take the last sessions of their Panel calendar. A Factor checkpoint
+        names those days without loading any Panel rows. A different calendar or count cannot
+        name Alpha's dates this way.
+        """
+        try:
+            if plan.qualification_family is not None:
+                anchor = UUID(plan.document["alpha"]["question_task_id"])
+                plan, _actor = self._of(self.session.task_control_registry.task(anchor))
+            source = plan.alpha_source
+            if source is None:
+                return None
+            task = self.session.task_control_registry.task(source.factor_task_id)
+            parent, _actor = self._of(task)
+            sealed = self._factor_holdout(task, parent, receipt_hash=source.factor_receipt_hash)
+            count = plan.execution_preview["split_policy"]["sealed_holdout_sessions"]
+            if (
+                parent.authority.panel_snapshot_hash is not None
+                and parent.authority.panel_snapshot_hash == plan.authority.panel_snapshot_hash
+                and count == sealed.session_count
+            ):
+                return sealed.first_session, sealed.last_session
+        except (ValueError, KeyError, OSError):
+            return None
+        return None
+
+    def _qualification_preview(
+        self, plan: ExperimentPlan, reading: dict[str, object] | None = None
+    ) -> dict[str, object]:
+        """Project the workspace's current reading next to an immutable qualification plan."""
+        if plan.qualification_family is None:
+            return plan.execution_preview
+        return {
+            **plan.execution_preview,
+            "sealed_holdout": reading
+            if reading is not None
+            else holdout_reading(plan.workspace_id, self._alpha_holdout(plan)),
         }
 
     def _timing(
@@ -2072,6 +2175,7 @@ class ResearchExperimentApplication:
             "retention": self._previews.retention,
             "retained_previews": len(self._previews),
             "preview_capacity": self._previews.capacity,
+            "next_action": None,
         }
         if task is not None:
             body["existing_task"] = {
@@ -2081,7 +2185,6 @@ class ResearchExperimentApplication:
             }
         if entry is None:
             body["status"] = "ADMITTED_AS_TASK" if task is not None else "MISSING"
-            body["next_action"] = "EXPERIMENT_READBACK" if task is not None else "EXPERIMENT_PLAN"
             body["explanation"] = (
                 "This workspace holds no preview under this hash. A preview is kept "
                 "until it expires; PLAN the declaration again explicitly."
@@ -2105,7 +2208,7 @@ class ResearchExperimentApplication:
                 "yaml": yaml.safe_dump(plan.document, sort_keys=False),
                 "research_input_id": plan.binding.input_id,
                 "input_binding_hash": plan.binding.binding_hash,
-                "execution_preview": plan.execution_preview,
+                "execution_preview": self._qualification_preview(plan),
                 "timing": self._timing(plan),
                 "impact": plan_impact(
                     plan,
@@ -2138,13 +2241,11 @@ class ResearchExperimentApplication:
             # treats as one; the code names what moved beneath the preview.
             body["invalidated_by"] = invalid_code
         if status == "AVAILABLE":
-            body["next_action"] = "EXPERIMENT_RUN"
             body["next_requests"] = {
                 "run": {"operation": "EXPERIMENT_RUN", "experiment_plan_hash": plan_hash},
                 "replan": self._replan_request(plan),
             }
         else:
-            body["next_action"] = "EXPERIMENT_PLAN"
             body["next_requests"] = {"replan": self._replan_request(plan)}
         return body
 
@@ -2719,7 +2820,7 @@ class ResearchExperimentApplication:
             "before": {
                 "input_binding_hash": prior.binding.binding_hash,
                 "sessions": prior.document["experiment"]["sessions"],
-                "execution_preview": prior.execution_preview,
+                "execution_preview": self._qualification_preview(prior),
             },
             "after": {
                 "input_binding_hash": binding.binding_hash,
@@ -3288,7 +3389,7 @@ class ResearchExperimentApplication:
                 evidence=evidence,
                 original=original,
                 currency=method_currency(workflow.verifier(plan.program.kind)),
-                view=self._verified_view(plan, evidence, workflow, output, graph_sink),
+                view=self._verified_view(task, plan, evidence, workflow, output, graph_sink),
                 record_hash=task.record_hash,
                 verified_at=self.clock(),
                 implementation=installed,
@@ -3305,6 +3406,7 @@ class ResearchExperimentApplication:
 
     def _verified_view(
         self,
+        task: TaskRecord,
         plan: ExperimentPlan,
         evidence: ResearchExecutionEvidence,
         workflow: ResearchProgramWorkflow,
@@ -3357,6 +3459,10 @@ class ResearchExperimentApplication:
         if verified_factor is None:
             raise AuthoringError("factor_research.verified_readback_unavailable")
         receipt, child = verified_factor
+        self._factor_holdouts[task.record_hash] = (
+            receipt.receipt_hash,
+            child.walk_forward_plan.formal_split.sealed_holdout,
+        )
         return {
             # The declaration's selection before the context it was screened in, which is
             # its multiple-testing denominator, not the choice (SC3).
@@ -3626,8 +3732,6 @@ class ResearchExperimentApplication:
             Task state or verified study publication and report projection, with the study's
             `standing`.
         """
-        from .result_standing import study_standing  # lazy: not at start
-
         body = self._readback(
             task_id,
             portfolio_session,
@@ -3687,7 +3791,9 @@ class ResearchExperimentApplication:
             "evidence_verification": "METADATA_ONLY_BULK_EVIDENCE_NOT_CHECKED",
             "program": plan.program.model_dump(mode="json", exclude={"resolved_sessions"}),
             "document": plan.document,
-            "execution_preview": plan.execution_preview,
+            "execution_preview": self._qualification_preview(
+                plan, holdout_reading(plan.workspace_id, None)
+            ),
             "research_input_id": plan.binding.input_id,
             "input_binding_hash": plan.binding.binding_hash,
             **recorded_work(evidence, current_numerical_calls=0),
@@ -3959,15 +4065,16 @@ class ResearchExperimentApplication:
                 output_workspace=output,
                 artifact_root=self.session.workspace / "artifacts",
             )
+            reading = holdout_reading(plan.workspace_id, self._alpha_holdout(plan))
             return {
                 **shared,
                 "next_requests": next_requests,
                 "alpha_qualification": qualification.model_dump(mode="json"),
                 "qualification_family": plan.qualification_family.model_dump(mode="json"),
-                "execution_preview": plan.execution_preview,
+                "execution_preview": self._qualification_preview(plan, reading),
+                "holdout_reading": reading,
                 "limitations": [
                     "QUALIFIED_OVER_THE_WHOLE_ATTEMPTED_FAMILY",
-                    "SEALED_HOLDOUT_UNREAD",
                     "NO_CURRENT_STRATEGY_ACTIVATION",
                 ],
             }
@@ -4009,6 +4116,7 @@ class ResearchExperimentApplication:
                 }
             return {
                 **shared,
+                "holdout_reading": holdout_reading(plan.workspace_id, self._alpha_holdout(plan)),
                 "next_requests": {
                     **next_requests,
                     # The candidate is the reader's choice, named as one.
@@ -4030,8 +4138,14 @@ class ResearchExperimentApplication:
         held = cast(dict[str, dict[str, Any]], study.view)
         if not evidence.artifact_uris[0].endswith("/" + held["receipt"]["receipt_hash"]):
             raise AuthoringError("factor_research.verified_readback_receipt_mismatch")
+        sealed = held["result"]["walk_forward_plan"]["formal_split"]["sealed_holdout"]
+        days = (
+            date.fromisoformat(sealed["first_session"]),
+            date.fromisoformat(sealed["last_session"]),
+        )
         return {
             **shared,
+            "holdout_reading": holdout_reading(plan.workspace_id, days),
             "declared_selection": held["declared_selection"],
             "next_requests": {
                 **next_requests,
@@ -4299,7 +4413,9 @@ class ResearchExperimentApplication:
         self._attempt_evidence[task.task_id] = evidence
         return evidence
 
-    def _verify_in_worker(self, task: TaskRecord) -> ResearchExecutionEvidence:
+    def _verify_in_worker(
+        self, task: TaskRecord, cancelled: Callable[[], bool] | None = None
+    ) -> ResearchExecutionEvidence:
         """A study's sealed evidence read back by its verifier in the Host's worker (W10).
 
         The readback re-hashes every sealed chunk the study wrote, seconds of Python that held
@@ -4320,20 +4436,24 @@ class ResearchExperimentApplication:
                     "actor": actor,
                     "authority": plan.authority,
                 },
+                cancelled=cancelled,
             ),
         )
         _check_evidence_window(plan, evidence)
         remember_verified_request_proofs(proofs)
         return evidence
 
-    def verify_saved_study(self, task: TaskRecord) -> None:
-        """Verify a saved study's sealed evidence in full, in the worker (the scrub, V89).
+    def verify_saved_study(
+        self, task: TaskRecord, cancelled: Callable[[], bool] | None = None
+    ) -> None:
+        """Verify a saved study's sealed evidence in full, in the worker (the scrub, V89), until
+        `cancelled` stops it.
 
         What reads keep of the study stands, its check's time moved to now, and a refusal the
         scrub left on it clears. A study that does not verify raises, and the scrub refuses it
         (``refuse_verification``).
         """
-        self._verify_in_worker(task)
+        self._verify_in_worker(task, cancelled)
         self._refused_path(task.task_id).unlink(missing_ok=True)
         now = self.clock()
         for key in ((task.task_id, True), (task.task_id, False)):
@@ -4526,9 +4646,13 @@ class ResearchExperimentApplication:
             return run_with_hypothesis(self, request, caller, agent_execution)
         if op == "EXPERIMENTS":
             return self.listing()
+        from .research_experiment_projection import with_its_answer  # lazy: not at start
+
         assert request.task_id is not None
         if op == "EXPERIMENT_SUMMARY":
-            return self.summary(request.task_id)
+            summary: dict[str, object] = self.summary(request.task_id)
+            summary = with_its_answer(request.task_id, summary)
+            return summary
         if op == "EXPERIMENT_REPLAY":
             task = self.session.task_control_registry.task(request.task_id)
             self._current(self._of(task)[0], replay=True)
@@ -4537,6 +4661,8 @@ class ResearchExperimentApplication:
             request.portfolio_session,
             current_policy=op == "EXPERIMENT_REPLAY",
         )
+        if op in {"EXPERIMENT_READBACK", "EXPERIMENT_EXPORT"}:
+            body = with_its_answer(request.task_id, body)
         if op in {"EXPERIMENT_CURATION", "EXPERIMENT_CURATE", "EXPERIMENT_HANDOFF_PREVIEW"}:
             if body["status"] != "EXPERIMENT_PUBLISHED":
                 raise AuthoringError("factor_research.completed_experiment_required")
@@ -4777,7 +4903,7 @@ def verify_task_evidence(
         program_hash: Its sealed Program.
         actor: Who submitted it.
         authority: The authority the plan resolved.
-        cancelled: Unused: a verification is not cancelled midway.
+        cancelled: Unused: the worker's own signal stops the reads under it.
 
     Returns:
         The verified evidence and the identities of its completed archive proofs.
@@ -4971,6 +5097,7 @@ def route(call: WorkspaceOperationCall[_ExperimentHost]) -> dict[str, object]:
 
 
 if TYPE_CHECKING:
+    from alphalattice.capabilities.validation.contracts import SealedHoldoutDescriptor
     from alphalattice.control.product_host.composition.research_prerequisites import (
         Flow,
     )

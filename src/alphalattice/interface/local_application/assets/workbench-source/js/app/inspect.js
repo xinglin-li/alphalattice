@@ -245,7 +245,10 @@ const Inspect = (() => {
 
   const study = {has: () => LiveStudy.hasFacts(), sections: () => LiveStudy.factsSections()};
   const glossary = {has: () => true, sections: () => [glossarySection()]};
-  const book = {has: () => Boolean(Data.raw()?.declaration), sections: () => [...LiveHoldings.facts(), ...LiveViews.bookFactsSections()]};
+  const book = {has: () => Boolean(LiveHoldings.book()?.declaration), sections: () => {
+    const read = LiveHoldings.book();
+    return [...LiveHoldings.facts(), ...(read ? LiveViews.bookFactsSections(read) : [])];
+  }};
   const FACTS = {factor: study, portfolio: book, overview: {has: () => Data.today().value?.status === 'TODAY', sections: () => LiveToday.facts(Data.today().value)},
     evidence: {has: () => true, sections: () => [...(LiveVerdict.shows() ? LiveVerdict.facts() : LiveReview.overviewFacts()), glossarySection()]}, 'evidence-stream': {has: () => true, sections: () => [...(LiveVerdict.shows() ? LiveVerdict.facts() : LiveReview.sourcesFacts()), glossarySection()]}, 'evidence-reading': {has: () => true, sections: () => [...LiveReview.readingFacts(), glossarySection()]}, report: {has: () => true, sections: () => [...LiveReview.reportFacts(), glossarySection()]}, handoff: {has: () => true, sections: () => [...LiveReview.handoffFacts(), glossarySection()]}, 'team-evidence': glossary, ...Object.fromEntries(['goal', 'goal-conversation', 'goal-results'].map((page) => [page, {has: () => LiveGoals.hasFacts(), sections: () => [...LiveGoals.factsSections(), glossarySection()]}]))};
   const hasFacts = () => Boolean(FACTS[app.page]?.has());

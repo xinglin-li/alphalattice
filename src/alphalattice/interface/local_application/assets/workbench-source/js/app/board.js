@@ -67,7 +67,8 @@ const Board = (() => {
   const weights = (row) => html`<span>${row.before === null && row.move !== 'opened' ? '' : html`<span class="still">${row.move === 'opened' ? '\u2013' : bare(row.before)}</span> `}<span>${row.before === null && row.move !== 'opened' ? '' : '\u2192 '}${row.move === 'exited' ? '\u2013' : row.now}</span></span>`;
   /* The same in plain words, for what the pointer says. */
   const weighed = (row) => `${row.move === 'opened' || row.before === null ? '\u2013' : row.before} \u2192 ${row.move === 'exited' ? '\u2013' : row.now}`;
-  const points = (row) => signed(row.points, 'ratio');
+  /* A change of weight, with the unit the weights beside it have. */
+  const percent = (change) => change ? change + '%' : '', points = (row) => percent(signed(row.points, 'ratio'));
   /* ---- a state, and how a strategy was judged ---- */
   /* A state is a shape and a word: a tick, a cross, a turning mark, an empty ring. */
   const SHAPES = {passed: 'checkcircle', seen: 'checkcircle', failed: 'ban', running: 'activity', waiting: 'clock', short: 'partial', untold: 'minus', repeats: 'copy', none: 'ring', elsewhere: 'ring', lost: 'info', watch: 'warning', stopped: 'warning'};
@@ -80,6 +81,7 @@ const Board = (() => {
   const KINDS = {
     work: {words: 'report.entry.kind.', research: ['note', 'blue'], backtest: ['rise', 'teal'], factor: ['bars', 'violet'], day: ['history', 'grey']},
     result: {words: 'workbench.page.judged_', passed: ['checkcircle', 'blue'], failed: ['ban', 'grey'], short: ['partial', 'amber'], untold: ['minus', 'grey'], repeats: ['copy', 'grey'], too_few: ['calendar', 'grey'], stopped: ['warning', 'amber'], running: ['activity', 'grey'], queued: ['clock', 'grey'], elsewhere: ['outside', 'grey'], lost: ['info', 'amber'], none: ['ring', 'grey']},
+    lesson: {words: 'workbench.page.learned_is_', verified: ['checkcircle', 'blue'], unverified: ['clock', 'grey'], broken: ['ban', 'amber']},
     family: {words: 'workbench.page.factor_family_', momentum: ['linear', 'blue'], trend: ['rise', 'blue'], reversal: ['turned', 'blue'], seasonality: ['calendar', 'blue'], volatility: ['speed', 'violet'], systematic: ['globe', 'violet'], moments: ['grouped', 'violet'], lottery: ['lightning', 'violet'],
       liquidity: ['stream', 'teal'], volume: ['dollar', 'teal'], technical: ['measure', 'pink'], own: ['user', 'grey']},
     sector: {words: 'workbench.sector.', technology: ['chip', 'blue'], communication_services: ['speech', 'blue'], financial_services: ['dollar', 'teal'], real_estate: ['office', 'teal'], healthcare: ['plusbox', 'pink'], consumer_defensive: ['shop', 'pink'], consumer_cyclical: ['credit', 'violet'],
@@ -134,5 +136,5 @@ const Board = (() => {
   // only a passage its place cuts, or one whose unmarked paragraphs wait (`is-apart`), is unfolded
   function markCut() { for (const text of $$('.verdict-quote > blockquote')) text.parentElement.toggleAttribute('data-cut', text.scrollHeight > text.clientHeight + 1 || Boolean(text.querySelector('.is-apart'))); }
   function unfold(button) { button.setAttribute('aria-expanded', String(button.parentElement.classList.toggle('is-whole'))); }
-  return {opened, press, toneOf, SHAPES, rooms, KINDS, kind, tile, shelf, card, beside, led, bar, held, none, unread, lost, strip, title, head, section, choose, days, name, weights, weighed, points, toneFor, state, heavy, heavyWord, level, levelWord, judged, against, reason, watched, fold, markCut, unfold};
+  return {opened, press, toneOf, SHAPES, rooms, KINDS, kind, tile, shelf, card, beside, led, bar, held, none, unread, lost, strip, title, head, section, choose, days, name, weights, weighed, percent, points, toneFor, state, heavy, heavyWord, level, levelWord, judged, against, reason, watched, fold, markCut, unfold};
 })();

@@ -4,21 +4,18 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import MISSING, asdict, dataclass, fields
 from datetime import date, datetime
 from math import isfinite
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, Protocol, TypedDict, cast
+from typing import Any, Literal, Protocol, TypedDict, cast
 
 import yaml
 
 from alphalattice.kernel.identity import whole_digest
 from devtools.evaluation.request_replay import recorded_command
 from devtools.evaluation.stumbles import Judged, Step, claude_steps, codex_steps, judge
-
-if TYPE_CHECKING:
-    from inspect_ai.dataset import Sample
 
 Environment = Literal["harness", "simulated", "real"]
 Decider = Literal["agent", "person", "not_offered"]
@@ -836,11 +833,11 @@ def recorded_refusals(
     return tuple(selected)
 
 
-def indexed_samples(path: Path, *, split: Literal["development", "held-out"]) -> tuple[Sample, ...]:
-    """Read the runnable samples in one split of the version-one index."""
-    from inspect_ai.dataset import Sample  # lazy: Inspect is dev-only
-
-    selected: list[Sample] = []
+def indexed_samples(
+    path: Path, *, split: Literal["development", "held-out"]
+) -> tuple[Mapping[str, Any], ...]:
+    """Read the runnable samples in one split of the version-one index, each as its own row."""
+    selected: list[Mapping[str, Any]] = []
     for label, row in _index_split(path, split):
         metadata = row["metadata"]
         source, level = metadata.get("source"), metadata.get("level")
@@ -859,10 +856,9 @@ def indexed_samples(path: Path, *, split: Literal["development", "held-out"]) ->
             continue
         if not row.get("input") or not target:
             raise ValueError(f"evaluation.index_sample_incomplete: {label}")
-        try:
-            selected.append(Sample.model_validate(row))
-        except (TypeError, ValueError):
-            raise ValueError(f"evaluation.index_sample_invalid: {label}") from None
+        if not all(isinstance(row.get(name), str) for name in ("id", "input", "target")):
+            raise ValueError(f"evaluation.index_sample_invalid: {label}")
+        selected.append(row)
     return tuple(selected)
 
 

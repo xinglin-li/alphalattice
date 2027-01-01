@@ -1,0 +1,20 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:508dfed6606e940faea2d86dea2ee3baf9a743638c1ec7bee3b30eb17cfa0d50",
+   "successor": "blake3:b867fc0c9e99f14398baae7ad4898d2dd2c04d9660c5ce691a59ebcea88b4277",
+   "change": "A refusal names exactly the fields that are missing or wrong",
+   "reason": "A refusal names exactly the fields that are missing or wrong, an index is known by its usual names, and a capped answer leaves no file behind"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:d8148453652446ade719d56ae35d2fade0c2292165db2e6188a4caa99df3b390",
+   "successor": "blake3:731864904473ff9eab0ef239caba8f634e67d64adb757d49418963e9e3671497",
+   "change": "A refusal names exactly the fields that are missing or wrong",
+   "reason": "A refusal names exactly the fields that are missing or wrong, an index is known by its usual names, and a capped answer leaves no file behind"
+  }
+ ]
+}

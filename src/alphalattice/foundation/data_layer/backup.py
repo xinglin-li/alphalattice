@@ -16,13 +16,14 @@ import sqlite3
 import subprocess
 import sys
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import ExitStack, closing, contextmanager, suppress
 from functools import partial
 from pathlib import Path
 from typing import Any, Final
 
 import alphalattice.foundation.data_layer.kept_files as kept_files
+from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceConflictError
 from alphalattice.capabilities.domain_contracts.environment import duckdb_thread_config
@@ -82,10 +83,15 @@ READ_VERSIONS: Final = (3, MANIFEST_VERSION)
 """A generation of version 3 names no array body that was let go before it was taken."""
 GENERATIONS_KEPT: Final = 7
 """How many generations a machine repository keeps, newest first, as a workspace's backups do:
-each new one removes the oldest past it, then every pooled body no kept generation names."""
+each new one removes the oldest past it but an upgrade's (`UPGRADE`), then every pooled body no
+kept generation names."""
 REPOSITORY_LOCK: Final = "repository.lock"
 """The repository's one writer across processes: every data root's Host may share the machine's
 default repository, so a generation's pool writes and publication, and each prune, hold it."""
+
+UPGRADE: Final = "upgrade-"
+"""How the name of a generation begins that an upgrade made: it is kept until the person removes
+it, whatever is made after it."""
 
 
 def _valid_digest(value: Any) -> bool:
@@ -183,7 +189,8 @@ def copy_files(
 ) -> tuple[str, ...]:
     """Hold only new immutable files and verify every reused or new body against its owner. A
     backup's pool `link`s each where it can (`link_body`); a restore writes independent copies, so
-    nothing done to a restored root reaches the generation that recovers it. A handle `sources`
+    nothing done to a restored root reaches the generation that recovers it. A body of the pool
+    that was damaged is taken from the root again. A handle `sources`
     names is read there (a body a workspace's door holds, `_owners`), every other under `root`."""
     copied = []
     for entry in files:
@@ -199,8 +206,12 @@ def copy_files(
             )
         source, target = _real((sources or {}).get(handle) or root / handle), _real(pool / handle)
         if target.exists():
-            _verify_file(target, entry, read)
-            continue
+            try:
+                _verify_file(target, entry, read)
+                continue
+            except DataError:
+                if not link:
+                    raise  # else the pool's own was damaged, and the root's takes its place
         place = link_body if link else copy_body
         place(source, target, verify=partial(_verify_file, entry=entry, read=read))
         copied.append(handle)
@@ -421,9 +432,16 @@ def _files(root: Path, machine: Path, owner: Any) -> tuple[list[dict[str, Any]],
     return files, housed
 
 
-def backup_data_root(root: Path, repository: Path) -> Path:
-    """Snapshot index, log, catalog and admitted files; return the published generation. No
-    collection removes a body the snapshot names while it copies (governance.COPYING)."""
+def backup_data_root(
+    root: Path,
+    repository: Path,
+    *,
+    upgrade: bool = False,
+    written: Callable[[int], None] | None = None,
+) -> Path:
+    """Snapshot index, log, catalog and admitted files; return the published generation, which one
+    made for an `upgrade` stays until the person removes it. No collection removes a body the
+    snapshot names while it copies (governance.COPYING)."""
     with COPYING, ExitStack() as writer:
         root, repository = root.resolve(), repository.resolve()
         if repository.is_relative_to(root):
@@ -434,7 +452,7 @@ def backup_data_root(root: Path, repository: Path) -> Path:
         owner = host_duckdb(root)
         catalog(root, owner=owner)  # a backup is a use of the catalog
         generations, pool = repository / "generations", repository / "files"
-        name = uuid.uuid4().hex
+        name = (UPGRADE if upgrade else "") + uuid.uuid4().hex
         partial, generation = generations / ("." + name + ".partial"), generations / name
         try:
             writer.enter_context(WorkspaceLock(_real(repository / REPOSITORY_LOCK)))
@@ -448,12 +466,16 @@ def backup_data_root(root: Path, repository: Path) -> Path:
             for folder in ("data", "blobs"):
                 make_body_directory(_real(pool / folder))
             make_body_directory(partial / "machine")
+            snapshot_bytes = 0
             for database in DATABASES:
                 saved = partial / "machine" / database
                 copy = _snapshot_apart if database == "catalog.sqlite" else _snapshot
                 copy(root / "machine" / database, saved)
                 if os.name != "nt":
                     sync_body(saved)
+                if written is not None:
+                    snapshot_bytes += saved.stat().st_size
+                    written(snapshot_bytes)
             head = _head(partial / "machine/log.sqlite")
             _consistent(partial / "machine")
             files, sources = _files(root, partial / "machine", owner)
@@ -469,11 +491,13 @@ def backup_data_root(root: Path, repository: Path) -> Path:
                     {"digest": body.digest, "use": body.use, "size": body.size_bytes}
                     for body in bodies_let_go(read)
                 ]
+                first = read("SELECT event_id FROM event ORDER BY seq LIMIT 1", ())
             manifest = dict(
                 version=MANIFEST_VERSION,
                 databases=list(DATABASES),
                 head=head,
                 created_at=utc_now().isoformat(),
+                of={"root": str(root), "began": first[0][0] if first else None},
                 copied_files=list(copied),
                 files=files,
                 let_go=let_go,
@@ -497,20 +521,31 @@ def backup_data_root(root: Path, repository: Path) -> Path:
 
 def machine_generations(repository: Path) -> list[Path]:
     """The repository's published generations, newest first (a partial is `.<name>`)."""
+    return [path for path, _made in generations_made(repository)]
+
+
+def generations_made(repository: Path) -> list[tuple[Path, float]]:
+    """Each published generation with when it was made, newest first. One pruned while this reads,
+    which takes no lock, is gone and is not among them."""
     generations = repository / "generations"
-    named = (
-        [p for p in generations.iterdir() if p.is_dir() and not p.name.startswith(".")]
-        if generations.is_dir()
-        else []
-    )
-    return sorted(named, key=lambda path: path.stat().st_mtime, reverse=True)
+    made = []
+    for path in generations.iterdir() if generations.is_dir() else ():
+        with suppress(FileNotFoundError):
+            if path.is_dir() and not path.name.startswith("."):
+                made.append((path, path.stat().st_mtime))
+    return sorted(made, key=lambda one: one[1], reverse=True)
+
+
+def _kept_of(named: list[Path], kept: int) -> list[Path]:
+    """The newest `kept`, and past them each that an upgrade made."""
+    return named[:kept] + [one for one in named[kept:] if one.name.startswith(UPGRADE)]
 
 
 def keep_generations(repository: Path, kept: int = GENERATIONS_KEPT) -> list[Path]:
-    """Keep the newest `kept` generations and remove the rest, then each pooled body no kept
-    generation names; return the kept ones, newest first. Each path it opens, reads or removes is
-    admitted first (`_prune`). It holds the repository's lock, and a repository another Host is
-    writing is left for the next one. A removal that fails is raised."""
+    """Keep the newest `kept` generations and each an upgrade made, and remove the rest, then each
+    pooled body no kept generation names; return the kept ones, newest first. Each path it opens,
+    reads or removes is admitted first (`_prune`). It holds the repository's lock, and a repository
+    another Host is writing is left for the next one. A removal that fails is raised."""
     repository = repository.resolve()
     if not (repository / "generations").is_dir():
         return []
@@ -519,29 +554,31 @@ def keep_generations(repository: Path, kept: int = GENERATIONS_KEPT) -> list[Pat
             _prune(repository, kept)
     except WorkspaceConflictError:
         pass  # another Host is writing it: its own prune follows
-    return machine_generations(repository)[:kept]
+    return _kept_of(machine_generations(repository), kept)
 
 
 def _prune(repository: Path, kept: int) -> None:
-    """Under the repository's lock: past `kept`, each generation, then each pooled file no kept
-    one names. Every path it reads or removes is admitted first, as the writer admits it (`_real`,
-    `_walk`): the generations folder before it is listed, each generation and all it holds, each
-    kept manifest and the pool. An aliased or unreadable one, or a kept manifest that cannot be
-    read, refuses by name with nothing removed; a removal that fails is raised there, keeping
-    the rest for the next one."""
+    """Under the repository's lock: each generation not kept (`_kept_of`), then each pooled file no
+    kept one names. Every path it reads or removes is admitted first, as the writer admits it
+    (`_real`, `_walk`): the generations folder before it is listed, each generation and all it
+    holds, each kept manifest and the pool. An aliased or unreadable one, or a kept manifest that
+    cannot be read, refuses by name with nothing removed; a removal that fails is raised there,
+    keeping the rest for the next one."""
     root = _real(repository)
     _real(root / "generations")
     named = [_real(path) for path in machine_generations(root)]
-    for old in named[kept:]:
+    held = _kept_of(named, kept)
+    gone = [old for old in named if old not in held]
+    for old in gone:
         list(_walk(old))
-    handles = {e["path"] for path in named[:kept] for e in read_manifest(path)["files"]}
+    handles = {e["path"] for path in held for e in read_manifest(path)["files"]}
     pool = _real(root / "files")
     unnamed = [
         path
         for path in (_walk(pool) if pool.is_dir() else ())
         if path.relative_to(pool).as_posix() not in handles
     ]
-    for old in named[kept:]:
+    for old in gone:
         shutil.rmtree(old)
     for path in unnamed:
         path.unlink()
@@ -811,16 +848,21 @@ def generation_reads(generation: Path) -> Iterator[tuple[Path, Any]]:
 
 
 def restore_data_root(generation: Path, target: Path) -> Path:
-    """Verify a generation, restore into a fresh root and run the existing owed-event repair."""
-    import duckdb  # lazy: only restore opens the optional data extra's DuckDB reader
+    """Verify a generation, restore into a fresh root and run the existing owed-event repair.
 
-    generation, target = generation.resolve(), Path(os.path.abspath(target))
+    Raises:
+        DataError: The generation does not verify, or the target stands.
+    """
+    target = Path(os.path.abspath(target))
     if os.path.lexists(target):
         raise _refuse("restore_target_exists", f"{target} exists; restore into a fresh root")
+    import duckdb  # lazy: only restore opens the optional data extra's DuckDB reader
+
+    generation = generation.resolve()
+    partial = target.with_name(f".{target.name}.{uuid.uuid4().hex}.restore")
     doors: dict[str, tuple[str, str]] = {}  # each stays at its door
     manifest = _verified_manifest(generation, doors=doors)
     pool = generation.parent.parent / "files"
-    partial = target.with_name(f".{target.name}.{uuid.uuid4().hex}.restore")
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
         partial.mkdir()
@@ -834,11 +876,18 @@ def restore_data_root(generation: Path, target: Path) -> Path:
                 sqlite_read_only_uri(_real(generation / "machine/log.sqlite")), uri=True
             )
         ) as saved_log:
+
+            def read_owner(sql: str, args: tuple[object, ...]) -> list[Any]:
+                return saved_log.execute(sql, args).fetchall()
+
+            for entry in manifest["files"]:
+                if entry["path"] in doors:
+                    _verify_file(pool / entry["path"], entry, read_owner)
             copy_files(
                 pool,
                 partial,
                 [entry for entry in manifest["files"] if entry["path"] not in doors],
-                read=lambda sql, args: saved_log.execute(sql, args).fetchall(),
+                read=read_owner,
             )
         relocate_catalog(partial / "machine/catalog.sqlite", partial / "data")
         enable_catalog_wal(partial)

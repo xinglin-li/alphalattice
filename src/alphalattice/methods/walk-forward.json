@@ -30,9 +30,22 @@
   "zh": "因子在训练样本之外的表现。"
  },
  "how": {
-  "en": "Determine the factor’s direction from {train} training sessions. Test it over the next {judged} validation sessions. Advance by {step} sessions and repeat for at least {folds} folds. Exclude observations whose outcomes overlap the next period. Reserve the final {shut} sessions and leave them out of development.",
-  "zh": "用 {train} 个交易日确定因子方向，在随后 {judged} 个交易日检验。窗口每次前移 {step} 个交易日，至少完成 {folds} 轮。剔除收益期跨入下一段的观测，最后 {shut} 个交易日留作封存样本，开发期间不读取。"
+  "en": "The direction of a factor is fixed on {train} training days and tested on the {judged} days that follow. The window then moves on by {step} days, for at least {folds} folds. Days whose outcome reaches into the next period are left out, and the last {shut} days stay closed during development.",
+  "zh": "用 {train} 个训练交易日确定因子方向，再用之后 {judged} 个交易日检验。窗口每次前移 {step} 个交易日，至少重复 {folds} 折。收益区间跨入下一阶段的日期予以剔除，最后 {shut} 个交易日在研究过程中不使用。"
  },
+ "formulas": [
+  {
+   "gives": {
+    "en": "Direction learned, then tested",
+    "zh": "先定方向，再作检验"
+   },
+   "tex": "\\hat\\delta_k = \\begin{cases} 1 & \\bar\\rho_k \\ge 0 \\\\ -1 & \\bar\\rho_k < 0 \\end{cases}, \\qquad x_t = \\hat\\delta_k\\, \\rho_t",
+   "where": {
+    "en": "$\\rho_t$ is the rank correlation on day $t$. In fold $k$, $\\bar\\rho_k$ is its mean over the training days and $\\hat\\delta_k$ the direction it gives. $x_t$ is the figure tested, on the validation days of that fold alone.",
+    "zh": "$\\rho_t$ 为第 $t$ 日的秩相关系数。在第 $k$ 折中，$\\bar\\rho_k$ 为训练期的均值，$\\hat\\delta_k$ 为由此确定的方向。$x_t$ 为检验所用的数值，只取该折的验证期。"
+   }
+  }
+ ],
  "numbers": {
   "train": "alphalattice.foundation.factor_research.programs.walk_forward:FactorWalkForwardPolicy.train_sessions",
   "judged": "alphalattice.foundation.factor_research.programs.walk_forward:FactorWalkForwardPolicy.validation_sessions",
@@ -46,7 +59,7 @@
  },
  "guide": {
   "distribution": "scikit-learn",
-  "revision": "866c0f51e7560ef0303cbcc5f159df5382ea9e3f",
+  "revision": "6bc0bbcca5e0d30fec68ec4be8363e5a1a787516",
   "path": "doc/modules/cross_validation.rst",
   "section": "Time Series Split",
   "address": "https://scikit-learn.org/stable/modules/cross_validation.html#time-series-split"

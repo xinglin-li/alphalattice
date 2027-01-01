@@ -71,9 +71,9 @@ class Windows:
             historical = {
                 "days": prior,
                 "detail": say("model_through_knowledge"),
-                **_diagnostic(before(1)),
+                **looked_back(before(1)),
             }
-            clean = after(look(spans)) if not missing else _diagnostic(after(1))
+            clean = after(look(spans)) if not missing else looked_back(after(1))
             later_result = {
                 "days": later,
                 "detail": (
@@ -133,10 +133,13 @@ def _available(result: Result, selected: Mask) -> blocks.Told:
     return lambda _: {}
 
 
-def _diagnostic(value: dict[str, Any]) -> dict[str, Any]:
+def looked_back(value: Mapping[str, Any]) -> dict[str, Any]:
+    """A block's figures without a verdict, or the bar one would be given by."""
+
     def plain(one: Any) -> Any:
         if isinstance(one, blocks.Mean):
-            return {"value": one.value, "error": one.error, "days": one.days}
+            told = {"value": one.value, "error": one.error, "days": one.days}
+            return told if one.names is None else told | {"names_a_day": one.names}
         if isinstance(one, Mapping):
             return {
                 key: plain(item)
@@ -147,4 +150,5 @@ def _diagnostic(value: dict[str, Any]) -> dict[str, Any]:
             return [plain(item) for item in one]
         return one
 
-    return plain(value)
+    told: dict[str, Any] = plain(value)
+    return told

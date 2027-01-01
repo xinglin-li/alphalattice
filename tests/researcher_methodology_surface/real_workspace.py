@@ -57,16 +57,10 @@ from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.arrays import CARRIED
 from alphalattice.foundation.data_layer.panel_storage import PanelArtifactResolver
 from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
-from alphalattice.foundation.feature_engine.inputs.closure_source import (
-    FeatureClosureSourceRepository,
-)
 from alphalattice.foundation.feature_engine.producers.factors.catalog import (
     default_extension_kernel_registry,
 )
 from alphalattice.foundation.feature_engine.producers.factors.registry import FeatureKernelRegistry
-from alphalattice.foundation.feature_engine.runtime.closure_genesis import (
-    FeatureClosureGenesisService,
-)
 from alphalattice.foundation.feature_engine.storage.repositories import (
     FeatureStateRepository,
     PanelStateRepository,
@@ -106,11 +100,13 @@ from devtools.architecture.structural import (
     kept_facts,
 )
 from devtools.evaluation.golden_workspaces import remove_tree
-from tests._support import development_universe, sufficient_universe
+from tests._support import development_universe, sector_tables, sufficient_universe
 from tests._support.surfaces_0210 import keep_legacy_panel_part, keep_risk_return, surface_history
 from tests.researcher_methodology_surface.golden_variants import (
     DEVELOPMENT_SYMBOLS,
     FACTOR_SCALE,
+    FEW_STANDARD,
+    FEW_SYMBOLS,
     GOLDEN_VARIANTS,
     SUFFICIENT_SYMBOLS,
     SYMBOLS,
@@ -124,6 +120,7 @@ from tests.researcher_methodology_surface.real_workspace_outcomes import publish
 from tests.researcher_methodology_surface.real_workspace_sector import (
     _sector_revision as _sector_revision,
 )
+from tests.workspace_maintenance import factor_rows
 
 ROOT = Path(__file__).resolve().parents[2]
 PROFILE_PATH = ROOT / "config" / "market-profiles" / "us-current-index-research.yaml"
@@ -299,7 +296,7 @@ def _bootstrap(
         as_of_timestamp=OBSERVED_AT,
         construction_rule=standard.construction_rule,
         data_validity_class=standard.data_validity_class,
-        sources=(),
+        sources=development_universe.sources(candidates, OBSERVED_AT),
         candidates=candidates,
         content_hash="",
         minimum_history_calendar_years=standard.minimum_history_calendar_years,
@@ -334,8 +331,11 @@ def _listed_as(
 
 
 def _require_current_manifest(store: MarketDataRepository) -> UniverseManifest:
-    """The manifest the workspace currently answers for, never a cached one."""
+    """The manifest the workspace currently answers for, never a cached one. A kept workspace's
+    list may be read before any Host took in what was decided of it."""
+    from tests.workspace_maintenance.registries import read_kept_workspaces
 
+    read_kept_workspaces()
     manifest = store.current_quality_filtered_research_manifest(market_profile_id=MARKET_PROFILE_ID)
     if manifest is None:
         raise AssertionError("workspace published no quality-filtered research manifest")
@@ -473,6 +473,7 @@ def build_real_risk_workspace(
     if fresh:
         workspace = root / "workspace"
         workspace.mkdir(parents=True, exist_ok=True)
+        sector_tables.bring_at_open()
         with _fresh_panel_history(workspace):
             return _build_workspace(
                 workspace,
@@ -502,6 +503,7 @@ def build_real_risk_workspace(
         )
         if not linked:
             shutil.copytree(golden / "workspace", workspace)
+            sector_tables.bring_at_open()
         (golden / "golden.json").touch()
     if linked:
         from tests.researcher_methodology_surface.session_workspace import (
@@ -529,6 +531,7 @@ def build_real_risk_workspace(
                     ),
                 )
                 shutil.copytree(golden / "workspace", target)
+                sector_tables.bring_at_open()
                 return current
 
         generation = hashlib.sha256(json.dumps(sidecar, sort_keys=True).encode()).hexdigest()
@@ -561,7 +564,8 @@ def session_fresh_seed(factory, symbols=SYMBOLS):
     from tests.researcher_methodology_surface.session_workspace import session_workspace
 
     def build(root: Path) -> dict:
-        record = build_real_risk_workspace(root, fresh=True, symbols=symbols)
+        with sector_tables.earlier_release():  # a copy is another folder, so another workspace
+            record = build_real_risk_workspace(root, fresh=True, symbols=symbols)
         key = _golden_key(record.feature_catalog, record.feature_kernels, symbols)
         return _sidecar(record, symbols, key)
 
@@ -693,7 +697,12 @@ _GOLDEN_ROOT = ROOT / "tmp" / "golden-workspaces"
 _GOLDEN_FORMAT = 2
 _GOLDEN_WAIT_SECONDS = 900.0
 _GOLDEN_KEEP_DAYS = 3
-_BUILDER_MODULES = (Path(__file__), Path(__file__).with_name("external_factor_method.py"))
+_BUILDER_MODULES = (
+    Path(__file__),
+    Path(__file__).with_name("external_factor_method.py"),
+    Path(factor_rows.__file__),
+    Path(sector_tables.__file__),
+)
 
 
 class GoldenWorkspaceError(RuntimeError):
@@ -894,7 +903,10 @@ def _source_tree_digest() -> str:
 def _workspace_files(workspace: Path) -> dict[str, str]:
     """Content verification of an immutable test seed, not a scientific identity. The folder a seed
     carries its log's arrays and kept files in (`arrays.CARRIED`) is not the golden's content: a
-    seed's builder writes it, and the Host that admits a copy proves each body by its digest."""
+    seed's builder writes it, and the Host that admits a copy proves each body by its digest. Nor is
+    what a copy says of its Panels, written again for each copy (`kept_panels.FOLDER`)."""
+    from tests.workspace_maintenance.kept_panels import FOLDER
+
     root_info = workspace.lstat()
     if (
         not stat.S_ISDIR(root_info.st_mode)
@@ -916,7 +928,7 @@ def _workspace_files(workspace: Path) -> dict[str, str]:
                 ):
                     raise GoldenWorkspaceError(f"golden workspace contains a link: {path}")
                 if stat.S_ISDIR(info.st_mode):
-                    if path.relative_to(workspace) != CARRIED:
+                    if path.relative_to(workspace) not in {CARRIED, FOLDER}:
                         pending.append(path)
                 elif stat.S_ISREG(info.st_mode):
                     with path.open("rb") as stream:
@@ -1248,6 +1260,7 @@ def _materialize_golden(
         with (
             _checked_build_sources(),
             owning(building),
+            sector_tables.earlier_release(),  # as it is with no Host to keep them
             patch.object(
                 PanelArtifactResolver, "publish_feature_panel_chunk", keep_legacy_panel_part
             ),
@@ -1265,6 +1278,23 @@ def _materialize_golden(
         clear()
         if not held_before and history.holding() is not None:
             history.close_history()
+
+
+@contextmanager
+def _building_history(workspace: Path) -> Iterator[None]:
+    """A history that writes the factor rows of the workspace being built and is not its Host's:
+    its prices stay in its own store, which each test's data root publishes for itself."""
+    opened = not history.recording()
+    if opened:
+        holder = workspace.with_name("builder")
+        holder.mkdir()
+        history.open_history(f"builder-{uuid4().hex[:12]}", holder.name, holder)
+    history.workspace_on_log(workspace, workspace.name)
+    try:
+        yield
+    finally:
+        if opened:
+            history.release_history()
 
 
 @contextmanager
@@ -1444,7 +1474,10 @@ def _build_workspace(
         provider = SeededWalkProvider(symbols, sessions, sector_size=sector_size)
         load = _source_loader_for(symbols, standard)
 
-    store = MarketDataRepository(workspace)
+    from tests.workspace_maintenance.registries import market_on_log, read_kept_workspaces
+
+    read_kept_workspaces()  # built with no Host, it keeps what its Panel measured beside it
+    store = market_on_log(workspace)
     # Onboarding installs the current-feature schema, so this repository has to
     # know the revision too -- otherwise the table is created on the shipped
     # factor axis and the runtime later computes a factor it cannot store.
@@ -1480,103 +1513,100 @@ def _build_workspace(
     gate.complete_onboarding(approved, onboarding, observed_at=OBSERVED_AT)
     manifest = _require_current_manifest(store)
 
-    runtime = WorkspaceRuntime.create(
-        workspace=workspace,
-        manifest=manifest,
-        provider=provider,
-        artifact_root=artifact_root,
-        feature_catalog=installed_catalog,
-        feature_kernels=installed_kernels,
-    )
-    try:
-        # A workspace this new has no closure, and persistence requires one: one for each
-        # part of the installed catalog's layer, the shipped base and the extension's column.
-        for part in runtime.feature_foundation.layer.parts:
-            genesis = FeatureClosureGenesisService(
-                panel_state=runtime.panel_state,
-                source=FeatureClosureSourceRepository(runtime.database.path),
-                ledger=runtime.closure_ledger,
-            ).open_genesis(manifest=manifest, catalog=part)
-            if genesis.disposition != "GENESIS_READY":
-                raise AssertionError(f"unexpected genesis disposition: {genesis.disposition}")
-
-        # The maintenance coordinator is the production orchestrator: it runs
-        # the Feature Input Gateway admission, the build, and the panel
-        # publication in the one order the panel reader will accept. Hand
-        # sequencing those calls skips the gateway and produces a panel that
-        # Factor and Risk readers reject.
-        # The nested Feature task runner reads its own clock rather than the
-        # coordinator's observation time, and it is what stamps the sector
-        # revision. Left at wall clock it would stamp today, which is two weeks
-        # past the audit receipts written at OBSERVED_AT, and their twenty-four
-        # hour reuse window would reject every one of them.
-        clock = _MovingClock(OBSERVED_AT)
-        coordinator = runtime.maintenance_coordinator(
-            readiness_gate=WorkspaceReadinessGate(
-                market_data=runtime.market_data,
-                feature_state=runtime.feature_state,
-                panel_state=runtime.panel_state,
-                profile_path=PROFILE_PATH,
-                provider=provider,
-                # The coordinator assesses readiness without naming a loader, so
-                # a stale source check would otherwise reach the live network.
-                source_loader=load,
-            ),
-            clock=clock,
+    with _building_history(workspace):
+        runtime = WorkspaceRuntime.create(
+            workspace=workspace,
+            manifest=manifest,
+            provider=provider,
+            artifact_root=artifact_root,
+            feature_catalog=installed_catalog,
+            feature_kernels=installed_kernels,
         )
-        # Initial Feature/Sector materialization may yield RUNNING before the
-        # same maintenance cycle performs Gateway admission. Drive that owed
-        # continuation; a completed request remains idempotent.
-        for attempt in range(1, 5):
-            observed = OBSERVED_AT + timedelta(seconds=attempt - 1)
-            clock.now = observed
-            # Admission derives a quality-filtered child manifest and makes it
-            # current, so a request still naming the parent is rejected as a
-            # membership mismatch. Reading the current one each cycle is what a
-            # host does, and it is also where the admission is disclosed.
-            manifest = _require_current_manifest(runtime.market_data)
-            request = WorkspaceMaintenanceRequest.create(
-                market_profile_id=MARKET_PROFILE_ID,
-                target_market_session=AS_OF,
-                knowledge_cutoff_at=observed,
-                trigger=MaintenanceTrigger.STARTUP,
-                membership_revision=manifest.revision_sha256,
-                data_policy_hash=canonical_hash({"fixture": "researcher-methodology-surface"}),
-                feature_policy_hash=canonical_hash(
-                    {
-                        "catalog": runtime.feature_foundation.catalog.binding.catalog_hash,
-                        "invalidation": "domain-topology",
-                    }
+        try:
+            # The maintenance coordinator is the production orchestrator: it runs
+            # the Feature Input Gateway admission, the build, and the panel
+            # publication in the one order the panel reader will accept. Hand
+            # sequencing those calls skips the gateway and produces a panel that
+            # Factor and Risk readers reject.
+            # The nested Feature task runner reads its own clock rather than the
+            # coordinator's observation time, and it is what stamps the sector
+            # revision. Left at wall clock it would stamp today, which is two weeks
+            # past the audit receipts written at OBSERVED_AT, and their twenty-four
+            # hour reuse window would reject every one of them.
+            clock = _MovingClock(OBSERVED_AT)
+            coordinator = runtime.maintenance_coordinator(
+                readiness_gate=WorkspaceReadinessGate(
+                    market_data=runtime.market_data,
+                    feature_state=runtime.feature_state,
+                    panel_state=runtime.panel_state,
+                    profile_path=PROFILE_PATH,
+                    provider=provider,
+                    # The coordinator assesses readiness without naming a loader, so
+                    # a stale source check would otherwise reach the live network.
+                    source_loader=load,
                 ),
+                clock=clock,
             )
-            outcome = coordinator.run(request, observed_at=observed)
-            while outcome.status is MaintenanceStatus.RUNNING:
+            # Initial Feature/Sector materialization may yield RUNNING before the
+            # same maintenance cycle performs Gateway admission. Drive that owed
+            # continuation; a completed request remains idempotent.
+            for attempt in range(1, 5):
+                observed = OBSERVED_AT + timedelta(seconds=attempt - 1)
+                clock.now = observed
+                # Admission derives a quality-filtered child manifest and makes it
+                # current, so a request still naming the parent is rejected as a
+                # membership mismatch. Reading the current one each cycle is what a
+                # host does, and it is also where the admission is disclosed.
+                manifest = _require_current_manifest(runtime.market_data)
+                request = WorkspaceMaintenanceRequest.create(
+                    market_profile_id=MARKET_PROFILE_ID,
+                    target_market_session=AS_OF,
+                    knowledge_cutoff_at=observed,
+                    trigger=MaintenanceTrigger.STARTUP,
+                    membership_revision=manifest.revision_sha256,
+                    data_policy_hash=canonical_hash({"fixture": "researcher-methodology-surface"}),
+                    feature_policy_hash=canonical_hash(
+                        {
+                            "catalog": runtime.feature_foundation.catalog.binding.catalog_hash,
+                            "invalidation": "domain-topology",
+                        }
+                    ),
+                )
                 outcome = coordinator.run(request, observed_at=observed)
-            if outcome.status not in {MaintenanceStatus.COMPLETED, MaintenanceStatus.NOOP}:
-                raise AssertionError(f"maintenance cycle {attempt} did not complete: {outcome}")
-            manifest = _require_current_manifest(runtime.market_data)
-            quality = runtime.panel_state.feature_input_quality_disclosure(
-                result_manifest_revision=manifest.revision_sha256
-            )
-            if quality.get("gateway_qualified") is True:
-                break
-        else:
-            raise AssertionError("no maintenance cycle produced a Feature Input Gateway admission")
+                while outcome.status is MaintenanceStatus.RUNNING:
+                    outcome = coordinator.run(request, observed_at=observed)
+                if outcome.status not in {MaintenanceStatus.COMPLETED, MaintenanceStatus.NOOP}:
+                    raise AssertionError(f"maintenance cycle {attempt} did not complete: {outcome}")
+                manifest = _require_current_manifest(runtime.market_data)
+                quality = runtime.panel_state.feature_input_quality_disclosure(
+                    result_manifest_revision=manifest.revision_sha256
+                )
+                if quality.get("gateway_qualified") is True:
+                    break
+            else:
+                raise AssertionError(
+                    "no maintenance cycle produced a Feature Input Gateway admission"
+                )
 
-        snapshot = runtime.panel_state.feature_panel_snapshot_for_active(MARKET_PROFILE_ID)
-        if snapshot is None:
-            raise AssertionError("maintenance completed without publishing a panel snapshot")
-        panel_snapshot_hash = str(snapshot["snapshot_hash"])
-        panel_manifest_ref = str(snapshot["manifest_uri"])
+            snapshot = runtime.panel_state.feature_panel_snapshot_for_active(MARKET_PROFILE_ID)
+            if snapshot is None:
+                raise AssertionError("maintenance completed without publishing a panel snapshot")
+            panel_snapshot_hash = str(snapshot["snapshot_hash"])
+            panel_manifest_ref = str(snapshot["manifest_uri"])
 
-        sector = runtime.feature_state.current_sector_state(manifest)
-        if sector is None:
-            raise AssertionError("sector state missing after maintenance")
-        sector_by_listing_id = dict(sector.sector_by_listing_id)
-    finally:
-        runtime.close()
+            sector = runtime.feature_state.current_sector_state(manifest)
+            if sector is None:
+                raise AssertionError("sector state missing after maintenance")
+            sector_by_listing_id = dict(sector.sector_by_listing_id)
+        finally:
+            runtime.close()
 
     resolver = ArtifactResolver(artifact_root)
+    from tests.workspace_maintenance.registries import carry_list_updates
+
+    # Its updates and Panels stand on the log of this process; the root its returns are kept on
+    # reads them too.
+    carry_list_updates(workspace, workspace)
     # Kept as a 0.2.10 workspace keeps its return chunks, so any test's data root reads them.
     with surface_history(workspace):
         surface, _descriptor = CausalRiskReturnSurfacePublisher(
@@ -1607,6 +1637,8 @@ def _build_workspace(
 __all__ = [
     "AS_OF",
     "FACTOR_SCALE",
+    "FEW_STANDARD",
+    "FEW_SYMBOLS",
     "HISTORY_START",
     "MARKET_PROFILE_ID",
     "OBSERVED_AT",

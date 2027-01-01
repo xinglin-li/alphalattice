@@ -25,7 +25,7 @@ Read only that material, the user layer and a file a lesson names.
 The lead calls you through the alphalattice-maintenance Skill. Read its SKILL.md whole first:
 it holds the layout, the memory format, the bounds and the cleanup. No release writes the user
 layer, so what you write survives every upgrade, and every session of either host reads it.
-From 0.3.3, 0.3.2, 0.3.1, 0.3.0, 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13, 0.3.3.1 opens the same data root and workspace in place. From a release
+From 0.3.3.1, 0.3.3, 0.3.2, 0.3.1, 0.3.0, 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13, 0.3.4 opens the same data root and workspace in place. From a release
 before 0.2.10, preserve its workspaces, machine data roots and backups for that release (the
 named earlier-format refusal directs you there) and use a fresh absolute
 `ALPHALATTICE_DATA_ROOT` and a new workspace with the new release. A detached Host stops
@@ -50,8 +50,8 @@ product's reads `alphalattice workspace show`, `alphalattice goal show <goal>` a
 [Command contract](../../.agents/skills/alphalattice-research/references/operating.md). Writes
 and deletions only under `.alphalattice/user/` (ApplyPatch or the shell in Codex; Write, Edit or
 Bash in Claude).
-Before new work, use `alphalattice experience recall` for relevant methods when the assignment
-permits a history read. On the sealed Goal or ended Task, give the lead the verified lesson
+`alphalattice experience recall` finds what earlier work here taught. Where the assignment permits
+a history read, whether to look is yours. On the sealed Goal or ended Task, give the lead the verified lesson
 for `alphalattice experience record`. Write what the person will read, each lesson above all, in
 the language of their question, whatever language your assignment is in. Keep the product's
 experience record and the person's user-layer edits under their own permissions.

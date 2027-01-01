@@ -8,6 +8,7 @@ from uuid import UUID
 import pytest
 
 from alphalattice.control.product_host.composition import resource_estimates
+from devtools.architecture.answer_continuations import saved_request_line
 from run_alphalattice import main
 from tests.portfolio_strategy_lab.host_requests import _json
 from tests.researcher_methodology_surface.factor_web_support import (
@@ -15,6 +16,8 @@ from tests.researcher_methodology_surface.factor_web_support import (
 )
 
 
+# An exploration samples at least the hundred names an Alpha study ranks in a session.
+@pytest.mark.parametrize("input_seed", ["sufficient"], indirect=True)
 def test_portfolio_promotion_keeps_its_upstream_stop_and_exact_recovery(
     sampled_alpha_case, monkeypatch: pytest.MonkeyPatch, tmp_path, capsys
 ):
@@ -80,10 +83,7 @@ def test_portfolio_promotion_keeps_its_upstream_stop_and_exact_recovery(
             json.dumps({"operation": "EXPERIMENT_PROMOTE", "task_id": portfolio_id}),
             encoding="utf-8",
         )
-        assert (
-            main(["--workspace", str(root), "--view", "full", "request", "--file", str(request)])
-            == 2
-        )
+        assert main(["--workspace", str(root), "--view", "full", *saved_request_line(request)]) == 2
         answer = json.loads(capsys.readouterr().out)
         body = answer["data"]
         upstream = body["alpha_promotion"]
@@ -103,10 +103,7 @@ def test_portfolio_promotion_keeps_its_upstream_stop_and_exact_recovery(
         recovery_request = answer["next_requests"]["recovery"]
         assert recovery_request == {"operation": "TASK_RECOVERY", "task_id": alpha_id}
         request.write_text(json.dumps(recovery_request), encoding="utf-8")
-        assert (
-            main(["--workspace", str(root), "--view", "full", "request", "--file", str(request)])
-            == 0
-        )
+        assert main(["--workspace", str(root), "--view", "full", *saved_request_line(request)]) == 0
         recovery = json.loads(capsys.readouterr().out)["data"]
         assert recovery["task_id"] == alpha_id and recovery["lifecycle"] == "BLOCKED"
         assert recovery["stop"]["code"] == resource_estimates.MEMORY_INSUFFICIENT

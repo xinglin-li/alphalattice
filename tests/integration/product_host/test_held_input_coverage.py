@@ -1,21 +1,39 @@
 """Inclusive admitted-session coverage; refresh remains a separate operation."""
 
+from contextlib import ExitStack
 from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 from uuid import UUID
 
 import pytest
 
+from alphalattice.control.data_platform.maintenance.contracts import WorkspaceInputStatus
+from alphalattice.control.product_host.composition.research_workspace import named_workspace_id
 from alphalattice.control.product_host.maintenance.data_update import (
     WorkspaceDataUpdateApplication,
 )
+from tests._support import sector_tables
+from tests._support.history_fixtures import workspace_recorded
+
+
+@pytest.fixture
+def hosted():
+    """Open a copy as its Host does: its history held, its earlier sectors brought over."""
+    with ExitStack() as held:
+
+        def opened(workspace):
+            named = str(named_workspace_id(workspace))
+            held.enter_context(workspace_recorded(named, workspace))
+            sector_tables.bring(workspace / "market-data.duckdb", named)
+
+        yield opened
 
 
 def _plan(bounds=(2, 2, 2), ready="RESEARCH_READY"):
     days = tuple(None if value is None else date(2026, 10, value) for value in bounds)
     return SimpleNamespace(
         binding=SimpleNamespace(market_profile_id="us-current-index-research"),
-        before=SimpleNamespace(
+        before=WorkspaceInputStatus.model_construct(
             data_through=days[0],
             adjusted_through=days[1],
             panel_through=days[2],
@@ -73,7 +91,9 @@ def test_zero_gap_refresh_planner_retains_overlap_but_does_not_decide_a_fetch():
 @pytest.mark.proves("product_host.held_data_update_names_provider_work")
 def test_a_due_membership_check_is_named_apart_from_missing_market_data():
     plan = _plan()
-    plan.before.sources_checked_at = datetime(2026, 10, 1, 23, tzinfo=UTC)
+    plan.before = plan.before.model_copy(
+        update={"sources_checked_at": datetime(2026, 10, 1, 23, tzinfo=UTC)}
+    )
     assert _owner().network_work(plan) == {
         "MEMBERSHIP": "the membership source check for session 2026-10-02",
     }
@@ -89,7 +109,12 @@ def test_a_due_membership_check_is_named_apart_from_missing_market_data():
         candidate_data_recheck=None,
     )
     held = SimpleNamespace(
-        before=state, request=request, change=None, valuation_grants=(), content_hash="a" * 64
+        binding=plan.binding,
+        before=state,
+        request=request,
+        change=None,
+        valuation_grants=(),
+        content_hash="a" * 64,
     )
     owner = SimpleNamespace(network_work=lambda _: {}, source_access=lambda _: "held")
     answer = WorkspaceDataUpdateApplication._plan_answer(owner, held, now, admitted=False)
@@ -98,7 +123,9 @@ def test_a_due_membership_check_is_named_apart_from_missing_market_data():
 
 
 @pytest.mark.parametrize("raw", (False, True))
-def test_candidate_work_stays_planned_and_only_missing_source_needs_a_provider(qualified, raw):
+def test_candidate_work_stays_planned_and_only_missing_source_needs_a_provider(
+    qualified, hosted, raw, tmp_path
+):
     from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
     from tests.researcher_methodology_surface.real_workspace import OBSERVED_AT
 
@@ -106,7 +133,9 @@ def test_candidate_work_stays_planned_and_only_missing_source_needs_a_provider(q
     target = date(2026, 7, 31)
     plan.request.target_market_session = target
     plan.request.request_clock = OBSERVED_AT
-    plan.before.data_through = plan.before.adjusted_through = plan.before.panel_through = target
+    plan.before = plan.before.model_copy(
+        update={"data_through": target, "adjusted_through": target, "panel_through": target}
+    )
     owner = _owner()
     owner.session = SimpleNamespace(workspace=qualified)
     if raw:
@@ -114,8 +143,12 @@ def test_candidate_work_stays_planned_and_only_missing_source_needs_a_provider(q
     else:
         from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
         from tests.portfolio_strategy_lab.held_friday_provider import prepare_friday_sector
+        from tests.researcher_methodology_surface.session_workspace import copy_workspace
         from tests.workspace_maintenance.local_data_provider import recording_provider
 
+        qualified = copy_workspace(qualified, tmp_path / "workspace")
+        owner.session = SimpleNamespace(workspace=qualified)
+        hosted(qualified)
         parent = MarketDataRepository(qualified).source_admission_manifest(
             market_profile_id=plan.binding.market_profile_id
         )
@@ -159,7 +192,7 @@ def test_a_feature_retry_names_missing_parent_data_even_when_the_qualified_child
     ids=["no-consent", "standing-consent", "complete-staging-no-consent"],
 )
 def test_a_due_candidate_sector_check_names_its_need_even_when_all_data_is_held(
-    qualified, standing, staged, monkeypatch, tmp_path
+    qualified, hosted, standing, staged, monkeypatch, tmp_path
 ):
     from alphalattice.control.workspace_runtime.network_access import set_network_access
     from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
@@ -174,7 +207,9 @@ def test_a_due_candidate_sector_check_names_its_need_even_when_all_data_is_held(
     plan = _plan()
     target = date(2026, 7, 31)
     plan.request.target_market_session = target
-    plan.before.data_through = plan.before.adjusted_through = plan.before.panel_through = target
+    plan.before = plan.before.model_copy(
+        update={"data_through": target, "adjusted_through": target, "panel_through": target}
+    )
     plan.request.candidate_recheck = SimpleNamespace(
         parent_manifest_revision=parent.revision_sha256
     )
@@ -189,6 +224,7 @@ def test_a_due_candidate_sector_check_names_its_need_even_when_all_data_is_held(
         from tests.workspace_maintenance.local_data_provider import recording_provider
 
         observed_at = plan.request.request_clock
+        hosted(qualified)
         prepare_friday_sector(
             recording_provider(symbols=tuple(row.provider_symbol for row in parent.listings)),
             market,
@@ -231,8 +267,13 @@ def test_panel_completion_needs_a_provider_only_when_its_market_reference_is_mis
     plan = _plan((2, 2, 1), "FEATURE_BUILDING")
     target = date(2026, 7, 31) if reference_held else date(2026, 8, 3)
     plan.request.target_market_session = target
-    plan.before.data_through = plan.before.adjusted_through = target
-    plan.before.panel_through = date(2026, 7, 30)
+    plan.before = plan.before.model_copy(
+        update={
+            "data_through": target,
+            "adjusted_through": target,
+            "panel_through": date(2026, 7, 30),
+        }
+    )
     owner = _owner()
     owner.session = SimpleNamespace(workspace=qualified)
     work = owner.network_work(plan)
@@ -263,7 +304,9 @@ def test_research_plan_names_the_same_source_need_its_stage_refuses(
     monkeypatch.setenv("ALPHALATTICE_NETWORK_DISABLED", "1")
     data_plan = _plan((1, 1, 1) if missing else (2, 2, 2))
     if due:
-        data_plan.before.sources_checked_at = datetime(2026, 10, 1, 23, tzinfo=UTC)
+        data_plan.before = data_plan.before.model_copy(
+            update={"sources_checked_at": datetime(2026, 10, 1, 23, tzinfo=UTC)}
+        )
     plan = SimpleNamespace(
         checkpoint_hash="a" * 64,
         bindings=(),

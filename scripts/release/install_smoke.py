@@ -24,6 +24,7 @@ import functools
 import hashlib
 import http.server
 import json
+import lzma
 import os
 import re
 import shlex
@@ -617,6 +618,56 @@ def pin_plugin(folder: Path, wheel: Path) -> None:
     write_plugin(folder, local_boot(wheel))
 
 
+def write_agent_packages(
+    folder: Path,
+    wheel: Path,
+    server: dict[str, object],
+    version: str,
+) -> None:
+    """Write the portable and Orca plugin folders from the wheel, bound to this release."""
+    from alphalattice.capabilities.domain_contracts.runtime_resources import AGENT_APP_FILES
+
+    with ZipFile(wheel) as archive:
+        try:
+            data = archive.read(f"alphalattice/_runtime/{AGENT_APP_FILES}")
+        except KeyError:
+            return  # Old releases have only their original marketplace package.
+    packages = json.loads(lzma.decompress(data))["plugins"]
+    portable = packages["portable"]
+    manifest = json.loads(portable["plugin.json"])
+    manifest["version"] = version
+    mcp = json.loads(portable["mcp.json"])
+    mcp["mcpServers"]["alphalattice"] = server
+    legacy = {key: manifest[key] for key in ("name", "version", "description")} | {
+        "skills": "./skills",
+        "mcpServers": "./.mcp.json",
+    }
+    for name, document in {
+        "plugin.json": manifest,
+        "mcp.json": mcp,
+        ".codex-plugin/plugin.json": legacy,
+        ".mcp.json": mcp,
+    }.items():
+        portable[name] = json.dumps(document, ensure_ascii=False, indent=2) + "\n"
+    orca = packages["orca"]["orca-plugin.json"]
+    orca["version"] = version
+    orca["contributes"]["mcpServers"] = [
+        {
+            "name": "alphalattice",
+            **{key: server[key] for key in ("command", "args", "env") if key in server},
+        }
+    ]
+    packages["orca"]["orca-plugin.json"] = json.dumps(orca, ensure_ascii=False, indent=2) + "\n"
+    for name, files in packages.items():
+        root = folder / ("agent-plugin" if name == "portable" else "orca-plugin")
+        for relative, text in files.items():
+            path = root / relative
+            if not path.resolve().is_relative_to(root.resolve()):
+                raise ValueError(f"install_smoke.app_asset_outside_package:{relative}")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8", newline="\n")
+
+
 def release_assets(folder: Path, wheel: Path, *, published: bool = False) -> None:
     """Write a release folder: the wheel, its two runtime files from the wheel itself, and the
     Codex declaration, bound to the published release or, by default, to these local files. A
@@ -630,7 +681,14 @@ def release_assets(folder: Path, wheel: Path, *, published: bool = False) -> Non
         declaration.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / ".codex/config.toml", declaration)
     local = folder / wheel.name
-    write_codex(folder, wheel_release(local)[1] if published else local_boot(local))
+    if published:
+        version, server = wheel_release(local)
+    else:
+        with ZipFile(local) as archive:
+            version = str(wheel_metadata(archive, local).version)
+        server = local_boot(local)
+    write_codex(folder, server)
+    write_agent_packages(folder, local, server, str(version))
 
 
 def pin_checkout(root: Path, wheel: Path) -> None:

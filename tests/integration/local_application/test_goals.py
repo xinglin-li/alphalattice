@@ -13,41 +13,44 @@ from copy import deepcopy
 from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
-from shutil import copytree
-from threading import Event, Timer
+from threading import Barrier, Timer, local
 from types import SimpleNamespace
 from typing import Any, Literal
-from uuid import UUID, uuid4, uuid5
+from uuid import UUID, uuid4
 
 import pytest
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from alphalattice.capabilities.domain_contracts import project_layout, spawn
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
-from alphalattice.control.product_host.composition import goals as composition
 from alphalattice.control.product_host.composition.goals import GoalApplication
+from alphalattice.control.product_host.composition.portfolio_operations_dispatch import (
+    PortfolioOperationsDispatch,
+)
 from alphalattice.control.product_host.composition.roads import UpdateRoad
-from alphalattice.control.product_host.publication.goals import GoalStore, session_work_declaration
+from alphalattice.control.product_host.publication.goals import (
+    GoalStore,
+    session_work_declaration,
+)
 from alphalattice.interface.local_application.activity import ExternalActivityEventDocument
 from alphalattice.interface.local_application.answers import declaration_problem
 from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
     RequestProvenance,
+    worded_refusal,
 )
 from alphalattice.interface.local_application.failure_codes import located_failure
-from alphalattice.interface.local_application.goals import (
-    Goal,
-    GoalDeclaration,
-    GoalSession,
-    declaration_hash,
-)
+from alphalattice.interface.local_application.goals import GoalDeclaration, GoalSession
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest as Request,
 )
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchRequestDocument,
+    decision_hash,
 )
+from alphalattice.interface.local_application.questions import PersonConfirmation
 from alphalattice.kernel.execution import EVENTS
+from tests._support.goal_stores import damaged, goal_store
 from tests._support.identity_fixtures import fixture_digest
 from tests.portfolio_strategy_lab.cli_support import cli_environment
 from tests.portfolio_strategy_lab.goal_support import (
@@ -115,9 +118,7 @@ def test_goal_attribution_retains_exact_decision_selectors(
     app.attribute(app.store.load(second["goal_hash"]), request, body, SESSION)
     legacy = app.store.attributed(second_id)[0]
     assert all(key not in legacy for key in ("plan_hash", "review_publication_hash", "case_token"))
-    before = {
-        path: path.read_bytes() for path in (app.store.content.root / "attribution").rglob("*.json")
-    }
+    before = [app.store.attributed(UUID(int=n)) for n in (1, 2)]
     reads: list[UUID] = []
     original = app.store.attributed
 
@@ -128,7 +129,7 @@ def test_goal_attribution_retains_exact_decision_selectors(
     monkeypatch.setattr(app.store, "attributed", attributed)
     assert app.decision_attribution()[exact] == {str(UUID(int=1)), str(UUID(int=2))}
     assert reads == [UUID(int=1), UUID(int=2)], "each retained attribution is read once"
-    assert {path: path.read_bytes() for path in before} == before
+    assert [original(UUID(int=n)) for n in (1, 2)] == before
 
 
 @pytest.mark.parametrize("malformed", ["entry", "selector"])
@@ -141,11 +142,8 @@ def test_decision_attribution_preserves_the_named_corruption_refusal(goal_app, m
         {"review_publication_hash": fixture_digest("a")},
         SESSION,
     )
-    entry = app.store.content.root / "attribution" / str(UUID(int=1)) / "00000000.json"
-    entry.write_text(
-        json.dumps([] if malformed == "entry" else {"operation": "CRO_REVIEW", "task_id": []}),
-        encoding="utf-8",
-    )
+    held = [] if malformed == "entry" else {"operation": "CRO_REVIEW", "task_id": []}
+    damaged(UUID(int=1), json.dumps(held), entry=0)
     with pytest.raises(ValueError, match=r"^goal\.attribution_invalid$"):
         app.decision_attribution()
 
@@ -201,7 +199,6 @@ def test_an_achieved_first_use_without_a_declared_slot_still_delivers(goal_app, 
         }
         offered = {"operation": "COMMITTEE_OPEN", "update_task_id": task}
         terminal.update(
-            next_action="CONVENE_THE_COMMITTEE",
             next_requests={"committee": offered},
             publication={"subject": selector, "review_publication_hash": fixture_digest("d")},
         )
@@ -224,7 +221,7 @@ def test_an_achieved_first_use_without_a_declared_slot_still_delivers(goal_app, 
         assert shown["next_requests"]["committee"] == offered
         assert not {"submit", "complete"} & shown["next_requests"].keys()
         assert app.first_use_ready_to_complete() is None
-        app.store.committee(task, goal.goal_id)
+        app.store.place_committee(task, goal.goal_id)
         app.store.attribute(
             goal.goal_id,
             {
@@ -385,20 +382,53 @@ def test_a_revision_conflict_reads_the_goals_latest_revision_by_its_id() -> None
     assert answer["next_requests"] == {"show": {"operation": "GOAL_SHOW", "goal_id": str(goal)}}
 
 
-def test_the_goal_schema_offers_a_declaration_to_edit(goal_app):
+def test_the_goal_schema_offers_a_declaration_to_edit(goal_app, tmp_path, capsys):
     """The goal schema offers a declaration to edit."""
 
-    from alphalattice.interface.local_application.goals import GoalDeclaration
-    from alphalattice.protocols.research_authoring.selection import (
-        dump_declaration,
-        load_safe_yaml_document,
-    )
+    from alphalattice.interface.local_application.cli import main
+    from alphalattice.protocols.research_authoring.selection import load_safe_yaml_document
 
-    app = goal_app[0]
-    template = app.operate(Request(operation="GOAL_SCHEMA"), "HUMAN")["template"]
-    written = dump_declaration(template)
+    app, opened, *_ = goal_app
+    target = tmp_path / "goal.yaml"
+    assert (
+        main(["schema", "show", "goal", "--save-declaration", str(target)], serve=lambda _: 99) == 0
+    )
+    answer = json.loads(capsys.readouterr().out)
+    expected = json.loads(json.dumps(app.operate(Request(operation="GOAL_SCHEMA"), "HUMAN")))
+    assert answer["data"] == expected
+    assert answer["declaration_file"] == str(target)
+    written = target.read_text(encoding="utf-8")
     declaration = GoalDeclaration.model_validate(load_safe_yaml_document(written))
     assert declaration.kind == "RESEARCH" and declaration.criteria[0].criterion_id == "done"
+
+    goal_id = UUID(str(opened["goal_id"]))
+    for operation in ("GOAL_OPEN", "GOAL_REVISE", "GOAL_SUBMIT"):
+        if operation == "GOAL_SUBMIT":
+            reference = {"goal_id": goal_id, "goal_hash": opened["goal_hash"]}
+            document = _submission(criteria=[{"criterion_id": "folds", "answer": "UNKNOWN"}])
+            field = ["criteria", "0", "answer"]
+            request = Request(operation=operation, goal_submission=document, **reference)
+        else:
+            reference = (
+                {}
+                if operation == "GOAL_OPEN"
+                else {
+                    "goal_id": goal_id,
+                    "goal_hash": opened["goal_hash"],
+                    "change_reason": "Clarify the title",
+                }
+            )
+            document = {**DECLARATION, "title": None}
+            field = ["title"]
+            request = Request(operation=operation, goal_declaration=document, **reference)
+        refused = PortfolioOperationsDispatch._execute_goal(
+            SimpleNamespace(goals=app), request, "HUMAN"
+        )
+        assert refused["failure_code"] == "goal.document_invalid", (operation, refused)
+        assert refused["fields"] == [field]
+        violations = refused["error_info"]["field_violations"]
+        assert [list(map(str, violation["field"])) for violation in violations] == [field]
+        assert ".".join(field) in worded_refusal(refused)["detail"]
 
 
 def test_a_formula_factors_trial_and_packet_are_goal_evidence(goal_app):
@@ -462,7 +492,9 @@ def test_a_formula_factors_trial_and_packet_are_goal_evidence(goal_app):
         app.operate(attach, "EXTERNAL_AUTOMATION")
     located = located_failure(refused.value, "goal.document_invalid")
     assert located["fields"] == [["request", "update_task_id"]], located
-    assert located["allowed_fields"] == {"request": ["strategy_package_id", "task_id"]}
+    assert located["allowed_fields"] == {
+        "request": ["strategy_package_id", "task_id", "update_publication_hash"]
+    }
     assert "task_id" in str(located["message"]).partition("update_task_id")[2]
 
     from alphalattice.control.product_host.composition.portfolio_research_operations import (
@@ -547,7 +579,7 @@ def test_goal_revision_reopen_narrative_no_work_and_tamper(goal_app, monkeypatch
             "HUMAN",
         )
     reopened = GoalApplication(
-        GoalStore(app.store.content.root.parents[1], "workspace"),
+        GoalStore(app.workspace / "artifacts", "workspace"),
         lambda: NOW,
         app.read,
         app.admitted_at,
@@ -586,9 +618,9 @@ def test_goal_revision_reopen_narrative_no_work_and_tamper(goal_app, monkeypatch
     ] == (new.goal_hash)
     body["evidence"]["evidence_hash"] = fixture_digest("c")
     assert app.readback(new, "HUMAN")["references"][0]["state"] == "UNAVAILABLE"
-    path = app.store.content.artifact_path(category="revisions", content_hash=new.goal_hash)
-    path.write_text(path.read_text().replace("Readable title", "Tampered title"))
-    with pytest.raises(ValueError, match="tampered"):
+    said = new.model_dump_json().replace("Readable title", "Tampered title")
+    damaged(new.goal_id, said)
+    with pytest.raises(ValueError, match=r"^goal\.text_damaged:"):
         app.store.load(new.goal_hash)
 
 
@@ -791,7 +823,8 @@ def test_team_events_and_product_facts_are_filed_under_the_goal_their_session_ho
     fields = ("bundle_reference", "agent_role", "task_id", "state")
     assert [assignment[k] for k in fields] == [fixture_digest("a"), "ALPHA", None, "OPEN"]
     assert assignment["prepared_at"] == NOW.isoformat()
-    assert assignment["reason"] and assignment["next_action"]
+    assert assignment["reason"] == "No accepted answer is recorded."
+    assert "next_action" not in assignment, "whether to ask for it again is the lead's"
     _bundle(app, goal, "AGENT_ANSWER_SUBMIT", "CORRECT", fixture_digest("a"))
     assert len(app.record(app.store.head(UUID(int=1)))["open_assignments"]) == 1
     _bundle(app, goal, "AGENT_ANSWER_SUBMIT", "ACCEPTED", fixture_digest("a"))
@@ -873,12 +906,6 @@ def test_team_events_and_product_facts_are_filed_under_the_goal_their_session_ho
         None,
     )
     assert nothing is None and "goal_id" not in alone.subject
-    # Each receipt body is stored once: every event key filed with it names the same file.
-    events = sorted((app.store.content.root / "events").glob("*.json"))
-    records: dict[bytes, set[tuple[int, int]]] = {}
-    for path in events:
-        records.setdefault(path.read_bytes(), set()).add((path.stat().st_dev, path.stat().st_ino))
-    assert len(events) > len(records) and all(len(held) == 1 for held in records.values())
 
 
 def _reading(sequence: int, kind: str = "NATIVE_AGENT_USAGE", **subject: str) -> Any:
@@ -1507,25 +1534,100 @@ def test_goal_reference_requires_a_reference_in_the_exact_saved_revision(goal_ap
     assert calls == []
 
 
-def test_goal_narrative_reads_the_saved_revision_without_any_owner_read(goal_app):
+def _relay_pm_response(app, document, monkeypatch):
+    """The recorded requester is the relay's session, even when the note names its speaker."""
+    from alphalattice.interface.local_application import goal_history
+
+    goal = app.store.load(document["goal_hash"])
+    goal_id = goal.goal_id
+    app.store.bind(GoalSession(vendor=SESSION.vendor, session_id=SESSION.session), goal_id)
+    words = document["goal_statement"]["text"]
+    request = Request(**document)
+    refused = r"^person_confirmation\.not_the_persons_words$"
+    with pytest.raises(ValueError, match=refused):
+        app.operate(request, "EXTERNAL_AUTOMATION", SESSION)
+    assert app.store.head(goal_id) == goal
+
+    confirmation = PersonConfirmation(
+        question="What do you make of this conclusion?",
+        words=words,
+        decision_hash=decision_hash(document),
+    )
+    relayed = PortfolioResearchRequestDocument.model_validate(
+        document | {"person_confirmation": confirmation.model_dump(mode="json")}
+    ).to_operation_request()
+    with pytest.raises(ValueError, match=refused):
+        app.operate(relayed, "EXTERNAL_AUTOMATION", SESSION)
+    wrong = replace(
+        relayed, person_confirmation=confirmation.model_copy(update={"words": "Different words"})
+    )
+    checked = replace(SESSION, relayed=True)
+    with pytest.raises(ValueError, match=refused):
+        app.operate(wrong, "EXTERNAL_AUTOMATION", checked)
+    assert app.store.head(goal_id) == goal
+
+    witnesses: list[tuple] = []
+    monkeypatch.setattr(
+        goal_history.history,
+        "record",
+        lambda name, subject, attributes, *, text, actor: witnesses.append(
+            (name, subject, attributes, text, actor)
+        ),
+    )
+    receipt = app.relayed(relayed, "EXTERNAL_AUTOMATION", None, SESSION)
+    assert receipt is not None and receipt["words"] == words
+    dispatcher = SimpleNamespace(
+        observer=None,
+        _recovery_context=lambda request: None,
+        _execute_within_memory=lambda request, caller, **_: app.operate(
+            request, caller, REQUEST_PROVENANCE.get()
+        ),
+    )
+    scope = REQUEST_PROVENANCE.set(checked)
+    try:
+        answer = PortfolioOperationsDispatch._execute_observed(
+            dispatcher, relayed, caller="EXTERNAL_AUTOMATION"
+        )
+    finally:
+        REQUEST_PROVENANCE.reset(scope)
+    saved = app.store.load(answer["goal_hash"])
+    assert saved.submitted_by == "EXTERNAL_AUTOMATION"
+    assert saved.statements[0].text == words
+    assert witnesses == [
+        (
+            "feedback.given",
+            ("goal", str(goal_id)),
+            {"adopted": False, "relayed": True},
+            words,
+            ("agent", f"{SESSION.vendor}:{SESSION.session}"),
+        )
+    ]
+    return answer
+
+
+@pytest.mark.parametrize("kind", ["DECISION", "PM_RESPONSE"])
+def test_goal_narrative_reads_the_saved_revision_without_any_owner_read(
+    goal_app, monkeypatch, kind
+):
     app, opened, calls, body, _tasks = goal_app
     attached = _attach(app, opened)
-    noted = app.operate(
-        Request(
-            operation="GOAL_NOTE",
-            goal_hash=attached["goal_hash"],
-            change_reason="Record what the evidence leaves open",
-            goal_statement={
-                "statement_id": "open-question",
-                "kind": "DECISION",
-                "attribution": "Researcher",
-                "text": "Costs remain unmeasured",
-                "evidence": ["alpha"],
-                "disposition": "OPEN",
-            },
-        ),
-        "HUMAN",
-    )
+    document = {
+        "operation": "GOAL_NOTE",
+        "goal_hash": attached["goal_hash"],
+        "change_reason": "Record what the evidence leaves open",
+        "goal_statement": {
+            "statement_id": "open-question",
+            "kind": kind,
+            "attribution": "Researcher",
+            "text": "Costs remain unmeasured",
+            "evidence": ["alpha"],
+            "disposition": "REJECTED" if kind == "PM_RESPONSE" else "OPEN",
+        },
+    }
+    if kind == "PM_RESPONSE":
+        noted = _relay_pm_response(app, document, monkeypatch)
+    else:
+        noted = app.operate(Request(**document), "HUMAN")
     calls.clear()
     body["evidence"]["evidence_hash"] = fixture_digest(
         "c"
@@ -1541,7 +1643,9 @@ def test_goal_narrative_reads_the_saved_revision_without_any_owner_read(goal_app
     assert "gaps" not in narrative and "verification_counts" not in narrative
     assert [row["state"] for row in narrative["references"]] == ["SAVED_NOT_VERIFIED"]
     assert narrative["goal"]["statements"][0]["text"] == "Costs remain unmeasured"
-    assert narrative["open_choices"][0]["statement_id"] == "open-question"
+    assert [choice["statement_id"] for choice in narrative["open_choices"]] == (
+        [] if kind == "PM_RESPONSE" else ["open-question"]
+    )
     assert narrative["statement_context"]["open-question"]["design"] == "CURRENT_DESIGN"
     assert narrative["head_hash"] == noted["goal_hash"]
     assert narrative["next_requests"]["show"] == {
@@ -1559,9 +1663,9 @@ def test_goal_narrative_reads_the_saved_revision_without_any_owner_read(goal_app
     listed = app.operate(Request(operation="GOAL_LIST"), "HUMAN")["goals"]
     assert [(row["state"], row["outcome"]) for row in listed] == [("OPEN", None)]
 
-    path = app.store.content.artifact_path(category="revisions", content_hash=noted["goal_hash"])
-    path.write_text(path.read_text().replace("Costs remain", "Costs never"))
-    with pytest.raises(ValueError, match="tampered"):
+    held = app.store.load(noted["goal_hash"])
+    damaged(held.goal_id, held.model_dump_json().replace("Costs remain", "Costs never"))
+    with pytest.raises(ValueError, match=r"^goal\.text_damaged:"):
         app.operate(Request(operation="GOAL_NARRATIVE", goal_hash=noted["goal_hash"]), "HUMAN")
 
 
@@ -1780,7 +1884,7 @@ def test_goal_task_fact_refetches_its_offset_update_time_after_restart(goal_app)
     assert refetched["record"]["tasks"] == [expected]
 
     reopened = GoalApplication(
-        GoalStore(app.store.content.root.parents[1], "workspace"),
+        GoalStore(app.workspace / "artifacts", "workspace"),
         lambda: NOW,
         app.read,
         app.admitted_at,
@@ -1814,8 +1918,7 @@ def test_a_complete_goal_without_task_update_time_reads_its_legacy_seal(goal_app
         "EXTERNAL_AUTOMATION",
     )
     assert sealed["status"] == "COMPLETE"
-    path = app.store.content.artifact_path(category="revisions", content_hash=sealed["goal_hash"])
-    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload = json.loads(app.store.record.revision(sealed["goal_hash"]).text)
     (legacy_task,) = payload["completion"]["tasks"]
     assert legacy_task == {
         "task_id": str(task_id),
@@ -1824,7 +1927,7 @@ def test_a_complete_goal_without_task_update_time_reads_its_legacy_seal(goal_app
     }
 
     reopened = GoalApplication(
-        GoalStore(app.store.content.root.parents[1], "workspace"),
+        GoalStore(app.workspace / "artifacts", "workspace"),
         lambda: NOW,
         app.read,
         app.admitted_at,
@@ -2436,7 +2539,7 @@ def test_a_closed_goal_refuses_with_its_standing_and_the_follow_up_start() -> No
 
 
 def test_a_goals_head_keeps_a_missing_or_corrupt_revisions_refusal(goal_app):
-    """CONTRACT: a kept head's lost revision offers recovery, not an invalid-pointer claim."""
+    """CONTRACT: a lost revision offers recovery, and a damaged head is refused by name."""
     from alphalattice.control.workspace_runtime.content_store import (
         ContentAddressedStoreError,
         full_content_proof,
@@ -2445,31 +2548,24 @@ def test_a_goals_head_keeps_a_missing_or_corrupt_revisions_refusal(goal_app):
 
     app, opened, calls, _body, _tasks = goal_app
     identity = opened["goal_hash"]
-    revision = app.store.content.artifact_path(category="revisions", content_hash=identity)
-    original = revision.read_bytes()
-    revision.unlink()
     request = Request(operation="GOAL_SHOW", goal_id=UUID(int=1))
     # A sealed revision is proved under full proof (an export, the scrub; EV2).
     with full_content_proof(), pytest.raises(ContentAddressedStoreError) as missing:
-        app.operate(request, "HUMAN")
-    assert str(missing.value) == f"content_store.artifact_missing:{identity}"
+        app.operate(
+            Request(operation="GOAL_SHOW", goal_hash=(gone := fixture_digest("e"))), "HUMAN"
+        )
+    assert str(missing.value) == f"content_store.artifact_missing:{gone}"
     assert "restore a backup" in refusal_words(str(missing.value))["detail"]
-    revision.write_bytes(b"{}")
+    original = damaged(UUID(int=1), "{}")
     with (
         full_content_proof(),
-        pytest.raises(ContentAddressedStoreError, match=r"^content_store\.artifact_tampered$"),
+        pytest.raises(ContentAddressedStoreError, match=rf"^goal\.text_damaged:{UUID(int=1)}$"),
     ):
         app.operate(request, "HUMAN")
-    revision.write_bytes(original)
+    damaged(UUID(int=1), original)
     assert not calls
     assert app.operate(request, "HUMAN")["goal_hash"] == identity
     calls.clear()  # a whole open research is read with what it tried
-    # A corrupt head pointer is still the head owner's distinct refusal.
-    pointer = app.store.content.root / "heads" / f"{UUID(int=1)}.json"
-    pointer.write_bytes(b"{}")
-    with pytest.raises(ValueError, match=r"^goal\.head_invalid$"):
-        app.operate(request, "HUMAN")
-    assert not calls
 
 
 def test_home_question_uses_the_dated_binding_and_excludes_session_work(goal_app):
@@ -2490,9 +2586,9 @@ def test_home_question_uses_the_dated_binding_and_excludes_session_work(goal_app
             goal_declaration=session_work_declaration("COMMITTEE_SUBMIT", "codex"),
         ),
         "EXTERNAL_AUTOMATION",
+        by_host=True,
     )
     auto_goal = app.store.load(automatic["goal_hash"])
-    # Retained pre-origin-marker attribution, through its existing storage owner.
     app.store.attribute(
         auto_goal.goal_id,
         {
@@ -2518,9 +2614,8 @@ def test_home_question_uses_the_dated_binding_and_excludes_session_work(goal_app
         ]["question"]
         is None
     )
-    app.store.attribute(auto_goal.goal_id, {"goal_origin": "SESSION_WORK"})
     task = str(UUID(int=20))
-    app.store.committee(task, UUID(first["goal_id"]))
+    app.store.place_committee(task, UUID(first["goal_id"]))
     app.store.attribute(
         UUID(first["goal_id"]),
         {"committee_open": {"update_task_id": task, "schedule": {"entry_session": "2026-09-16"}}},
@@ -2597,12 +2692,8 @@ def test_goal_list_keeps_readable_rows_and_scopes_only_provable_head_refusals(go
         str(other_id),
     }
 
-    head = app.store.content.root / "heads" / f"{damaged_id}.json"
-    head.write_bytes(b"[]")  # valid JSON, wrong pointer shape
-    attribution = (
-        app.store.content.root / "attribution" / str(unreadable_attribution_id) / "00000000.json"
-    )
-    attribution.write_bytes(b"[]")  # valid JSON, wrong attribution entry shape
+    damaged(damaged_id, "[]")  # valid JSON, no revision
+    damaged(unreadable_attribution_id, "[]", entry=0)  # valid JSON, wrong attribution entry shape
 
     all_goals = app.operate(Request(operation="GOAL_LIST"), "HUMAN")
     assert {row["goal_id"] for row in all_goals["goals"]} == {
@@ -2668,9 +2759,7 @@ def test_goal_list_keeps_readable_rows_and_scopes_only_provable_head_refusals(go
     for scope in ({"agent_session": other_session.session}, {"task_id": task}):
         with pytest.raises(ValueError, match=r"^goal\.page_token_scope_mismatch$"):
             app.operate(Request(operation="GOAL_LIST", page_token=token, **scope), "HUMAN")
-    copy_artifacts = app.store.content.root.parents[1] / "workspace-copy" / "artifacts"
-    foreign = GoalStore(copy_artifacts, app.store.workspace_id)
-    copytree(app.store.content.root, foreign.content.root)
+    foreign = GoalStore(app.workspace / "workspace-copy" / "artifacts", app.store.workspace_id)
     copied_page = foreign.listing(limit=25, cursor=None, page_size=1)
     assert {k: v for k, v in copied_page.items() if k != "next_page_token"} == {
         k: v for k, v in first_token_page.items() if k != "next_page_token"
@@ -2686,7 +2775,7 @@ def test_goal_list_keeps_readable_rows_and_scopes_only_provable_head_refusals(go
         "REFUSED",
         str(damaged_id),
         "HEAD",
-        "goal.head_invalid",
+        f"goal.text_damaged:{damaged_id}",
     )
     assert "No prior revision is inferred" in refusal["detail"]
     assert refusal["next_requests"]["backups"]["operation"] == "WORKSPACE_BACKUPS"
@@ -2784,7 +2873,7 @@ def test_one_bound_offer_selects_the_inline_refs_and_reuses_recovery_reads(goal_
         **body["review_selector"],
         "review_publication_hash": fixture_digest("c"),
     }
-    app.store.committee(str(task), goal_id)
+    app.store.place_committee(str(task), goal_id)
     app.store.attribute(
         goal_id,
         {
@@ -2841,7 +2930,7 @@ def test_one_bound_offer_selects_the_inline_refs_and_reuses_recovery_reads(goal_
     app.roads = lambda: SimpleNamespace(update_road=lambda *_, **_kw: active)
     show = Request(operation="GOAL_SHOW", goal_id=goal_id)
     before = app.operate(show, caller)
-    assert before.get("next_action") == "RUN_THE_ROAD"
+    assert before.get("next_action") == "CONTINUE_FIRST_USE"
     assert declaration_problem("GOAL_SHOW", before) is None
     assert not {"submit", "complete"} & before["next_requests"].keys()
     assert before["next_requests"]["review"] == {"operation": "ROAD_RUN", "road_id": road_id}
@@ -2952,107 +3041,48 @@ def test_one_bound_offer_selects_the_inline_refs_and_reuses_recovery_reads(goal_
 # A new goal's id is a Host UUIDv7; a goal opened before the declaration index is found again.
 
 
-class _Contended:
-    """The store's lock, telling the first open when the second waits for it."""
-
-    def __init__(self, lock: Any, waiting: Event) -> None:
-        self.lock, self.waiting = lock, waiting
-
-    def __enter__(self) -> None:
-        if not self.lock.acquire(blocking=False):
-            self.waiting.set()
-            self.lock.acquire()
-
-    def __exit__(self, *_: object) -> None:
-        self.lock.release()
-
-
 def _goals(root: Path) -> GoalApplication:
-    store = GoalStore(root, "workspace")
+    store = goal_store(root, "workspace")
     return GoalApplication(
         store, lambda: NOW, lambda *_: {}, lambda _: NOW, lambda _: None, workspace=root
     )
 
 
-def _opened_before(store: GoalStore, goal_id: UUID, declaration: GoalDeclaration) -> Goal:
-    """A goal as one opened before the declaration index left it: its head, no index entry."""
-    values = {"workspace_id": "workspace", "revision": 1, "recorded_at": NOW}
-    values |= {"intent_registered_at": NOW, "submitted_by": "HUMAN", "change_reason": "Opened."}
-    return store.publish(Goal.seal(goal_id=goal_id, declaration=declaration, **values), None)
-
-
 @pytest.mark.proves("product_host.a_reopened_goal_is_found_by_its_declaration")
-@pytest.mark.parametrize(
-    "case", ["new", "opened-before-the-index", "supplied-unknown-id", "two-at-once"]
-)
+@pytest.mark.parametrize("case", ["new", "supplied-unknown-id", "two-at-once"])
 def test_a_goal_id_is_the_hosts_and_a_reopened_goal_is_found_by_it(tmp_path, monkeypatch, case):
     """A new goal takes a Host UUIDv7 and its reopening answers it, even when two threads open it
-    at once; one opened under its uuid5 before the index is answered the same way; an open naming
-    an id no goal holds is refused by name."""
-    declaration = GoalDeclaration.model_validate(DECLARATION)
-    opened_id = composition._opened_id(declaration, "HUMAN")
+    at once; an open naming an id no goal holds is refused by name, as is one whose goal the record
+    names and no read finds."""
     request = Request(operation="GOAL_OPEN", goal_declaration=DECLARATION)
     if case == "supplied-unknown-id":
-        named = Request(operation="GOAL_OPEN", goal_id=opened_id, goal_declaration=DECLARATION)
+        named = Request(operation="GOAL_OPEN", goal_id=uuid4(), goal_declaration=DECLARATION)
         with pytest.raises(ValueError, match=r"^goal\.id_is_the_hosts$"):
             _goals(tmp_path).operate(named, "HUMAN")
         return
-    if case == "two-at-once":  # the first waits at the index until the second reaches it too
-        goals, inside, second = _goals(tmp_path), Event(), Event()
+    if case == "two-at-once":  # each finds no goal of this declaration before either opens one
+        goals, both, asked = _goals(tmp_path), Barrier(2), local()
         declared = goals.store.declared
 
         def meeting(key: str) -> UUID | None:
-            found = declared(key)
-            if inside.is_set():
-                second.set()  # the second open read the index too: no lock parted them
-            else:
-                inside.set()
-                second.wait()
+            found: UUID | None = declared(key)
+            if not hasattr(asked, "before"):
+                asked.before = True
+                both.wait()
             return found
 
         monkeypatch.setattr(goals.store, "declared", meeting)
-        monkeypatch.setattr(goals.store, "lock", _Contended(goals.store.lock, second))
         with ThreadPoolExecutor(2) as pool:
-            first = pool.submit(goals.operate, request, "HUMAN")
-            inside.wait()
-            again = pool.submit(goals.operate, request, "HUMAN")
-            opened = [first.result(), again.result()]
+            sent = [pool.submit(goals.operate, request, "HUMAN") for _ in range(2)]
+            opened = [one.result() for one in sent]
         assert sorted(o["status"] for o in opened) == ["GOAL_SAVED", "REUSED_EXACT"]
         assert len({o["goal_id"] for o in opened}) == len(goals.store.goal_ids()) == 1
         return
-    if case == "new":
-        first = UUID(str(_goals(tmp_path).operate(request, "HUMAN")["goal_id"]))
-    else:
-        first = _opened_before(GoalStore(tmp_path, "workspace"), opened_id, declaration).goal_id
+    first = UUID(str(_goals(tmp_path).operate(request, "HUMAN")["goal_id"]))
     again = _goals(tmp_path).operate(request, "HUMAN")
-    assert (first == opened_id, first.version) == ((False, 7) if case == "new" else (True, 5))
+    assert first.version == 7
     assert (again["status"], again["goal_id"]) == ("REUSED_EXACT", str(first))
-
-
-@pytest.mark.proves("product_host.a_reopened_goal_is_found_by_its_declaration")
-@pytest.mark.parametrize(
-    ("opener", "bound", "indexed"),
-    [
-        pytest.param({"session_id": "s1", "vendor": "codex"}, True, True, id="bound-session"),
-        pytest.param({"session_id": "s1", "vendor": "codex"}, False, False, id="unknown-opener"),
-    ],
-)
-def test_the_upgrade_step_indexes_a_goal_under_the_opener_that_made_its_id(
-    tmp_path: Path, opener, bound, indexed
-) -> None:
-    """The upgrade step indexes an older goal under the candidate opener whose old id is its id,
-    once per store, and leaves one no candidate made; the first goal declared keeps its hash."""
-    store = GoalStore(tmp_path, "workspace")
-    declaration = GoalDeclaration.model_validate(DECLARATION)
-
-    def opened_id(declared: GoalDeclaration, who: object) -> UUID:
-        return uuid5(UUID(int=1), json.dumps([declared.title, who], sort_keys=True))
-
-    goal = _opened_before(store, opened_id(declaration, opener), declaration)
-    if bound:
-        store.bind(GoalSession.model_validate(opener), goal.goal_id)
-    assert store.declare_opened(opened_id) == int(indexed)
-    key = declaration_hash(declaration, opener)
-    assert store.declared(key) == (goal.goal_id if indexed else None)
-    assert store.declare_opened(opened_id) == 0  # its mark: the step runs once
-    assert store.declare(key, opener, uuid4()) == store.declared(key)
+    unread = _goals(tmp_path)
+    monkeypatch.setattr(unread.store, "head", lambda _: None)
+    with pytest.raises(ValueError, match=r"^goal\.opened_not_read_back$"):
+        unread.operate(request, "HUMAN")

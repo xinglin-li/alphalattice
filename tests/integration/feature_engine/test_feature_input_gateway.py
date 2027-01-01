@@ -16,16 +16,13 @@ from alphalattice.capabilities.domain_contracts.spans import collect
 from alphalattice.control.data_platform.maintenance.contracts import (
     DataRemediationFailureReceipt,
 )
-from alphalattice.control.data_platform.maintenance.registry import (
-    DuckDbWorkspaceMaintenanceRegistry,
-)
-from alphalattice.control.workspace_runtime import artifacts
 from alphalattice.control.workspace_runtime.artifacts import (
     ArtifactResolver,
     feature_panel_manifest_identity,
 )
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.data_layer.history_runtime import held
 from alphalattice.foundation.data_layer.log import uuid7
 from alphalattice.foundation.data_layer.panel_storage import PanelArtifactResolver
 from alphalattice.foundation.feature_engine.contracts import (
@@ -55,11 +52,13 @@ from alphalattice.foundation.feature_engine.panels.reader import (
     FeaturePanelReadRequest,
 )
 from alphalattice.foundation.feature_engine.storage.repositories import PanelStateRepository
+from alphalattice.foundation.market_data_ops.storage import world_reads
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
     CurrentUniverseQualityAdmission,
     MarketDataRepository,
 )
 from tests._support.identity_fixtures import fixture_digest
+from tests._support.named_documents import lay_lifecycles
 from tests.feature_engine.panel_workspace import panel_machine as panel_machine
 from tests.feature_input_gateway.gateway_support import (
     AS_OF,
@@ -74,12 +73,13 @@ from tests.feature_input_gateway.gateway_support import (
     _sectors,
     _temporal,
 )
+from tests.workspace_maintenance.registries import market_on_log, registry_of
 
 
 def test_clean_path_is_zero_agent_and_durable(tmp_path) -> None:
     manifest = _manifest(20)
     sectors = _sectors(manifest, size=5)
-    market_data = MarketDataRepository(tmp_path / "workspace")
+    market_data = market_on_log(tmp_path / "workspace")
     panel_state = PanelStateRepository(market_data.database, market_data=market_data)
     service = FeatureInputGovernanceService(
         market_data=market_data,
@@ -109,7 +109,7 @@ def test_forward_quarantine_is_dated_usability_not_a_smaller_nominal_universe(tm
     from alphalattice.foundation.market_data_ops.sources.membership import UniverseBootstrapRecord
 
     candidate = _manifest(60)
-    market = MarketDataRepository(tmp_path / "workspace")
+    market = market_on_log(tmp_path / "workspace")
     panel = PanelStateRepository(market.database, market_data=market)
     service = FeatureInputGovernanceService(
         market, panel, WorkspaceMutationGate(), FeatureInputGateway()
@@ -196,13 +196,7 @@ def test_forward_quarantine_is_dated_usability_not_a_smaller_nominal_universe(tm
         session for session in axis if after[0].first_session <= session <= after[0].last_session
     ) == (AS_OF,)
     assert market.membership_events(nominal.profile.market_profile_id) == ()
-    with market._connect(read_only=True) as connection:
-        payloads = [
-            json.loads(row[0])
-            for row in connection.execute(
-                "SELECT admission_json FROM feature_input_admission"
-            ).fetchall()
-        ]
+    payloads = [json.loads(one.document) for one in world_reads.decisions(market.path).admissions()]
     assert any(
         row.get("nominal_membership_hash") == held.admission.nominal_membership_hash
         for row in payloads
@@ -212,7 +206,7 @@ def test_forward_quarantine_is_dated_usability_not_a_smaller_nominal_universe(tm
 def test_pending_quality_case_reopens_exactly_and_changed_evidence_supersedes_it(tmp_path):
     manifest = _manifest(20)
     sectors = _sectors(manifest)
-    market = MarketDataRepository(tmp_path / "workspace")
+    market = market_on_log(tmp_path / "workspace")
     panel = PanelStateRepository(market.database, market_data=market)
     service = FeatureInputGovernanceService(
         market, panel, WorkspaceMutationGate(), FeatureInputGateway()
@@ -273,10 +267,10 @@ def test_pending_quality_case_reopens_exactly_and_changed_evidence_supersedes_it
             current_evidence_hash=successor.evidence_hash,
             rediagnosis_count=0,
         )
-    with duckdb.connect(str(market.path)) as connection:
-        connection.execute(
-            "UPDATE feature_input_agent_case SET case_json = '{}' WHERE case_token = ?",
-            [successor.case_token],
+    with held().unit() as log:
+        log.execute(
+            "UPDATE input_question SET case_hash = 'another' WHERE case_token = ?",
+            (successor.case_token,),
         )
     with pytest.raises(ValueError, match="case_record_tampered"):
         panel.feature_input_case_documents(manifest.revision_sha256, lifecycle="WAITING")
@@ -347,28 +341,17 @@ def test_data_issue_readback_refuses_one_missing_case_manifest_without_hiding_he
             manifest_revision=missing_revision,
         )
         document = refused_case.document()
-        with duckdb.connect(str(market.path)) as connection:
-            connection.execute(
-                """INSERT INTO feature_input_agent_case (
-                       case_token, manifest_revision, case_kind, failure_code, evidence_hash,
-                       listing_ids_json, option_catalog_hash, rediagnosis_count, lifecycle,
-                       created_at, case_json, case_record_hash
-                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?)""",
-                [
-                    refused_case.case_token,
-                    healthy_case.manifest_revision,
-                    refused_case.case_kind,
-                    refused_case.failure_code,
-                    refused_case.evidence_hash,
-                    json.dumps(refused_case.listing_ids, separators=(",", ":")),
-                    canonical_hash(
-                        [(option.option_id, option.option_hash) for option in refused_case.options]
-                    ),
-                    refused_case.rediagnosis_count,
-                    NOW.replace(tzinfo=None),
-                    json.dumps(document, sort_keys=True, separators=(",", ":")),
-                    canonical_hash(document),
-                ],
+        with world_reads.decisions(market.path).deciding() as decided:
+            decided.ask(
+                refused_case.case_token,
+                {
+                    "manifest_revision": healthy_case.manifest_revision,
+                    "case_kind": refused_case.case_kind,
+                    "failure_code": refused_case.failure_code,
+                    "case_hash": canonical_hash(document),
+                },
+                round(NOW.timestamp() * 1_000_000),
+                json.dumps(document, sort_keys=True, separators=(",", ":")),
             )
 
         answer = WorkspaceDataIssueApplication(session, lambda: NOW).readback()
@@ -388,14 +371,13 @@ def test_data_issue_readback_refuses_one_missing_case_manifest_without_hiding_he
             "feature_input.case_manifest_unavailable",
         )
 
-    # A list of pending choices says nothing waits only of a store it can read.
+    # A market's file with no table in it asks nothing: what waits is on the log.
     with WorkspaceApplicationSession.acquire(tmp_path / "unprepared") as session:
         application = WorkspaceDataIssueApplication(session, lambda: NOW)
         batch = session.task_control_registry.record_collection()
         assert application.offered_choices(batch) == {"next_requests": {}, "on_holdings": {}}
         duckdb.connect(str(application.market.path)).close()
-        with pytest.raises(ValueError, match=r"feature_input\.case_store_unavailable"):
-            application.offered_choices(batch)
+        assert application.offered_choices(batch) == {"next_requests": {}, "on_holdings": {}}
         assert "manifest" in refusal["detail"].lower()
         assert refusal["next_requests"]["issues"] == {
             "operation": "DATA_ISSUES",
@@ -496,7 +478,7 @@ def test_human_raw_move_choice_is_consumed_as_a_caveat_not_source_truth(tmp_path
             mutation_gate=session.mutation_gate,
             readiness_gate=SimpleNamespace(),
             feature_foundation=SimpleNamespace(catalog=FeatureCatalog.load()),
-            registry=DuckDbWorkspaceMaintenanceRegistry(market.path, gate=session.mutation_gate),
+            registry=registry_of(market.path),
             feature_input=service,
         )
         coordinator._govern_quality = fresh
@@ -644,7 +626,7 @@ def test_human_raw_move_choice_is_consumed_as_a_caveat_not_source_truth(tmp_path
 )
 def test_undated_quarantine_readback_does_not_migrate_or_invent_past_scope(tmp_path, dated) -> None:
     manifest = _manifest(5)
-    market = MarketDataRepository(tmp_path / "legacy")
+    market = market_on_log(tmp_path / "legacy")
     market.bootstrap(manifest)
     panel = PanelStateRepository(market.database, market_data=market)
     quarantine = FeatureInputGateway().quarantine(
@@ -667,8 +649,6 @@ def test_undated_quarantine_readback_does_not_migrate_or_invent_past_scope(tmp_p
         }
         sealed = panel.panel_source_exclusions(**scope)
         assert len(sealed) == 1
-        with market._connect() as connection:
-            connection.execute("ALTER TABLE listing_quarantine DROP COLUMN withdrawal_json")
         before = AS_OF + timedelta(days=1)
         withdrawn_at = NOW + timedelta(hours=1)
         withdrawal_id = str(uuid7())
@@ -679,18 +659,12 @@ def test_undated_quarantine_readback_does_not_migrate_or_invent_past_scope(tmp_p
             effective_session=before,
             person_withdrawal_id=withdrawal_id,
         )
-        with market._connect(read_only=True) as connection:
-            [(document, qualification)] = connection.execute(
-                "SELECT withdrawal_json, qualification_receipt_hash FROM listing_quarantine"
-            ).fetchall()
-        assert qualification is None
-        assert json.loads(document) == {
-            "withdrawal_id": withdrawal_id,
-            "quarantine_hash": quarantine.quarantine_hash,
-            "reason": "PERSON_WITHDREW",
-            "withdrawn_at": withdrawn_at.isoformat(),
-            "effective_session": before.isoformat(),
-        }
+        told = "SELECT subject_id, attrs FROM event WHERE type = 'listing.withdrawn'"
+        [(subject, attrs)] = held().read(told)
+        assert (subject, json.loads(attrs)) == (
+            quarantine.quarantine_hash,
+            {"cleared_session": before.isoformat(), "withdrawal_id": withdrawal_id},
+        )
         assert panel.active_listing_quarantines(manifest.revision_sha256) == ()
         assert panel.panel_source_exclusions(**scope) == sealed
         assert panel.panel_source_exclusions(**(scope | {"sessions": (before,)})) == ()
@@ -699,9 +673,6 @@ def test_undated_quarantine_readback_does_not_migrate_or_invent_past_scope(tmp_p
         )
         assert (line[0], line[1]) == (quarantine, "WITHDRAWN")
         return
-    with market._connect() as connection:
-        connection.execute("ALTER TABLE listing_quarantine DROP COLUMN effective_session")
-        connection.execute("ALTER TABLE listing_quarantine DROP COLUMN cleared_effective_session")
     assert panel.active_listing_quarantines(manifest.revision_sha256) == (quarantine,)
     scope = panel.panel_source_exclusions(
         market_profile_id=manifest.profile.market_profile_id,
@@ -713,17 +684,12 @@ def test_undated_quarantine_readback_does_not_migrate_or_invent_past_scope(tmp_p
     assert restriction.first_session == restriction.last_session == AS_OF
     assert restriction.evidence_hash == quarantine.quarantine_hash
     assert restriction.reason_codes == (*quarantine.reason_codes, "LEGACY_UNDATED_QUALITY_SCOPE")
-    with market._connect(read_only=True) as connection:
-        assert "effective_session" not in {
-            row[1]
-            for row in connection.execute("PRAGMA table_info('listing_quarantine')").fetchall()
-        }
 
 
 def test_due_quarantine_requalifies_from_fresh_deterministic_evidence(tmp_path) -> None:
     manifest = _manifest(5)
     sectors = _sectors(manifest, size=5)
-    market_data = MarketDataRepository(tmp_path / "workspace")
+    market_data = market_on_log(tmp_path / "workspace")
     panel_state = PanelStateRepository(market_data.database, market_data=market_data)
     gate = WorkspaceMutationGate()
     gateway = FeatureInputGateway()
@@ -774,7 +740,7 @@ def test_quarantine_clearance_cannot_satisfy_the_other_qualification_layer(tmp_p
     from alphalattice.foundation.feature_engine.inputs.contracts import ListingQuarantine
 
     manifest = _manifest(5)
-    market = MarketDataRepository(tmp_path)
+    market = market_on_log(tmp_path)
     market.bootstrap(manifest)
     store = PanelStateRepository(market.database, market_data=market)
     records = {
@@ -1294,7 +1260,7 @@ def test_a_due_quarantine_is_continued_only_over_the_same_anomaly() -> None:
     assert legacy.reasons == ("ORIGINAL_ANOMALY_SIGNATURE_ABSENT",)
 
 
-def test_persisted_continuation_reads_back_only_with_its_identity(tmp_path) -> None:
+def test_persisted_continuation_reads_back_only_with_its_identity(tmp_path, monkeypatch) -> None:
     """Persisted continuation reads back only with its identity."""
 
     from alphalattice.control.product_host.composition.application_session import (
@@ -1361,16 +1327,23 @@ def test_persisted_continuation_reads_back_only_with_its_identity(tmp_path) -> N
         assert chain["continuations"][0]["continuation_hash"] == continued.continuation_hash
         stored = json.dumps(continued.document(), sort_keys=True, separators=(",", ":"))
 
+        read = PanelStateRepository.quarantine_lineage
+
         def store(payload: dict[str, object] | None) -> None:
-            with market._connect() as connection:
-                connection.execute(
-                    "UPDATE listing_quarantine SET continuation_json = ? WHERE quarantine_hash = ?",
-                    [
-                        json.dumps(payload, sort_keys=True, separators=(",", ":"))
-                        if payload is not None
-                        else stored,
-                        continued.quarantine.quarantine_hash,
-                    ],
+            """The continued row's record reads back as this one."""
+            told = stored if payload is None else json.dumps(payload, sort_keys=True)
+
+            def lineage(self, **asked):
+                rows = read(self, **asked)
+                return tuple((*row[:2], told if row[2] is not None else None) for row in rows)
+
+            monkeypatch.setattr(PanelStateRepository, "quarantine_lineage", lineage)
+
+        def evidence(hash_: str) -> None:
+            with held().unit() as log:
+                log.execute(
+                    "UPDATE listing_set_aside SET evidence_hash = ? WHERE aside_id = ?",
+                    (hash_, continued.quarantine.quarantine_hash),
                 )
 
         forged = json.loads(stored)
@@ -1394,21 +1367,10 @@ def test_persisted_continuation_reads_back_only_with_its_identity(tmp_path) -> N
         # The stored row is the authority: a record that no longer describes
         # it is refused even when the record is consistent in itself.
         store(None)
-        with market._connect() as connection:
-            connection.execute(
-                "UPDATE listing_quarantine SET evidence_hash = ? WHERE quarantine_hash = ?",
-                [
-                    fixture_digest("changed-quarantine-evidence"),
-                    continued.quarantine.quarantine_hash,
-                ],
-            )
+        evidence(fixture_digest("changed-quarantine-evidence"))
         with pytest.raises(ValueError, match="continuation_identity_mismatch"):
             application.readback()
-        with market._connect() as connection:
-            connection.execute(
-                "UPDATE listing_quarantine SET evidence_hash = ? WHERE quarantine_hash = ?",
-                [continued.quarantine.evidence_hash, continued.quarantine.quarantine_hash],
-            )
+        evidence(continued.quarantine.evidence_hash)
         assert (
             application.readback()["continued_dispositions"][0]["continuations"][0][
                 "quarantine_hash"
@@ -1513,7 +1475,7 @@ def test_host_executes_agent_option_without_accepting_agent_parameters(tmp_path)
     )
     assert execution.status is FeatureInputExecutionStatus.QUARANTINE_READY
     assert execution.quarantines[0].listing_id == manifest.listings[0].listing_id
-    market_data = MarketDataRepository(tmp_path / "policy-store")
+    market_data = market_on_log(tmp_path / "policy-store")
     panel_state = PanelStateRepository(market_data.database, market_data=market_data)
     market_data.bootstrap(manifest)
     service = FeatureInputGovernanceService(
@@ -1720,14 +1682,8 @@ def _publish_reader_fixture(root: Path) -> tuple[ArtifactResolver, str]:
     artifact = resolver.publish_feature_panel_manifest(
         payload={**payload, "snapshot_hash": snapshot_hash}, snapshot_hash=snapshot_hash
     )
-    resolver.publish_feature_panel_lifecycle_projection(
-        snapshots=(
-            {
-                "snapshot_hash": snapshot_hash,
-                "lifecycle": "ACTIVE",
-                "reason": None,
-            },
-        )
+    lay_lifecycles(
+        resolver, {"snapshot_hash": snapshot_hash, "lifecycle": "ACTIVE", "reason": None}
     )
     return resolver, artifact.uri
 
@@ -1775,22 +1731,17 @@ def test_feature_panel_reader_streams_projected_batches_and_supports_concurrent_
     with pytest.raises(ValueError, match="outside the admitted catalog"):
         list(FeaturePanelReader(resolver).batches(retired))
     snapshot_hash = manifest_ref.rsplit("/", 1)[-1]
-    resolver.publish_feature_panel_lifecycle_projection(
-        snapshots=(
-            {
-                "snapshot_hash": snapshot_hash,
-                "lifecycle": "QUARANTINED",
-                "reason": "degenerate residual_mom_252_21 column",
-            },
-        )
+    lay_lifecycles(
+        resolver,
+        {
+            "snapshot_hash": snapshot_hash,
+            "lifecycle": "QUARANTINED",
+            "reason": "degenerate residual_mom_252_21 column",
+        },
     )
     with pytest.raises(ValueError, match="requires an ACTIVE Feature Panel snapshot"):
         list(FeaturePanelReader(resolver).batches(request))
-    # The lifecycle's writer sealed its bytes: a read takes the seal and re-proves no identity,
-    # and bytes changed after the seal re-prove theirs and are refused.
-    with monkeypatch.context() as patched:
-        patched.setattr(artifacts, "canonical_hash", None)
-        assert resolver.feature_panel_snapshot_lifecycle(manifest_ref)["lifecycle"] == "QUARANTINED"
+    assert resolver.feature_panel_snapshot_lifecycle(manifest_ref)["lifecycle"] == "QUARANTINED"
     lifecycle = tmp_path / "artifacts" / "feature-panel" / "snapshot-lifecycle.json"
     lifecycle.write_text(lifecycle.read_text("utf-8").replace("QUARANTINED", "ACTIVE"), "utf-8")
     with pytest.raises(ValueError, match="lifecycle projection hash is invalid"):
@@ -1801,10 +1752,7 @@ def test_data_remediation_terminal_failure_receipt_is_durable_and_idempotent(
     tmp_path: Path,
 ) -> None:
     registry_path = tmp_path / "task-runtime.duckdb"
-    registry = DuckDbWorkspaceMaintenanceRegistry(
-        registry_path,
-        gate=WorkspaceMutationGate(),
-    )
+    registry = registry_of(registry_path)
     values = {
         "maintenance_id": "maintenance-001",
         "case_token": "case-token-001",
@@ -1828,12 +1776,11 @@ def test_data_remediation_terminal_failure_receipt_is_durable_and_idempotent(
     assert registry.record_data_remediation_failure(receipt) is True
     assert registry.record_data_remediation_failure(receipt) is False
 
-    with duckdb.connect(str(registry_path), read_only=True) as connection:
-        rows = connection.execute(
-            "SELECT failure_code, receipt_json "
-            "FROM data_remediation_failure_receipt WHERE maintenance_id = ?",
-            [receipt.maintenance_id],
-        ).fetchall()
+    rows = held().read(
+        "SELECT json_extract(attrs, '$.failure_code'), text FROM event JOIN event_text USING (seq)"
+        " WHERE type = 'remediation.failed' AND json_extract(attrs, '$.maintenance_id') = ?",
+        (receipt.maintenance_id,),
+    )
     assert len(rows) == 1
     assert rows[0][0] == receipt.failure_code
     document = json.loads(rows[0][1])
@@ -1852,10 +1799,10 @@ def test_admission_only_failure_is_bound_to_the_existing_workspace_cycle(tmp_pat
     )
 
     manifest = _manifest(20)
-    market = MarketDataRepository(tmp_path)
+    market = market_on_log(tmp_path)
     market.bootstrap(manifest)
     gate = WorkspaceMutationGate()
-    registry = DuckDbWorkspaceMaintenanceRegistry(market.path, gate=gate)
+    registry = registry_of(market.path)
     panel = PanelStateRepository(market.database, market_data=market)
     service = FeatureInputGovernanceService(market, panel, gate, FeatureInputGateway())
     evidence = _evidence(manifest, failed={0})
@@ -1901,10 +1848,10 @@ def test_admission_only_failure_is_bound_to_the_existing_workspace_cycle(tmp_pat
     # The reason the remediation stopped is the code the owner raised, not
     # the generic class of its exception; the page reads it back by name.
     assert outcome[2] == "feature_input.resolution_tampered"
-    with duckdb.connect(str(market.path), read_only=True) as connection:
-        row = connection.execute(
-            "SELECT maintenance_id, receipt_json FROM data_remediation_failure_receipt"
-        ).fetchone()
+    (row,) = held().read(
+        "SELECT json_extract(attrs, '$.maintenance_id'), text FROM event"
+        " JOIN event_text USING (seq) WHERE type = 'remediation.failed'"
+    )
     assert row[0] == "workspace-cycle:" + cycle.cycle_id
     document = json.loads(row[1])
     assert document["execution_attempt_count"] == 0

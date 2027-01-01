@@ -1,0 +1,163 @@
+{
+ "id": "model-test-on-later-days",
+ "version": 1,
+ "name": {
+  "en": "Test of a model on days it never saw",
+  "zh": "用未见过的日期检验模型"
+ },
+ "question": {
+  "en": "How do I judge whether a model ranks stocks well?",
+  "zh": "怎样判断一个模型的排序是否有效？"
+ },
+ "asks": {
+  "en": [
+   "judge a model",
+   "is my model overfit",
+   "model scorecard",
+   "can a model rank these better",
+   "which model is better",
+   "test a model",
+   "use a model to rank stocks"
+  ],
+  "zh": [
+   "模型好不好",
+   "模型过拟合",
+   "模型评分卡",
+   "用模型给股票排序",
+   "哪个模型更好",
+   "检验模型",
+   "模型选股"
+  ]
+ },
+ "gives": {
+  "en": "How well the order of the scores agreed with the order of later returns, what the highest scores earned above the rest, and whether chance alone explains the order.",
+  "zh": "得分排序与之后收益排序的吻合程度、得分最高的股票比其余多赚多少，以及这种排序能否仅用偶然解释。"
+ },
+ "how": {
+  "en": "The model learns only from days whose later returns were already known, and scores the next days without seeing them. It learns again as the days go on. Each day's scores are ranked against the returns that followed, and the days are averaged. The {held} highest scores are also held against the rest. The latest year stays closed until the model is put to work.",
+  "zh": "模型只用当时已经知道结果的日期来训练，再为之后的日期评分，并随时间推移重新训练。每天比较得分与之后收益的排名，再对各日取平均；另将得分最高的 {held} 只与其余股票比较。最近一年的行情在模型投入使用前不公开。"
+ },
+ "formulas": [
+  {
+   "gives": {
+    "en": "Which days it may learn from",
+    "zh": "可用于训练的日期"
+   },
+   "tex": "t + h + 1 < \\tau",
+   "states": true,
+   "where": {
+    "en": "$\\tau$ is the day from which the model scores, and $h$ how many days ahead it looks. A score of day $t$ is held against the return from the next open over $h$ days. Day $t$ is learned from only when that return ended before $\\tau$; the days between are left out.",
+    "zh": "$\\tau$ 为模型开始评分的日期，$h$ 为预测的天数。第 $t$ 日的得分对应从次日开盘起 $h$ 个交易日的收益率。只有该收益率在 $\\tau$ 之前已经结束，第 $t$ 日才能用于训练，其间的日期全部剔除。"
+   }
+  },
+  {
+   "gives": {
+    "en": "What the highest scores earned",
+    "zh": "得分最高的股票的超额"
+   },
+   "tex": "D_t = \\frac{1}{K} \\sum_{i \\in Q_t} y_{i,t} - \\frac{1}{N_t - K} \\sum_{i \\notin Q_t} y_{i,t}",
+   "where": {
+    "en": "$y_{{i,t}}$ is the return of stock $i$ after day $t$, over the days the model looks ahead. $Q_t$ holds the $K$ = {held} stocks with the highest scores among $N_t$. $D_t$ is what they earned above the rest, before costs, averaged over the days.",
+    "zh": "$y_{{i,t}}$ 为股票 $i$ 在第 $t$ 日之后、预测期内的收益率。$Q_t$ 为 $N_t$ 只股票中得分最高的 $K$ = {held} 只。$D_t$ 为它们比其余股票多赚的部分，未扣成本，再对各日取平均。"
+   }
+  },
+  {
+   "gives": {
+    "en": "Whether the ranking is more than luck",
+    "zh": "排序是否超出运气"
+   },
+   "tex": "T = \\frac{\\mathrm{IC}}{\\widehat{\\mathrm{se}}_b(\\mathrm{IC})}, \\qquad b = \\max\\{ b_0,\\ a h \\}",
+   "where": {
+    "en": "$\\mathrm{{IC}}$ is the rank correlation averaged over the days, and $T$ the test statistic. Its standard error $\\widehat{{\\mathrm{{se}}}}_b$ keeps blocks of $b$ days together, since the returns of neighboring days overlap: $b_0$ = {together} days, or $a$ = {run} times the days $h$ the model looks ahead, whichever is longer. $T$ has to pass a threshold that rises with every file tried.",
+    "zh": "$\\mathrm{{IC}}$ 为各日秩相关系数的均值，$T$ 为检验统计量。相邻日期的收益率相互重叠，因此标准误 $\\widehat{{\\mathrm{{se}}}}_b$ 以 $b$ 个交易日为一个区块：取 $b_0$ = {together} 日与预测天数 $h$ 的 $a$ = {run} 倍中较长者。$T$ 须超过临界值，每多试一个文件，临界值就更高。"
+   }
+  }
+ ],
+ "numbers": {
+  "held": "alphalattice.investment.alpha_research.evaluation.metrics:HELD_NAMES",
+  "together": "alphalattice.capabilities.validation.chance:TOGETHER",
+  "run": "alphalattice.capabilities.validation.chance:RUN",
+  "spoken": "alphalattice.capabilities.validation.chance:SPOKEN_FROM",
+  "luck": "alphalattice.capabilities.validation.chance:_LUCK"
+ },
+ "ours": {
+  "en": "The order of learning and scoring is standard practice; the block length and the threshold are AlphaLattice's own. Of 100 made-up panels with no effect at all, each of six kinds of model was called better than luck in 3 to 6.",
+  "zh": "先训练、后评分的次序是通行做法，区块长度和临界值由 AlphaLattice 设定。在 100 组完全没有规律的人工数据中，六种模型各有 3 到 6 组被误判为超出运气。"
+ },
+ "why": {
+  "en": "Any model with many parts can fit the past. Only days it has not seen show whether the order it found goes on.",
+  "zh": "参数多的模型总能拟合过去。只有未见过的日期才能说明找到的次序是否延续。"
+ },
+ "aside": {
+  "en": "The fit on the days it learned from, and random splits that let later days into the training.",
+  "zh": "训练期内的拟合程度，以及会让后来的日期混入训练的随机划分。"
+ },
+ "assumes": {
+  "en": "Each version tried is counted, also those left behind, and the list holds the companies of each day and not only today's.",
+  "zh": "试过的版本全部计入，包括放弃的；股票池为当日的成分股，而不只是今天的。"
+ },
+ "fails": {
+  "when": {
+   "en": "Many settings were tried by eye on the same days, or the list holds only companies that are still there.",
+   "zh": "在同一段日期上反复调整参数，或股票池只含今天仍在的公司。"
+  },
+  "seen": {
+   "en": "The last six months rank well below the years before, or the word is that it cannot be told.",
+   "zh": "最近六个月的排序明显弱于之前，或结论为“无法判断”。"
+  },
+  "then": {
+   "en": "Let the model choose its settings on past days alone, and hold it against ridge regression and an equal-weight composite.",
+   "zh": "让模型只用过去的日期选择参数，并与岭回归和等权组合对比。"
+  }
+ },
+ "needs": {
+  "en": "At least {spoken} days that could be read, and more for a model that looks far ahead. A good ranking is not yet a profit, since no trading cost is taken off.",
+  "zh": "至少需要 {spoken} 个可用交易日，预测期越长，所需越多。排序有效不等于盈利，因为尚未扣除交易成本。"
+ },
+ "example": {
+  "given": {
+   "en": "A model's scores ranked later returns by 0.030 on average, with a standard error of 0.012, over 24 blocks of days.",
+   "zh": "某模型的平均秩相关系数为 0.030，标准误为 0.012，样本共 24 个区块。"
+  },
+  "run": [
+   "from scipy.stats import t",
+   "",
+   "ranking, error, blocks = 0.030, 0.012, 24",
+   "luck = 0.05",
+   "print(f\"{ranking / error:.1f}\")",
+   "for files in (1, 20):",
+   "    print(f\"{t.ppf((1 - luck) ** (1 / files), blocks - 1):.2f}\")"
+  ],
+  "numbers": [
+   "luck"
+  ],
+  "prints": [
+   "2.5",
+   "1.71",
+   "3.09"
+  ],
+  "means": {
+   "en": "The ranking is 2.5 standard errors above zero. That passes the threshold of 1.71 for the first file tried, and not the 3.09 it takes after 20 files.",
+   "zh": "秩相关系数相当于标准误的 2.5 倍。如果这是试过的第 1 个文件，临界值为 1.71，可以通过；试过 20 个文件后临界值为 3.09，不能通过。"
+  }
+ },
+ "parts": [
+  "rank-correlation",
+  "block-error",
+  "bar-for-tries"
+ ],
+ "checked": [
+  {
+   "against": {
+    "en": "The product's own reading of a day and of its error gives the same numbers.",
+    "zh": "产品对单日结果及其标准误的计算与公式一致。"
+   },
+   "test": "tests/unit/methods/test_methods.py::test_a_formula_worked_as_it_is_written_gives_the_products_number"
+  }
+ ],
+ "code": [
+  "alphalattice.investment.alpha_research.evaluation.metrics:RankReading.hold",
+  "alphalattice.capabilities.validation.chance:kept_together",
+  "alphalattice.capabilities.validation.chance:error_of"
+ ]
+}

@@ -1,0 +1,55 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.research_feature_materialization",
+   "predecessor": "blake3:3b9b5b586d1e5e6bffdbf2106d79c73c23e12826d4cac71a6330c809187ca2ef",
+   "successor": "blake3:2fccf376ac524566e8b4332a0880a2e6fafafbabbc8d92fcb82690112e738ba5",
+   "change": "After an upgrade, a check AlphaLattice started by itself never holds up your data update, a wait for an update no longer ends while it still runs, and a workspace whose factors have to be worked out again says so.",
+   "reason": "After an upgrade, a check AlphaLattice started by itself never holds up your data update, a wait for an update no longer ends while it still runs, and a workspace whose factors have to be worked out again says so."
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:fd13d836755f3a83760493a261205c459fd0b60b4da6d54aae6f59bdbed5fe70",
+   "successor": "blake3:965e18c78f2dd8765d3ea173c59fc03e3644fe7641de0a0a30271516f5aa0b8c",
+   "change": "After an upgrade, a check AlphaLattice started by itself never holds up your data update, a wait for an update no longer ends while it still runs, and a workspace whose factors have to be worked out again says so.",
+   "reason": "After an upgrade, a check AlphaLattice started by itself never holds up your data update, a wait for an update no longer ends while it still runs, and a workspace whose factors have to be worked out again says so."
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:f63499ed46dffc2c85473e5335c95515a5bfd3f40c8284760906b46b6eedd5ea",
+   "successor": "blake3:3b22f2af81d193a3e0c1c6f30b23630b50e201e4d680fcbc0b3147d6eaa4d713",
+   "change": "After an upgrade, a check AlphaLattice started by itself never holds up your data update, a wait for an update no longer ends while it still runs, and a workspace whose factors have to be worked out again says so.",
+   "reason": "After an upgrade, a check AlphaLattice started by itself never holds up your data update, a wait for an update no longer ends while it still runs, and a workspace whose factors have to be worked out again says so."
+  },
+  {
+   "role": "product_host.strategy_file_daily",
+   "predecessor": "blake3:8b5bd876b249dc15bf2f988086e67f23fa29a6b6d4256d922084fa92994b0a1e",
+   "successor": "blake3:43ed49022f667357e2266ceb9b771ab5bc85e063db54a3344a585027390553f1",
+   "change": "After an upgrade, a check AlphaLattice started by itself never holds up your data update, a wait for an update no longer ends while it still runs, and a workspace whose factors have to be worked out again says so.",
+   "reason": "After an upgrade, a check AlphaLattice started by itself never holds up your data update, a wait for an update no longer ends while it still runs, and a workspace whose factors have to be worked out again says so."
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:33c16011a635a2eab1a1067e817d4c2f3f10ef511ab3bba83001362198101dbd",
+   "successor": "blake3:ff0594c1a3d7f1115860bc9a4cc2731f966cda477b416860295d8a603adbe6d5",
+   "change": "After an upgrade, a check AlphaLattice started by itself never holds up your data update, a wait for an update no longer ends while it still runs, and a workspace whose factors have to be worked out again says so.",
+   "reason": "After an upgrade, a check AlphaLattice started by itself never holds up your data update, a wait for an update no longer ends while it still runs, and a workspace whose factors have to be worked out again says so."
+  },
+  {
+   "role": "product_host.research_input_capture",
+   "predecessor": "blake3:ed112cd3859a4c67ed235c4d875ceff3f7e93ba8decc46ab0b1dfe29c0103d34",
+   "successor": "blake3:e2ae27b16db451317fbaee66d4fabb96a50faf75ce9d401e8e5867ee1520deeb",
+   "change": "After an upgrade, a check AlphaLattice started by itself never holds up your data update, a wait for an update no longer ends while it still runs, and a workspace whose factors have to be worked out again says so.",
+   "reason": "After an upgrade, a check AlphaLattice started by itself never holds up your data update, a wait for an update no longer ends while it still runs, and a workspace whose factors have to be worked out again says so."
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:39fcee860ca0a1f52421355d12a1c3ba2b82bc8f94a84420730a5e33a9cff1f5",
+   "successor": "blake3:f65ff8924b75c368b02a72c9f28d8adb3d77f4036673fe7845c8c883aaed4df1",
+   "change": "After an upgrade, a check AlphaLattice started by itself never holds up your data update, a wait for an update no longer ends while it still runs, and a workspace whose factors have to be worked out again says so.",
+   "reason": "After an upgrade, a check AlphaLattice started by itself never holds up your data update, a wait for an update no longer ends while it still runs, and a workspace whose factors have to be worked out again says so."
+  }
+ ]
+}

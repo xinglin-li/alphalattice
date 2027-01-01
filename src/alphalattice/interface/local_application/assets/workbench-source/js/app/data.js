@@ -3,7 +3,8 @@ const Data = (() => {
   let source = null;
   let portfolioPerformanceMode = 'historical';
   let portfolioUpdate = ''; // the earlier update whose day the forward reading stands at
-  let accepted = {mode: 'historical', update: ''}; // the reading `source` holds, which an abandoned open leaves standing
+  let portfolioPublication = '';
+  let accepted = {mode: 'historical', update: '', publication: ''}; // the reading `source` holds, which an abandoned open leaves standing
   let status = source ? 'ready' : 'empty', error = '', generation = 0, loader = null;
   let workspaceStatus = 'loading', workspaceError = '';
   const REOPEN = 'REOPEN_FROM_LAUNCH_URL'; // HB: the Host issues a session only through the URL it printed at launch
@@ -48,7 +49,7 @@ const Data = (() => {
     && DATA_PAGES.has(app.page) && app.book === opening.task ? opening : null;
   /* The example workspace (`alphalattice demo`) has no Host behind it: each read it holds stands in a file beside the page, named
    * by the reader's language, the path and its fields in order (`example_pack.read_key`), and nothing is written. */
-  const EXAMPLE = typeof window !== 'undefined' && window.ALPHA_EXAMPLE || null, MOVING = new Set(['after', 'language', 'tz', 'wait', 'watch']);
+  const EXAMPLE = typeof window !== 'undefined' && window.ALPHA_EXAMPLE || null, MOVING = new Set(['after', 'at', 'language', 'tz', 'wait', 'watch']);
   const unheld = (code, words) => Object.assign(Error(code + ': ' + words), {body: {refused: code}});
   function addressOf(path) {
     if (!EXAMPLE) return path;
@@ -140,7 +141,7 @@ const Data = (() => {
   function leavePage(page) {
     if (readVisit?.page !== page) return;
     readVisit.controller?.abort(); readVisit = null;
-    if(opening){generation++;opening=null;status=source?'ready':'empty';error='';if(source?.subject)app.session=source.subject.session;portfolioPerformanceMode=accepted.mode;portfolioUpdate=accepted.update;}
+    if(opening){generation++;opening=null;status=source?'ready':'empty';error='';if(source?.subject)app.session=source.subject.session;portfolioPerformanceMode=accepted.mode;portfolioUpdate=accepted.update;portfolioPublication=accepted.publication;}
     if(comparisonStatus==='loading')resetComparison();
   }
   const cancelled = () => Object.assign(new Error('Read cancelled'), {name: 'AbortError'});
@@ -504,7 +505,7 @@ const Data = (() => {
   function acceptSource(value) {
     source = value && typeof value === 'object' ? value : null;
     status = source ? 'ready' : 'empty';
-    accepted = {mode: portfolioPerformanceMode, update: portfolioUpdate};
+    accepted = {mode: portfolioPerformanceMode, update: portfolioUpdate, publication: portfolioPublication};
     if (!source?.subject) return;
     app.book = source.subject.task_id;
     app.input = source.subject.input_id;
@@ -566,7 +567,7 @@ const Data = (() => {
   /* Whether the Daily waits for a price only a person can judge: the update its schedule says it ran stopped for one. A
    * person's own update runs the same operation and stops on the same code, so nothing else tells them apart; null while
    * the schedule is not read. */
-  const dailyHeld = ({value, refused}) => !value || refused ? null : value.status !== 'DISABLED' && undecidedTasks().some((v) => v.task_id === value.last_attempt_in_service?.outcome?.task_id && decisionOwed(v));
+  const dailyHeld = ({value, refused}) => !value || refused ? null : value.status !== 'DISABLED' && undecidedTasks().some((v) => Object.values(value.last_attempts || {}).some((one) => one.outcome?.task_id === v.task_id) && decisionOwed(v));
   function runsOf(kind = 'task') {
     if (kind === 'session') return typeof LiveTeam !== 'undefined' && LiveTeam.runs ? LiveTeam.runs() : [];
     const starter = (id) => (typeof LiveActivity !== 'undefined' && LiveActivity.starterOf ? LiveActivity.starterOf(id) : '');
@@ -722,7 +723,7 @@ const Data = (() => {
         const known = experiments?.find(v=>v.task_id===selected);
         if (LiveStudy.placed(known?.kind)) {app.book='';replaceHash({book:'',session:''});await LiveStudy.show(known.kind,selected);}
         else {
-          const pending = openPortfolio(selected, h.get('session') || q.get('portfolio_session'), h.get('page') || 'portfolio', h.get('compare') || null, null, h.get('performance') === 'forward' || q.get('performance') === 'forward' ? 'forward' : 'historical', null, h.get('forward_update') || '');
+          const pending = openPortfolio(selected, h.get('session') || q.get('portfolio_session'), h.get('page') || 'portfolio', h.get('compare') || null, null, h.get('performance') === 'forward' || q.get('performance') === 'forward' || h.has('forward_update') ? 'forward' : 'historical', null, h.get('forward_update') || '', h.get('update_publication_hash') || '');
           navigation = navigationIntent();
           await pending;
         }
@@ -755,28 +756,28 @@ const Data = (() => {
    * carries the policy and source references the page shows. The comparison member travels with
    * the open and is requested, on the compare page, only once this same open is still current. */
   /* `update` stands a day the book ran at one earlier update; '' at the book's latest. */
-  function openPortfolio(task, session, page = 'portfolio', compareWith = null, place = null, performanceMode = 'historical', navigation = null, update = '') {
+  function openPortfolio(task, session, page = 'portfolio', compareWith = null, place = null, performanceMode = 'historical', navigation = null, update = '', publication = '') {
     performanceMode = performanceMode === 'forward' ? 'forward' : 'historical';
-    if (performanceMode === 'historical') update = '';
-    if (opening && opening.language === viewerLanguage() && navigationCurrent(opening.navigation) && opening.task === task && opening.session === (session || null) && opening.page === page && opening.compareWith === (compareWith || '') && opening.performanceMode === performanceMode && opening.update === update) return opening.promise;
-    const pending = readPortfolio(task, session, page, compareWith, place, performanceMode, navigation, update);
+    if (performanceMode === 'historical') { update = ''; publication = ''; }
+    if (opening && opening.language === viewerLanguage() && navigationCurrent(opening.navigation) && opening.task === task && opening.session === (session || null) && opening.page === page && opening.compareWith === (compareWith || '') && opening.performanceMode === performanceMode && opening.update === update && opening.publication === publication) return opening.promise;
+    const pending = readPortfolio(task, session, page, compareWith, place, performanceMode, navigation, update, publication);
     if (opening) opening.promise = pending;
     return pending;
   }
-  async function readPortfolio(task, session, page, compareWith, place, performanceMode, navigation, update) {
+  async function readPortfolio(task, session, page, compareWith, place, performanceMode, navigation, update, publication) {
     // the same book on another day is a patch of the shown book; the book must be the
     // one shown (`app.book`), not only the one last read -- after the way up the list is shown
     // and the source is still held (2026-09-21, the user's reading: the row did nothing, twice)
     const sameBook = DATA_PAGES.has(page) && app.page === page && app.book === task && status === 'ready' && source?.subject?.task_id === task;
-    const previous = {source, opened, session: source?.subject?.session || app.session, performanceMode: portfolioPerformanceMode, update: portfolioUpdate};
-    const intent = {ticket: ++generation, navigation: navigation ?? beginNavigation(), task, session: session || null, page, compareWith: compareWith || '', performanceMode, update, language: viewerLanguage(), inPlace: sameBook};
+    const previous = {source, opened, session: source?.subject?.session || app.session, performanceMode: portfolioPerformanceMode, update: portfolioUpdate, publication: portfolioPublication};
+    const intent = {ticket: ++generation, navigation: navigation ?? beginNavigation(), task, session: session || null, page, compareWith: compareWith || '', performanceMode, update, publication, language: viewerLanguage(), inPlace: sameBook};
     const holdingsOnlyRead = sameBook
       && Boolean(session)
       && session !== previous.session
       && intent.performanceMode === 'historical'
       && previous.performanceMode === 'historical';
     opening = opened = intent;
-    portfolioPerformanceMode = intent.performanceMode; portfolioUpdate = update;
+    portfolioPerformanceMode = intent.performanceMode; portfolioUpdate = update; portfolioPublication = publication;
     resetComparison();
     // This reader writes the book's route in place. The one history entry for the place being
     // left -- the exact Team scene (session, actor, event), a study, the History list -- is
@@ -788,8 +789,9 @@ const Data = (() => {
     if (session) params.portfolio_session = session;
     if (intent.performanceMode === 'forward') params.performance = 'latest';
     if (update) params.update_task_id = update;
+    if (publication) params.update_publication_hash = publication;
     if (holdingsOnlyRead) params.scope = 'holdings';
-    replaceHash({page, book: task, session: session || '', compare: intent.compareWith, performance: intent.performanceMode === 'forward' ? 'forward' : '', forward_update: update, ...(intent.performanceMode === 'forward' || sameBook ? {} : {date: ''}), study: '', foundation: ''});
+    replaceHash({page, book: task, session: session || '', compare: intent.compareWith, performance: intent.performanceMode === 'forward' ? 'forward' : '', forward_update: update, update_publication_hash: publication, ...(intent.performanceMode === 'forward' || sameBook ? {} : {date: ''}), study: '', foundation: ''});
     if (sameBook) {
       // The selector and retained rows describe the accepted date until this read answers.
       // The open's requested date still owns rapid steps and supersedes an earlier choice.
@@ -826,8 +828,13 @@ const Data = (() => {
         acceptSource(value);
       } catch (reason) {
         if (intent.ticket !== generation || !navigationCurrent(intent.navigation)) return;
-        source = previous.source; opened = previous.opened; opening = null; app.session = previous.session; portfolioPerformanceMode = previous.performanceMode; portfolioUpdate = previous.update;
-        replaceHash({session: previous.session, performance: previous.performanceMode === 'forward' ? 'forward' : '', forward_update: previous.update});
+        if (publication) {
+          opening = null; status = 'error'; error = String(reason?.message || reason);
+          refresh();
+          return; // an exact address cannot be restored as another publication's read
+        }
+        source = previous.source; opened = previous.opened; opening = null; app.session = previous.session; portfolioPerformanceMode = previous.performanceMode; portfolioUpdate = previous.update; portfolioPublication = previous.publication;
+        replaceHash({session: previous.session, performance: previous.performanceMode === 'forward' ? 'forward' : '', forward_update: previous.update, update_publication_hash: previous.publication});
         refresh();
         if (place) laneTo(place);
         notify(t('Session unchanged') + ': ' + String(reason?.message || reason));
@@ -853,7 +860,7 @@ const Data = (() => {
   }
   async function rereadPortfolioPerformance() {
     if (portfolioReading() || app.page !== 'portfolio' || document.visibilityState === 'hidden' || status !== 'ready' || source?.subject?.source_kind !== 'INSTALLED_RESULT' || !source?.subject?.task_id) return;
-    return openPortfolio(source.subject.task_id, source.subject.session || null, app.page, app.compareOther || null, null, portfolioPerformanceMode, null, portfolioUpdate);
+    return openPortfolio(source.subject.task_id, source.subject.session || null, app.page, app.compareOther || null, null, portfolioPerformanceMode, null, portfolioUpdate, portfolioPublication);
   }
   taskReaders.add(rereadPortfolioPerformance);
   function resetComparison() {
@@ -976,24 +983,26 @@ const Data = (() => {
   };
   /* The review History records for exactly these positions, the newest first; '' where it records none. */
   const reviewOf = (selector) => histories.find((r) => r.kind === 'CRO_REVIEW' && r.review_publication_hash && r.book?.update_publication_hash === selector?.update_publication_hash)?.review_publication_hash || '';
+  /* Whether the page shows the day of one strategy at work: Today, and each tool that reads a day. */
+  const dayPage = () => app.page === 'overview' || TOOL_PAGES.some((x) => x.id === app.page);
   /* The saved book the day is read of: the one Today's address names, or the group's in view once the day answered is
    * another's -- a second strategy may run on the same dates -- or the strategy file its address names, which has no book. */
-  const dayOf = () => !DATA_PAGES.has(app.page) ? hashParams().get('performance') === 'forward' && hashParams().get('book') || app.page === 'overview' && hashParams().get('strategy') || '' : !app.book ? hashParams().get('strategy') || '' : home.of === app.book || home.value && home.value.book_task_id !== app.book ? app.book : '';
+  const dayOf = () => !DATA_PAGES.has(app.page) ? hashParams().get('performance') === 'forward' && hashParams().get('book') || dayPage() && hashParams().get('strategy') || '' : !app.book ? hashParams().get('strategy') || '' : home.of === app.book || home.value && home.value.book_task_id !== app.book ? app.book : '';
   /* Home's one read: a day's first screen, the latest delivered by default (`/api/workbench/today`), and then
    * the goal it was made for. A reread of the day on screen keeps what it says until it answers, and so does the
    * portfolio's group while another day is on its way: the day it names stays the day it shows. */
   const todayAsked = () => hashParams().get('date') || '';
   function observeToday() {
     if (!['overview', 'strategies', 'factor', 'alpha', ...TOOL_PAGES.map((x) => x.id)].includes(app.page) && !DATA_PAGES.has(app.page)) return; // a factor's page and a model's mark what is held
-    const asked = todayAsked(), update = hashParams().get('forward_update') || '', language = I18N.zh ? 'zh' : 'en', navigation = !DATA_PAGES.has(app.page) ? navigationIntent() : navigationGeneration, of = dayOf(), keyOf = (...named) => JSON.stringify([...named, language, navigation, homeVersion]), key = keyOf(asked, update, of);
+    const asked = todayAsked(), update = hashParams().get('forward_update') || '', publication = hashParams().get('update_publication_hash') || '', language = I18N.zh ? 'zh' : 'en', navigation = !DATA_PAGES.has(app.page) ? navigationIntent() : navigationGeneration, of = dayOf(), keyOf = (...named) => JSON.stringify([...named, language, navigation, homeVersion]), key = keyOf(asked, update, publication, of);
     if (home.key === key) return;
-    const same = home.asked === asked && home.update === update && home.of === of, group = DATA_PAGES.has(app.page), kept = same || group && home.group, another = home.of !== of, reading = home = {key, asked, update, of, group, other: kept && !same, value: kept ? home.value : null, goal: same ? home.goal : undefined, error: null, loading: true, navigation};
+    const same = home.asked === asked && home.update === update && home.publication === publication && home.of === of, group = DATA_PAGES.has(app.page), kept = same || group && home.group, another = home.of !== of, reading = home = {key, asked, update, publication, of, group, other: kept && !same, value: kept ? home.value : null, goal: same ? home.goal : undefined, error: null, loading: true, navigation};
     const current = () => home === reading && navigationCurrent(navigation);
-    void pageRead('/api/workbench/today?' + new URLSearchParams({...(asked ? {date: asked} : {}), ...(update ? {update} : {}), ...(of ? {book: of} : {}), language})).then((value) => {
+    void pageRead('/api/workbench/today?' + new URLSearchParams({...(asked ? {date: asked} : {}), ...(update ? {update} : {}), ...(publication ? {update_publication_hash: publication} : {}), ...(of ? {book: of} : {}), language})).then((value) => {
       if (!current()) return;
-      reading.value = app.book && of && value.status !== 'TODAY' && reading.value ? reading.value : value; reading.other = false; // a saved book that never ran keeps the day answered, which names its companies; a strategy file's own absence is shown
-      if (value.latest && !group && (asked || update || of)) { // the day Today opens by itself needs no name, and one kept would hold the page there tomorrow
-        replaceHash({date: '', forward_update: '', performance: '', book: '', ...(app.page === 'overview' ? {strategy: ''} : {})}); Object.assign(reading, {key: keyOf('', '', ''), asked: '', update: '', of: ''});
+      reading.value = !publication && app.book && of && value.status !== 'TODAY' && reading.value ? reading.value : value; reading.other = false; // an explicitly addressed refusal stays on that address
+      if (value.latest && !group && !of && !publication && (asked || update)) { // the day Today opens by itself needs no name, and one kept would hold the page there tomorrow
+        replaceHash({date: '', forward_update: '', performance: '', book: '', ...(dayPage() ? {strategy: ''} : {})}); Object.assign(reading, {key: keyOf('', '', '', ''), asked: '', update: '', publication: '', of: ''});
       }
       if (value.selector) void pageRead('/api/goals?' + new URLSearchParams({task_id: value.selector.update_task_id})).then((goals) => { if (current()) { reading.goal = goals.current_goal || null; refresh(); } }).catch(() => {}); // the goal is a fact beside the answer
     }).catch((error) => { if (!current() || error.name === 'AbortError') return; reading.error = error; if (another && !app.book) Object.assign(reading, {value: null, other: false}); }).finally(() => { if (!current()) return; reading.loading = false; if (!LiveToday.land(reading.value)) refresh(); });
@@ -1008,7 +1017,7 @@ const Data = (() => {
     get workspaceStatus() { return workspaceStatus; }, get workspaceError() { return workspaceError; }, get lost() { return host.lost; }, here, behind, seen, hear,
     get comparisonStatus() { return comparisonStatus; }, get comparisonError() { return comparisonError; },
     // Reloading a book repeats the same open: book, shown date, page and comparison member.
-    load, reload: () => workspaceStatus === 'error' ? connect() : opened ? openPortfolio(opened.task, source?.subject?.task_id === opened.task ? source.subject.session : opened.session, app.page, app.compareOther || null, null, opened.performanceMode || 'historical', null, opened.update || '') : (loader ? load(loader) : undefined),
+    load, reload: () => workspaceStatus === 'error' ? connect() : opened ? openPortfolio(opened.task, source?.subject?.task_id === opened.task ? source.subject.session : opened.session, app.page, app.compareOther || null, null, opened.performanceMode || 'historical', null, opened.update || '', opened.publication || '') : (loader ? load(loader) : undefined),
     workspace: () => workspace?.workspace_id || '',
     workspaceName: () => EXAMPLE ? t('workbench.example.name') : workspace?.workspace_name || workspace?.workspace_id || '', // its folder, as a person named it
     /* the objects the viewer opened last (the router keeps their keys), then the newest
@@ -1029,7 +1038,7 @@ const Data = (() => {
     notice: () => t(get('notice', '')), now: () => get('now', ''),
     setWorking, clocks: () => ({data: workingInputs().market_through || workingInputs().data_through || '', feature: workingInputs().panel_through || '',
       input: inputVersions.find((v) => v.binding_hash === source?.subject?.input_hash)?.date || ''}),
-    performanceMode: () => portfolioPerformanceMode, acceptedMode: () => accepted.mode, portfolioUpdate: () => portfolioUpdate, forwardPerformance, rollingPerformance,
+    performanceMode: () => portfolioPerformanceMode, acceptedMode: () => accepted.mode, portfolioUpdate: () => portfolioUpdate, portfolioPublication: () => portfolioPublication, forwardPerformance, rollingPerformance,
     holdings: () => get('holdings', []), sessions: () => get('sessions', []), cro: () => get('cro', null),
     portfolioReading: () => Boolean(portfolioReading()), portfolioSession: () => portfolioReading()?.session || source?.subject?.session || app.session,
     raw: () => source,

@@ -1,4 +1,60 @@
 {
+  "known_today": {
+    "en": "The figures use the prices and corrections available today.",
+    "zh": "这些数据采用截至今日可用的行情及更正。"
+  },
+  "through_close": {
+    "en": "The last date counted was {last}.",
+    "zh": "计算截至 {last}。"
+  },
+  "through_previous_close": {
+    "en": "The last date counted was {last}. The requested date {asked} had no usable close.",
+    "zh": "计算截至 {last}。请求的日期 {asked} 无可用的收盘数据。"
+  },
+  "fallback_return": {
+    "en": "{name} moved {came} by price and last closed at ${price}.",
+    "zh": "{name} 的价格变动为 {came}，最后收于 {price} 美元。"
+  },
+  "fallback_basis": {
+    "en": "Market History supplied {first} through {last}. Its close is the last regular-session trade and can differ from the official close by a few tenths of a percent. Each day's close is available the following morning. Returns exclude dividends.",
+    "zh": "行情来自 Market History，覆盖 {first} 至 {last}。收盘价取常规交易时段的最后一笔成交，可能与官方收盘价相差零点几个百分点。当天行情次日上午提供。收益率不含股息。"
+  },
+  "fallback_available": {
+    "en": "Market History has prices for {name} from {first} through {last}. Those prices do not cover the requested period.",
+    "zh": "Market History 持有 {name} 从 {first} 至 {last} 的行情，未覆盖整个查询区间。"
+  },
+  "market_close": {
+    "en": "{name} last closed at {price} {unit} on {day} ({basis}).",
+    "zh": "{name} 最近收于 {price} {unit}，交易日为 {day}（{basis}）。"
+  },
+  "market_day_end": {
+    "en": "{name} ended its day at {price} {unit} on {day} ({basis}).",
+    "zh": "{name} 在 {day} 日终报 {price} {unit}（{basis}）。"
+  },
+  "quote_indicative": {
+    "en": "indicative vendor rate",
+    "zh": "数据源提供的参考汇率"
+  },
+  "quote_vendor_chain": {
+    "en": "vendor chain spanning several contracts",
+    "zh": "数据源拼接多个合约形成的连续序列"
+  },
+  "quote_split_adjusted": {
+    "en": "split-adjusted price",
+    "zh": "按拆股调整的价格"
+  },
+  "quote_as_traded": {
+    "en": "price as traded",
+    "zh": "当日成交价格"
+  },
+  "market_quote_missing": {
+    "en": "The latest settled session, {day}, has no price here.",
+    "zh": "此处没有最近一个已结束交易日（{day}）的行情。"
+  },
+  "market_quote_only": {
+    "en": "Only a local price is available. Returns, SEC filings, reported figures and committee review are unavailable for this listing.",
+    "zh": "此标的仅提供当地行情，暂无收益率、SEC 申报文件、财报数据及委员会评审。"
+  },
   "since": {
     "en": "From {day}: {said}.",
     "zh": "自 {day} 起：{said}。"
@@ -35,6 +91,10 @@
     "en": "{title} had a volatility of {swing} and a maximum drawdown of {fall} over the last 252 sessions",
     "zh": "{title}近 252 个交易日年化波动率 {swing}、最大回撤 {fall}"
   },
+  "one_swing_fall_in_them": {
+    "en": "{title} had a volatility of {swing} and a maximum drawdown of {fall} over the days it has a price for",
+    "zh": "{title}在有行情的交易日内年化波动率 {swing}、最大回撤 {fall}"
+  },
   "one_untold": {
     "en": "{title} has too few days for a return or a volatility",
     "zh": "{title}交易日不足，无法计算收益率和波动率"
@@ -67,6 +127,54 @@
     "en": "A Sector here is made of the companies on today's list; those that have left it are missing, so its past looks better than it was.",
     "zh": "行业由当前名单中的公司组成，不含已退出名单的公司，因此历史表现偏高。"
   },
+  "holdings_in_use": {
+    "en": "{title} holds {count} stocks for {day}. No trading day has settled yet, so there is no return to show.",
+    "zh": "策略“{title}”{day} 的研究持仓共 {count} 只股票；尚无已结算的交易日，暂无业绩。",
+    "one": {
+      "by": "count",
+      "en": "{title} holds {count} stock for {day}. No trading day has settled yet, so there is no return to show."
+    }
+  },
+  "holdings_settled": {
+    "en": "{title} holds {count} stocks for {day}.",
+    "zh": "策略“{title}”{day} 的研究持仓共 {count} 只股票。",
+    "one": {
+      "by": "count",
+      "en": "{title} holds {count} stock for {day}."
+    }
+  },
+  "holdings_several": {
+    "en": "Strategies at work: {count}.",
+    "zh": "在用策略：{count} 个。"
+  },
+  "holdings_put_off": {
+    "en": "The next day of {title} has not run: {why}",
+    "zh": "策略“{title}”的下一个交易日尚未完成：{why}"
+  },
+  "holdings_apart": {
+    "en": "Each keeps its own account, review and report. A limit holds for each strategy by itself, and nothing adds them together.",
+    "zh": "各策略的账目、复核与报告相互独立；持仓上限按单个策略分别执行，不合并计算。"
+  },
+  "holdings_told": {
+    "en": "What follows is of {title}, which has run longest of those with holdings.",
+    "zh": "以下为策略“{title}”的内容，它是已有持仓的策略中运行最久的一个。"
+  },
+  "holdings_out_of_use": {
+    "en": "The latest research positions are from {title}, for {day}: {count} stocks. This strategy is not in use.",
+    "zh": "最近一份研究持仓来自策略“{title}”（{day}），共 {count} 只股票；该策略目前未启用。",
+    "one": {
+      "by": "count",
+      "en": "The latest research positions are from {title}, for {day}: {count} stock. This strategy is not in use."
+    }
+  },
+  "holdings_proposed": {
+    "en": "These are the positions proposed for the next entry.",
+    "zh": "以上为下一次建仓的拟定持仓。"
+  },
+  "holdings_none": {
+    "en": "This workspace has no research positions yet. They come with a first use.",
+    "zh": "当前工作区还没有研究持仓，完成首次使用后即可查看。"
+  },
   "replayed": {
     "en": "All of {title}'s days are a backtest, after costs of {bps} basis points a side; none was held for real.",
     "zh": "{title}的全部数据来自回测（已扣单边 {bps} 个基点的成本），并非实际持有。",
@@ -90,5 +198,34 @@
   "no_limit": {
     "en": "The worst month is the worst of {months} so far, not the worst there can be.",
     "zh": "最差月份是已有 {months} 个月中的最差值，不代表损失上限。"
+  },
+  "holdings_earlier_run": {
+    "en": "This start of {title} has delivered no holdings yet. Its earlier run last delivered holdings for {day}.",
+    "zh": "策略“{title}”本次启用尚未交付持仓。上一次运行最后交付的持仓对应 {day}。"
+  },
+  "holdings_waiting_since": {
+    "en": "{title} has been active since {day}. Its holdings will be available after its next update.",
+    "zh": "策略“{title}”自 {day} 启用，持仓将在下一次更新后可查看。"
+  },
+  "holdings_waiting": {
+    "en": "{title} is active. Its holdings will be available after its next update.",
+    "zh": "策略“{title}”已启用，持仓将在下一次更新后可查看。"
+  },
+  "holdings_stopped": {
+    "en": "This strategy stopped on {day}.",
+    "zh": "该策略已于 {day} 停止。"
+  },
+  "holdings_none_held": {
+    "en": "This workspace has no research positions yet.",
+    "zh": "当前工作区还没有研究持仓。"
+  },
+  "today": {
+    "en": "{title} returned {came} on {day}, {times} times the usual size of its moves over the 21 sessions before; among all its days held here that is percentile {place}, a tie counted half",
+    "zh": "{title}在 {day} 的收益为 {came}，幅度是此前 21 个交易日通常波动的 {times} 倍；在本地所存的全部交易日中处于第 {place} 百分位（相同的收益按一半计）",
+    "never_one": "A ratio with one decimal, as 1.0."
+  },
+  "today_first": {
+    "en": "{today}. {said}",
+    "zh": "{today}。{said}"
   }
 }

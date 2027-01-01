@@ -1,0 +1,12 @@
+{
+  "name": "panel-availability",
+  "factory": "alphalattice.foundation.feature_engine.panels.availability_move:moved_family",
+  "tables": [
+    "panel_cross_section_availability",
+    "panel_cross_section_availability_revision",
+    "panel_factor_availability",
+    "panel_factor_availability_revision"
+  ],
+  "bytes_per_row": 200,
+  "seconds_per_million_rows": 60
+}

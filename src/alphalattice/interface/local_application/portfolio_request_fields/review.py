@@ -103,6 +103,11 @@ class RequestFields(RequestFieldModel):
     WMT], filed_from: 2026-10-01, filed_to: 2026-12-23}`: `companies` is a list of tickers or an
     index's name (SP500, NASDAQ100, DJIA), and `forms`, `first_since` and `press_releases` are
     optional."""
+    filing_phrases: tuple[str, ...] | None = Field(default=None, min_length=1, max_length=8)
+    """The words the company's own filing would use for it, such as `gross booking value` or
+    `full-time employees`; given again, any of them counts."""
+    filing_years: tuple[int, ...] | None = Field(default=None, min_length=1, max_length=5)
+    """The years whose annual reports are read, up to five; left out, its newest filings are."""
     filing_search_id: UUID | None = None
     """The filing search whose filings are opened or quoted."""
     filing_quotes: dict[str, str | None] | None = Field(default=None, min_length=1, max_length=25)

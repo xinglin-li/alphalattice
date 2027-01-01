@@ -13,7 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
-from typing import Literal, Self
+from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -31,6 +31,13 @@ class AlternativeEvidenceContract(BaseModel):  # type: ignore[misc]
     """Freeze evidence contract values and reject undeclared fields."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+def form_family(form: str) -> str:
+    """The form whose rules a filing is read by: its own without an amendment's mark, and an 8-K's
+    for the two that a company files as it moves to a new number."""
+    family = form.upper().removesuffix("/A")
+    return "8-K" if family in {"8-K12B", "8-K12G3"} else family
 
 
 class AlternativeEvidenceMode(StrEnum):
@@ -427,6 +434,17 @@ class AlternativeEvidenceReadFiling(BaseModel):  # type: ignore[misc]
         return cls(entity_id=entity_id, accession=accession, publication_hash=reading)
 
 
+class AlternativeEvidenceIssuerNumbers(AlternativeEvidenceContract):
+    """Name every SEC number an issuer filed under in a request's window, its present one first.
+
+    Only for an issuer that moved to a new number in the window: any other is read under the one
+    the registry gives it, and is not named.
+    """
+
+    entity_id: str
+    ciks: tuple[Annotated[str, Field(pattern=r"^[0-9]{10}$")], ...]
+
+
 class AlternativeEvidenceRequest(AlternativeEvidenceContract):
     """Seal issuer scope, evidence clocks, source policy and prior filing reads.
 
@@ -441,6 +459,7 @@ class AlternativeEvidenceRequest(AlternativeEvidenceContract):
         mode: Recorded or admitted live official acquisition intent.
         matter_selection: Optional sealed matter-selection policy.
         read_filings: Distinct prior filing reads belonging to the requested issuer axis.
+        issuer_numbers: The SEC numbers of each issuer that filed under several in the window.
         request_hash: Canonical identity excluding this hash.
     """
 
@@ -464,6 +483,11 @@ class AlternativeEvidenceRequest(AlternativeEvidenceContract):
     analysis read, by issuer: the selection passes over them and the Analyst
     is told what was found in them, so only what is new is read. Absent from
     the identity when empty, so every earlier request keeps its hash."""
+    issuer_numbers: tuple[AlternativeEvidenceIssuerNumbers, ...] = Field(
+        default=(), exclude_if=lambda value: value == ()
+    )
+    """Absent from the identity when no issuer moved, so such a request, and every earlier one,
+    keeps its hash and reads one number an issuer."""
     request_hash: str = Field(pattern=_HASH)
 
     @property
@@ -480,6 +504,12 @@ class AlternativeEvidenceRequest(AlternativeEvidenceContract):
         return frozenset(
             value.accession for value in self.read_filings if value.entity_id == entity_id
         )
+
+    def ciks(self, entity_id: str, registered: str) -> tuple[str, ...]:
+        """The SEC numbers this issuer's filings are read under, its present one first: those this
+        request names, else the one `registered`."""
+        named = (one.ciks for one in self.issuer_numbers if one.entity_id == entity_id)
+        return next(named, (registered,))
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def validate_request(self) -> Self:
@@ -508,6 +538,13 @@ class AlternativeEvidenceRequest(AlternativeEvidenceContract):
         ):
             # A unit is told what an analysis found; a briefed filing's is not filed yet.
             raise ValueError("alternative_evidence.read_filings_invalid")
+        moved = [one.entity_id for one in self.issuer_numbers]
+        if (
+            len(set(moved)) != len(moved)
+            or not set(moved) <= set(self.ordered_entity_ids)
+            or any(not one.ciks[1:] for one in self.issuer_numbers)
+        ):
+            raise ValueError("alternative_evidence.entity_axis_invalid")
         _identity(self, "request_hash")
         return self
 
@@ -941,6 +978,7 @@ __all__ = [
     "SecCompanyFactsSnapshot",
     "SecIssuerRegistryEntry",
     "SecIssuerRegistrySnapshot",
+    "form_family",
     "matter_selection_identity",
     "matter_selection_retired",
     "seal_contract",

@@ -6,6 +6,7 @@ from bisect import bisect_right
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime
+from decimal import Decimal
 from typing import TYPE_CHECKING, Literal, NamedTuple, Protocol, Self, cast, runtime_checkable
 from uuid import UUID
 
@@ -50,6 +51,10 @@ from alphalattice.foundation.market_data_ops.returns.execution import (
     admitted_open_to_open_simple_returns,
 )
 from alphalattice.foundation.market_data_ops.sources.contracts import CorporateActionEvent
+from alphalattice.foundation.market_data_ops.storage.listing_terms import (
+    WorkbookCoverage,
+    workbook_coverage,
+)
 from alphalattice.foundation.market_data_ops.storage.rebase import RawBarRebase
 from alphalattice.investment.portfolio_strategy_lab.application.calibration import (
     PreparedPortfolioBookInput,
@@ -64,6 +69,11 @@ from alphalattice.investment.portfolio_strategy_lab.application.limited_day impo
     hold_to_limits,
     rules_of,
     shared_out,
+)
+from alphalattice.investment.portfolio_strategy_lab.application.lot_execution import (
+    HeldPaper,
+    advance_paper_book,
+    paper_turnover,
 )
 from alphalattice.investment.portfolio_strategy_lab.application.research_experiment import (
     SelectedPortfolioBook,
@@ -87,6 +97,7 @@ from alphalattice.investment.portfolio_strategy_lab.policies.post_observed_autho
 )
 from alphalattice.investment.portfolio_strategy_lab.policies.tranche_book import TrancheBookRecipe
 from alphalattice.kernel.identity import BLAKE3_PATTERN
+from alphalattice.markets import market
 
 
 class _Sealed(BaseModel):  # type: ignore[misc]
@@ -122,6 +133,7 @@ class PortfolioEntryBook(_Sealed):
     weights: tuple[float, ...]
     cash: float
     sleeves: tuple[tuple[float, ...], ...]
+    paper: HeldPaper | None = Field(default=None, exclude_if=lambda v: v is None)
     component_sleeve_counts: tuple[int, ...] = Field(default=(), exclude_if=lambda v: not v)
     part_cash: tuple[float, ...] = Field(default=(), exclude_if=lambda v: not v)
     """Only a strategy file's book has it: each part's own cash, its sleeve being what the part
@@ -475,6 +487,9 @@ class PortfolioObservedSettlement(_Sealed):
     """What the owner's limits changed of this entry, on its own open's prices."""
     cost_fraction_5bps: float
     cost_fraction_10bps: float
+    cost_fraction_native: float | None = Field(default=None, exclude_if=lambda v: v is None)
+    net_return_native: float | None = Field(default=None, exclude_if=lambda v: v is None)
+    cash_left_by_lots: Decimal | None = Field(default=None, exclude_if=lambda v: v is None)
     gross_return: float | None = None
     net_return_5bps: float | None = None
     net_return_10bps: float | None = None
@@ -666,6 +681,7 @@ class PortfolioUpdatePublication(_Sealed):
     unpriced_holdings: tuple[UnpricedHolding, ...] = Field(default=(), exclude_if=lambda v: not v)
     left_holdings: tuple[LeftHolding, ...] = Field(default=(), exclude_if=lambda v: not v)
     provisional_session: date | None = Field(default=None, exclude_if=lambda v: v is None)
+    workbook_coverage: WorkbookCoverage | None = Field(default=None, exclude_if=lambda v: v is None)
     publication_hash: str | None = Field(
         default=None, pattern=BLAKE3_PATTERN, exclude_if=lambda v: v is None
     )
@@ -854,6 +870,8 @@ def market_on_axis(snapshot: LocalQAMarketSnapshot, axis: tuple[str, ...]) -> Lo
             "ordered_listing_ids": axis,
             "bars": tuple(v for v in snapshot.bars if v.listing_id in axis),
             "actions": tuple(v for v in snapshot.actions if v.listing_id in axis),
+            "listing_terms": {k: v for k, v in snapshot.listing_terms.items() if k in axis},
+            "later_split_basis": {k: v for k, v in snapshot.later_split_basis.items() if k in axis},
         }
     )
 
@@ -1531,6 +1549,7 @@ def make_proposal(
     open_selected_book: ForwardBookProvider | None = None,
     closes: Mapping[str, tuple[date, float]] | None = None,
     rules: DayRules | None = None,
+    do_not_trade: frozenset[str] = frozenset(),
 ) -> PortfolioConditionalProposal:
     """Estimate a conditional formation proposal using explicit observed close marks.
 
@@ -1546,6 +1565,7 @@ def make_proposal(
         observed: QA market observations through this formation on the checkpoint axis.
         closes: The formation's last closes where its caller has read them; read here otherwise.
         rules: The owner's limits for this day; None where none is set.
+        do_not_trade: Listings set aside for this session whose positions are carried.
 
     Returns:
         Sealed conditional proposal with open reference, close estimate and estimated target
@@ -1568,7 +1588,7 @@ def make_proposal(
     if point is None:
         raise ValueError("portfolio_update.schedule_missing")
     bars = {(v.session_date, v.listing_id): v for v in observed.bars}
-    eligible = _decision_eligible_listings(prepared)
+    eligible = _decision_eligible_listings(prepared) - do_not_trade
     closes = _last_closes(observed, day) if closes is None else closes
     marks = []
     for index, listing in enumerate(checkpoint.ordered_listing_ids):
@@ -1610,22 +1630,25 @@ def make_proposal(
         decision_mode="REBALANCE",
     )
     target = estimate.target_weights
-    priced = np.array([v not in closes for v in checkpoint.ordered_listing_ids], dtype=np.bool_)
+    available = np.array(
+        [v not in closes and v not in do_not_trade for v in checkpoint.ordered_listing_ids],
+        dtype=np.bool_,
+    )
     limited: DayLimits | None = None
     if rules is not None:
         axis = checkpoint.ordered_listing_ids
         kept = _held_to_limits(
-            rules, provider, axis=axis, asked=target, held=close, available=priced
+            rules, provider, axis=axis, asked=target, held=close, available=available
         )
         limited = day_limits(rules, kept, axis=axis, held=close, asked=target)
         estimate, target = replace(estimate, target_weights=kept.target), kept.target
-    if bool(np.any(close[~priced] > 0) or np.any(target[~priced] > 0)):
-        # The estimate is what the book would hold: no order is made without a price.
+    if bool(np.any(close[~available] > 0) or np.any(target[~available] > 0)):
+        # The estimate carries positions that cannot trade in this session.
         target = execute_portfolio_entry(
             decision=estimate,
             pretrade_weights=close,
             pretrade_cash=cash,
-            execution_available=priced,
+            execution_available=available,
         )[0]
     return PortfolioConditionalProposal.create(
         checkpoint_hash=checkpoint.content_hash,
@@ -1647,6 +1670,14 @@ def _drift_to_exit(
 ) -> tuple[FloatArray, float, float]:
     if book.schedule.holding_end_session > observed.through:
         raise ValueError("portfolio_update.holding_observation_pending")
+    if book.paper is not None and not unlimited:
+        start, end = book.schedule.entry_session, book.schedule.holding_end_session
+        market = book.paper.on(observed, at=start)
+        before = book.paper.book
+        after = advance_paper_book(before, market.prices, after=start, through=end)
+        value = before.value(market.marks(start, before.shares.keys()))
+        then = after.value(market.marks(end, after.shares.keys()))
+        return *market.weights(after, end), float(then / value - 1)
     shares = book.unlimited if unlimited else book.weights
     held: FloatArray = np.asarray(shares)
     returns = _holding_returns(observed, observed.ordered_listing_ids, book.schedule, shares)
@@ -1661,6 +1692,7 @@ def settle_entry(
     observed: LocalQAMarketSnapshot,
     open_selected_book: ForwardBookProvider | None = None,
     leaving: Mapping[str, date] | None = None,
+    do_not_trade: frozenset[str] = frozenset(),
 ) -> PortfolioObservedSettlement:
     """Settle a conditional proposal using observed QA entry prices and eligibility.
 
@@ -1672,6 +1704,7 @@ def settle_entry(
         checkpoint: Exact policy/component and listing authority.
         proposal: Issued conditional proposal and carry state.
         observed: Market observations covering the declared entry session.
+        do_not_trade: Listings set aside for this entry session whose positions are carried.
 
     Returns:
         Entry-settled book/sleeves, actual turnover/missed count and registered 5/10 bps-per-side
@@ -1693,6 +1726,13 @@ def settle_entry(
     eligible_statuses = {v.value for v in _ELIGIBLE}
     pretrade, cash, _ = _drift_to_exit(proposal.book, observed)
     provider = _provider(checkpoint, proposal.book, proposal.input, open_selected_book)
+    paper = proposal.book.paper
+    native = None if paper is None else paper.on(observed, at=proposal.book.schedule.entry_session)
+    if native is not None:
+        bind = getattr(provider, "with_market", None)
+        if not callable(bind):
+            raise ValueError("portfolio_update.file_opening_invalid")
+        bind(native)
     free = proposal.book.unlimited
     decides_from = _drift_to_exit(proposal.book, observed, unlimited=True)[0] if free else pretrade
     decision = provider(
@@ -1703,7 +1743,11 @@ def settle_entry(
     )
     eligible = _decision_eligible_listings(proposal.input)
     for index, row in enumerate(rows):
-        if row["entry_status"] == ExecutionSessionStatus.NO_OFFICIAL_OPEN or untraded[index]:
+        if (
+            row["entry_status"] == ExecutionSessionStatus.NO_OFFICIAL_OPEN
+            or untraded[index]
+            or checkpoint.ordered_listing_ids[index] in do_not_trade
+        ):
             continue  # no order is made in it: a holding stays, and nothing new is bought
         if (
             checkpoint.ordered_listing_ids[index] in eligible
@@ -1715,7 +1759,11 @@ def settle_entry(
             if row["entry_status"] == "ELIGIBILITY_UNKNOWN":
                 raise ValueError("portfolio_update.entry_status_unknown")
     available: np.ndarray[tuple[int], np.dtype[np.bool_]] = np.asarray(
-        [row["entry_status"] in eligible_statuses for row in rows], dtype=np.bool_
+        [
+            row["entry_status"] in eligible_statuses and listing not in do_not_trade
+            for listing, row in zip(checkpoint.ordered_listing_ids, rows, strict=True)
+        ],
+        dtype=np.bool_,
     )
     asked, limited = decision, None
     if proposal.limits is not None:
@@ -1726,12 +1774,29 @@ def settle_entry(
         )
         limited = day_limits(rules, kept, axis=axis, held=pretrade, asked=target)
         decision = replace(asked, target_weights=kept.target)
-    executed, executed_cash, turnover, missed = execute_portfolio_entry(
-        decision=decision,
-        pretrade_weights=pretrade,
-        pretrade_cash=cash,
-        execution_available=available,
-    )
+    native_fraction, lots_cash = None, None
+    if native is None or paper is None:
+        executed, executed_cash, turnover, missed = execute_portfolio_entry(
+            decision=decision,
+            pretrade_weights=pretrade,
+            pretrade_cash=cash,
+            execution_available=available,
+        )
+    else:
+        day = proposal.schedule.entry_session
+        before = advance_paper_book(
+            paper.book, native.prices, after=proposal.book.schedule.entry_session, through=day
+        )
+        names = checkpoint.ordered_listing_ids
+        eligible = {name for name, allowed in zip(names, available, strict=True) if allowed}
+        filled, value = native.fill(before, day, decision.target_weights, eligible=eligible)
+        executed, executed_cash = native.weights(filled.book, day)
+        turnover = paper_turnover(filled.traded, value)
+        missed = int(
+            np.count_nonzero((np.abs(decision.target_weights - pretrade) > TOLERANCE) & ~available)
+        )
+        native_fraction, lots_cash = float(filled.charges / value), filled.cash_left_by_lots
+        paper = replace(paper, book=filled.book)
     unlimited: FloatArray | None = None
     if not isinstance(provider, PartsProvider) and (free or decision is not asked):
         unlimited = execute_portfolio_entry(
@@ -1740,13 +1805,16 @@ def settle_entry(
             pretrade_cash=_cash_beside(decides_from) if free else cash,
             execution_available=available,
         )[0]
+    session = proposal.schedule.entry_session
     if leaving is None:
-        session = proposal.schedule.entry_session
         leaving = _leaving(observed, _last_closes(observed, session), session)
+    leaving = {listing: day for listing, day in leaving.items() if listing not in do_not_trade}
     if leaving:
         # The next formation projects its sleeves onto this book, so it leaves them there too.
         stays = np.array([v not in leaving for v in checkpoint.ordered_listing_ids], dtype=np.bool_)
         executed_cash += float(executed[~stays].sum())
+        if native is not None and paper is not None:
+            paper = replace(paper, book=native.payout(paper.book, session, leaving))
         executed = np.where(stays, executed, 0.0)
         unlimited = None if unlimited is None else np.where(stays, unlimited, 0.0)
     if unlimited is not None and np.abs(unlimited - executed).max() <= TOLERANCE:
@@ -1767,6 +1835,7 @@ def settle_entry(
         sleeves=tuple(_values(row) for row in sleeves),
         component_sleeve_counts=proposal.book.component_sleeve_counts,
         part_cash=part_cash,
+        paper=paper,
         unlimited=() if unlimited is None else _values(unlimited),
     )
     policy = PortfolioCostPolicy()
@@ -1794,6 +1863,8 @@ def settle_entry(
         limits=limited,
         cost_fraction_5bps=costs[0],
         cost_fraction_10bps=costs[1],
+        cost_fraction_native=native_fraction,
+        cash_left_by_lots=lots_cash,
     )
 
 
@@ -1833,6 +1904,9 @@ def settle_outcome(
         gross_return=gross,
         net_return_5bps=net[0],
         net_return_10bps=net[1],
+        net_return_native=None
+        if entry.cost_fraction_native is None
+        else (1.0 + gross) * (1.0 - entry.cost_fraction_native) - 1.0,
     )
     return PortfolioObservedSettlement.create(**values)
 
@@ -1846,6 +1920,24 @@ class LineAtClose(NamedTuple):
     active: PortfolioObservedSettlement | None
     events: tuple[PortfolioObservedSettlement, ...]
     left: tuple[LeftHolding, ...]
+    workbook_coverage: WorkbookCoverage | None
+
+
+def _workbook_at_close(
+    observed: LocalQAMarketSnapshot,
+    checkpoint: RunningBook,
+    prior_checkpoint: RunningBook,
+    previous: PortfolioUpdatePublication | None,
+    fill_day: date | None,
+) -> WorkbookCoverage | None:
+    """Use the entry's own names, or keep the disclosure of the entry whose outcome we read."""
+    if market(observed.venue).listing_terms is None:
+        return None
+    if fill_day is None and previous is not None and previous.active_entry is not None:
+        return previous.workbook_coverage
+    book = prior_checkpoint if fill_day is not None else checkpoint
+    names = dict(zip(book.ordered_listing_ids, book.listing_labels, strict=True))
+    return workbook_coverage(observed.listing_terms, names, fill_day or observed.through)
 
 
 def line_at_close(
@@ -1855,6 +1947,7 @@ def line_at_close(
     observed: LocalQAMarketSnapshot,
     previous_checkpoint: RunningBook | None = None,
     open_selected_book: ForwardBookProvider | None = None,
+    do_not_trade: frozenset[str] = frozenset(),
 ) -> LineAtClose:
     """Settle what the last update left to be observed by the close `observed` ends with.
 
@@ -1879,18 +1972,27 @@ def line_at_close(
     prior_market = market_on_axis(observed, prior_checkpoint.ordered_listing_ids)
     events: list[PortfolioObservedSettlement] = []
     left: tuple[LeftHolding, ...] = ()
+    fill_day = None
     if active is not None and active.entry.schedule.holding_end_session <= observed.through:
         events.append(settle_outcome(active, prior_market))
         active = None
     if pending is not None and pending.schedule.entry_session <= observed.through:
-        session = pending.schedule.entry_session
-        leaving = _leaving(prior_market, _last_closes(prior_market, session), session)
+        fill_day = pending.schedule.entry_session
+        frozen = do_not_trade if fill_day == observed.through else frozenset()
+        leaving = {
+            listing: day
+            for listing, day in _leaving(
+                prior_market, _last_closes(prior_market, fill_day), fill_day
+            ).items()
+            if listing not in frozen
+        }
         active = settle_entry(
             checkpoint=prior_checkpoint,
             proposal=pending,
             observed=prior_market,
             open_selected_book=open_selected_book,
             leaving=leaving,
+            do_not_trade=frozen,
         )
         events.append(active)
         left = _left_holdings(active, prior_checkpoint.ordered_listing_ids, leaving)
@@ -1930,7 +2032,8 @@ def line_at_close(
                 ),
             }
         )
-    return LineAtClose(book, pending, active, tuple(events), left)
+    workbook = _workbook_at_close(observed, checkpoint, prior_checkpoint, previous, fill_day)
+    return LineAtClose(book, pending, active, tuple(events), left, workbook)
 
 
 def first_undecided(checkpoint: RunningBook, previous: PortfolioUpdatePublication | None) -> date:
@@ -1957,19 +2060,22 @@ def advance_decision_state(
     provisional_session: date | None = None,
     line: LineAtClose | None = None,
     rules: DayRules | None = None,
+    do_not_trade: frozenset[str] = frozenset(),
 ) -> PortfolioUpdatePublication:
     """Evaluate one observed prefix, then optionally issue the next close proposal.
 
     `provisional_session` is the last session when its source had not settled some bar of it.
     `line` is what `line_at_close` gave for this prefix, where its caller has it; worked out here
     otherwise. `rules` is what the owner's limits are for a day decided here.
+    `do_not_trade` carries the positions set aside for this session.
     """
-    book, pending, active, events, left = line or line_at_close(
+    book, pending, active, events, left, workbook = line or line_at_close(
         checkpoint=checkpoint,
         previous=previous,
         observed=observed,
         previous_checkpoint=previous_checkpoint,
         open_selected_book=open_selected_book,
+        do_not_trade=do_not_trade,
     )
     closes = _last_closes(observed, observed.through)
     if prepared is not None:
@@ -1983,6 +2089,7 @@ def advance_decision_state(
             open_selected_book=open_selected_book,
             closes=closes,
             rules=rules,
+            do_not_trade=do_not_trade,
         )
     if not events and prepared is None and source_revision is None:
         raise ValueError("portfolio_update.no_new_observations")
@@ -2011,4 +2118,5 @@ def advance_decision_state(
         ),
         left_holdings=left,
         provisional_session=provisional_session,
+        workbook_coverage=workbook,
     )

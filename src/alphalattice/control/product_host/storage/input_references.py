@@ -424,15 +424,24 @@ class ResearchInputStorage:
         if source.get("data_receipt") != candidate:
             return 0
         targets = source["targets"]
+
+        def now() -> dict[str, str]:
+            found: dict[str, str] = self._source_references(busy=False, superseded_only=True)[
+                "targets"
+            ]
+            return found
+
         if pending:
             for plan_hash in pending:
                 plan = self.owner.input_plan(plan_hash)
                 if plan.payload.get("panel_retirement") == candidate:
-                    return self._apply_sources(plan, references=source, targets=targets)
+                    return self._apply_sources(
+                        plan, references=source, targets=targets, still_eligible=now
+                    )
             return 0  # The current admission belongs to its manual owner.
         if not targets:
             return 0
-        return self._apply_sources(None, references=source, targets=targets)
+        return self._apply_sources(None, references=source, targets=targets, still_eligible=now)
 
     def _apply_sources(
         self,
@@ -440,6 +449,7 @@ class ResearchInputStorage:
         *,
         references: dict[str, Any],
         targets: dict[str, str],
+        still_eligible: Callable[[], dict[str, str]],
     ) -> int:
         """Apply the `approved` plan; without one, publish the settlement of the update the
         references name."""
@@ -468,6 +478,7 @@ class ResearchInputStorage:
             references_hash=references_hash,
             eligible_targets=targets,
             reconcile_panels=reconcile,
+            still_eligible=still_eligible,
         )
 
     def readback(self) -> dict[str, Any]:
@@ -542,9 +553,8 @@ class ResearchInputStorage:
         for binding_hash in sorted(current):
             bundle = read_factor_bundle(self.workspace, binding_hash, verify=False)
             artifacts = factor_input_paths(self.workspace, binding_hash)[1]
-            manifests = artifacts / "feature-panel/manifests"
-            name = f"{blake3_filename(bundle.panel_snapshot_hash)}.json"
-            panel = json.loads((manifests / name).read_text(encoding="utf-8"))
+            resolver = ArtifactResolver(artifacts)
+            panel = json.loads(resolver.panel_manifest_bytes(bundle.panel_snapshot_hash))
             estimates.append(
                 storage_input_estimate(
                     active_listing_count=int(panel["active_listing_count"]),
@@ -956,6 +966,7 @@ class ResearchInputStorage:
                 plan,
                 references=evidence,
                 targets=evidence["source"]["targets"],
+                still_eligible=lambda: self._references()["source"]["targets"],
             )
             # The confirmed plan's relinks, through the model's owner: it proves the copy holds
             # the packs' bytes before it swaps, and finishes an interrupted swap.

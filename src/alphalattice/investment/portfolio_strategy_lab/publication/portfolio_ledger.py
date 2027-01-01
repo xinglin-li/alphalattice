@@ -27,6 +27,7 @@ from alphalattice.foundation.causal_outcomes.execution.contracts import LocalQAM
 from alphalattice.foundation.data_layer import arrays, history
 from alphalattice.foundation.data_layer.array_uses import PORTFOLIO_STUDY
 from alphalattice.foundation.data_layer.root import link_body
+from alphalattice.foundation.market_data_ops.storage.listing_ids import world_listing
 from alphalattice.investment.portfolio_strategy_lab.application.contracts import (
     PortfolioBenchmarkComparison,
     PortfolioDeclaredPathReport,
@@ -35,6 +36,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.contracts import
     PortfolioExecutionProgram,
     PortfolioResearchResult,
 )
+from alphalattice.kernel.files import path_spelling, resolved_path
 from alphalattice.kernel.identity import BLAKE3_PATTERN, blake3_filename, blake3_from_filename
 
 if TYPE_CHECKING:
@@ -233,6 +235,21 @@ class ObservationStore:
             identity = index.commit(_OBSERVATIONS, value.content_hash, head)
             uris.append(self.content.uri(_OBSERVATIONS.category, identity))
         return tuple(uris)
+
+    def decision_observation_source(self, content_hash: str) -> str:
+        """Read the source revision from a committed snapshot's head, without its rows."""
+        head = CommittedIndex(self.root, self.content).read(_OBSERVATIONS, content_hash)
+        if head is None:
+            raise ContentAddressedStoreError(f"content_store.artifact_missing:{content_hash}")
+        try:
+            snapshot = json.loads(head.payload_json)["snapshot"]
+            if snapshot["content_hash"] != content_hash:
+                raise ValueError("observation identity differs")
+            source: str = snapshot["source_hash"]
+            self.content.require_hash(source)
+        except (KeyError, TypeError, ValueError) as error:
+            raise ContentAddressedStoreError("content_store.artifact_tampered") from error
+        return source
 
     def load_decision_observation(self, content_hash: str) -> LocalQAMarketSnapshot:
         """Reopen a complete, identity-checked source from legacy JSON or shared parts.
@@ -1089,10 +1106,6 @@ class PortfolioLedgerStore(ObservationStore):
         """Admit the report's dated holdings and retain its other evidence as a descriptor."""
         import pyarrow as pa  # lazy: only catalog result admission needs the data extra
 
-        from alphalattice.foundation.market_data_ops.storage.world import (  # lazy: holdings
-            world_listing,
-        )
-
         descriptor = value.model_dump(mode="json")
         for position in descriptor["window_end_book"]["positions"]:
             del position["weight"]
@@ -1450,10 +1463,6 @@ class PortfolioLedgerStore(ObservationStore):
     def _load_report_catalog(
         self, report_hash: str, data: tuple[dict[str, Any], Any] | None = None
     ) -> PortfolioDeclaredPathReport:
-        from alphalattice.foundation.market_data_ops.storage.world import (  # lazy: holdings
-            world_listing,
-        )
-
         try:
             profile, table = data or history.read_portfolio_result(
                 "portfolio_report_holding", report_hash, result_table="holding"
@@ -1690,7 +1699,7 @@ def portfolio_results_upgrade_family(holder: Callable[[Path], str | None]) -> Fa
                         or path.parents[2].name != "portfolio-strategy-lab"
                     ):
                         continue
-                    if not path.resolve().is_relative_to(workspace):
+                    if not resolved_path(path).is_relative_to(path_spelling(workspace)):
                         raise ValueError("portfolio_application.upgrade_path_invalid")
                     namespace = path.parent.parent.name
                     if namespace not in {PUBLIC_NAMESPACE, PENDING_FINALIZATION_NAMESPACE}:

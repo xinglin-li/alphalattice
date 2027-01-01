@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -28,11 +27,11 @@ from alphalattice.foundation.market_data_ops.sources.manifest import (
 )
 from alphalattice.foundation.market_data_ops.sources.providers import HydrationEvidence
 from alphalattice.foundation.market_data_ops.sources.sanitization import sanitize_payload
-from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from tests._support.identity_fixtures import fixture_digest
 from tests.feature_engine.panel_workspace import panel_machine as panel_machine
 from tests.workspace_maintenance.acquisition_manifest import NOW, acquisition_manifest
 from tests.workspace_maintenance.audit_workspace import audit_one
+from tests.workspace_maintenance.registries import market_on_log, registry_of, upkeep_changes
 
 SESSIONS = tuple(date(2026, 5, 1) + timedelta(n) for n in range(92))
 
@@ -61,7 +60,7 @@ def test_a_split_rebases_the_stored_bars_once_and_discloses_it(
     manifest = build_quality_filtered_research_manifest(
         acquisition_manifest(), eligible_listing_ids=("listing-aapl",)
     )
-    store = MarketDataRepository(tmp_path / "workspace")
+    store = market_on_log(tmp_path / "workspace")
     store.bootstrap(manifest)
     ex_date = SESSIONS[-5] if late else SESSIONS[-1]
     # As traded: the split halves the price from its ex-date; a late one was stored unreported.
@@ -155,13 +154,8 @@ def test_a_split_rebases_the_stored_bars_once_and_discloses_it(
     (delta,) = store.raw_bar_semantic_deltas_since(manifest, observed_after=NOW, through=days[-2])
     assert delta.sessions == (ex_date,)
     with store.database.read_transaction() as connection:
-        (rebase,) = recorded(connection, ("listing-aapl",))
-        change = json.loads(
-            connection.execute(
-                "SELECT change_json FROM current_universe_maintenance_listing"
-                " WHERE state = 'UPDATED'"
-            ).fetchall()[-1][0]
-        )
+        (rebase,) = recorded(connection, store.path, ("listing-aapl",))
+    change = upkeep_changes(store)[-1]
     assert (rebase.ex_date, rebase.price_factor, rebase.volume_factor) == (
         ex_date,
         1 / ratio,
@@ -238,7 +232,10 @@ def test_a_split_rebuilds_exactly_the_feature_cells_its_rescale_moves(
     workspace, cold = spaces
     topology = FeatureInvalidationTopology(workspace.service.catalog)
     _, kept = build_and_publish(workspace, manifest, **build | {"refresh_sector": True})
+    observed_at = BUILT
     for ratios in ((3.0,), (3.0, 0.5)):
+        observed_at += timedelta(seconds=1)
+        round_build = build | {"observed_at": observed_at}
         before = kept
         if len(ratios) == 2:
             cold = fixture.panel_workspace(
@@ -251,7 +248,11 @@ def test_a_split_rebuilds_exactly_the_feature_cells_its_rescale_moves(
         for ratio in ratios:
             split(cold, ratio)
         moved = rebase_moved(
-            workspace.service, listing, as_of_session=as_of, observed_at=BUILT, agreement=agreement
+            workspace.service,
+            listing,
+            as_of_session=as_of,
+            observed_at=observed_at,
+            agreement=agreement,
         )
         if len(ratios) == 2:
             assert "volume_zscore_21" in dict(moved)  # the reverse rounds the odd share volumes
@@ -260,14 +261,18 @@ def test_a_split_rebuilds_exactly_the_feature_cells_its_rescale_moves(
             MarketDataChangeSet((change,)), history_start=fixture.SESSIONS[0], as_of_session=as_of
         ).invalidations  # fmt: skip
         if moved:
-            _, kept = build_and_publish(workspace, manifest, **build, invalidations=cells)
+            _, kept = build_and_publish(workspace, manifest, **round_build, invalidations=cells)
         else:
             kept = before
         again = rebase_moved(
-            workspace.service, listing, as_of_session=as_of, observed_at=BUILT, agreement=agreement
+            workspace.service,
+            listing,
+            as_of_session=as_of,
+            observed_at=observed_at,
+            agreement=agreement,
         )
         assert again == ()  # every stored cell now within the agreement of the cold computation
-        _, fresh = build_and_publish(cold, manifest, **build | {"refresh_sector": True})
+        _, fresh = build_and_publish(cold, manifest, **round_build | {"refresh_sector": True})
         held, rebuilt = panel(workspace, kept), panel(cold, fresh)
         spans = [
             (date.fromisoformat(c["first_session"]), date.fromisoformat(c["last_session"]))
@@ -298,7 +303,11 @@ def test_a_split_rebuilds_exactly_the_feature_cells_its_rescale_moves(
     split(workspace, 2.0, exact)  # isolate the exact-ratio control from the inexact split's Panel
     assert (
         rebase_moved(
-            workspace.service, exact, as_of_session=as_of, observed_at=BUILT, agreement=agreement
+            workspace.service,
+            exact,
+            as_of_session=as_of,
+            observed_at=observed_at + timedelta(seconds=1),
+            agreement=agreement,
         )
         == ()
     )
@@ -433,7 +442,11 @@ def test_a_kept_feature_gap_cannot_escape_through_a_low_dispersion_panel(
     )
     with stage_digests():
         _, repaired = fixture.build_and_publish(
-            space, manifest, **build | {"refresh_sector": False}, invalidations=effects
+            space,
+            manifest,
+            **build
+            | {"refresh_sector": False, "observed_at": build["observed_at"] + timedelta(hours=1)},
+            invalidations=effects,
         )
     assert value(space, repaired) == (expected, expected_feature)
 
@@ -454,9 +467,6 @@ def test_a_splits_moved_cells_are_owed_across_a_crash_until_the_panel_holds_them
     )  # fmt: skip
     from alphalattice.control.data_platform.maintenance import (
         rebase_reach as reach,
-    )
-    from alphalattice.control.data_platform.maintenance import (
-        registry as maintenance_registry,
     )
     from alphalattice.foundation.feature_engine.contracts import (
         FeatureBuildRequest,
@@ -497,8 +507,8 @@ def test_a_splits_moved_cells_are_owed_across_a_crash_until_the_panel_holds_them
             name, space.provider.name, as_of, start, fixture.SESSIONS[299],
             2 / 3, 1.5, 0.0, at.replace(tzinfo=None),
         ) for name in listings]  # fmt: skip
-        record(db, rebases, "fixture")
-    registry = maintenance_registry.DuckDbWorkspaceMaintenanceRegistry(store.path, gate=space.gate)
+        record(db, store.path, rebases, "fixture")
+    registry = registry_of(store.path)
     arguments = dict(
         market_profile_id=manifest.profile.market_profile_id, target_market_session=as_of,
         trigger=contracts.MaintenanceTrigger.STARTUP, membership_revision=manifest.revision_sha256,

@@ -1395,6 +1395,10 @@ def test_every_test_path_the_public_ci_runs_exists_and_is_public(tmp_path):
     )  # exactly the tests declared for GitHub
     assert "--splits 4 --group ${{ matrix.group }}" in pytest_options
     assert "--durations-path .test_durations" in pytest_options
+    planned = " ".join(jobs["public-tests-plan"]["steps"][-1]["run"].split())
+    # the plan shares out what the shards run, and no shard starts on an uneven split
+    assert planned.endswith("public_test_shard.py --shares 4 -- tests -m github")
+    assert jobs["public-tests-shard"]["needs"] == "public-tests-plan"
     assert not jobs["public-tests-shard"].get("continue-on-error", False)
     assert not jobs["public-tests"].get("continue-on-error", False)
     supply = yaml.safe_load((root / ".github/workflows/supply-chain.yml").read_text("utf-8"))
@@ -1658,6 +1662,16 @@ def test_a_shard_timeout_names_the_process_phase(phase, node, expected):
     assert watch.expired(before, cutoff=deadline + 10, alive=lambda _pid: True) is None
     assert watch.expired(deadline, cutoff=deadline + 10, alive=lambda pid: pid == 1) is None
     assert watch.expired(before, cutoff=before, alive=lambda _pid: True) == expected
+    if phase == "worker shutdown":  # one that is done waits for another, whose tests still run
+        other = dict(event="phase", owner="gw1", node=None, pid=3)
+        watch.observe({**other, "phase": "collection", "tick": 11, "until": 100})
+        assert watch.expired(50, cutoff=200, alive=lambda _pid: True) is None
+        lost = dict(phase="worker disconnected", owner="gw2", pid=None, tick=12, until=None)
+        watch.observe({**other, **lost})  # one that crashed is waited for by nobody
+        watch.observe({**other, "phase": phase, "tick": 60, "until": 70})
+        for alive in (lambda _pid: True, lambda pid: pid != 3):  # the last one here, or gone
+            assert watch.expired(69, cutoff=200, alive=alive) is None
+            assert watch.expired(70, cutoff=200, alive=alive) == expected
 
 
 @pytest.mark.proves("pipeline.public_worker_timeout_diagnostic")
@@ -1789,6 +1803,22 @@ def test_a_stalled_shard_keeps_the_failure_that_preceded_worker_session_finish(t
     assert diagnostics and not any(re.search("stays.out", text) for text in kept)
     timeout = rows["public shard timeout: gw0: session finish"]
     assert timeout.find("error").get("message") == timeout.get("name")
+
+
+@pytest.mark.proves("pipeline.an_uneven_public_split_is_refused")
+def test_an_uneven_split_shows_in_the_recorded_time_alone():
+    """The split's own expectation is even whatever it knows; the last run's times are not."""
+    from release.public_test_shard import shares, uneven
+
+    nodes = [f"tests/test_{part}.py::test_{n}" for part in "abcd" for n in range(10)]
+    known = dict.fromkeys(nodes, 1.0)
+    given = shares(nodes, known, 4)
+    assert [tuple(share) for share in given] == [(10.0, 10.0, 0)] * 4 and uneven(given) is None
+    # a file that has not seen two of the four: a run gave one shard 44 minutes, another 3
+    given = shares(nodes, {node: 1.0 for node in nodes if "_a" in node or "_b" in node}, 4)
+    assert [share.expected for share in given] == [10.0] * 4
+    assert [share.unknown for share in given] == [0, 0, 10, 10] and uneven(given) == 2.0
+    assert uneven(shares(nodes, {}, 4)) == float("inf")
 
 
 @pytest.mark.proves("pipeline.public_durations_come_from_junit")

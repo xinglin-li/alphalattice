@@ -7,11 +7,17 @@ answer and the next question no limit runs, since that time is its Host's own. `
 that order and those limits; `StrategyChild` is the process.
 
 An answer is one line of JSON that carries its question's number, at most `ANSWER_BYTES` long. A
-longer one, one for another question, one that is no JSON, or none, ends the child. So does a
-day past its limit, more memory than `MEMORY_BYTES`, or a stop of the run that asked, which wins
-over an answer that comes after it. After the last day it may write nothing more. An ended child
-is waited for before its folder is removed and its memory given back to the Host, and it can be
-asked nothing more. While its end is not proved, both are kept.
+longer one, one for another question, or one that is no JSON ends the child. So does a day past
+its limit, more memory than `MEMORY_BYTES`, or a stop of the run that asked, which wins over an
+answer that comes after it. After the last day it may write nothing more. An ended child is
+waited for before its folder is removed and its memory given back to the Host, and it can be asked
+nothing more. While its end is not proved, both are kept.
+
+A child that ends by itself before it has answered is started again, once, and asked the same
+question: a file keeps nothing from one day to the next, so the run goes on as it would have. A
+stop of the run, or its time spent, is read before that. Where it ends by itself again, wherever,
+that is said with the point and nothing is held against the file (`ENDED`): what ended it is not
+known, and the run can go on later from what was answered.
 
 A file that learns is asked for a fit in a child of its own (`fit`), which is given the past days
 as a file in its folder. What the fit returned comes back as bytes, at most `MODEL_BYTES`. They
@@ -29,7 +35,6 @@ from __future__ import annotations
 import base64
 import json
 import math
-import os
 import shutil
 import subprocess
 import sys
@@ -39,14 +44,16 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Self
+from typing import Any, Final, Self
 
 from alphalattice.capabilities.domain_contracts import spawn
+from alphalattice.capabilities.domain_contracts.host_stop import checkpoint
 from alphalattice.control.task_control import plugin_guard, strategy_guard
 from alphalattice.control.task_control.plugin_child import NEXT, child_command, child_environment
-from alphalattice.control.task_control.strategy_day import DayTable
+from alphalattice.control.task_control.strategy_day import TUNING_BYTES, DayTable, checked_tuning
 from alphalattice.control.task_control.strategy_guard import MODEL_BYTES, StrategyRefused
 from alphalattice.control.task_control.strategy_learning import WrittenPast
+from alphalattice.kernel.execution import ExecutionStopped, stop_reason
 from alphalattice.kernel.files import replace_with_retry
 from alphalattice.kernel.resources import TaskResource
 
@@ -62,14 +69,22 @@ RUN_SECONDS = 1800.0
 """How long one child may be kept, all its days together."""
 ANSWER_BYTES = 1 << 20
 """The longest answer read: several thousand names."""
-FIT_BYTES = MODEL_BYTES * 4 // 3 + 1024
+FIT_BYTES = MODEL_BYTES * 4 // 3 + 1024 + TUNING_BYTES
 """The longest answer of a fit: what it returned, written in letters."""
 SLOW = "task_control.strategy_too_slow"
 UNANSWERED = "task_control.strategy_unanswered"
 NO_ROOM = "task_control.strategy_no_room"
 UNHELD = "task_control.strategy_memory_unheld"
+ENDED = "task_control.strategy_ended"
+MACHINES: Final = frozenset({NO_ROOM, UNHELD, ENDED})
+"""What a run is refused with that is not held against its file: it can go on later."""
+_START: Final = "its start"
 _REFUSES = strategy_guard.REFUSES | NEXT.keys() | {UNANSWERED}
 """The codes a child's refusal may have: each has words that say what to change."""
+
+
+class ChildEnded(StrategyRefused):
+    """The child ended by itself before it had answered."""
 
 
 class Exchange(ABC):
@@ -86,8 +101,14 @@ class Exchange(ABC):
         """Whether it was started and its end is not proved."""
         self._room: TaskResource | None = None
         self._folder: Path | None = None
+        self._lent: tuple[Path, Path] | None = None
+        """The file of past days in its folder, and where it goes back to."""
         self._asked = -1
+        self._days = 0
+        """How many days it has answered."""
         self._ends = 0.0
+        self._ended_at: str | None = None
+        """The question a child ended at by itself, after which it was started again."""
         self.model: bytes | None = None
         """What the file's last fit returned, for the days asked from now on."""
         self._told: bytes | None = None
@@ -98,6 +119,8 @@ class Exchange(ABC):
         """What the file's own code took, all its days together."""
         self.fit_seconds = 0.0
         """What its fit took."""
+        self.fit_tuning: dict[str, Any] | None = None
+        """The settings and validation scores of the last fit, when it tuned."""
         self.peak_bytes = 0
         """The most memory the child held, known once it has ended."""
         self.memory_held = False
@@ -123,7 +146,10 @@ class Exchange(ABC):
     def __enter__(self) -> Self:
         """Reserve its memory, start it, and wait until its file is loaded."""
         try:
-            self._start()
+            try:
+                self._start()
+            except ChildEnded as ended:
+                self._start_again(_START, ended)
         except BaseException:
             self._close()
             raise
@@ -150,9 +176,11 @@ class Exchange(ABC):
         made = tempfile.mkdtemp(prefix="strategy-", dir=self._scratch)
         # By the name it leads to: the guard refuses a path through a link or a short name, and
         # the machine's temporary folder often has one (an account with a long name, macOS).
-        self._folder = Path(os.path.realpath(made))
+        self._folder = Path(made).resolve()
         began = time.monotonic()
-        self._ends = began + RUN_SECONDS
+        if self._ended_at is None:
+            self._ends = began + RUN_SECONDS
+        self._asked, self._told = -1, None
         self._may_run = True
         self._begin(self._folder)
         self._listens = True
@@ -162,14 +190,34 @@ class Exchange(ABC):
             "asks": self._asks,
             "lease": {"network": False, "threads": 1, "timeout_ms": RUN_SECONDS * 1000},
         }
-        self._ask(json.dumps(opened).encode() + b"\n", START_SECONDS, "its start")
+        self._ask_once(json.dumps(opened).encode() + b"\n", START_SECONDS, _START)
         self.start_seconds = time.monotonic() - began
+
+    def _start_again(self, what: str, ended: ChildEnded) -> None:
+        """Start the child that ended at a question once more, unless the run was stopped or has no
+        time left. What ends it a second time is not known, so only where it ended is said."""
+        before, self._ended_at = self._ended_at, what
+        if before is not None:
+            again = "again there" if before == what else f"again at {what}"
+            raise StrategyRefused(ENDED, f"it ended at {before}, and {again}") from ended
+        checkpoint()
+        if (reason := stop_reason()) is not None:
+            raise ExecutionStopped(reason)
+        if self._ends <= time.monotonic():
+            raise self._too_slow("its run", RUN_SECONDS) from ended
+        try:
+            self._start()
+        except ChildEnded as again:
+            self._start_again(_START, again)
 
     def _close(self) -> None:
         """End the child, then remove its folder and give back its memory. One whose end is not
         proved may still use both: that is raised, and they are kept."""
         self._listens = False
         self._stop()
+        if self._lent is not None:
+            replace_with_retry(*self._lent)  # it was not answered: for the child started after it
+            self._lent = None
         folder, self._folder = self._folder, None
         room, self._room = self._room, None
         try:
@@ -192,27 +240,58 @@ class Exchange(ABC):
         """Ask the file for its number for each name on `day`: a strategy's shares from the next
         open, given what the part due that day holds now, or a model's scores, which are told of
         none. Its answer as it gave it, a pair for each name, unchecked."""
-        new = None if self.model == self._told else self.model
-        message = day.message(self._asked + 1, held, model=new)
+
+        def message() -> bytes:
+            new = None if self.model == self._told else self.model
+            return day.message(self._asked + 1, held, model=new)
+
         answer = self._ask(message, DAY_SECONDS, day.day.isoformat())
         self._told = self.model
         self.days_seconds += answer["seconds"]
+        self._days += 1
         return [(name, share) for name, share in answer["shares"]]
 
     def fit(self, day: DayTable, past: WrittenPast) -> bytes:
-        """Ask the file what it learns by `day` from its past days, whose file becomes the
-        child's: what it returned, as bytes this process does not open."""
-        assert self._folder is not None
-        given = self._folder / past.path.name
-        replace_with_retry(past.path, given)
-        told = dict(past.header) | {"path": str(given)}
-        message = day.message(self._asked + 1, None, past=told)
-        answer = self._ask(message, FIT_SECONDS, f"its fit on {day.day.isoformat()}", fit=True)
+        """Ask the file what it learns by `day` from its past days, whose file is the
+        child's until it ends: what it returned, as bytes this process does not open."""
+
+        def message() -> bytes:
+            assert self._folder is not None
+            given = self._folder / past.path.name
+            replace_with_retry(past.path, given)
+            self._lent = given, past.path
+            return day.message(self._asked + 1, None, past=dict(past.header) | {"path": str(given)})
+
+        try:
+            answer = self._ask(message, FIT_SECONDS, f"its fit on {day.day.isoformat()}", fit=True)
+        except StrategyRefused as refused:
+            if (
+                refused.code in (SLOW, strategy_guard.MEMORY)
+                and (search := _search_limit(self._source)) is not None
+            ):
+                raise StrategyRefused(
+                    refused.code, f"{refused.detail}. {search}", refused.line
+                ) from refused
+            raise
+        self._lent = None  # answered, so it goes with the child
         self.fit_seconds = answer["seconds"]
+        self.fit_tuning = answer.get("tuning")
         return base64.b64decode(answer["model"])
 
-    def _ask(self, message: bytes, limit: float, what: str, *, fit: bool = False) -> dict[str, Any]:
-        """Send one question and read its one answer; anything else ends the child."""
+    def _ask(
+        self, message: Callable[[], bytes], limit: float, what: str, *, fit: bool = False
+    ) -> dict[str, Any]:
+        """Send one question and read its one answer, from a child started again if it ended by
+        itself; anything else ends the child."""
+        try:
+            return self._ask_once(message(), limit, what, fit=fit)
+        except ChildEnded as ended:
+            self._start_again(what, ended)
+        return self._ask(message, limit, what, fit=fit)
+
+    def _ask_once(
+        self, message: bytes, limit: float, what: str, *, fit: bool = False
+    ) -> dict[str, Any]:
         self._asked += 1
         left = self._ends - time.monotonic()
         longest = FIT_BYTES if fit else ANSWER_BYTES
@@ -237,11 +316,13 @@ class Exchange(ABC):
         except BaseException as error:
             self._close()
             if isinstance(error, TimeoutError):
-                whole = left < limit
-                words = f"{'its run' if whole else what} took more than "
-                words += f"{RUN_SECONDS if whole else limit:.0f} s"
-                raise StrategyRefused(SLOW, words) from error
+                whole = ("its run", RUN_SECONDS)
+                raise self._too_slow(*(whole if left < limit else (what, limit))) from error
             raise
+
+    def _too_slow(self, what: str, limit: float) -> StrategyRefused:
+        answered = f"days answered before it: {self._days:,}, in {self.days_seconds:.0f} s"
+        return StrategyRefused(SLOW, f"{what} took more than {limit:.0f} s; {answered}")
 
 
 class StrategyChild(Exchange):
@@ -298,7 +379,7 @@ class StrategyChild(Exchange):
             session.__exit__(None, None, None)
         finally:
             if session.memory is not None:
-                self.peak_bytes = session.memory.peak_bytes
+                self.peak_bytes = max(self.peak_bytes, session.memory.peak_bytes)
                 self.memory_held = session.memory.capped
 
 
@@ -309,6 +390,43 @@ def require_limit(system: str, held: bool, unproved: str | None) -> None:
         why = unproved or "no user cgroup manager"
         limit = f"{MEMORY_BYTES / 1e9:.0f} GB"
         raise StrategyRefused(UNHELD, f"this system cannot hold it to {limit} ({why})")
+
+
+def _search_limit(source: bytes) -> str | None:
+    """Name the settings budget when a child ends before it can report its search."""
+    if b"RandomizedSearchCV" not in source:
+        return None
+    import ast  # lazy: only a refused fit with a search needs its static budget
+
+    tree = ast.parse(source)
+    constants = {
+        node.targets[0].id: node.value.value
+        for node in tree.body
+        if isinstance(node, ast.Assign)
+        and len(node.targets) == 1
+        and isinstance(node.targets[0], ast.Name)
+        and isinstance(node.value, ast.Constant)
+        and type(node.value.value) is int
+    }
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call) or (
+            getattr(node.func, "id", getattr(node.func, "attr", "")) != "RandomizedSearchCV"
+        ):
+            continue
+        budget = next((item.value for item in node.keywords if item.arg == "n_iter"), None)
+        tried: int | None
+        if budget is None:
+            tried = 10  # scikit-learn's default for RandomizedSearchCV
+        elif isinstance(budget, ast.Constant) and type(budget.value) is int:
+            tried = budget.value
+        else:
+            tried = constants.get(budget.id) if isinstance(budget, ast.Name) else None
+        return (
+            f"Lower n_iter, the number of settings to try, from {tried}"
+            if tried is not None
+            else "Lower n_iter, the number of settings to try"
+        )
+    return None
 
 
 def next_line(
@@ -353,26 +471,30 @@ def read_answer(line: bytes, asked: int, *, fit: bool = False) -> dict[str, Any]
 
     Raises:
         StrategyRefused: The child's refusal; or `task_control.strategy_unanswered` for a line
-            that is too long, missing, no JSON, cut short, or an answer to another question.
+            that is too long, no JSON, or an answer to another question.
+        ChildEnded: The line is missing or cut short.
     """
     if len(line) > (FIT_BYTES if fit else ANSWER_BYTES):
         words = "than what fit may return" if fit else "than a megabyte"
         raise StrategyRefused(UNANSWERED, f"its answer was longer {words}")
+    if not line.endswith(b"\n"):
+        raise ChildEnded(ENDED, "it ended without an answer")
     try:
-        if not line.endswith(b"\n"):
-            raise ValueError("a line cut short")
         answer = json.loads(line)
         if type(answer["id"]) is not int or answer["id"] != asked:
             raise ValueError("not this question's answer")
         if (error := answer.get("error")) is None:
+            result = answer["result"]
             fields = ("model", "seconds") if fit else ("seconds", "shares")
-            return _shaped(answer["result"], fields if asked else ("seconds",))
+            if fit and "tuning" in result:
+                checked_tuning(result["tuning"])
+                fields += ("tuning",)
+            return _shaped(result, fields if asked else ("seconds",))
         if error["code"] not in _REFUSES or type(error["line"]) not in (int, type(None)):
             raise ValueError("no refusal a child makes")
         refused = StrategyRefused(error["code"], str(error["detail"])[:300], error["line"])
     except (ValueError, KeyError, TypeError, AttributeError, RecursionError) as error:
-        what = "it ended without an answer" if not line else "its answer was not one answer"
-        raise StrategyRefused(UNANSWERED, what) from error
+        raise StrategyRefused(UNANSWERED, "its answer was not one answer") from error
     raise refused
 
 
@@ -392,4 +514,12 @@ def _shaped(result: Any, fields: tuple[str, ...]) -> dict[str, Any]:
     return found
 
 
-__all__ = ["ANSWER_BYTES", "MEMORY_BYTES", "Exchange", "StrategyChild", "read_answer"]
+__all__ = [
+    "ANSWER_BYTES",
+    "MACHINES",
+    "MEMORY_BYTES",
+    "ChildEnded",
+    "Exchange",
+    "StrategyChild",
+    "read_answer",
+]

@@ -60,11 +60,8 @@ class RequestFields(RequestFieldModel):
     folder."""
     record_kind: Literal["research", "backtest", "factor", "day"] | None = None
     """Only the entries of this kind."""
-    record_state: (
-        Literal["running", "open", "reading", "finished", "stopped", "dropped", "unreadable"] | None
-    ) = None
-    """Only the entries that stand so; `open` is a goal nobody closed and nothing works on, and
-    `reading` one of an earlier release whose end the Host has not read yet."""
+    record_state: Literal["running", "open", "finished", "stopped", "dropped"] | None = None
+    """Only the entries that stand so; `open` is a goal nobody closed and nothing works on."""
     record_words: str | None = Field(default=None, min_length=1, max_length=256)
     """Only the entries whose id, title, question, conclusion or lesson holds each of these
     words."""
@@ -95,11 +92,17 @@ class RequestFields(RequestFieldModel):
     experience_limit: int | None = Field(default=None, ge=1, le=20, strict=True)
     """How many experiences a recall returns, 1 to 20; 5 when absent."""
     experience_statement: str | None = Field(default=None, min_length=1, max_length=8192)
-    """One read-only SELECT in DuckDB's SQL, over `price` (symbol, sector, day, open, high, low,
-    close, volume, dividend, total_return), `figure` (symbol, figure, period_end, value, until),
-    `company` (symbol, former_symbols, name, sector, first_day, last_day), `member` (list, symbol,
-    since, until), `filing` (symbol, form, public_day, period_end, title) and the history's views.
-    1 to 8,192 characters."""
+    """One DuckDB SELECT over `price` (symbol, sector, day, open, high, low, close, volume,
+    dividend, total_return: that day's), `company` (symbol, former_symbols, name, sector,
+    first_day, last_day), `member` (list, symbol, since, until), `figure` (symbol, figure, value,
+    until) and `filing` (symbol, form, public_day, title), both with period_end, `factor` (symbol,
+    day, a column a factor) and more."""
+    sql: str | None = Field(default=None, min_length=1, max_length=8192)
+    """One DuckDB SELECT over `price` (symbol, sector, day, open, high, low, close, volume,
+    dividend, total_return: that day's), `company` (symbol, former_symbols, name, sector,
+    first_day, last_day), `member` (list, symbol, since, until), `figure` (symbol, figure, value,
+    until) and `filing` (symbol, form, public_day, title), both with period_end, `factor` (symbol,
+    day, a column a factor) and more."""
     companies: tuple[Ticker, ...] | None = Field(default=None, min_length=1, max_length=20)
     """One to 20 companies or funds, each by its symbol, or by its name once the SEC's file of
     companies is here."""

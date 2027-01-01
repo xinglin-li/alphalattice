@@ -60,7 +60,14 @@ const PRODUCT_ACTIONS = {
     'panel-part':key=>Panel.choose(key),
     'record-side':value=>LiveRecord.side(value),
     'evaluation-side':value=>LiveEvaluation.choose(value),
+    'counts-span':value=>LiveCounts.span(value),
+    'counts-work':id=>LiveCounts.open(id),
     'evaluation-word':value=>LiveEvaluation.give(value),
+    'learned-side':value=>LiveLearned.choose(value),
+    'learned-kind':value=>LiveLearned.kind(value),
+    'learned-more':value=>LiveLearned.more(value),
+    'direction-back':id=>LiveLearned.takeBack(id),
+    'direction-back-commit':id=>LiveLearned.takenBack(id),
     'member-kind':value=>LiveMembers.kind(value),
     'member-view':value=>LiveMembers.view(value),
     'member-version':value=>LiveMembers.version(value),
@@ -366,7 +373,8 @@ const PRODUCT_ACTIONS = {
     'export-json': () => Data.exportStudy('json'),
     'export-series': () => Data.exportStudy('json'),
     'compare-export': () => Data.exportComparison(),
-    codex: () => copyText(JSON.stringify(currentContext(), null, 2) + '\n' + location.href),
+    'portfolio-reports-refresh': () => Data.refreshRiskLinks(Data.subject()?.task_id),
+    'portfolio-risk-export': (hash) => LiveStudy.riskExport(hash, Data.subject()?.task_id),
 };
 // Only an addressed choice pauses the observer; automatic owner navigation stays independent.
 const NAVIGATION_ACTIONS = new Set([
@@ -385,7 +393,7 @@ const NAVIGATION_ACTIONS = new Set([
 const CHANGE_ACTIONS = new Set([
   'networkAccess', 'usageReading', 'researchUpdate', 'research-update-enable', 'storage-cap-set', 'upgrade-acknowledge',
   'goal-new', 'goal-edit', 'goal-save', 'goal-attach', 'goal-attach-save', 'goal-note', 'goal-note-save', 'goal-abandon', 'goal-abandon-commit', 'goal-first-use-stop', 'goal-first-use-stop-commit', 'goal-continue',
-  'evaluation-word', 'activation-confirm', 'activation-commit', 'feature-research-confirm', 'feature-research-commit', 'plugin-run', 'plugin-answer', 'question-answer',
+  'evaluation-word', 'direction-back', 'direction-back-commit', 'activation-confirm', 'activation-commit', 'feature-research-confirm', 'feature-research-commit', 'plugin-run', 'plugin-answer', 'question-answer',
   'workspace-answer', 'workspace-preview', 'workspace-issue', 'workspace-delegate', 'workspace-revoke-delegation', 'workspace-reopen', 'workspace-continue', 'workspace-resume-cleanup', 'workspace-delete-missing', 'workspace-commit',
   'study-curate-preview', 'study-foundation-preview', 'study-foundation-confirm', 'study-commit', 'study-alpha-draft', 'study-foundation-draft', 'study-promote',
   'review-prepare', 'review-select', 'review-provider', 'review-submit-preview', 'review-commit', 'review-continue', 'review-deliver', 'review-delivery', 'review-delivery-reopen', 'day-report-export',
@@ -602,8 +610,10 @@ const Events = (() => {
       LiveWorkspace.dismissConfirmation();
       if (app.page==='lab')LiveResearch.followRoute();
       const q = hashParams();
-      if (DATA_PAGES.has(app.page) && q.get('book') && (q.get('book') !== Data.subject()?.task_id || (q.get('session') && q.get('session') !== Data.subject()?.session) || (q.get('performance')==='forward' ? 'forward' : 'historical') !== Data.performanceMode() || (q.get('forward_update') || '') !== Data.portfolioUpdate())) {
-        Data.openPortfolio(q.get('book'), q.get('session'), app.page, q.get('compare') || null, null, q.get('performance')==='forward' ? 'forward' : 'historical', null, q.get('forward_update') || '');
+      const mode = q.get('performance') === 'forward' || q.has('forward_update') ? 'forward' : 'historical';
+      const update = q.get('forward_update') || '', publication = q.get('update_publication_hash') || '';
+      if (DATA_PAGES.has(app.page) && q.get('book') && (q.get('book') !== Data.subject()?.task_id || (q.get('session') && q.get('session') !== Data.subject()?.session) || mode !== Data.performanceMode() || update !== Data.portfolioUpdate() || publication !== Data.portfolioPublication())) {
+        Data.openPortfolio(q.get('book'), q.get('session'), app.page, q.get('compare') || null, null, mode, null, update, publication);
         return;
       }
       if (app.page === 'compare' && ((q.get('compare') || '') !== (app.compareOther || '') || !Data.comparisonShown())) {

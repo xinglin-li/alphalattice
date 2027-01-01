@@ -1,0 +1,41 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:de657d747713388fd3edcc32ca3a32fab83a7bb4284ed59fbe8e802ab3de0a77",
+   "successor": "blake3:58f491ad4a0b25a6153e452d3911a000e399a88ae844450c9dcf2d88f3fb706e",
+   "change": "A share's reported figures stand in today's shares whichever source its prices came from, and a comparison first says what each one returned over all the days",
+   "reason": "A share's reported figures stand in today's shares whichever source its prices came from, and a comparison first says what each one returned over all the days"
+  },
+  {
+   "role": "product_host.strategy_file_daily",
+   "predecessor": "blake3:0bd7e0df732dfa21f37afd92949b2162b60561b5d3daa938c27821b490c8d63c",
+   "successor": "blake3:6a1f388f48daf922e111cbfd1a6ce289eec26e8a3aa8aaf9eb175fc55eb92409",
+   "change": "A share's reported figures stand in today's shares whichever source its prices came from, and a comparison first says what each one returned over all the days",
+   "reason": "A share's reported figures stand in today's shares whichever source its prices came from, and a comparison first says what each one returned over all the days"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:f1fc8f83a0044adecae893ac66e8d965e2d2999d5f1f4ea126c685eb59d1906f",
+   "successor": "blake3:30a5c1604112eb4ec8c779f1e2b962447dbeeba1af1bae6aee80b57a96abc16e",
+   "change": "A share's reported figures stand in today's shares whichever source its prices came from, and a comparison first says what each one returned over all the days",
+   "reason": "A share's reported figures stand in today's shares whichever source its prices came from, and a comparison first says what each one returned over all the days"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:bfb305069a33d8bb1bd8e6ac0cd32842f0fdae1da7ae92bc171c4a36522fa742",
+   "successor": "blake3:4732149aa04fceeb5974dfe1c8ed996849cc1d37ce936cced3b7f8f067aa1f3f",
+   "change": "A share's reported figures stand in today's shares whichever source its prices came from, and a comparison first says what each one returned over all the days",
+   "reason": "A share's reported figures stand in today's shares whichever source its prices came from, and a comparison first says what each one returned over all the days"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:8358af415f9590271f70d03b009d35034cc899d5b4d01925e379923e67453433",
+   "successor": "blake3:6ad895c373aff1887482239ee2bfa41f1e3ba231484bc045cb70a117b0f87480",
+   "change": "A share's reported figures stand in today's shares whichever source its prices came from, and a comparison first says what each one returned over all the days",
+   "reason": "A share's reported figures stand in today's shares whichever source its prices came from, and a comparison first says what each one returned over all the days"
+  }
+ ]
+}

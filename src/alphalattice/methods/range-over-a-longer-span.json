@@ -26,23 +26,37 @@
   "zh": "一周或一个月的收益率估计区间。"
  },
  "how": {
-  "en": "Scale volatility by the square root of the number of sessions. Weight each historical quantile by the reciprocal of that square root and assign the remaining weight to the corresponding normal quantile.",
-  "zh": "将波动率乘以交易日数的平方根。历史分位数的权重为该平方根的倒数，剩余权重分配给对应的正态分位数。"
+  "en": "The volatility of one day is scaled by the square root of the number of days. The more days ahead, the closer the shape of the range comes to the normal curve.",
+  "zh": "单日波动率按交易日数的平方根放大。向前的天数越多，区间的形状越接近正态分布。"
  },
  "formulas": [
   {
    "gives": {
-    "en": "Range endpoint over h sessions",
-    "zh": "h 个交易日的区间端点"
+    "en": "Quantile over a longer span",
+    "zh": "多日区间的分位数"
    },
-   "tex": "q_h = \\frac{1}{\\sqrt{h}}\\, q_{\\mathrm{own}} + \\left(1 - \\frac{1}{\\sqrt{h}}\\right) q_{\\mathrm{normal}}",
+   "tex": "q_h(u) = \\frac{1}{\\sqrt{h}}\\, \\hat Q(u) + \\left(1 - \\frac{1}{\\sqrt{h}}\\right) \\Phi^{-1}(u)",
    "where": {
-    "en": "Each q is a quantile in units of volatility, drawn from historical returns or the normal distribution.",
-    "zh": "各 q 分别表示历史分位数和正态分位数，均以波动率为单位。"
+    "en": "$h$ is the number of days ahead and $u$ the probability of an end of the range, {low:.0%} or {high:.0%}. $\\hat Q(u)$ is that quantile of the stock's own past moves and $\\Phi^{{-1}}(u)$ that of the standard normal. $q_h(u)$ is the one used. All are in units of volatility, and the weight on the stock's own past falls as $h$ grows.",
+    "zh": "$h$ 为向前的交易日数，$u$ 为区间端点的概率，即 {low:.0%} 或 {high:.0%}。$\\hat Q(u)$ 为该股历史变动的分位数，$\\Phi^{{-1}}(u)$ 为标准正态分布的分位数，$q_h(u)$ 为实际采用的分位数。三者均以波动率为单位。$h$ 越大，自身历史所占的权重越小。"
+   }
+  },
+  {
+   "gives": {
+    "en": "Ends of the range",
+    "zh": "区间端点"
+   },
+   "tex": "B_h(u) = \\exp\\left( \\sqrt{h}\\, \\hat\\sigma_{n+1}\\, q_h(u) \\right) - 1",
+   "where": {
+    "en": "$\\hat\\sigma_{{n+1}}$ is the volatility expected for the next day, and $\\sqrt h$ carries it to $h$ days. $B_h(u)$ is the end of the range as a simple return.",
+    "zh": "$\\hat\\sigma_{{n+1}}$ 为下一交易日的预期波动率，乘以 $\\sqrt h$ 折算到 $h$ 个交易日。$B_h(u)$ 为区间端点，以简单收益率表示。"
    }
   }
  ],
- "numbers": {},
+ "numbers": {
+  "low": "alphalattice.tools.foretell.work:ENDS.0",
+  "high": "alphalattice.tools.foretell.work:ENDS.1"
+ },
  "ours": {
   "en": "Sums of daily returns tend toward a normal distribution. AlphaLattice specifies the weighting rule.",
   "zh": "多日收益率之和趋近正态分布。两种分位数的权重由 AlphaLattice 设定。"
@@ -86,8 +100,8 @@
  "checked": [
   {
    "against": {
-    "en": "Over ten years and 470 companies, coverage was 79% at each horizon tested (one day, one week and one month).",
-    "zh": "用 470 家公司十年数据核对，单日、一周和一个月区间的命中率均为 79%。"
+    "en": "We replayed nonoverlapping five- and 21-session ranges on the held 2016–2026 data for 465 eligible S&P 500 listings and SPY. Foretell, MAPIE EnbPI and MAPIE ACI used the same volatility. The plain benchmark used quantiles of the last 252 returns. In that order, the listings’ interval scores were 3.971, 4.046, 4.068, 4.037 over five sessions and 4.111, 4.441, 4.467, 4.294 over 21 sessions. On the most volatile tenth of 21-session periods, coverage was 94.8% for foretell, 91.4% for EnbPI and 92.2% for ACI. Neither MAPIE method beat foretell’s score in either half at either horizon. Neither qualified to replace it.",
+    "zh": "用 465 只符合条件的标普 500 成分股和 SPY 的 2016 至 2026 年留存数据，回放互不重叠的 5 日和 21 日区间。foretell、MAPIE EnbPI 和 MAPIE ACI 使用相同的波动率，基准直接取最近 252 期收益率的分位数。按上述顺序，成分股的 5 日区间评分为 3.971, 4.046, 4.068, 4.037，21 日评分为 4.111, 4.441, 4.467, 4.294。在预测时波动率最高的一成 21 日区间中，foretell、EnbPI 和 ACI 的命中率依次为94.8%、91.4%、92.2%。无论是 5 日还是 21 日，两种 MAPIE 方法在前后两段的区间评分都更高，均未达到替换标准。"
    },
    "test": null
   }

@@ -13,6 +13,7 @@ from __future__ import annotations
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
@@ -25,18 +26,9 @@ from alphalattice.control.task_control.strategy_day import (
     FloatArray,
     measured_sectors,
 )
-from alphalattice.foundation.feature_engine.producers.base_materializer import (
-    BaseFeatureMaterializer,
-)
-from alphalattice.foundation.feature_engine.producers.factors.catalog import (
-    default_extension_kernel_registry,
-)
 from alphalattice.foundation.feature_engine.producers.reference_data import MarketReference
 from alphalattice.foundation.feature_engine.runtime.file_lists import NamedList
-from alphalattice.foundation.feature_engine.runtime.service import (
-    catalog_reads_as_traded,
-    feature_source_frame,
-)
+from alphalattice.foundation.feature_engine.runtime.own_prices import BEFORE, OwnPrices
 from alphalattice.foundation.feature_engine.runtime.strategy_days import (
     RETURNS,
     DayRevisions,
@@ -45,7 +37,6 @@ from alphalattice.foundation.feature_engine.runtime.strategy_days import (
     closed_sessions,
     workspace_manifest,
 )
-from alphalattice.foundation.feature_engine.storage.repositories import FeatureSourceInputs
 from alphalattice.foundation.market_data_ops.runtime.filing_prices import (
     DatedList,
     FilingPrices,
@@ -112,11 +103,11 @@ class DatedMarket:
                 "The earlier SPY reference prices have not arrived yet.",
                 code=REFERENCE_NOT_IN,
             )
-        spy = MarketReference.spy(manifest).listing_id
+        spy = MarketReference.of(manifest).listing_id
         asked = {spy, listed.reference, *besides}
         asked |= {name.listing_id for name in listed.names.values() if name.held_from}
         asked |= {name.older for name in listed.names.values() if name.older}
-        start = first - timedelta(days=3 * 365)
+        start = first - BEFORE
         market = prices.raw_market(sorted(asked), first=start, through=through)
         own = {
             listing: _joined(
@@ -168,7 +159,7 @@ class DatedMarket:
         returns = close_returns(
             self._closes(listings), listings, scheduled, split_prices=self.basis == "split_adjusted"
         )
-        called = self.called
+        called = {**self.symbols, **self.called}
         factors = [self._values(listing, scheduled) for listing in listings]
         ids = tuple(self.catalog.factor_ids)
         for day in asked:
@@ -232,45 +223,12 @@ class DatedMarket:
         if bars is None or not bars.num_rows:
             return np.full((len(scheduled), len(ids)), np.nan)
         if (made := self._factors.get(listing)) is None:
-            made = self._factors[listing] = self._made(listing, bars)
+            closed = partial(closed_sessions, known_us=self.known_us)
+            made = self._factors[listing] = OwnPrices(
+                self.catalog, self.basis, self.reference, closed
+            ).values(listing, bars, self.market.actions[listing])
         values: FloatArray = made.reindex(list(scheduled)).to_numpy(dtype=float)
         return values
-
-    def _made(self, listing: str, bars: pa.Table) -> pd.DataFrame:
-        first, last = bars["session_date"][0].as_py(), bars["session_date"][-1].as_py()
-        sessions = closed_sessions(first, last, known_us=self.known_us)
-        own = self._frame(listing, bars, self.market.actions[listing], sessions)
-        block = BaseFeatureMaterializer(
-            self.catalog, kernel_registry=default_extension_kernel_registry()
-        ).materialize_listing(
-            listing_id=listing,
-            projected_bars=own,
-            market_bars=self._frame("SPY", *self.reference, None),
-            sessions=sessions,
-        )
-        return block.values.set_index("session_date")[list(self.catalog.factor_ids)]
-
-    def _frame(
-        self,
-        listing: str,
-        bars: pa.Table,
-        actions: Sequence[CorporateActionEvent],
-        sessions: Sequence[date] | None,
-    ) -> pd.DataFrame:
-        return feature_source_frame(
-            FeatureSourceInputs(
-                listing_id=listing,
-                bars=bars,
-                actions=tuple(actions),
-                adjusted_close=None,
-                daily_price_basis=self.basis,
-                allow_missing_adjusted=sessions is not None,
-                as_traded=catalog_reads_as_traded(self.catalog) and sessions is not None,
-                raw_hash="",
-                action_hash="",
-            ),
-            sessions=sessions,
-        )
 
 
 def _joined(

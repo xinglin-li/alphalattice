@@ -218,7 +218,6 @@ def _served(
             if selected_book is not None
             else {}
         ),
-        "next_action": "READ_THE_PACKAGE_CONTROLS",
         "next_requests": {
             f"books:{v.package.strategy_id}": {
                 "operation": "CONTROLS",
@@ -1229,7 +1228,7 @@ class ResearchStrategyPreparation:
                     and task.lifecycle is not TaskLifecycle.CANCELLED
                 ):
                     return CommandAdmission(task_id=task.task_id, lifecycle=task.lifecycle.value)
-                if admission_waits_for(task):
+                if admission_waits_for(registry, task):
                     if (
                         task.lifecycle is TaskLifecycle.RUNNING
                         and task.task_id == plan.request.risk_task_id

@@ -29,19 +29,30 @@
   "zh": "组合的预期波动率和各只持仓的风险贡献。"
  },
  "how": {
-  "en": "Standardize each stock’s log returns by its exponentially weighted volatility. Clip extreme values and center each series. Use the equally weighted sector means as factors and estimate their sample covariance over {fit} sessions. Estimate stock-specific risk from the residuals. Rescale by current volatility to obtain portfolio variance and risk contributions.",
-  "zh": "用各股的指数加权波动率将对数收益率标准化，限制极端值后减去各自的均值。取各行业的等权均值作为因子，用 {fit} 个交易日估计因子的样本协方差。用残差估计个股特有风险，再按当前波动率还原，计算组合方差与各项风险贡献。"
+  "en": "Each stock's daily log returns are divided by its own changing volatility, clipped at extremes and centered. The mean of each sector is a factor, and what a stock does beyond its sector is its own. Both are estimated over {fit} trading days and scaled to today's volatility.",
+  "zh": "先把每只股票的日对数收益率除以自身随时间变化的波动率，截去极端值并减去均值。每个行业的平均值作为一个因子，个股偏离行业的部分作为自身风险。两者均用 {fit} 个交易日估计，再按当前波动率还原。"
  },
  "formulas": [
   {
    "gives": {
-    "en": "Covariance matrix of holding returns",
-    "zh": "持仓收益率的协方差矩阵"
+    "en": "Covariance matrix of the holdings",
+    "zh": "持仓的协方差矩阵"
    },
-   "tex": "\\Sigma = G \\left( B F B^{\\top} + E \\right) G",
+   "tex": "\\Sigma = G \\left( B\\, \\Omega\\, B^{\\top} + \\Delta \\right) G, \\qquad G_{ii} = \\frac{\\sigma_i}{\\sqrt{(B\\, \\Omega\\, B^{\\top} + \\Delta)_{ii}}}, \\qquad \\sigma_p^2 = w^{\\top} \\Sigma\\, w",
    "where": {
-    "en": "G contains current stock volatilities, B records sector membership, F is the sector factor covariance matrix and E contains stock-specific variances.",
-    "zh": "G 为个股当前波动率，B 表示行业归属，F 为行业因子协方差矩阵，E 为个股特有方差。"
+    "en": "$\\Sigma$ is the covariance matrix of the holdings' returns. $B$ records the sector of each stock, $\\Omega$ is the covariance of the sector factors and $\\Delta$ the diagonal matrix of variances of the stocks' own. $G$ is diagonal and scales the result so that the volatility of stock $i$ equals $\\sigma_i$, its current one. With the weights $w$, $\\sigma_p$ is the volatility of the portfolio.",
+    "zh": "$\\Sigma$ 为持仓收益率的协方差矩阵。$B$ 记录每只股票所属的行业，$\\Omega$ 为行业因子的协方差矩阵，$\\Delta$ 为个股特有方差构成的对角矩阵。$G$ 为对角矩阵，使股票 $i$ 的波动率等于其当前波动率 $\\sigma_i$。$w$ 为持仓权重，$\\sigma_p$ 为组合波动率。"
+   }
+  },
+  {
+   "gives": {
+    "en": "Share of the risk",
+    "zh": "风险占比"
+   },
+   "tex": "\\rho_i = \\frac{w_i\\, (\\Sigma w)_i}{\\sigma_p^2}, \\qquad \\sum_i \\rho_i = 1",
+   "where": {
+    "en": "$\\rho_i$ is the share of the portfolio's variance that comes from holding $i$, with $w_i$, $\\Sigma$ and $\\sigma_p$ from (1). The shares of all holdings add up to one, and a sector's share is the sum of its companies'.",
+    "zh": "$\\rho_i$ 为第 $i$ 只股票在组合方差中的占比，$w_i$、$\\Sigma$ 和 $\\sigma_p$ 含义同 (1)。全部持仓的占比之和为一，行业的占比为其所含公司之和。"
    }
   }
  ],

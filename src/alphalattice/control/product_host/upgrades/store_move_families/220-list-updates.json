@@ -1,0 +1,13 @@
+{
+  "name": "list-updates",
+  "factory": "alphalattice.control.data_platform.maintenance.list_updates_move:moved_family",
+  "tables": [
+    "workspace_maintenance_cycle",
+    "workspace_maintenance_event",
+    "action_audit_chain_receipt",
+    "data_remediation_failure_receipt",
+    "workspace_data_update_receipt"
+  ],
+  "bytes_per_row": 4200,
+  "seconds_per_million_rows": 1300
+}

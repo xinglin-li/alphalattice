@@ -9,6 +9,7 @@ reinterprets an earlier segment.
 from __future__ import annotations
 
 import json
+import uuid
 from collections.abc import Callable, Iterable
 from typing import Any, Final, Protocol
 
@@ -57,6 +58,20 @@ def digest(data: bytes) -> str:
 def canonical(value: Any) -> bytes:
     """One byte form of a JSON value: sorted keys, no spaces, UTF-8."""
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+
+
+_ROWS: Final = uuid.uuid5(uuid.NAMESPACE_URL, "alphalattice/row-of-an-earlier-release")
+
+
+def id_of_row(*row: str | int) -> uuid.UUID:
+    """The id of the event an earlier release's row comes to, worked out from what names the row:
+    every data root that takes the row in tells the same event."""
+    return uuid.uuid5(_ROWS, canonical(row).decode())
+
+
+def told_of_a_row(event_id: str) -> bool:
+    """Whether an event has such an id; one told as it happened has a UUIDv7."""
+    return uuid.UUID(event_id).version == _ROWS.version
 
 
 def _link_v1(head: str, event: Event) -> str:

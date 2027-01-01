@@ -11,19 +11,22 @@
     "en": [
       "Where might Apple trade tomorrow?",
       "How much could Nvidia move over the next month?",
-      "Were the ranges you gave me last month right?"
+      "Were the ranges you gave me last month right?",
+      "What range might the price stay in over the coming week?"
     ],
     "zh": [
       "苹果明天大概什么价位？",
       "英伟达下个月会波动多大？",
-      "你上个月说的波动，估得准吗？"
+      "你上个月说的波动，估得准吗？",
+      "未来一周价格大致会落在什么区间？"
     ]
   },
   "effect_mode": "KEEPS_A_PREDICTION",
   "takes": [
     "SHARE",
     "INDEX",
-    "SECTOR"
+    "SECTOR",
+    "FILE"
   ],
   "input_schema": {
     "type": "object",
@@ -83,6 +86,10 @@
     }
   },
   "facts": {
+    "own_file": {
+      "type": "object",
+      "description": "Of a file of your own: the `column` read, what it was `read_as`, how far apart its rows stand (`a_row_is`), its days, each column `left_out` with why, and what is `not_in_it`."
+    },
     "settles": {
       "type": "string",
       "description": "The session whose close the range is for."
@@ -106,7 +113,7 @@
     "session_after",
     "keep"
   ],
-  "listed": "Use for a forecast of how far a stock, fund or index may move next: its volatility ahead, and how sure that is.",
+  "listed": "Use for a forecast of how far a US-listed stock or fund may move next: its volatility ahead, and how sure that is.",
   "shelf": {
     "does": {
       "en": "A price range for the next day, week or month, checked against the close when it is due.",

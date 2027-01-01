@@ -599,7 +599,7 @@ class ModelTrainingInputApplication:
                         and previous.input_binding_hash != plan.input_binding_hash
                     ):
                         replaced.append(existing)
-                if admission_waits_for(existing):
+                if admission_waits_for(registry, existing):
                     raise ValueError(
                         f"model_training.finish_or_recover_existing_task:{existing.task_id}"
                     )

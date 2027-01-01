@@ -12,9 +12,12 @@ import json
 import sqlite3
 from collections.abc import Collection, Iterable, Mapping
 from operator import itemgetter
-from typing import Any, Final, NamedTuple
+from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
 from alphalattice.foundation.data_layer.history_file_tries import METHOD
+
+if TYPE_CHECKING:
+    from alphalattice.foundation.data_layer.log import HostLog
 
 _STUDIES: Final = (
     "SELECT json_group_array(json_object('trial_id', t.trial_id, 'task_id', t.task_id,"
@@ -103,6 +106,23 @@ def studies(
     )
 
 
+def beside(
+    log: HostLog, workspace: str, task: str, *, apart: Collection[str] = ()
+) -> tuple[Study, ...]:
+    """Every study of the research the study of `task` stands in, itself among them, in the order
+    they were asked; none where the log holds no study of that Task in `workspace`."""
+    with log.reading() as con:
+        found = con.execute(
+            "SELECT w.goal_id FROM trial t JOIN trial_scope w ON w.trial_id = t.trial_id"
+            " WHERE t.task_id = ? AND w.workspace_id = ?",
+            (task, workspace),
+        ).fetchone()
+        if found is None:
+            return ()
+        (until,) = con.execute("SELECT ifnull(max(seq), 0) FROM event").fetchone()
+        return studies(con, workspace, found[0], until, apart=apart)
+
+
 def as_known(
     rows: Iterable[Mapping[str, Any]], until: int, apart: Collection[str] = ()
 ) -> list[dict[str, Any]]:
@@ -121,4 +141,4 @@ def as_known(
     return [row for row in asked if row["state"] != "failed" or row["task_id"] not in done]
 
 
-__all__ = ["Study", "StudyMeasure", "as_known", "studies"]
+__all__ = ["Study", "StudyMeasure", "as_known", "beside", "studies"]

@@ -17,8 +17,9 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from typing import Final, TypedDict
-from zoneinfo import ZoneInfo
 
+from alphalattice.capabilities.domain_contracts.runtime_resources import message_entries
+from alphalattice.markets import market
 from alphalattice.oversight.chief_risk_officer.portfolio_evidence.contracts import (
     BOOK_NAMES,
     POSITION_EPSILON,
@@ -333,7 +334,7 @@ def _finding_lines(
             f"Filed: {dates[0]}." if len(dates) == 1 else f"Filed: {dates[0]} to {dates[-1]}."
         )
     if read_on is not None:
-        lines.append(f"Read {read_on}; nothing new was filed on it since.")
+        lines.append(f"Read {read_on}; no report that is read here was filed since.")
     if finding.limitations:
         lines += wrap_text("Limitations: " + " ".join(dict.fromkeys(finding.limitations)))
     return tuple(lines)
@@ -550,8 +551,8 @@ def _name(entity_id: str, tickers: Sequence[str]) -> str:
 REVIEW_STATE_WORDS: dict[str, str] = {
     "EXECUTED_WITH_FINDINGS": "Read; the Analyst filed findings.",
     "EXECUTED_NO_FINDINGS": "Read; the Analyst filed no finding.",
-    "NOTHING_FILED": "Checked: the holding filed nothing with the SEC in the window, so there "
-    "was nothing to read. Not unread, and not a finding of no risk.",
+    "NOTHING_FILED": "Checked: the holding filed none of the reports that are read here with the "
+    "SEC in the window, so there was nothing to read. Not unread, and not a finding of no risk.",
     "NO_SPANS_DELIVERED": "Its sources yielded no passage to read.",
     "SOURCE_MISSING": "Its source was missing: not read.",
 }
@@ -576,7 +577,7 @@ def cutoff_words(evidence_as_of: datetime, formation_session: str | None) -> tup
         The one sentence naming both, or nothing on the formation's own session or for a book
         with no dated positions.
     """
-    read = evidence_as_of.astimezone(ZoneInfo("America/New_York")).date().isoformat()
+    read = evidence_as_of.astimezone(market(None).zone).date().isoformat()
     if formation_session is None or read <= formation_session:
         return ()
     said = f"{evidence_as_of.astimezone(UTC):%Y-%m-%d %H:%M} UTC"
@@ -586,8 +587,8 @@ def cutoff_words(evidence_as_of: datetime, formation_session: str | None) -> tup
 def coverage_words(coverage: PortfolioReviewCoverage) -> tuple[str, ...]:
     """The dossier's coverage in words: read, quiet and unreached kept apart.
 
-    A holding that filed nothing in the window was checked and had nothing to read; it is
-    neither unread nor a finding of no risk. Only the unreached share was not read.
+    A holding that filed none of the reports read here in the window was checked and had nothing
+    to read; it is neither unread nor a finding of no risk. Only the unreached share was not read.
     """
     words = [
         f"Reviewed ending-weight coverage {_percent(coverage.reviewed_ending_weight_coverage)}; "
@@ -596,11 +597,10 @@ def coverage_words(coverage: PortfolioReviewCoverage) -> tuple[str, ...]:
     ]
     if coverage.nothing_filed_ending_weight_coverage is not None:
         words.append(
-            "Holdings that filed nothing with the SEC in the last "
-            f"{coverage.nothing_filed_window_days} days carry "
-            f"{_percent(coverage.nothing_filed_ending_weight_coverage)} of the ending weight: "
-            "they were checked and nothing was there to read, so they are not unread, and that "
-            "is not a finding of no risk."
+            message_entries()["portfolio_review.nothing_to_read"]["words"]["en"].format(
+                days=coverage.nothing_filed_window_days,
+                share=_percent(coverage.nothing_filed_ending_weight_coverage),
+            )
         )
     if coverage.unreached_ending_weight_coverage is not None:
         words.append(

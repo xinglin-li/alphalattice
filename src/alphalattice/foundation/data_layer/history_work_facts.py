@@ -10,6 +10,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any, Final, NamedTuple
 
 from alphalattice.foundation.data_layer.log import HostLog, define_in
+from alphalattice.kernel.config import HOST_ITSELF
 
 CONCLUDED: Final = "day.concluded"
 """The event of the word a day's update came to; its subject is the update's Task."""
@@ -56,9 +57,11 @@ _LATEST: Final = (
 )
 _IS_OPENED: Final = f"SELECT 1 FROM event WHERE type = '{OPENED}' AND subject_id = ?"
 _ENTRY_OF: Final = "SELECT coalesce(goal_id, task_id) FROM task WHERE task_id = ?"
+SENTENCE_GIVEN: Final = "goal.sentence_given"
 SENTENCE: Final = (
     "SELECT json_extract(e.attrs, '$.sentence') AS said FROM event e"
-    " WHERE e.type = 'goal.set' AND e.subject_id = ?1 AND said IS NOT NULL ORDER BY e.seq LIMIT 1"
+    f" WHERE e.type IN ('goal.set', 'goal.revised', '{SENTENCE_GIVEN}') AND e.subject_id = ?1"
+    " AND said IS NOT NULL ORDER BY e.seq LIMIT 1"
 )
 """The person's sentence a goal was first given, at its opening or by a later request."""
 _FACTS: Final = (
@@ -179,11 +182,12 @@ def work_facts(
     ((found,),) = log.read(_FACTS, (work, workspace, steps, json.dumps(list(tries))))
     held = json.loads(found)
     began, ended = held["began"] or {}, held["ended"] or {}
-    entered, asked = held["entered"] or {}, held["asked_by"] or {}
+    entered, app = held["entered"] or {}, (held["asked_by"] or {}).get("vendor")
+    asked = None if app == HOST_ITSELF else app
     return WorkFacts(
         sentence=held["sentence"],
         began_by=held["began_by"],
-        host=began.get("host") or ended.get("host") or entered.get("host") or asked.get("vendor"),
+        host=began.get("host") or ended.get("host") or entered.get("host") or asked,
         model=ended.get("model") or entered.get("model"),
         step=began.get("step"),
         opened_us=held["opened_us"],

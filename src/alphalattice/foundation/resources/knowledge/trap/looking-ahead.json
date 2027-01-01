@@ -8,12 +8,57 @@
    "look-ahead",
    "point in time",
    "as known then",
-   "publication date"
+   "publication date",
+   "look-ahead bias",
+   "lookahead bias",
+   "point in time fundamentals",
+   "data leakage"
   ],
   "zh": [
    "前视偏差",
    "未来函数",
-   "时点数据"
+   "时点数据",
+   "前视偏误",
+   "时点财务数据"
+  ]
+ },
+ "asks": {
+  "en": [
+   "When could an investor first have seen this number?",
+   "I matched each report to the quarter it belongs to, does that spoil the test?",
+   "Was this revised figure what people saw at the time?",
+   "My data has the period end but not the publication date.",
+   "The yearly result stands under the last day of the year, from when may a test use it?",
+   "Is it cheating to use the full-year figures in January?",
+   "The report came out weeks after the quarter closed, does my test know that?",
+   "Did anybody have this figure on the day I trade on it?",
+   "My backtest seems to know things before they happen.",
+   "Was this already published when the trade was made?"
+  ],
+  "zh": [
+   "这个数据当天真的已经公布了吗？",
+   "用季度末日期对齐财报，会不会用到未来信息？",
+   "当时看到的是修订前还是修订后的数字？",
+   "一月份就用全年的利润数据，算不算作弊？",
+   "回测里交易那天，财报出来了吗？"
+  ]
+ },
+ "lookups": {
+  "en": [
+   "When did the company publish its last report?",
+   "On what day are the next earnings due?",
+   "What was the revenue of last quarter?",
+   "Show the figures of the latest annual report.",
+   "When was this filing made public?",
+   "Has the company corrected its numbers?",
+   "On what date did the market learn of these earnings?"
+  ],
+  "zh": [
+   "这家公司最近一次财报是哪天公布的？",
+   "下次财报是什么时候？",
+   "上个季度的营收是多少？",
+   "列出最新年报的数字。",
+   "市场是哪一天才知道这份业绩的？"
   ]
  },
  "claim": {
@@ -43,14 +88,24 @@
   "en": "A lag wide enough for the slowest company is safe but late: it throws away weeks in which most companies had reported.",
   "zh": "按最慢的公司设置滞后虽然安全，却偏晚：多数公司早已披露，这几周的信息被白白舍弃。"
  },
+ "enough": {
+  "en": "It is free of this where every input, in the very version that was used, was available at the decision, and the trade is filled after it at a price one could have had. A reported figure counts from the moment the filing that holds that value was accepted, never from the quarter's end; a later correction counts from its own day, and not from the first filing's. Delaying every signal by one session is a check and no proof: a lead that mostly goes with it may have read the same day's close or a figure not yet out, or be a true signal that fades within a day. The times of the inputs settle which.",
+  "zh": "每项输入所用的那个版本在决策时均已可得，且成交发生在决策之后、价格实际可以取得，就不存在这一问题。财务数据从载有该数值的申报被受理时起算，不从季度末起算；后来的更正从更正公布之日起算，不能归到首次申报的日期。把所有信号推迟一个交易日只是排查手段，不是证明：若大部分超额收益因此消失，可能是用到了当日收盘价或尚未公布的数据，也可能是信号真实但在一天内衰减。究竟是哪一种，要核对各项输入的公开时间。"
+ },
  "measured": {
-  "en": "In 36 reports of large US companies in November and December 2026, a quarterly report came 28.5 days after its period ended at the median (24 reports) and an annual one 45.5 days (12). Managers of 100 million dollars or more have 45 days to report a quarter's holdings.",
-  "zh": "2026 年 11 月至 12 月美国大型公司的 36 份报告中，季报距期末的中位数为 28.5 天（24 份），年报为 45.5 天（12 份）。管理规模达 1 亿美元的机构，须在季末后 45 天内披露持仓。",
+  "en": "In 36 reports of large US companies in November and December 2026, a quarterly report came 28.5 days after its period ended at the median (24 reports) and an annual one 45.5 days (12). Managers who must list their US shares with the SEC (Form 13F) have up to 45 days after the quarter to do so.",
+  "zh": "2026 年 11 月至 12 月美国大型公司的 36 份报告中，季报距期末的中位数为 28.5 天（24 份），年报为 45.5 天（12 份）。须向 SEC 申报美股持仓（13F 表）的机构，最迟可在季末后 45 天申报。",
   "when": "2026-12-25"
  },
  "use": [
   "strategy days",
   "data ask"
  ],
+ "call": {
+  "command": "data ask",
+  "fields": {
+   "sql": "SELECT period_end, value, public_at, date_diff('day', period_end, CAST(public_at AS DATE)) AS days_later FROM figure WHERE symbol = 'AAPL' AND figure = 'revenue' AND until IS NULL ORDER BY period_end DESC LIMIT 8"
+  }
+ },
  "checked": "2026-12-25"
 }

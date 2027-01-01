@@ -9,13 +9,54 @@
    "beta",
    "factor exposure",
    "style",
-   "sector bet"
+   "sector bet",
+   "skill or beta",
+   "factor tilt"
   ],
   "zh": [
    "阿尔法",
    "贝塔",
    "风格暴露",
-   "行业偏离"
+   "行业偏离",
+   "隐含敞口"
+  ]
+ },
+ "asks": {
+  "en": [
+   "Did it beat the market by choice of stocks, or by taking more risk?",
+   "My returns are high because everything I own is in one industry.",
+   "How much of the gain is just the market going up?",
+   "Is this real alpha or only a high beta?",
+   "I made more than the market this year, am I good at picking stocks?",
+   "Was my gain just the luck of owning the right sector?",
+   "I doubled the index, but I hold very volatile stocks.",
+   "Do I pick stocks well, or did everything like mine go up?",
+   "Would I have done as well with a leveraged index fund?",
+   "All my winners are tech companies."
+  ],
+  "zh": [
+   "跑赢大盘是选股好，还是风险更高？",
+   "收益是不是只靠押注一个行业？",
+   "涨得多是不是只因为大盘在涨？",
+   "是我会选股，还是刚好买对了行业？",
+   "我持有的都是高波动股票，跑赢大盘算本事吗？",
+   "同类股票都涨了，我的收益算什么？"
+  ]
+ },
+ "lookups": {
+  "en": [
+   "What is the beta of my portfolio?",
+   "How is my portfolio spread over the sectors?",
+   "How volatile is this stock?",
+   "Show the sector weights of the fund.",
+   "Where is the risk in my portfolio?",
+   "How many technology companies do I hold?"
+  ],
+  "zh": [
+   "我的组合贝塔是多少？",
+   "我的持仓在各行业怎么分布？",
+   "这只股票的波动率是多少？",
+   "组合的风险主要在哪里？"
   ]
  },
  "claim": {
@@ -44,14 +85,27 @@
    "cremers"
   ]
  },
+ "enough": {
+  "en": "Regress the daily returns above cash on the market's, and on size, value and momentum where shares are chosen by them. A beta whose range, ±1.96 errors, leaves out zero shows that exposure. The intercept, annualised, with its range is what the exposures do not explain: a lead of its own is shown where the whole range lies above zero, and none worth m a year where it lies below m. A range that holds zero and m is undecided, and does not show that the exposure earned it all. `analyze relate` gives the exposure to the market or a sector; a regression on size, value and momentum has to be run in your own code.",
+  "zh": "把扣除现金利率后的每日收益对市场收益回归；若选股涉及规模、价值、动量，也加入这些因子。某个 beta 的范围（±1.96 个标准误）不含零，说明存在该项敞口。年化截距及其范围是这些敞口不能解释的部分：整个范围高于零，说明规则自身有超额；整个范围低于 m，说明没有每年 m 的超额。范围同时包含零和 m 时尚无定论，也不能说明收益全部来自敞口。`analyze relate` 给出对市场或行业的敞口；对规模、价值、动量的回归需自行编写代码。"
+ },
  "measured": {
   "en": "Of seven strategies compared over the same days in September 2026, all seven lost the part of their lead that came from the choice of industries, at the same time.",
   "zh": "2026 年 9 月以相同日期对比七个策略，来自行业配置的那部分超额同时减弱，七个无一例外。",
   "when": "2026-09"
  },
  "use": [
+  "analyze relate",
   "portfolio risk",
   "strategy judge"
  ],
+ "call": {
+  "command": "analyze relate",
+  "fields": {
+   "names": [
+    "XOM"
+   ]
+  }
+ },
  "checked": "2026-12-25"
 }

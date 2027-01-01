@@ -392,7 +392,7 @@ def test_units_are_packed_from_each_issuer_s_own_source_count() -> None:
     # Eight issuers whose selections do not fit one unit are packed, not cut.
     assert len(pack(narrow, dense)) == 4
     # An issuer that filed nothing in the window is named by the run, not packed.
-    quiet = pack(narrow, {**sparse, narrow[0]: 0}, nothing_filed=frozenset({narrow[0]}))
+    quiet = pack(narrow, {**sparse, narrow[0]: 0}, unpacked=frozenset({narrow[0]}))
     assert quiet == (narrow[1:],)
     with pytest.raises(ValueError, match="coverage_issuer_exceeds_unit_capacity"):
         pack(narrow, {**dense, narrow[0]: 25})
@@ -409,7 +409,10 @@ def test_a_run_of_many_units_carries_a_plan_task_control_admits() -> None:
 
     from alphalattice.control.product_host.composition.task_recovery import TaskRecoveryView
     from alphalattice.control.task_control.contracts import PLAN_WORK_ITEM_LIMIT, ResearchPlan
-    from alphalattice.evidence.alternative_evidence.runtime.coverage import RUN_UNIT_LIMIT
+    from alphalattice.evidence.alternative_evidence.runtime.coverage import (
+        RUN_UNIT_LIMIT,
+        LogicalSourceCounts,
+    )
     from alphalattice.evidence.alternative_evidence.runtime.policy import AdmittedEvidencePolicy
     from alphalattice.evidence.alternative_evidence.runtime.task_adapter import (
         _STAGES,
@@ -448,7 +451,7 @@ def test_a_run_of_many_units_carries_a_plan_task_control_admits() -> None:
         network_consent=False,
         admit_live_official=False,
         admit_model_review=False,
-        source_counts=dict.fromkeys(scope.ordered_entity_ids, 13),
+        counted=LogicalSourceCounts(dict.fromkeys(scope.ordered_entity_ids, 13), {}),
     )
     assert len(run.units) == len(WIDE_TICKERS) == 11
     for prepare_only, stage_count in ((True, 6), (False, len(_STAGES))):
@@ -1900,7 +1903,8 @@ def test_published_issuer_summary_separates_generated_words_from_authored_text()
 
     base = _dossier()
     authored = (
-        "Author's words; open issue from 2026-01-01: unchanged; no new filing; read 2026-02-01."
+        "Author's words; open issue from 2026-01-01: unchanged; "
+        "read 2026-02-01, nothing new to read since."
     )
     opened = PortfolioReviewOpenIssue(
         open_issue_handle="OPEN-" + "A" * 12,

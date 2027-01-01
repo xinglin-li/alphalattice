@@ -21,11 +21,15 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.bounded_memo import (
+    stage_blake3_digest,
     stage_canonical_digest,
     stage_digest,
 )
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
-from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
+from alphalattice.capabilities.domain_contracts.persistence import (
+    replace_durably,
+    replace_with_retry,
+)
 from alphalattice.capabilities.domain_contracts.spans import spanned
 from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
@@ -43,7 +47,11 @@ from alphalattice.control.product_host.storage.retention import (
 )
 from alphalattice.control.task_control.scratch import own_task_scratch, task_scratch_directory
 from alphalattice.control.task_control.upgrade import RETIRED_DIRECTORY, set_aside
-from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
+from alphalattice.control.workspace_runtime.artifacts import (
+    PANEL_LIFECYCLES,
+    PANEL_PLACE,
+    ArtifactResolver,
+)
 from alphalattice.control.workspace_runtime.content_store import (
     staging_directory,
     verified_source_value,
@@ -56,10 +64,11 @@ from alphalattice.control.workspace_runtime.verified_facts import (
     full_proof,
     published_body,
     record_file_fact,
-    verified_bytes,
+    record_sealed_file,
     verified_file_digest,
 )
 from alphalattice.control.workspace_runtime.writer_lease import WorkspaceWriterLease
+from alphalattice.foundation.causal_outcomes.execution.artifacts import PLACE as OUTCOMES_PLACE
 from alphalattice.foundation.causal_outcomes.execution.contracts import (
     DevelopmentOnlyExecutionOutcomeManifest,
 )
@@ -84,6 +93,7 @@ from alphalattice.foundation.data_layer.backup import (
     verify_data_root,
 )
 from alphalattice.foundation.data_layer.inputs import folder_files
+from alphalattice.foundation.data_layer.named_files import FolderFiles, KeptFiles, NamedFiles
 from alphalattice.foundation.data_layer.panel_storage import PanelInputProof, bind_panel_input
 from alphalattice.foundation.data_layer.root import stage_sealed_copy
 from alphalattice.foundation.data_layer.upgrade import Family
@@ -101,7 +111,7 @@ from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCata
 from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
     PanelClosureArtifactStore,
 )
-from alphalattice.foundation.feature_engine.panels.closure_files import FolderFiles
+from alphalattice.foundation.feature_engine.panels.closure_files import CLOSURE
 from alphalattice.foundation.feature_engine.panels.logical_identity import (
     PanelLogicalArtifactStore,
     PanelLogicalIdentityPublisher,
@@ -116,6 +126,7 @@ from alphalattice.foundation.market_data_ops.storage import market_snapshots, wo
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.kernel import clock, storage
 from alphalattice.kernel.execution import execution_port
+from alphalattice.kernel.files import path_spelling, resolved_path
 from alphalattice.kernel.identity import (
     BLAKE3_PATTERN,
     FileDigestTrust,
@@ -146,22 +157,6 @@ if TYPE_CHECKING:
     )
 
 PROFILE = "us-current-index-research"
-LEFT_OUT_OF_AN_INPUT = frozenset({"onboarding_action_stage", "onboarding_raw_stage"})
-"""What an input is made without: the pending onboarding feed, which no reader of one opens and
-whoever would is refused by name (`database.leave_out`). The stored factor values stay: the
-training of a first use reads its columns from the input (strategy_score_inputs,
-`_fill_feature_values`)."""
-_PANEL_INPUT_MANIFESTS = "artifacts/feature-panel/manifests/"
-_PANEL_INPUT_INDEXES = "artifacts/feature-panel/semantic-index/"
-_PANEL_INPUT_LIFECYCLE = "artifacts/feature-panel/snapshot-lifecycle.json"
-_SEALED_INPUT_DOCUMENTS = (
-    _PANEL_INPUT_MANIFESTS,
-    _PANEL_INPUT_INDEXES,
-    "artifacts/data-operations/execution-outcomes/manifests/",
-    "artifacts/data-operations/execution-outcomes/markers/",
-    "artifacts/data-operations/execution-outcomes/method-bindings/",
-    "artifacts/data-operations/execution-outcomes/method-seal-markers/",
-)
 
 
 def _windows_long_path(path: Path) -> Path:
@@ -200,7 +195,7 @@ def confined(root: Path, relative: str) -> Path:
         AuthoringError: Path is absolute or resolves outside the workspace.
     """
     path = (root / relative).resolve()
-    if Path(relative).is_absolute() or not path.is_relative_to(root.resolve()):
+    if Path(relative).is_absolute() or not path_spelling(path).is_relative_to(resolved_path(root)):
         raise AuthoringError("research_experiment.path_escapes_workspace")
     return path
 
@@ -592,11 +587,11 @@ def read_factor_bundle(
         if selection is not None and not world_reads.market_selection_held(*selection):
             raise AuthoringError("research_experiment.input_market_selection_unavailable")
         source = confined(root, "source")
-        for name, _expected in bundle.files:
-            target = confined(source, name)
-            if not target.exists():
-                require_available_input(workspace, _released_name(inputs, target))
-        if _closed_files(source) != {name for name, _ in bundle.files}:
+        absent = input_files_absent(source, bundle)
+        for name in absent:
+            require_available_input(workspace, _released_name(inputs, confined(source, name)))
+        placed = _closed_files(source)
+        if absent or not placed <= {name for name, _ in bundle.files}:
             raise AuthoringError("research_experiment.input_file_set_changed")
         database: Path | None = None
         if bundle.database_snapshot_hash is not None:
@@ -607,7 +602,8 @@ def read_factor_bundle(
             if not database.is_file():
                 require_available_input(workspace, _released_name(inputs, database))
                 raise AuthoringError("research_experiment.input_database_unavailable")
-        targets = {name: confined(source, name) for name, _expected in bundle.files}
+        # What the folder has no file of is a document of the log, proved as it is read.
+        targets = {name: confined(source, name) for name, _ in bundle.files if name in placed}
         # The bundle's sealed bytes are proved once per content through the verification
         # center's file-fact record: a later read, in any process, answers from it while every
         # source keeps its stamp; a replaced or changed source, or full proof, proves them again
@@ -636,9 +632,9 @@ def _verify_sealed_files(
     """Each file the bundle names holds the bytes it seals, and its pooled database the snapshot
     it names (`read_factor_bundle`, `carried_binding_check`)."""
     digests = file_digests((*targets.values(), *((database,) if database else ())))
-    for name, expected in bundle.files:
-        if digests[targets[name]] != expected:
-            raise AuthoringError("research_experiment.input_file_tampered")
+    expected = dict(bundle.files)
+    if any(digests[target] != expected[name] for name, target in targets.items()):
+        raise AuthoringError("research_experiment.input_file_tampered")
     if database is not None and digests[database] != bundle.database_snapshot_hash:
         raise AuthoringError("research_experiment.input_database_tampered")
 
@@ -647,8 +643,9 @@ def carried_binding_check(binding_hash: str, members: Mapping[str, Path]) -> Non
     """A copy's carried binding, before its open keeps it or logs the selection it names
     (`inputs.import_carried`): its document is a bundle sealed under `binding_hash`; its files
     are exactly those the bundle names, with the bytes it seals, as `read_factor_bundle` verifies
-    them; and its index holds the logical content `market_index_hash` names, the index's seal in
-    the key. `members` maps each path under the binding's folder to its carried body."""
+    them, but for its documents, which the log keeps by then; and its index holds the logical
+    content `market_index_hash` names, the index's seal in the key. `members` maps each path
+    under the binding's folder to its carried body."""
     document = members.get("manifest.json")
     if document is None:
         raise AuthoringError("research_experiment.input_manifest_identity_mismatch")
@@ -663,7 +660,11 @@ def carried_binding_check(binding_hash: str, members: Mapping[str, Path]) -> Non
         for relative, body in members.items()
         if relative.startswith("source/")
     }
-    if set(source) != {name for name, _expected in bundle.files}:
+    named = dict(bundle.files)
+    if not source.keys() <= named.keys() or not all(
+        is_input_document(name) and history.document_kept(named[name])
+        for name in named.keys() - source.keys()
+    ):
         raise AuthoringError("research_experiment.input_file_set_changed")
     _verify_sealed_files(bundle, source, None)
     if bundle.market_index_hash is not None:
@@ -700,14 +701,29 @@ def carried_binding_checker(workspace: Path) -> Callable[[str, Mapping[str, Path
     return check
 
 
+def is_input_document(name: str) -> bool:
+    """Whether a file an input names is a document: a new input names it by its digest alone."""
+    return name.startswith("artifacts/") and name.endswith(".json")
+
+
+def input_files_absent(source: Path, bundle: FactorInputBundle) -> list[str]:
+    """The files a bundle names that are neither in its folder nor documents the log keeps."""
+    return [
+        name
+        for name, digest in bundle.files
+        if not confined(source, name).is_file()
+        and not (is_input_document(name) and history.document_kept(digest))
+    ]
+
+
 def factor_input_paths(workspace: Path, binding_hash: str) -> tuple[Path, Path]:
     """Resolve legacy inline and referenced snapshots through one path owner."""
     workspace = _windows_long_path(workspace)
     if not is_blake3(binding_hash):
         raise AuthoringError("research_experiment.input_hash_invalid")
-    source = confined(
-        _inputs_root(workspace, binding_hash), f"{blake3_filename(binding_hash)}/source"
-    )
+    root = _inputs_root(workspace, binding_hash)
+    place = confined(root, f"{blake3_filename(binding_hash)}/source")
+    source = inputs.InputPath.of(place, root.frozen)
     # Referenced bundles expose a local alias of a sealed DB object. No alias
     # ever points at the mutable market database or another workspace.
     return source, source / "artifacts"
@@ -721,14 +737,14 @@ def factor_input_baseline(binding_hash: str) -> str:
 def _released_name(inputs: Path, path: Path) -> str:
     """The name a 0.2.7 cleanup's receipt gives a released input file: its workspace path under
     `research-inputs/`, whichever store the binding is read from now."""
-    return "research-inputs/" + path.relative_to(inputs.resolve()).as_posix()
+    return "research-inputs/" + path_spelling(path).relative_to(resolved_path(inputs)).as_posix()
 
 
-def _inputs_root(workspace: Path, binding_hash: str) -> Path:
+def _inputs_root(workspace: Path, binding_hash: str) -> inputs.InputPath:
     """The folder laid out as `research-inputs/` that a binding is read from: its kept view on the
     data root (kernel.data_layer.inputs)."""
     try:
-        root: Path = history.research_input_root(binding_hash, workspace)
+        root: inputs.InputPath = history.research_input_root(binding_hash, workspace)
     except DataError as error:
         if input_absent(error) and restored_from_backup(workspace):
             raise DataError(
@@ -769,7 +785,9 @@ def _copy_input(workspace: Path, source: Path, target: Path) -> Sealed | None:
     A private copy carries its writer's seal. A link shares its source and is proved on read."""
 
     target.parent.mkdir(parents=True, exist_ok=True)
-    if source.suffix == ".parquet" and source.resolve().is_relative_to(workspace.resolve()):
+    if source.suffix == ".parquet" and resolved_path(source).is_relative_to(
+        resolved_path(workspace)
+    ):
         try:
             os.link(source, target)
             return None
@@ -781,12 +799,17 @@ def _copy_input(workspace: Path, source: Path, target: Path) -> Sealed | None:
     return sealed
 
 
-def _stage_panel_document(source: Path, target: Path, expected: str) -> Sealed:
-    """Stage the publisher's verified bytes with its raw digest."""
-    payload, digest = verified_bytes(source)
-    if digest != expected:
+def _move_own(source: Path, target: Path, proof: _FileProof) -> Sealed:
+    """Stage a file this binding wrote for itself and proved, which nothing else names: the file
+    itself moves, so its bytes are neither copied nor read again."""
+    with storage.outside(source, replacing=True):
+        replace_durably(source, target)
+    digest, stamp = proof[0], FileDigestTrust.stamp(target)
+    if stamp[:4] != proof[1][:4]:
         raise AuthoringError("research_experiment.source_changed_during_binding")
-    return seal_bytes(target, payload, digest)
+    sealed = Sealed(digest, stamp)
+    record_sealed_file(target, sealed, durable=False, observed_stamp=stamp)
+    return sealed
 
 
 def _share_bound_artifacts(
@@ -795,13 +818,10 @@ def _share_bound_artifacts(
     source_files: tuple[tuple[str, str], ...],
     bundle: FactorInputBundle,
 ) -> None:
-    """Share bytes of sealed files between the workspace and its verified binding."""
+    """Share bytes of sealed tables between the workspace and its verified binding."""
     sealed = dict(bundle.files)
     for relative, digest in source_files:
-        sealed_document = relative.startswith(_SEALED_INPUT_DOCUMENTS) and (
-            relative.endswith(".json") and blake3_from_filename(Path(relative).stem) is not None
-        )
-        if sealed.get(relative) != digest or not (relative.endswith(".parquet") or sealed_document):
+        if sealed.get(relative) != digest or not relative.endswith(".parquet"):
             continue
         local, body = confined(workspace, relative), confined(kept, relative)
         try:
@@ -831,17 +851,17 @@ def logical_panel_owner(source: Path) -> PanelLogicalIdentityPublisher:
     )
 
 
-def _logical_files(source: Path, snapshot: str) -> tuple[Path, ...]:
-    """Copy only this verified snapshot's closure, never its current pointer."""
+def _logical_files(source: Path, snapshot: str) -> dict[str, bytes]:
+    """This verified snapshot's closure by its files' names, never its current pointer."""
 
     closure = PanelClosureArtifactStore(ArtifactResolver(source / "artifacts"))
     store = PanelLogicalArtifactStore(closure)
     marker = store.marker_for_snapshot(snapshot)
     if marker is None:
-        return ()
+        return {}
     logical_panel_owner(source).verify_snapshot(snapshot)
-    if not isinstance(closure.files, FolderFiles):
-        return ()  # kept on the log: the staged copy's publisher writes this snapshot's closure
+    if isinstance(closure.files, KeptFiles):
+        return {}  # kept on the log: the staged copy's publisher writes this snapshot's closure
     refs = {
         "publication-markers": marker.marker_hash,
         "revisions": marker.logical_panel_hash,
@@ -853,14 +873,35 @@ def _logical_files(source: Path, snapshot: str) -> tuple[Path, ...]:
         category="logical/revisions", content_hash=marker.logical_panel_hash
     )
     refs["content-manifests"] = str(revision["logical_manifest_hash"])
-    paths = [
-        closure.root / "logical" / kind / f"{blake3_filename(identity)}.json"
-        for kind, identity in refs.items()
-    ]
-    paths.append(
-        closure.root / "logical/operational/snapshot-mappings" / f"{blake3_filename(snapshot)}.json"
-    )
-    return tuple(confined(source, p.relative_to(source).as_posix()) for p in paths)
+    refs["operational/snapshot-mappings"] = snapshot
+    names = [f"logical/{kind}/{blake3_filename(one)}.json" for kind, one in refs.items()]
+    return _documents(source, closure.files, CLOSURE, names)
+
+
+def _documents(
+    source: Path, files: NamedFiles, place: Path, names: Iterable[str]
+) -> dict[str, bytes]:
+    """The documents a store at `place` in the source names, by their paths there; one that is
+    not there, or whose path leads out of the source, is refused."""
+    found = {}
+    for name in names:
+        relative = f"{place.as_posix()}/{name}"
+        confined(source, relative)
+        content = files.read(name)
+        if content is None:
+            raise AuthoringError("research_experiment.source_changed_during_binding")
+        found[relative] = content
+    return found
+
+
+def _refuse_links(source: Path, files: NamedFiles, place: Path, *categories: str) -> None:
+    """Refuse a source whose folder a store looks through leads out of it: a folder of documents,
+    or one of them, that is a link. The log's have no path."""
+    if isinstance(files, FolderFiles):
+        for category in categories:
+            confined(source, f"{place.as_posix()}/{category}")
+            for name in files.names(category):
+                confined(source, f"{place.as_posix()}/{category}/{name}")
 
 
 def compatible_factor_inputs(
@@ -1045,16 +1086,10 @@ def _bind_factor_inputs(
         panel_snapshot_hash = str(snapshot["snapshot_hash"])
     artifacts = source / "artifacts"
     resolver = ArtifactResolver(artifacts)
-    confined(
-        source,
-        str(resolver._feature_panel_manifest_path(panel_snapshot_hash).relative_to(source)),
-    )
+    _refuse_links(source, resolver.panel_files, PANEL_PLACE, "manifests", "semantic-index")
     panel = resolver.load_feature_panel_manifest(
         resolver.feature_panel_manifest_uri(panel_snapshot_hash)
     )
-    confined(source, "artifacts/feature-panel/semantic-index")
-    for path in (artifacts / "feature-panel/semantic-index").glob("*.json"):
-        confined(source, str(path.relative_to(source)))
     panel_chunks = cast(list[dict[str, object]], panel["chunks"])
     verified = FeaturePanelObservationClockVerifier(
         resolver=resolver, catalog=panel_feature_catalog(source, panel_snapshot_hash)
@@ -1069,16 +1104,15 @@ def _bind_factor_inputs(
         date.fromisoformat(str(r["session_date"]))
         for r in cast(list[dict[str, Any]], index["sessions"])
     )
-    for category in ("manifests", "markers", "method-bindings", "method-seal-markers"):
-        directory = confined(source, f"artifacts/data-operations/execution-outcomes/{category}")
-        for path in directory.glob("*.json"):
-            confined(source, str(path.relative_to(source)))
+    reader = CausalExecutionOutcomeDevelopmentReader(artifacts)
+    store = reader.artifacts
+    categories = ("manifests", "markers", "method-bindings", "method-seal-markers")
+    _refuse_links(source, store.files, OUTCOMES_PLACE, *categories)
     outcome = resolve_published_execution_outcome(
         artifact_root=artifacts,
         listing_set_hash=str(panel["listing_set_hash"]),
         snapshot_handle=outcome_snapshot_hash,
     )
-    reader = CausalExecutionOutcomeDevelopmentReader(artifacts)
     seal = reader.resolve_method_seal(outcome.snapshot_hash)
     if (
         seal.disposition != "METHOD_BOUND"
@@ -1087,32 +1121,30 @@ def _bind_factor_inputs(
         or seal.outcome_marker is None
     ):
         raise AuthoringError("research_experiment.outcome_method_not_admitted")
-    paths = [
-        source / "market-data.duckdb",
-        resolver._feature_panel_manifest_path(panel_snapshot_hash),
-        resolver._feature_panel_semantic_index_path(index_uri.rsplit("/", 1)[-1]),
+    names = [
+        resolver.panel_document("manifests", panel_snapshot_hash),
+        resolver.panel_document("semantic-index", index_uri.rsplit("/", 1)[-1]),
+        PANEL_LIFECYCLES,
     ]
-    confined(source, str(resolver._feature_panel_lifecycle_path().relative_to(source)))
+    documents = _documents(source, resolver.panel_files, PANEL_PLACE, names)
+    paths = [source / "market-data.duckdb"]
     resolver.feature_panel_snapshot_lifecycle(
         resolver.feature_panel_manifest_uri(panel_snapshot_hash)
     )
-    paths.append(resolver._feature_panel_lifecycle_path())
-    store = reader.artifacts
     outcome_refs = tuple(
         (store.verify_chunk_extent(chunk), chunk.content_hash)
         for chunk in outcome.development_chunks
     )
-    paths.extend(
-        (
-            store._json_path("manifests", outcome.snapshot_hash),
-            store._json_path("markers", seal.outcome_marker.marker_hash),
-            store._json_path("method-bindings", seal.binding.binding_hash),
-            store._json_path("method-seal-markers", seal.seal_marker.seal_marker_hash),
-        )
-    )
-    logical_files = _logical_files(source, panel_snapshot_hash) if include_alpha_handoff else ()
-    paths.extend(logical_files)
-    sources = {p.resolve().relative_to(source).as_posix(): p for p in paths}
+    names = [
+        store.name("manifests", outcome.snapshot_hash),
+        store.name("markers", seal.outcome_marker.marker_hash),
+        store.name("method-bindings", seal.binding.binding_hash),
+        store.name("method-seal-markers", seal.seal_marker.seal_marker_hash),
+    ]
+    documents |= _documents(source, store.files, OUTCOMES_PLACE, names)
+    logical_files = _logical_files(source, panel_snapshot_hash) if include_alpha_handoff else {}
+    documents |= logical_files
+    sources = {resolved_path(p).relative_to(path_spelling(source)).as_posix(): p for p in paths}
     universe = str(panel["safe_summary"]["lineage"]["manifest_revision"])
     parent = confined(workspace, "research-inputs")
     parent.mkdir(parents=True, exist_ok=True)
@@ -1130,7 +1162,6 @@ def _bind_factor_inputs(
                     connection,
                     market.path,
                     index,
-                    omit=LEFT_OUT_OF_AN_INPUT,
                     scratch=task_scratch_directory(),
                     archive=world.universe_archive_tables(market.path, connection),
                 )
@@ -1140,6 +1171,7 @@ def _bind_factor_inputs(
             workspace=workspace,
             source=source,
             sources=sources,
+            documents=documents,
             panel_chunks=panel_chunks,
             manifest=manifest,
             input_id=input_id,
@@ -1166,6 +1198,7 @@ def _seal_factor_inputs(
     workspace: Path,
     source: Path,
     sources: Mapping[str, Path],
+    documents: Mapping[str, bytes],
     panel_chunks: list[dict[str, object]],
     manifest: ResearchWorkspaceManifest,
     input_id: str,
@@ -1218,7 +1251,9 @@ def _seal_factor_inputs(
             if not _file_proofs_match_paths({index: source_proofs[index]}):
                 raise AuthoringError("research_experiment.input_file_replaced_during_verification")
     source_digests = _proved_digests(source_proofs)
-    files = tuple(sorted((name, source_digests[path]) for name, path in sources.items()))
+    digests = {name: source_digests[path] for name, path in sources.items()}
+    digests |= {name: stage_blake3_digest(content) for name, content in documents.items()}
+    files = tuple(sorted(digests.items()))
     database_hash = source_digests[index]
     if index_seal is not None and database_hash != index_seal:
         raise AuthoringError("research_experiment.input_file_tampered")
@@ -1312,21 +1347,21 @@ def _seal_factor_inputs(
             if links_available and item.suffix == ".parquet" and item.is_relative_to(workspace)
             else item.stat().st_size
             for item in sources.values()
-        )
+        ) + sum(len(content) for content in documents.values())
         require_storage_capacity(workspace, additional_bytes=required)
         with staging_directory(parent, ".binding-") as temporary:
             staged = Path(temporary) / "complete"
             sealed_files: dict[Path, Sealed] = {}
             for name, expected in files:
-                src = sources[name]
                 target = confined(staged / "source", name)
                 target.parent.mkdir(parents=True, exist_ok=True)
-                panel_document = (
-                    name.startswith((_PANEL_INPUT_MANIFESTS, _PANEL_INPUT_INDEXES))
-                    or name == _PANEL_INPUT_LIFECYCLE
-                )
-                if panel_document:
-                    sealed_files[target] = _stage_panel_document(src, target, expected)
+                if name in documents:  # the bytes the digest was taken of, for the publisher
+                    sealed_files[target] = seal_bytes(target, documents[name], expected)
+                    continue
+                src = sources[name]
+                proof = source_proofs[src]
+                if src == index and index_hash and not index_seal and proof is not None:
+                    sealed_files[target] = _move_own(src, target, proof)
                     continue
                 copied = _copy_input(workspace, src, target)
                 actual = file_digests((target,))[target] if copied is None else copied.digest
@@ -1391,7 +1426,7 @@ def _seal_factor_inputs(
             live_sources = tuple(
                 (sources[name], expected)
                 for name, expected in files
-                if snapshot is None or name != "market-data.duckdb"
+                if name in sources and (snapshot is None or name != "market-data.duckdb")
             )
             final_digests = file_digests(path for path, _ in live_sources)
             sources_match = all(final_digests[path] == expected for path, expected in live_sources)
@@ -1404,10 +1439,12 @@ def _seal_factor_inputs(
                 bundle.model_dump_json(indent=2), encoding="utf-8"
             )
             if not history.research_input_kept(bundle.binding_hash, workspace):
+                own = f"{blake3_filename(bundle.binding_hash)}/source"
                 history.keep_research_input(
                     bundle.binding_hash,
                     _kept_files(staged, bundle.binding_hash, bundle),
                     sealed_files=sealed_files,
+                    documents={f"{own}/{n}" for n, _ in bundle.files if is_input_document(n)},
                 )
             read_factor_bundle(workspace, bundle.binding_hash)
     history.hold_research_input(bundle.binding_hash)  # kept for another workspace: held here too

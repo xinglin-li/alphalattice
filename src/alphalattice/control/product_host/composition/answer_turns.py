@@ -11,7 +11,7 @@ from typing import Any, cast
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.interface.local_application.activity import OperationSpan, refusal_code
-from alphalattice.interface.local_application.cli_contract import error_projection
+from alphalattice.interface.local_application.cli_contract import error_projection, worded
 
 # The client waits 120 seconds; leave 30 seconds for the response and other work.
 SUBMISSION_WAIT_SECONDS = 90.0
@@ -93,8 +93,18 @@ def finish_observation(
     scope: Any,
 ) -> Any:
     """File the return and durable refusal count before leaving this operation's context."""
+    recorded = None
     if observer is not None and span is not None:
-        self._observe(lambda: observer.returned(span, body))
+        recorded = self._observe(lambda: observer.returned(span, body))
+    if request.operation == "STRATEGY_DEACTIVATE" and body.get("status") == "DEACTIVATED":
+        if recorded is None:
+            body.pop("stop_reason", None)
+            body.pop("stop_reason_by", None)
+            body["stop_record_missing"] = True
+            notice = worded("strategy_activation.stop_record_missing")
+            body["detail"] = " ".join(part for part in (body.get("detail"), notice) if part)
+        elif "stop_reason" in body or body.get("stop_reason_withheld"):
+            body["stop_record_id"] = recorded
     refusal = refusal_code(body)
     if observer is not None and refusal is not None:
         self._observe(lambda: observer.refused(request.operation, refusal, caller=caller))

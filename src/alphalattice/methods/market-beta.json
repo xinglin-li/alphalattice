@@ -26,20 +26,32 @@
   "zh": "指数收益率变动 1% 时，组合收益率的平均变动幅度。"
  },
  "how": {
-  "en": "Over the last {year} trading sessions, divide the covariance of daily portfolio and index returns by the variance of daily index returns. Cash earns zero.",
-  "zh": "取最近 {year} 个交易日的数据，用组合与指数日收益率的协方差除以指数日收益率的方差。现金收益按零计。"
+  "en": "The slope of the line that best fits the portfolio's daily returns against the index's, over the last {year} trading days.",
+  "zh": "取最近 {year} 个交易日，以指数日收益率解释组合日收益率，拟合直线的斜率就是贝塔系数。"
  },
  "formulas": [
   {
    "gives": {
-    "en": "Beta",
-    "zh": "贝塔"
+    "en": "Sample covariance and variance",
+    "zh": "样本协方差与方差"
    },
-   "tex": "\\beta = \\frac{\\mathrm{cov}(r_p, r_m)}{\\mathrm{var}(r_m)}",
+   "tex": "s_{pm} = \\frac{1}{n - 1} \\sum_{t=1}^{n} (r_{p,t} - \\bar r_p)(r_{m,t} - \\bar r_m), \\qquad s_m^2 = \\frac{1}{n - 1} \\sum_{t=1}^{n} (r_{m,t} - \\bar r_m)^2",
    "where": {
-    "en": "Over the last {year} sessions, rₚ denotes the portfolio’s daily return and rₘ denotes the index’s daily return.",
-    "zh": "取最近 {year} 个交易日的数据。rₚ 为组合日收益率，rₘ 为指数日收益率。"
+    "en": "$r_{{p,t}}$ and $r_{{m,t}}$ are the simple returns of the portfolio and of the index on day $t$, and $\\bar r_p$ and $\\bar r_m$ their means. $n$ counts the days of the last {year} on which the portfolio has a price. $s_{{pm}}$ is the sample covariance, and $s_m$ the index's sample standard deviation.",
+    "zh": "$r_{{p,t}}$ 和 $r_{{m,t}}$ 为组合与指数第 $t$ 日的简单收益率，$\\bar r_p$ 和 $\\bar r_m$ 为各自的均值。$n$ 为最近 {year} 个交易日中组合有价格的天数。$s_{{pm}}$ 为样本协方差，$s_m$ 为指数收益率的样本标准差。"
    }
+  },
+  {
+   "gives": {
+    "en": "Beta",
+    "zh": "贝塔系数"
+   },
+   "tex": "\\hat\\beta = \\frac{s_{pm}}{s_m^2}",
+   "where": {
+    "en": "$\\hat\\beta$ is the least-squares slope of the portfolio's return on the index's. It is the estimate of beta in the capital asset pricing model of Sharpe (1964), with raw returns in place of returns above cash.",
+    "zh": "$\\hat\\beta$ 是以指数收益率解释组合收益率的最小二乘斜率，即 Sharpe (1964) 资本资产定价模型中贝塔的估计值。这里直接使用收益率，没有扣除现金收益。"
+   },
+   "source": "sharpe"
   }
  ],
  "numbers": {

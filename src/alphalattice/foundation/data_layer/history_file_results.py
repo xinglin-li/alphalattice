@@ -23,12 +23,14 @@ from alphalattice.foundation.data_layer.history_file_tries import (
     BACKUP_FILE_COUNT,
     CHANCE_OF,
     METHOD,
+    TOLD,
     FileFault,
     complete,
     counted_in,
     fail,
 )
 from alphalattice.foundation.data_layer.log import HostLog, define_in, uuid7
+from alphalattice.kernel.clock import own_day
 
 LEAD: Final = "strategy_lead"
 LEAD_ERROR: Final = "strategy_lead_error"
@@ -100,12 +102,15 @@ TOO_SHORT: Final = "span_too_short"
 """Why an ended try's chance has no score."""
 BOOK_MEASURES: Final = tuple(name for name in _METRICS if name.startswith("book_"))
 """What is measured of the file's book and of its list's alike."""
+_FILE: Final = "json_extract(r.params, '$.file')"
 _RESULT: Final = (
     "SELECT a.content_digest,"
     " max(CASE WHEN n.name IN (SELECT value FROM json_each(?)) THEN m.value END),"
     " max(CASE WHEN n.name IN (SELECT value FROM json_each(?)) THEN m.value END),"
     " EXISTS(SELECT 1 FROM definition_name d WHERE d.definition_id = a.type_id"
-    " AND d.family = 'artifact_type' AND d.name = ?)"
+    " AND d.family = 'artifact_type' AND d.name = ?),"
+    f" (SELECT {TOLD.format(file=_FILE)}"
+    " FROM trial t JOIN recipe r ON r.recipe_key = t.recipe_key WHERE t.trial_id = a.trial_id)"
     " FROM artifact a LEFT JOIN measure m ON m.artifact_id = a.artifact_id"
     " LEFT JOIN definition_name n ON n.definition_id = m.metric_id AND n.family = 'metric'"
     " WHERE a.trial_id = ? AND a.type_id IN (SELECT definition_id FROM definition_name"
@@ -127,6 +132,24 @@ _YEAR_SPEC: Final = {
 _YEAR: Final = (
     "SELECT recorded_us FROM event WHERE type = ? AND subject_id = ? ORDER BY seq LIMIT 1"
 )
+_OPENINGS: Final = (
+    "SELECT o.subject_id, o.recorded_us, json_extract(o.attrs, '$.through') FROM event o"
+    " JOIN trial own ON own.trial_id = ? JOIN selection s ON s.selection_id = own.selection_id"
+    " WHERE o.type = ? AND o.subject_id <> own.trial_id AND o.workspace_id = s.workspace_id"
+    " ORDER BY o.seq"
+)
+_FAMILY: Final = (
+    "WITH RECURSIVE family(trial_id) AS (SELECT ?1"
+    " UNION SELECT json_extract(t.context, '$.parent') FROM family f"
+    " JOIN trial t ON t.trial_id = f.trial_id WHERE json_extract(t.context, '$.parent') IS NOT NULL"
+    " UNION SELECT t.trial_id FROM family f"
+    " JOIN trial t ON json_extract(t.context, '$.parent') = f.trial_id"
+    " UNION SELECT t.trial_id FROM family f JOIN trial o ON o.trial_id = f.trial_id"
+    " JOIN recipe same ON same.recipe_key = o.recipe_key"
+    " JOIN recipe r ON json_extract(r.params, '$.file') = json_extract(same.params, '$.file')"
+    " JOIN trial t ON t.recipe_key = r.recipe_key)"
+    " SELECT trial_id FROM family WHERE trial_id IN (SELECT value FROM json_each(?2))"
+)
 YEAR_SHOWN: Final = "strategy_file.year_shown"
 _SHOWN_TEXT: Final = "What the prices kept from a judged strategy file came to, once all were read."
 _SHOWN_SPEC: Final = _YEAR_SPEC | {"required": ["through", "list_revision", "document"]}
@@ -146,7 +169,8 @@ _NEWEST: Final = (
     " JOIN selection s ON s.selection_id = t.selection_id"
     " JOIN definition_name n ON n.definition_id = r.method_id"
     " WHERE n.family = 'method' AND n.name = ? AND json_extract(r.params, '$.file') = ?"
-    " AND s.workspace_id = ? AND t.state <> 'cancelled' ORDER BY t.registered_seq DESC LIMIT 1"
+    " AND s.workspace_id = ? AND t.state <> 'cancelled'"
+    " AND NOT (? AND t.state IN ('registered', 'running')) ORDER BY t.registered_seq DESC LIMIT 1"
 )
 _STRATEGY_ENTRIES: Final = (
     "SELECT t.trial_id, json_extract(t.context, '$.label'),"
@@ -204,7 +228,7 @@ _WRITTEN: Final = (
 )
 _JUDGED: Final = (
     "SELECT t.trial_id, h.goal_id, e.recorded_us, a.content_digest,"
-    f" {BACKUP_FILE_COUNT.format(trial='t.trial_id')} FROM artifact a"
+    f" {BACKUP_FILE_COUNT.format(trial='t.trial_id', until='NULL')} FROM artifact a"
     " JOIN trial t ON t.trial_id = a.trial_id JOIN selection s ON s.selection_id = t.selection_id"
     " JOIN event e ON e.seq = t.ended_seq"
     " LEFT JOIN hypothesis h ON h.hypothesis_id = t.hypothesis_id"
@@ -291,6 +315,8 @@ class TryResult(NamedTuple):
     the error, when its own file stopped it."""
     error: float | None
     is_model: bool = False
+    told: int = 1
+    """The most versions its maker was ever said to have tried, this one among them."""
 
 
 class StandingResult(NamedTuple):
@@ -307,6 +333,8 @@ class StandingResult(NamedTuple):
     """When this store counted its first file."""
     chance: Chance
     files_from_backup: int | None = None
+    told: int = 1
+    """The most versions its maker was ever said to have tried, this one among them."""
 
 
 def measures_of(
@@ -491,7 +519,32 @@ def year_opened(log: HostLog, trial: str) -> date | None:
     found = log.read(_YEAR, (YEAR_OPENED, trial))
     if not found:
         return None
-    return (_EPOCH + timedelta(microseconds=found[0][0])).date()
+    return own_day(_EPOCH + timedelta(microseconds=found[0][0]))
+
+
+class Seen(NamedTuple):
+    """A year kept shut that another version of the same strategy has already been shown."""
+
+    on: date
+    """The day it was opened to put that version to work."""
+    through: date
+    """The last session it was opened through: only the days after it are unseen."""
+
+
+def year_seen(log: HostLog, trial: str) -> Seen | None:
+    """When prices kept from a try were first shown to another of its family: the versions joined
+    by the try each names as the one it was changed from, and every try of the same files."""
+    openings = {
+        str(at): (us, through) for at, us, through in log.read(_OPENINGS, (trial, YEAR_OPENED))
+    }
+    if not openings:
+        return None
+    kin = {str(at) for (at,) in log.read(_FAMILY, (trial, json.dumps(list(openings))))}
+    for at, (us, through) in openings.items():
+        if at in kin:
+            opened = own_day(_EPOCH + timedelta(microseconds=us))
+            return Seen(opened, date.fromisoformat(through))
+    return None
 
 
 def record_year(
@@ -521,9 +574,10 @@ def year_shown(log: HostLog, trial: str, through: date, list_revision: str) -> s
     return str(found[0][0]) if found else None
 
 
-def newest_try(log: HostLog, workspace: str, file: str) -> str | None:
-    """The newest try of these bytes in a workspace, open or ended; None when none was entered."""
-    found = log.read(_NEWEST, (METHOD, file, workspace))
+def newest_try(log: HostLog, workspace: str, file: str, *, ended: bool = False) -> str | None:
+    """The newest try of these bytes in a workspace, open or ended, or the newest that has `ended`;
+    None where there is none."""
+    found = log.read(_NEWEST, (METHOD, file, workspace, ended))
     return str(found[0][0]) if found else None
 
 
@@ -598,11 +652,11 @@ def judged_before(log: HostLog, workspace: str, file: str) -> bool:
     return bool(log.read(_ENDED, (METHOD, file, workspace)))
 
 
-def first_entered(log: HostLog, file: str) -> date:
-    """The day these bytes were first entered in any workspace of this log: the first at which it
+def first_entered(log: HostLog, file: str) -> datetime:
+    """The moment these bytes were first entered in any workspace of this log: the first at which it
     is proved that they were as they are."""
     ((at,),) = log.read(_WRITTEN, (METHOD, file))
-    return (_EPOCH + timedelta(microseconds=at)).date()
+    return _EPOCH + timedelta(microseconds=at)
 
 
 class JudgedTry(NamedTuple):
@@ -663,7 +717,7 @@ def try_result(con: sqlite3.Connection, trial: str) -> TryResult | None:
     types = json.dumps([card.type for card in cards])
     artifact = SCORECARDS["model"].type
     found = con.execute(_RESULT, (*map(json.dumps, named), artifact, trial, types)).fetchone()
-    return None if found is None else TryResult(*found[:3], bool(found[3]))
+    return None if found is None else TryResult(*found[:3], bool(found[3]), found[4])
 
 
 def file_result(log: HostLog, trial: str) -> StandingResult | None:
@@ -687,6 +741,7 @@ def file_result(log: HostLog, trial: str) -> StandingResult | None:
         now.first_us,
         chance,
         origin,
+        found.told,
     )
 
 

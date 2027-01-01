@@ -1,0 +1,150 @@
+{
+ "name": {
+  "en": "Ask for something not supported yet",
+  "zh": "询问暂不支持的内容"
+ },
+ "asks": {
+  "en": [
+   "What is the latest news on Nvidia?",
+   "What do analysts expect Apple to earn next quarter?",
+   "Show me this morning's prices by the minute."
+  ],
+  "zh": [
+   "英伟达最近有什么新闻？",
+   "分析师预计苹果下个季度赚多少？",
+   "给我看今天上午每分钟的价格。"
+  ]
+ },
+ "gives": {
+  "en": "A plain answer that it is not supported yet, and what can be done in its place.",
+  "zh": "明确说明暂不支持，并给出可替代的做法。"
+ },
+ "steps": {
+  "a": {
+   "kind": "identify",
+   "says": {
+    "en": "Settle what is asked for",
+    "zh": "确认所需内容"
+   },
+   "option": "name-or-symbol",
+   "commands": []
+  },
+  "g": {
+   "kind": "get",
+   "says": {
+    "en": "Is it supported today?",
+    "zh": "当前是否支持"
+   },
+   "option": "us-daily-prices",
+   "gate": true,
+   "commands": []
+  },
+  "b": {
+   "kind": "report",
+   "says": {
+    "en": "Go to the task that does it",
+    "zh": "转入相应的研究任务"
+   },
+   "option": "text",
+   "commands": []
+  },
+  "x": {
+   "kind": "report",
+   "says": {
+    "en": "Say at once that it is not",
+    "zh": "直接说明暂不支持"
+   },
+   "option": "text",
+   "commands": []
+  },
+  "d": {
+   "kind": "report",
+   "says": {
+    "en": "Offer what can be done instead",
+    "zh": "给出可替代的做法"
+   },
+   "option": "text",
+   "commands": []
+  }
+ },
+ "roads": [
+  {
+   "from": "in",
+   "to": "a"
+  },
+  {
+   "from": "a",
+   "to": "g"
+  },
+  {
+   "from": "g",
+   "to": "b",
+   "when": {
+    "en": "Yes",
+    "zh": "是"
+   }
+  },
+  {
+   "from": "g",
+   "to": "x",
+   "when": {
+    "en": "No",
+    "zh": "否"
+   }
+  },
+  {
+   "from": "x",
+   "to": "d"
+  },
+  {
+   "from": "b",
+   "to": "out"
+  },
+  {
+   "from": "d",
+   "to": "out"
+  }
+ ],
+ "instead": [
+  {
+   "option": "get/news-and-estimates",
+   "do": {
+    "en": "Search what the company itself filed (`evidence search`), and read what it has reported (`data ask`).",
+    "zh": "查阅公司自己提交的公告（`evidence search`），或查询已披露的财务数据（`data ask`）。"
+   }
+  },
+  {
+   "option": "get/own-holdings",
+   "do": {
+    "en": "Ask about the names one by one (`analyze look`), or about a portfolio built here (`portfolio risk`).",
+    "zh": "逐只查询（`analyze look`），或分析在此构建的组合（`portfolio risk`）。"
+   }
+  },
+  {
+   "option": "get/intraday",
+   "do": {
+    "en": "Use the daily prices, up to the last close (`analyze look`).",
+    "zh": "使用截至最近收盘的每日行情（`analyze look`）。"
+   }
+  },
+  {
+   "option": "rule/short",
+   "do": {
+    "en": "Test what holding fewer or none of them would have done (`strategy judge`).",
+    "zh": "检验减少持有或不持有这些股票的效果（`strategy judge`）。"
+   }
+  },
+  {
+   "option": "get/other-reported-figures",
+   "do": {
+    "en": "Bring in a file of your own with a plugin (`plugin new`).",
+    "zh": "用插件接入自己的数据文件（`plugin new`）。"
+   }
+  }
+ ],
+ "carries": {
+  "en": "What was asked for, in the person's own words.",
+  "zh": "用户原话中所要的内容。"
+ },
+ "edges": []
+}

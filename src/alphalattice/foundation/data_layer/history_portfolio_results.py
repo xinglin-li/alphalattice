@@ -11,7 +11,6 @@ from typing import Any, Final
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.spans import span
 from alphalattice.foundation.data_layer.history_runtime import (
-    _array_reader,
     _once,
     _open,
     _produce_result_artifact,
@@ -19,6 +18,7 @@ from alphalattice.foundation.data_layer.history_runtime import (
     _result_writer,
     catalog_projection,
     holding,
+    log_reader,
     store,
 )
 from alphalattice.foundation.data_layer.log import read_committed_log, uuid7
@@ -159,7 +159,7 @@ def portfolio_result_held(kind: str, digest: str, workspace: str | None) -> bool
     """Whether this workspace keeps the catalog artifact with this type and content."""
     if workspace is None:
         return True
-    with _array_reader() as (_, read):
+    with log_reader() as (_, read):
         profile = _portfolio_result_profile(read, kind, digest)
         return bool(
             profile

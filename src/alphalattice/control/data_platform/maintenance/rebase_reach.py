@@ -56,7 +56,10 @@ def rebase_reach(
     agreement = getattr(coordinator.diagnose, "agreement", lambda: (0.0, 0.0))()
     with coordinator.market_data.database.read_transaction() as connection:
         rebased = {
-            row[0] for row in ex_date_deltas(connection, coordinator.manifest, activated, through)
+            row[0]
+            for row in ex_date_deltas(
+                connection, coordinator.market_data.path, coordinator.manifest, activated, through
+            )
         }
     by_listing = {item.listing_id: item for item in changes.listing_changes}
     owed = (

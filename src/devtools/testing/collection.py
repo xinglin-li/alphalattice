@@ -196,13 +196,34 @@ def pytest_handlecrashitem(crashitem: str, report: Any, sched: Any) -> None:
     report.longrepr = f"{report.longrepr}\nworker {record['worker']} exit {exit_text}\n{stack}"
 
 
+ONE_JOURNEY = ("tests/integration/product_host/data_preparation/test_application.py",)
+"""The files whose tests all read one module fixture of several minutes. The first test asked for
+it is recorded with its seconds and the others with none, so the longest-first order parts them
+and the fixture was built anew for eight of its eleven tests in one nightly, 53 minutes of work."""
+
+
 def ordered_requeue() -> type:
-    """xdist's load scheduler, except that a crashed worker's prefetched cases return to their
-    place in the collection's longest-first order. xdist appends them last; on one nightly that
-    started two cases of over 900 s after the other workers had nearly run out of work."""
+    """xdist's load scheduler, except in two things. A crashed worker's prefetched cases return to
+    their place in the collection's longest-first order. xdist appends them last; on one nightly
+    that started two cases of over 900 s after the other workers had nearly run out of work. And
+    the tests of a file in `ONE_JOURNEY` run on one worker, one behind the other."""
     from xdist.scheduler import LoadScheduling  # type: ignore[import-untyped]  # lazy: only -n
 
     class OrderedRequeue(LoadScheduling):  # type: ignore[misc]
+        def _send_tests(self, node: Any, num: int) -> None:
+            # pytest-xdist 3.8's _send_tests hands out the first `num` of `pending`.
+            assert self.collection is not None
+            files = {
+                index: self.collection[index].partition("::")[0] for index in self.pending[:num]
+            }
+            for file in {*files.values()} & {*ONE_JOURNEY}:
+                its = [i for i in self.pending if self.collection[i].startswith(f"{file}::")]
+                others = [i for i in self.pending if i not in its]
+                place = self.pending.index(its[0])
+                self.pending[:] = others[:place] + its + others[place:]
+                num = max(num, place + len(its))
+            super()._send_tests(node, num)
+
         def remove_node(self, node: Any) -> str | None:
             # pytest-xdist 3.8's remove_node, pinned in pyproject; only the requeue is sorted.
             pending = self.node2pending.pop(node)
@@ -1095,6 +1116,19 @@ def _stage_admits(stage: str, size: str, layer: str) -> bool:
     return stage != "commit" or (size != "large" and layer not in {"e2e", "native"})
 
 
+def _named_structural_files(config: Any, root: Path) -> frozenset[str]:
+    """Structural files named in the pytest invocation, including exact test selectors."""
+    targets = (
+        (config.invocation_params.dir / selector.partition("::")[0]).resolve()
+        for selector in config.args
+    )
+    return frozenset(
+        path.relative_to(root).as_posix()
+        for path in targets
+        if path.suffix == ".py" and path.is_relative_to(root / "tests" / "structural")
+    )
+
+
 def _size_included(
     item: Any,
     size: str,
@@ -1106,12 +1140,17 @@ def _size_included(
     permitted: set[str],
     *,
     floor: bool = False,
+    named_structural: frozenset[str] = frozenset(),
 ) -> bool:
-    """Keep required families and other admitted nodes under the existing lane policy."""
+    """Keep required families, named nightly guards and other nodes admitted by the lane."""
+    file = item.nodeid.split("::", 1)[0].replace("\\", "/")
     return any(requirements.node_matches(item.nodeid, n) for n in required) or (
-        item.nodeid.split("::", 1)[0].replace("\\", "/") in permitted
-        and included(item.nodeid, size, lane, policy, changed, floor=floor)
+        file in permitted
         and not item.nodeid.startswith(deselect)
+        and (
+            (lane == "nightly" and file in named_structural)
+            or included(item.nodeid, size, lane, policy, changed, floor=floor)
+        )
     )
 
 
@@ -1240,6 +1279,9 @@ def pytest_collection_modifyitems(config: Any, items: list[Any]) -> None:
                 policy, stage, files, lane=lane, read=lambda path: (root / path).read_text("utf-8")
             )
         )
+        named_structural = (
+            _named_structural_files(config, root) if lane == "nightly" else frozenset()
+        )
         for item in items:
             if (lane or required) and item.nodeid in seen:
                 omitted.append(item)
@@ -1273,7 +1315,16 @@ def pytest_collection_modifyitems(config: Any, items: list[Any]) -> None:
             target = (
                 kept
                 if _size_included(
-                    item, size, lane, policy, changed, required, deselect, permitted, floor=floor
+                    item,
+                    size,
+                    lane,
+                    policy,
+                    changed,
+                    required,
+                    deselect,
+                    permitted,
+                    floor=floor,
+                    named_structural=named_structural,
                 )
                 else omitted
             )

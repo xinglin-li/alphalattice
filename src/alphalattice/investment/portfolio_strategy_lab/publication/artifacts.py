@@ -18,6 +18,7 @@ from alphalattice.control.workspace_runtime.content_store import (
     ContentAddressedStore,
     ContentAddressedStoreError,
 )
+from alphalattice.control.workspace_runtime.paths import is_link_like
 from alphalattice.foundation.data_layer import arrays, history
 from alphalattice.foundation.data_layer.array_uses import PORTFOLIO_STUDY, is_let_go
 from alphalattice.foundation.data_layer.arrays import CARRIED
@@ -1396,17 +1397,23 @@ def lane_files(workspace: Path) -> list[Path]:
 
     found: list[Path] = []
     for top, folders, _files in os.walk(top_folder, onerror=refuse):
+        folders[:] = [name for name in folders if not is_link_like(Path(top, name))]
         if LAB not in folders:
             continue
         folders.remove(LAB)  # its own files are walked below; a lab never nests another
         lab = Path(top, LAB)
         for child in sorted(lab.iterdir()):
-            if not child.is_dir() or child.is_symlink() or child.name in _NOT_LANES:
+            if child.name in _NOT_LANES or is_link_like(child) or not child.is_dir():
                 continue
-            for folder, _folders, names in os.walk(child, onerror=refuse):
+            for folder, subfolders, names in os.walk(child, onerror=refuse):
+                subfolders[:] = [
+                    name for name in subfolders if not is_link_like(Path(folder, name))
+                ]
                 for path in (Path(folder, name) for name in names):
-                    if path.suffix not in {".parquet", ".bin"} or (
-                        blake3_from_filename(path.stem) is None
+                    if (
+                        path.suffix not in {".parquet", ".bin"}
+                        or blake3_from_filename(path.stem) is None
+                        or is_link_like(path)
                     ):
                         continue
                     if path.suffix == ".bin" and path.parent.relative_to(lab) == _DOCUMENTS:

@@ -11,16 +11,23 @@ from typing import Any, Final
 import numpy as np
 from numpy.typing import NDArray
 
+from alphalattice.capabilities.quant.level_paths import YEAR_OF_SESSIONS
 from alphalattice.capabilities.validation.slopes import slopes_over_time
-from alphalattice.protocols.plugin_contract.readers import Course, NotHeld, Together, together
+from alphalattice.protocols.plugin_contract import tool as tool_contract
+from alphalattice.protocols.plugin_contract.readers import (
+    Course,
+    NotHeld,
+    Together,
+    courses_through,
+    together,
+)
 from alphalattice.protocols.plugin_contract.tool import Figure, Lack, Say, Subject, Told
 
 type Array = NDArray[np.float64]
 
-INDEX: Final = "SPY"
 GIVEN: Final = 3
 """How many things may be named beside the first."""
-YEAR: Final = 252
+YEAR: Final = YEAR_OF_SESSIONS
 LATELY: Final = 63
 """The sessions a slope lately is taken over, against the `YEAR` before them."""
 WORST: Final = 20
@@ -37,6 +44,8 @@ def answer(
     say: Say,
     courses: Callable[..., tuple[Course, ...]],
     since: str | None = None,
+    until: str | None = None,
+    market_comparison: tool_contract.MarketComparisonReader | None = None,
 ) -> Told:
     """The first thing named on the market, on its Sector without itself and on the others named.
 
@@ -45,9 +54,19 @@ def answer(
         say: The tool's words in the language asked.
         courses: What a dollar in each came to, and in SPY and its Sector beside them.
         since: The day to count from, at its close; the last 252 sessions where left out.
+        until: The ending close; the newest one where left out.
     """
+    end = {} if until is None else {"until": until}
+    if (
+        market_comparison is not None
+        and (aligned := market_comparison(names, since=since, **end)) is not None
+    ):
+        return tool_contract.market_comparison_answer(
+            aligned, say, statistic="correlation", until=until, date_first=True
+        )
     asked, *found = {one.name: one for one in courses(names, every=True, beside=True)}.values()
-    ours = {INDEX: 0, f"sector:{asked.sector}": 1}
+    index = next((one.name for one in (asked, *found) if one.kind == "INDEX"), None)
+    ours = {index: 0, f"sector:{asked.sector}": 1}
     found.sort(key=lambda one: ours.get(one.name, len(ours)))  # the others keep their order
     given = [one.name for one in found if one.name not in ours]
     if len(given) > GIVEN:
@@ -55,12 +74,16 @@ def answer(
     others = [left for one in found if (left := _without(one, asked)) is not None]
     if not others:
         raise NotHeld("analysis.another_name_needed", asked=asked.name)
+    if until is not None:
+        asked, *others = courses_through([asked, *others], since, until)
     every = together([asked, *others])
     days = every.after(since) if since is not None else every.after(None).last(YEAR)
     lacks: list[Lack] = []
-    subjects = _related(asked, others, every, days, lacks)
+    subjects = _related(asked, others, days if until is not None else every, days, lacks)
     return Told(
-        sentence=_sentence(subjects, days, say),
+        sentence=tool_contract.ending_first(
+            say, _sentence(subjects, index, days, say), days.sessions[-1].item(), until
+        ),
         basis="OPEN_TO_OPEN" if days.opens else "CLOSE_TO_CLOSE",
         subjects=subjects,
         lacks=lacks,
@@ -69,7 +92,7 @@ def answer(
             *_unchanged(subjects, say),
             *(say(key, **filled) for key, filled in days.hides([asked, *others], since)),
         ],
-        following=_following(asked),
+        following=_following(asked) if until is None else {},
     )
 
 
@@ -169,10 +192,10 @@ def _give_or_take(one: Figure) -> dict[str, str]:
     return {"value": f"{one.value:.2f}", "error": f"{one.error or 0.0:.2f}"}
 
 
-def _sentence(told: Sequence[Subject], days: Together, say: Say) -> str:
+def _sentence(told: Sequence[Subject], index: str | None, days: Together, say: Say) -> str:
     """What each explains in turn, then the first one's slope, its worst days and the change."""
     asked, *others = (
-        replace(one, title=say("index")) if one.name == INDEX else one for one in told
+        replace(one, title=say("index")) if one.name == index else one for one in told
     )
     first = others[0]
     parts = [say("explains", title=first.title, share=_percent(first.figures["adds"].value))]

@@ -3,7 +3,7 @@
  "version": 1,
  "name": {
   "en": "Historical coverage of forecast ranges",
-  "zh": "预测区间的历史命中率"
+  "zh": "预测区间的历史覆盖率"
  },
  "question": {
   "en": "How often did returns fall within the forecast range?",
@@ -27,9 +27,22 @@
   "zh": "实际收益率落在预测区间内的比例。"
  },
  "how": {
-  "en": "The backtest uses up to {window:,} trading sessions. At the start of each nonoverlapping period, estimate the range from earlier data and compare it with the realized return. Separately, check each previously issued range as it matures.",
-  "zh": "回测最多覆盖 {window:,} 个交易日。划分互不重叠的区间，在每个区间起点只用此前数据估计范围，再核对实际收益率。此前已发布的预测区间另行统计，到期后逐一核对。"
+  "en": "The range is worked out as it would have been at the start of each past period, over at most {window:,} trading days, and compared with what came. Ranges you were really given are checked separately as they fall due.",
+  "zh": "在最多 {window:,} 个交易日的历史中，按每段起点当时的数据估计区间，再与实际结果比较。实际给出过的区间另行统计，到期后逐一核对。"
  },
+ "formulas": [
+  {
+   "gives": {
+    "en": "Share of ranges that held",
+    "zh": "历史命中率"
+   },
+   "tex": "\\hat p = \\frac{1}{K} \\sum_{k=1}^{K} \\mathbf{1}\\{ B_k^{-} \\le R_k \\le B_k^{+} \\}",
+   "where": {
+    "en": "The past is cut into $K$ spans that do not overlap. $B_k^{{-}}$ and $B_k^{{+}}$ are the ends of the range worked out before span $k$ began, from earlier days alone, and $R_k$ is the return that came. $\\hat p$ is the share of spans whose return lay inside.",
+    "zh": "把历史划分为 $K$ 个互不重叠的区间。$B_k^{{-}}$ 和 $B_k^{{+}}$ 为第 $k$ 段开始之前只用此前数据算出的端点，$R_k$ 为实际收益率。$\\hat p$ 为实际收益率落在区间以内的占比。"
+   }
+  }
+ ],
  "numbers": {
   "window": "alphalattice.tools.foretell.work:WINDOW",
   "fewest": "alphalattice.tools.foretell.work:FEWEST"

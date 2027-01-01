@@ -23,6 +23,7 @@ from alphalattice.evidence.alternative_evidence.runtime.coverage import (
 )
 from alphalattice.evidence.alternative_evidence.runtime.reuse import analysis_records
 from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (
+    BookSelector,
     PortfolioEvidenceReviewError,
 )
 
@@ -48,7 +49,6 @@ if TYPE_CHECKING:
     from alphalattice.evidence.alternative_evidence.runtime.task_adapter import (
         AlternativeEvidenceDocumentTaskAdapter,
     )
-    from alphalattice.oversight.chief_risk_officer.decision.book_evidence import BookSelector
     from alphalattice.oversight.chief_risk_officer.portfolio_evidence.contracts import (
         PortfolioIssuerScope,
     )
@@ -57,6 +57,10 @@ CURRENT_WITHIN = timedelta(seconds=604_800)
 """The longest analysis TTL a request admits (`AlternativeEvidenceRequest.ttl_seconds`):
 an analysis is published at or after its cutoff, so one published before now less this
 has expired, and a reader of current analyses reads no older record (Z2)."""
+
+
+type UnitStates = Mapping[str, Mapping[str, object]]
+"""Each unit of a preparation by its id, as its receipts leave it."""
 
 
 class _Review(Protocol):
@@ -73,6 +77,10 @@ class _Review(Protocol):
     def packet_requests(
         self, selector: BookSelector | None, *, task_id: UUID
     ) -> dict[str, dict[str, str]]: ...
+
+    def review_offer(self, selector: BookSelector | None) -> dict[str, dict[str, Any]]: ...
+
+    def asked_for(self, task: TaskRecord) -> list[BookSelector]: ...
 
     def _publication_days(self) -> RecordDays | None: ...
 
@@ -174,7 +182,7 @@ def review_run(
     run packed the same is that review's next preparation: it stands, and reuses what it can.
     """
     adapter = app.evidence_task_adapter
-    if adapter is None or newest.carried or newest.nothing_filed:
+    if adapter is None or newest.unpacked:
         return newest
     runs = [newest]
 
@@ -197,7 +205,7 @@ def review_run(
     answered = {value.obligation_hash for value in current_answers(app, owed, now=app.clock())}
 
     def covered(run: AlternativeEvidenceCoverageRun) -> int:
-        held = {*run.carried, *run.nothing_filed}
+        held = set(run.unpacked)
         for unit in run.units:
             if unit.obligation.obligation_hash in answered:
                 held.update(unit.ordered_entity_ids)
@@ -418,6 +426,56 @@ def preview_units(
     return units, count
 
 
+def brought(
+    app: _Review,
+    task: TaskRecord,
+    *,
+    book: BookSelector | None = None,
+    states: UnitStates | None = None,
+) -> dict[str, dict[str, Any]]:
+    """What a finished Task of the review leads to, for the book named, else the only one it was
+    asked for: a preparation's packets that no analysis answers yet, the book's review state and
+    the road that reviews it. A preparation that several books share names each and chooses none.
+    Before its end there is none of it. `states` are its units' where the caller has read them."""
+    if task.lifecycle is not TaskLifecycle.SUCCEEDED:
+        return {}
+    if book is None:
+        shared = app.asked_for(task)
+        if len(shared) != 1:
+            return {f"book_{at}": _state_of(one) for at, one in enumerate(shared, 1)}
+        (book,) = shared
+    purpose = task.input.payload.get("purpose")
+    ways: dict[str, dict[str, Any]] = (
+        {} if purpose == "SUBMITTED_ANALYSIS" else {**_unanswered_packets(app, book, task, states)}
+    )
+    if purpose == "CONTINUE_READING":
+        # Its reader holds every earlier part already: this session's windows beside the whole.
+        ways["packet_session_windows"] = {**ways["packet"], "evidence_detail": "session_windows"}
+    return {**ways, "book": _state_of(book), **app.review_offer(book)}
+
+
+def _state_of(book: BookSelector) -> dict[str, str]:
+    return {"operation": "EVIDENCE_CRO", **book.request_fields()}
+
+
+def _unanswered_packets(
+    app: _Review, book: BookSelector, task: TaskRecord, states: UnitStates | None = None
+) -> dict[str, dict[str, str]]:
+    """The packets a finished preparation holds for a book and no analysis answers yet: those of
+    the units it prepared, where it has units."""
+    offers = app.packet_requests(book, task_id=task.task_id)
+    adapter = app.evidence_task_adapter
+    if adapter is None or not any(offer.get("evidence_unit_id") for offer in offers.values()):
+        return offers
+    if states is None:
+        states = adapter.unit_states(task)
+    return {
+        name: offer
+        for name, offer in offers.items()
+        if states[offer["evidence_unit_id"]]["state"] == "PREPARED"
+    }
+
+
 def resume_offers(
     app: _Review,
     selector: BookSelector,
@@ -430,13 +488,7 @@ def resume_offers(
         or resumable[0].lifecycle is not TaskLifecycle.SUCCEEDED
     ):
         return {}
-    states = app.evidence_task_adapter.unit_states(resumable[0])
-    return {
-        name: offer
-        for name, offer in app.packet_requests(selector, task_id=resumable[0].task_id).items()
-        if offer.get("evidence_unit_id")
-        and states[offer["evidence_unit_id"]]["state"] == "PREPARED"
-    }
+    return _unanswered_packets(app, selector, resumable[0])
 
 
 def preview_binding(

@@ -39,12 +39,14 @@ import numpy.typing as npt
 
 from alphalattice.capabilities.data.calendar import materialize_calendar_schedule
 from alphalattice.capabilities.data.errors import DataQualityError
+from alphalattice.capabilities.data.market_days import session_clocks
 from alphalattice.capabilities.domain_contracts.host_stop import checkpoint as stop_checkpoint
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.data_platform.readiness import latest_settled_us_session
 from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
 )
+from alphalattice.control.product_host.composition.plain_refusals import refused
 from alphalattice.control.product_host.composition.research_workspace import (
     PublishedManifestReadbackMemoryError,
     ResearchWorkspaceArtifact,
@@ -60,15 +62,18 @@ from alphalattice.control.product_host.composition.result_standing import Activa
 from alphalattice.control.product_host.research_authoring.factor_inputs import confined
 from alphalattice.control.product_host.storage.retention import require_no_pending_cleanup
 from alphalattice.control.task_control.contracts import TaskLifecycle, TaskRecord
+from alphalattice.control.task_control.file_list import OWN_LIST
 from alphalattice.control.task_control.registry import TaskNotFoundError
 from alphalattice.control.task_control.runner import MEMORY_ALLOCATION_REFUSED
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.foundation.causal_outcomes.execution.contracts import CausalExecutionSchedulePoint
 from alphalattice.foundation.causal_outcomes.execution.readers import planned_local_qa_schedule
+from alphalattice.foundation.data_layer.admit import text_secret
 from alphalattice.foundation.market_data_ops.runtime.refresh import (
     MAXIMUM_AUTOMATIC_CATCH_UP_GAP_DAYS,
 )
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.foundation.market_data_ops.storage.listing_markets import own_market
 from alphalattice.interface.local_application.cli_contract import worded
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.investment.alpha_research.experiments.development_artifacts import (
@@ -131,6 +136,7 @@ from alphalattice.investment.portfolio_strategy_lab.publication.portfolio_ledger
 )
 from alphalattice.investment.portfolio_strategy_lab.reporting.static import format_book_weight
 from alphalattice.kernel.identity import blake3_filename, blake3_from_filename
+from alphalattice.markets import Market
 
 FORWARD_HORIZON: Final = timedelta(days=330)
 """How far past the latest completed session an activation runs its strategy: the installed
@@ -193,6 +199,8 @@ class Opening:
     """What the list a file names comes to now; None where it is the workspace's own."""
     opened: date | None = None
     """The day an earlier yes opened the prices a file was not judged on."""
+    seen: date | None = None
+    """The last session of them another version of the file was shown; None where none was."""
     year: tuple[date, date] | None = None
     """The prices a file's judgement was kept from and its start opens: the session they come
     after, and the last of them."""
@@ -364,24 +372,24 @@ def admit_decision_checkpoint(
 
 
 RUN_FORWARD_WORDS: Final = {
-    False: "A book that runs forward to next positions comes from the research strategy: its "
-    "controls name the required Alpha and Risk studies over their whole support, which need no "
-    "Factor study; then prepare and install it, run its whole-support book and review that "
-    "book. A Lab book is research only and is never activated.",
-    True: "A book that runs forward to next positions comes from the research strategy: its "
-    "controls name the required Alpha and Risk studies over their whole support, which need no "
-    "Factor study; then prepare and install it and run its whole-support book, the first use's "
-    "numerical check. Activation then makes the first use's date's update, and those positions "
-    "are reviewed. A Lab book is research only and is never activated.",
+    False: "A book that runs forward to next positions is the reviewed whole-support book of a "
+    "research strategy that is prepared and installed. The strategy's controls name the Alpha "
+    "and Risk studies it needs over their whole support; it needs no Factor study. A Lab book is "
+    "research only and is never activated.",
+    True: "A book that runs forward to next positions is the whole-support book of a research "
+    "strategy that is prepared and installed; it is the first use's numerical check. The "
+    "strategy's controls name the Alpha and Risk studies it needs over their whole support; it "
+    "needs no Factor study. Its activation makes the update of the first use's date, whose "
+    "positions are reviewed. A Lab book is research only and is never activated.",
 }
-"""The first use's shortest way, ahead of the inputs' Lab flows, by whether a first
-use is open: its book is then the numerical check, and its date's positions are reviewed."""
+"""What a book that runs forward stands on, by whether a first use is open: its book is the
+numerical check, and its date's positions are reviewed."""
 INSTALLED_BOOK_WORDS: Final = {
-    False: "The installed strategy runs its whole-support historical book from its controls; "
-    "review that book, then read its exact activation offer.",
+    False: "The installed strategy runs its whole-support historical book from its controls. "
+    "Once that book is reviewed, they hold its exact activation offer.",
     True: "The installed strategy runs its whole-support historical book from its controls, "
-    "the first use's numerical check; then read its activation offer, which makes the first "
-    "use's date's update in the same act.",
+    "the first use's numerical check. Once that book stands, they hold its activation offer, "
+    "which makes the update of the first use's date in the same act.",
 }
 
 EXAMPLE_WORDS: Final = {
@@ -406,6 +414,11 @@ def position_basis(basis: str, entry_open_at: datetime, now: datetime | None) ->
     if now is not None and entry_open_at <= now:
         return "Close estimate; its entry open has passed"
     return "Close estimate; conditional execution"
+
+
+def _plain(words: str) -> str:
+    """Words as they are compared: their case, spacing and closing mark set aside."""
+    return " ".join(words.casefold().split()).rstrip(".!\u3002\uff01")
 
 
 class StrategyActivation:
@@ -687,20 +700,20 @@ class StrategyActivation:
             ),
         )
 
-    def first_days(self, since: date) -> tuple[date, date, date, int]:
+    def first_days(self, since: date, *, of: Market | None = None) -> tuple[date, date, date, int]:
         """When a strategy whose book has decided through `since` would begin if started now: the
         first session it decides in time, the one it enters on, the last one before it, and how
         many sessions lie between it and `since`."""
-        point = self._first_actionable(self.clock())[1]
+        point = self._first_actionable(self.clock(), of=of)[1]
         begins = point.formation_session
-        before = planned_local_qa_schedule(begins - timedelta(days=14), begins)
+        before = planned_local_qa_schedule(begins - timedelta(days=14), begins, of=of)
         return (
             begins,
             point.entry_session,
             max(p.formation_session for p in before if p.formation_session < begins),
             sum(
                 since < p.formation_session < begins
-                for p in planned_local_qa_schedule(since, begins)
+                for p in planned_local_qa_schedule(since, begins, of=of)
             ),
         )
 
@@ -1328,6 +1341,7 @@ class StrategyActivation:
         if observed is not None:
             try:
                 completed, first_actionable = self._first_actionable(observed)
+                venues = "/".join(sorted(own_market(OWN_LIST).mics))
                 actionable = first_actionable.entry_session.isoformat()
                 actionable_basis = "ACTIVE" if state["status"] == "ACTIVE" else "IF_ACTIVATED"
                 actionable_source = {
@@ -1335,7 +1349,8 @@ class StrategyActivation:
                     "latest_completed_session": completed.isoformat(),
                     "formation_session": first_actionable.formation_session.isoformat(),
                     "entry_at": first_actionable.entry_open_at.isoformat(),
-                    "rule": "first planned XNAS/XNYS entry_open_at strictly after the "
+                    "rule": f"first planned {venues} entry_open_at"
+                    " strictly after the "
                     "activation or current clock",
                     **(
                         {"activated_at": activation_time.isoformat(), "checkpoint": start_source}
@@ -1439,10 +1454,31 @@ class StrategyActivation:
             },
         }
 
-    def _first_actionable(self, observed_at: datetime) -> tuple[date, CausalExecutionSchedulePoint]:
+    def _first_actionable(
+        self, observed_at: datetime, *, of: Market | None = None
+    ) -> tuple[date, CausalExecutionSchedulePoint]:
         """The first planned entry still ahead of the person, using the execution schedule."""
+        if of is not None:
+            today = observed_at.astimezone(of.zone).date()
+            completed = max(
+                day.day
+                for day in session_clocks(of, today - timedelta(days=14), today)
+                if day.closes <= observed_at
+            )
+            point = next(
+                (
+                    p
+                    for p in planned_local_qa_schedule(completed, today, of=of)
+                    if p.entry_open_at > observed_at
+                ),
+                None,
+            )
+            if point is None:
+                raise ValueError("strategy_activation.schedule_unavailable")
+            return completed, point
+        of = own_market(OWN_LIST)
         table = materialize_calendar_schedule(
-            ("XNAS", "XNYS"),
+            of.mics,
             start=observed_at.date() - timedelta(days=14),
             end=observed_at.date(),
             as_of_timestamp=observed_at,
@@ -1450,7 +1486,7 @@ class StrategyActivation:
         venues: dict[date, set[str]] = {}
         for row in table.select(["session_date", "calendar_id"]).to_pylist():
             venues.setdefault(row["session_date"], set()).add(row["calendar_id"])
-        completed = max(d for d, v in venues.items() if v == {"XNAS", "XNYS"})
+        completed = max(d for d, v in venues.items() if v == set(of.mics))
         point = next(
             (
                 p
@@ -1874,15 +1910,26 @@ class StrategyActivation:
         finally:
             seconds[name] = round(time.monotonic() - started, 3)
 
-    def deactivate(self, package_id: str | None = None) -> dict[str, object]:
+    def deactivate(
+        self,
+        package_id: str | None = None,
+        *,
+        reason: str | None = None,
+        said: str | None = None,
+    ) -> dict[str, object]:
         """Stop a strategy running forward: remove its three bindings; its history stays.
 
         Args:
-            package_id: The active installed package, or None for whatever runs. One another
+            package_id: The active installed package, or None for the only one bound. One another
                 strategy replaced no longer runs, and still settles what it decided.
+            reason: Why, to keep with a completed stop.
+            said: The person's words where an agent relayed the stop. A reason that stands in them
+                is the person's, and any other is told as the agent's account of it.
 
         Returns:
-            What stopped and the new manifest's identity, with `detail` once nothing runs.
+            What stopped and the new manifest's identity, with `detail` once nothing runs; with
+            none named and several bound, one whose package has changed among them, a refusal that
+            names each, and nothing is stopped.
 
         Raises:
             ValueError: `strategy_activation.not_active` when nothing binds the package, or
@@ -1900,6 +1947,18 @@ class StrategyActivation:
                 if package_id is None
                 else (package_id,)
             )
+            if len(stopped) > 1:
+                return {
+                    **refused("strategy_activation.strategy_package_required"),
+                    "strategy_package_ids": list(stopped),
+                    "next_requests": {
+                        f"stop:{package}": {
+                            "operation": "STRATEGY_DEACTIVATE",
+                            "strategy_package_id": package,
+                        }
+                        for package in stopped
+                    },
+                }
             if not stopped or not all(_bound(current, name) for name in stopped):
                 raise ValueError("strategy_activation.not_active")
             self.between_updates(None)
@@ -1911,13 +1970,26 @@ class StrategyActivation:
 
             _, updated = update_research_workspace_manifest(self.workspace, unbind, gate=self.gate)
             self.hold(updated)
-        return {
+        answer: dict[str, object] = {
             "status": "DEACTIVATED",
             "strategy_package_id": stopped[0],
             "stopped": list(stopped),
             "workspace_manifest_hash": updated.manifest_hash,
-            **({} if self.running() else {"detail": worded("strategy_activation.nothing_runs")}),
         }
+        details: list[str | None] = []
+        if reason and reason.strip():
+            if text_secret(reason):
+                answer["stop_reason_withheld"] = True
+                details.append(worded("strategy_activation.stop_reason_withheld"))
+            else:
+                answer["stop_reason"] = reason
+                own = said is None or _plain(reason) in _plain(said)
+                answer["stop_reason_by"] = "PERSON" if own else "AGENT"
+        if not self.running():
+            details.append(worded("strategy_activation.nothing_runs"))
+        if detail := " ".join(line for line in details if line):
+            answer["detail"] = detail
+        return answer
 
     def _state(self, package_id: str) -> dict[str, object]:
         """Whether a package runs forward, from which book and through when.
@@ -1975,15 +2047,25 @@ class StrategyActivation:
             "horizon": None,
         }
 
-    def running(self) -> tuple[str, ...]:
+    def own_names(self) -> dict[str, str]:
+        """The name each bound strategy file gives itself, by its id; an installed package has
+        none of its own."""
+        return {
+            row.strategy_package_id: str(self._file_state(row)["name"])
+            for row in self.manifest().decision_updates or ()
+            if row.runs is not None
+        }
+
+    def running(self, manifest: ResearchWorkspaceManifest | None = None) -> tuple[str, ...]:
         """The strategies that run forward, by id: each file, and each package the activation
         record binds that is installed as bound (`_state`'s `ACTIVE`), read from the bindings
-        alone."""
+        alone. A caller that already holds a view passes it with its checkpoint bindings."""
+        view = self.manifest() if manifest is None else manifest
         packages = self.packages()
         return tuple(
             sorted(
                 v.strategy_package_id
-                for v in self.manifest().decision_updates or ()
+                for v in view.decision_updates or ()
                 if v.closes_after is None
                 and (
                     v.runs is not None

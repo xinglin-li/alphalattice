@@ -55,7 +55,6 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRep
 from alphalattice.foundation.market_data_ops.storage.filing_lists import FilingLists
 from alphalattice.foundation.market_data_ops.storage.filing_price_store import FilingPriceStore
 from alphalattice.foundation.market_data_ops.storage.world import universe_lineage
-from alphalattice.kernel import storage
 from alphalattice.kernel.execution import ExecutionStopped, stop_reason
 
 _CANDIDATE = "filing-price-candidate"
@@ -160,17 +159,8 @@ def manifest_at(
 ) -> UniverseManifest:
     """The workspace's list as it was at a moment: the `active` one, or the one it stood on then,
     where another has taken its place since."""
-    with store.database.read_transaction(bind_relations=False) as connection:
-        replaced = storage.first(
-            connection.execute(
-                "SELECT prior_manifest_revision FROM manifest_transition"
-                " WHERE market_profile_id = ? AND lifecycle = 'ACTIVATED'"
-                " AND prior_manifest_revision IS NOT NULL AND activated_at > make_timestamp(?)"
-                " ORDER BY activated_at LIMIT 1",
-                [active.profile.market_profile_id, known_us],
-            )
-        )
-    return active if replaced is None else store.load_universe_manifest_revision(replaced[0])
+    replaced = store.manifest_replaced_since(active.profile.market_profile_id, known_us)
+    return active if replaced is None else store.load_universe_manifest_revision(replaced)
 
 
 class FilingPrices:

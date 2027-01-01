@@ -35,6 +35,7 @@ from alphalattice.evidence.alternative_evidence.sources.admission import (
     record_evidence_source_consent,
 )
 from alphalattice.interface.local_application.cli_contract import (
+    BINDING_NOTICE,
     REQUEST_PROVENANCE,
     RequestProvenance,
 )
@@ -56,13 +57,14 @@ from alphalattice.interface.local_application.native_bridge import (
 from alphalattice.interface.local_application.native_setup import (
     admitted_session_project,
     autobind_session,
-    remind_binding,
+    older_texts_said,
     unbound,
 )
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
 )
 from alphalattice.kernel.execution import execution_port
+from alphalattice.kernel.files import resolved_path
 
 
 class PortfolioOperationsSessions(_PortfolioOperationsCore):
@@ -94,14 +96,11 @@ class PortfolioOperationsSessions(_PortfolioOperationsCore):
                 ),
                 "EXTERNAL_AUTOMATION",
                 provenance,
+                by_host=True,
             )
-            status = opened.get("status")
-            if status not in {"GOAL_SAVED", "REUSED_EXACT"}:
+            if opened.get("status") not in {"GOAL_SAVED", "REUSED_EXACT"}:
                 return None
-            goal_id = UUID(str(opened["goal_id"]))
-            if status == "GOAL_SAVED":
-                self.goals.store.attribute(goal_id, {"goal_origin": "SESSION_WORK"})
-            return self.goals.store.head(goal_id)
+            return self.goals.store.head(UUID(str(opened["goal_id"])))
         except Exception:
             return None
 
@@ -109,16 +108,34 @@ class PortfolioOperationsSessions(_PortfolioOperationsCore):
         """Bind the Session a request names, once, when nothing binds it to this workspace.
 
         A Session is bound by working: its bound fact names it in Team and its Goal from the
-        first call; a Codex child binds its lead. Its answers say how (AUTOBIND).
+        first call; a Codex child binds its lead. The answer of the request that bound it says how,
+        and no later one repeats it (AUTOBIND).
         """
         if provenance is None or provenance.vendor not in HOSTS or not provenance.session:
             return
         key = (provenance.vendor, provenance.session)
         workspace = Path(self.workspace_session.workspace)
-        remind_binding(*key, workspace)
         if key in self.autobound:
             return
         self.autobound.add(key)
+        self._bind_once(key, workspace, goal)
+        if key in self.autobound:
+            self._say_older_texts(key, workspace)
+
+    def _say_older_texts(self, key: tuple[str, str], workspace: Path) -> None:
+        """Say on this answer, the Session's first here, that its project's texts are of an
+        earlier release, with the command that renews them. Nothing here refuses the request."""
+        with suppress(Exception):
+            found = self._session_binding(key, workspace)
+            project = None if found is None else found[0]
+            if project is None or project == autobind_root(workspace):
+                project = session_project(workspace.resolve(), key[0])
+            if (said := older_texts_said(project, key[0])) is not None:
+                held = BINDING_NOTICE.get() or {"status": "BOUND"}
+                BINDING_NOTICE.set({**held, "project_texts": said})
+
+    def _bind_once(self, key: tuple[str, str], workspace: Path, goal: Goal | None) -> None:
+        """Bind one Session that nothing binds yet (`_autobind`)."""
         try:
             if self._served(key, workspace):
                 return
@@ -204,7 +221,9 @@ class PortfolioOperationsSessions(_PortfolioOperationsCore):
         for project in projects:
             with suppress(NativeBridgeError, OSError):
                 binding = NativeResearchBinding.read(project, session=session)
-                if binding is not None and binding.workspace.resolve() == workspace.resolve():
+                if binding is not None and resolved_path(binding.workspace) == resolved_path(
+                    workspace
+                ):
                     return project, binding
         return None
 
@@ -214,7 +233,7 @@ class PortfolioOperationsSessions(_PortfolioOperationsCore):
         with suppress(NativeBridgeError):
             projects.add(session_project(workspace.resolve(), session[0]))
         return any(
-            binding.workspace.resolve() == workspace.resolve() and binding.serves(session)
+            resolved_path(binding.workspace) == resolved_path(workspace) and binding.serves(session)
             for project in projects
             for binding in NativeResearchBinding.bindings(project)
         )

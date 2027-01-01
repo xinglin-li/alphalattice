@@ -9,8 +9,11 @@ import pytest
 from alphalattice.capabilities.knowledge import pages
 
 TEST_SOURCE = "src/alphalattice/capabilities/knowledge/pages.py"
-PAGES = {**pages.page_sections("en"), **pages.page_sections("zh")}
+PAGES = {
+    of: one for which in ("en", "zh", "agents") for of, one in pages.page_sections(which).items()
+}
 """The installed pages, read once as the module loads: no case reads a file."""
+pages.named("")  # as are the names they go by
 ADDRESS = "https://alphalattice.dev/docs/guide/one/"
 PAGE = """\
 ---
@@ -19,7 +22,7 @@ description: What the page is for.
 ---
 
 # One page
-Last checked: 2026-12-29 against 0.3.3.1 at develop `1a1e5d1908a8ce9a1dc996c268b393d81b5b76ff`
+Last checked: 2026-12-31 against 0.3.4 at develop `67cadf7ffa3573b6499ac9f213600e7abafdd6fe`
 
 It opens with [a link](there.md) and **bold
 type** over two lines.
@@ -119,8 +122,37 @@ def test_a_long_section_is_told_part_by_part_to_its_end() -> None:
         pytest.param(
             f"{pages.SITE}guide/what-it-does/#not-yet from 99999", None, id="past-its-end"
         ),
+        pytest.param("which agents/subagents may I start", None, id="no-page-of-the-agents"),
     ],
 )
 def test_a_section_is_opened_by_its_address(sentence: str, place: str | None) -> None:
     """A sentence that holds the address of a section here opens it, from the place it names."""
     assert pages.named(sentence) == (place and f"{pages.SITE}{place}")
+
+
+@pytest.mark.proves("knowledge.a_page_is_told_in_its_own_words")
+def test_an_agents_page_is_opened_by_its_short_name() -> None:
+    """It stands on no map of the site, and is told whole with the command it names."""
+    name = "agents/open-the-workspace#start-the-host-and-keep-it"
+    assert pages.named(f"what does {name} say?") == name
+    whole = pages.told(name, opened=True)[0]
+    assert (whole["address"], whole["section"]) == (name, "Start the Host and keep it")
+    assert "`host stop`" in whole["says"] and "rest_by_search" not in whole
+
+
+@pytest.mark.proves("knowledge.a_page_is_told_in_its_own_words")
+@pytest.mark.parametrize(
+    "name",
+    [
+        "research-flows",
+        "docs/public-source/research-flows.md",
+        "Plan and follow a research study",
+        "alphalattice.dev/docs/guide/handbook/research-flows/",
+    ],
+)
+def test_a_page_opens_by_whatever_name_it_goes_by(name: str) -> None:
+    """Its file, its title and its address alike; a sentence that only holds one of them is none."""
+    opened = pages.named(name)
+    assert opened is not None
+    assert PAGES[opened].page == "Plan and follow a research study"
+    assert pages.named(f"what do {name} say of my account") in {None, opened}

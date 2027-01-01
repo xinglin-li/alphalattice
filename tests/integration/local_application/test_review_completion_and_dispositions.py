@@ -161,15 +161,15 @@ def test_a_quiet_issuer_is_checked_and_a_sourceless_issuer_is_not_counted_as_rev
         assert section["state"] == "REVIEW_PUBLISHED"
         assert section["review_state"] == "PARTIAL"
         words = section["explanation"]
-        assert words.startswith("PARTIAL.")
+        assert words.startswith("Review state: Partial.")
         assert "In scope: 100.000%" in words
         assert f"read: {section['coverage']['reviewed_ending_weight']}" in words
-        assert "nothing filed: not recorded" in words and "unread: not recorded" in words
+        assert words.count("not recorded") == 2  # neither what was quiet nor what was not read
         assert "book positions" in words and "denominator" in words
         assert "read +" in words and "unread =" in words
         assert "in scope contains" in words and "legacy dossier" in words
         pinned = service.evidence_cro(review_publication_hash=section["review_publication_hash"])
-        assert pinned["explanation"].startswith("PARTIAL.")
+        assert pinned["explanation"].startswith("Review state: Partial.")
         assert "In scope: not recorded" in pinned["explanation"]
         assert f"read: {section['coverage']['reviewed_ending_weight']}" in pinned["explanation"]
         assert "denominator" in pinned["explanation"] and pinned["claim_limits"]

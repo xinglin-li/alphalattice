@@ -20,6 +20,7 @@ from alphalattice.control.task_control.strategy_learning import (
     WrittenPast,
     due_days,
 )
+from alphalattice.foundation.feature_engine.runtime.strategy_training import returns_that_followed
 
 TEST_SOURCE = "src/alphalattice/control/task_control/strategy_learning.py"
 
@@ -112,3 +113,51 @@ def test_past_days_that_no_child_could_hold_are_refused_with_their_size(tmp_path
         large.written(tmp_path).__enter__()
 
     assert refused.value.detail == "its past days are 2.2 GB" and not list(tmp_path.iterdir())
+
+
+@pytest.mark.proves("task_control.a_fit_is_given_its_past_days_and_no_more")
+def test_a_fit_splits_whole_sessions_and_purges_its_label_horizon(tmp_path: Path) -> None:
+    sizes = (2, 1, 0, 2, 1, 2, 1) * 4
+    opens = 100.0 + np.arange(len(sizes) + 4) ** 2
+    changes = np.r_[0.0, opens[1:] / opens[:-1] - 1.0][:, None]
+    followed = returns_that_followed(changes, 0, len(sizes), 3).ravel()
+
+    def growing() -> Iterator[PastBlock]:
+        for size, change in zip(sizes, followed, strict=True):
+            yield PastBlock(
+                np.arange(2 - size, 2, dtype=np.int32),
+                np.ones((size, len(PAST.factor_ids))),
+                np.full(size, change),
+            )
+
+    past = replace(
+        PAST,
+        learns=Learns("quarter", 60, 3),
+        sessions=SESSIONS[: len(sizes)],
+        rows=sum(sizes),
+        blocks=growing,
+    )
+    with past.written(tmp_path) as written:
+        day = _read(written)
+        folds = day.folds()
+        x, y = day.learn(sessions=60)
+        assert x.index.equals(y.index)
+        codes = x.index.codes[0]
+        end = codes + 4  # the return spans the next open through the fourth
+        np.testing.assert_allclose(y, opens[end] / opens[codes + 1] - 1)
+        for start, (train, validate) in zip((7, 14, 21), folds, strict=True):
+            assert SESSIONS[end[train[-1]]] < SESSIONS[start]
+            assert SESSIONS[end[validate[-1]]] < SESSIONS[start + 7]
+            np.testing.assert_array_equal(train, np.flatnonzero(end < start))
+            np.testing.assert_array_equal(
+                validate, np.flatnonzero((codes >= start) & (end < start + 7))
+            )
+
+    long = replace(past, learns=Learns("quarter", 60, 11))
+    with (
+        long.written(tmp_path) as written,
+        pytest.raises(
+            ValueError, match=r"past_days\.folds_too_few: folds\(3\) needs 52 sessions, has 28"
+        ),
+    ):
+        _read(written).folds()

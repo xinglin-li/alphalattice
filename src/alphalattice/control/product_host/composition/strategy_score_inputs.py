@@ -74,6 +74,7 @@ from alphalattice.foundation.feature_engine.producers.factors.session_observatio
 )
 from alphalattice.foundation.feature_engine.storage.listing_proofs import (
     feature_source_listing_proofs,
+    feature_value_listing_proofs,
 )
 from alphalattice.foundation.feature_engine.storage.repositories import (
     FeatureStateRepository,
@@ -123,6 +124,7 @@ from alphalattice.kernel.execution import (
     execution_port,
 )
 from alphalattice.kernel.identity import Stamp, blake3_from_hex
+from alphalattice.markets import Market
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -151,20 +153,11 @@ class _FormationWorld(NamedTuple):
     exclusions: tuple[PanelSourceExclusion, ...]
     sector_history: SectorHistory | None
     served: int | None
-    """`_world_snapshot` before the reads: any write to world after it moves it."""
+    """`world_reads.stands` before the reads: any write to world after it moves it."""
     manifest: UniverseManifest
     """The active manifest it was read under."""
     calendar: CalendarSchedule
     """The captured exchange clocks held for the formation and its proved prefixes."""
-
-
-def _world_snapshot(market: MarketDataRepository) -> int | None:
-    """World's latest catalog snapshot, or None while the workspace's own tables serve it."""
-    with world_reads.reading(market.path) as cursor:
-        if cursor is None:
-            return None
-        ((latest,),) = cursor.execute("SELECT max(snapshot_id) FROM lake.snapshots()").fetchall()
-        return int(latest)
 
 
 class _MarketSourceProof(NamedTuple):
@@ -373,7 +366,6 @@ def _workspace_history_prefix_proof(
                 start=sessions[0],
                 end=sessions[-1],
                 factor_ids=factor_ids,
-                _connection=connection,
             )
             if feature_prefix_proof is None
             else feature_prefix_proof
@@ -555,8 +547,9 @@ def prepare_workspace_component_inputs(
         inputs=inputs,
     )
     assert prepared is not None
-    with MarketDataRepository(workspace).database.read_transaction() as connection:
-        known = recorded_rebases(connection, prepared.ordered_listing_ids)
+    market = MarketDataRepository(workspace)
+    with market.database.read_transaction() as connection:
+        known = recorded_rebases(connection, market.path, prepared.ordered_listing_ids)
     if known or (history is not None and history[0].rebases):
         manifest = (workspace / RESEARCH_WORKSPACE_MANIFEST_NAME).exists()
         rule = (
@@ -611,7 +604,7 @@ class StepBackings:
         self.prepared.clear()
 
 
-def workspace_score_source_identity(workspace: Path) -> str:
+def workspace_score_source_identity(workspace: Path, *, of: Market | None = None) -> str:
     """Read the current qualified workspace score-source identity.
 
     Args:
@@ -620,13 +613,13 @@ def workspace_score_source_identity(workspace: Path) -> str:
     Returns:
         Deterministic identity of installed score inputs.
     """
-    return workspace_input_status(workspace).source_identity
+    return workspace_input_status(workspace, of=of).source_identity
 
 
-def workspace_input_status(workspace: Path) -> InputStatus:
+def workspace_input_status(workspace: Path, *, of: Market | None = None) -> InputStatus:
     """The workspace's installed input status, read whole once: the handle a stage or request
     carries, whose `recheck` reads only its recorded revisions."""
-    return read_input_status(workspace, installed_data_update_binding(workspace))
+    return read_input_status(workspace, installed_data_update_binding(workspace, of=of))
 
 
 def build_workspace_score_inputs(
@@ -743,8 +736,8 @@ def _restated(
     feature: Mapping[str, str],
 ) -> tuple[int, ...] | None:
     """The listings whose own proof moved while the shared axes held: only they rebuild (a
-    corrected action, a restated history). None of them moved when only lineage did, a row
-    written again with its values; None where the axes moved, or the head holds no such proof."""
+    corrected action, a restated history). A row worked out again from the same sources moves none.
+    None where the axes moved, or the head holds no such proof."""
     if head.axes_proof != proof.axes or len(head.listing_digests) != len(listings):
         return None
     digests, current = head.listing_digests, proof.listings(feature)
@@ -785,7 +778,6 @@ def _fill_feature_values(
     targets: Mapping[str, FloatArray],
     sessions: tuple[date, ...],
     listings: tuple[str, ...],
-    connection: object = None,
 ) -> None:
     """Fill the arrays from bounded Arrow batches keyed by session and listing."""
     import pyarrow as pa  # lazy: only a stored Feature read needs these arrays
@@ -793,7 +785,6 @@ def _fill_feature_values(
 
     session_axis = pa.array(sessions, pa.date32())
     listing_axis = pa.array(listings, pa.string())
-    extra = {} if connection is None else {"_connection": connection}
     for ids, start in reads:
         for batch in feature.feature_rows(
             stream=True,
@@ -802,9 +793,7 @@ def _fill_feature_values(
             start=start,
             end=end,
             factor_ids=factor_ids,
-            include_lineage=False,
             _order_rows=False,
-            **extra,
         ):
             at = pc.index_in(batch["session_date"], value_set=session_axis)
             if at.null_count:
@@ -1098,10 +1087,7 @@ def _kept_history_reuse(
         if candidate_sessions is not None and same_columns
         else (sessions[-1],)
     )
-    with (
-        market.database.read_transaction() as connection,
-        span("verify", "feature_prefix_proofs"),
-    ):
+    with span("verify", "feature_prefix_proofs"):
         start = sessions[0]
         feature_proofs = feature.feature_source_prefix_proofs(
             listing_ids=listings,
@@ -1109,7 +1095,6 @@ def _kept_history_reuse(
             start=start,
             ends=ends,
             factor_ids=selected_stored,
-            _connection=connection,
         )
         # A wider kept history's prefix is proved over its own Features, apart.
         kept_proof = (
@@ -1121,7 +1106,6 @@ def _kept_history_reuse(
                 start=start,
                 ends=(candidate_sessions[-1],),
                 factor_ids=kept_stored,
-                _connection=connection,
             )[0]
         )
     kept_prefix, whole = None, False
@@ -1164,6 +1148,17 @@ def _kept_history_reuse(
         restated = (
             _restated(head, kept_prefix, listings, listing_proofs[0]) if listing_ends[1:] else None
         )
+        if restated is not None and len(restated) == len(listings):
+            # Every listing at once: a history kept before 0.3.4 was proved by the values.
+            by_value = feature_value_listing_proofs(
+                feature,
+                listing_ids=listings,
+                catalog_hash=catalog,
+                start=start,
+                end=listing_ends[0],
+                factor_ids=selected_stored,
+            )
+            restated = _restated(head, kept_prefix, listings, by_value)
         if whole or restated is not None:
             restored = rebased(_kept_columns(columns, kept), listings, head.rebases)
     with span("verify", "history_prefix_proof"):
@@ -1198,7 +1193,7 @@ def _formation_world(
     formation: date,
     observed_at: datetime,
 ) -> _FormationWorld:
-    served = _world_snapshot(market)
+    served = world_reads.stands(market.path)
     readiness = market.readiness.load("us-current-index-research")
     if readiness is None or readiness.active_manifest_id is None:
         raise ValueError("strategy_score.workspace_not_qualified")
@@ -1305,6 +1300,22 @@ def _projected_world(
     )
 
 
+def _capture_view(
+    prepared: PreparedWorkspaceComponentInputs,
+    sessions: tuple[date, ...],
+    listings: tuple[str, ...],
+) -> Callable[[FloatArray], FloatArray]:
+    """Read a capture's arrays on a day's own sessions and listings, in the day's order. Where its
+    listings stand in the capture is known in here alone."""
+    held = prepared.ordered_listing_ids
+    positions = {listing: index for index, listing in enumerate(held)}
+    chosen = [positions[listing] for listing in listings]
+    first, last = chosen[0], chosen[0] + len(chosen)
+    if held[first:last] == listings:  # side by side, so the capture's own memory is lent
+        return lambda values: values[: len(sessions), first:last]
+    return lambda values: values[: len(sessions), chosen]
+
+
 def _read_workspace_component_inputs(
     workspace: Path,
     *,
@@ -1361,7 +1372,7 @@ def _read_workspace_component_inputs(
         _formation_world(market, feature, formation=formation, observed_at=observed_at)
         if prepared is None
         or formation not in prepared.world.sessions
-        or prepared.world.served != _world_snapshot(market)
+        or prepared.world.served != world_reads.stands(market.path)
         else prepared.world
         if formation == prepared.through
         else _projected_world(prepared.world, market, feature, formation=formation)
@@ -1393,6 +1404,24 @@ def _read_workspace_component_inputs(
     # over the Features it was kept for, so a renewal day's wider history serves the next day.
     kept_stored, kept_extensions = selected_stored, selected_extensions
     needed = {*stored, *(name for name in formula_ids if name in extension)}
+    if prepared is not None and not (
+        sessions == prepared.formation_sessions[: len(sessions)]
+        and set(listings) <= set(prepared.ordered_listing_ids)
+        and needed <= prepared.formula_values.keys()
+    ):
+        # A capture serves a day whose every session, listing and Feature it holds, as a renewed
+        # authority can ask for another Feature set. The full reader answers any other.
+        result = _read_workspace_component_inputs(
+            workspace,
+            formation=formation,
+            observed_at=observed_at,
+            expected_source_hash=expected_source_hash,
+            ordered_feature_ids=ordered_feature_ids,
+            training_factor_ids=training_factor_ids,
+            inputs=inputs,
+        )
+        _market_source_proof(market, proof)
+        return result
     kept = needed
     if capture and history is not None:
         kept = {name.split("::", 1)[1] for name in history[1] if name.startswith("formula::")}
@@ -1516,28 +1545,12 @@ def _read_workspace_component_inputs(
                     observed,
                     sessions,
                     listings,
-                    connection,
                 )
     else:
-        if sessions != prepared.formation_sessions[: len(sessions)] or not set(listings) <= set(
-            prepared.ordered_listing_ids
-        ):
-            raise ValueError("strategy_score.prepared_input_axis_invalid")
-        positions_by_listing = {
-            listing: index for index, listing in enumerate(prepared.ordered_listing_ids)
-        }
-        column_positions = [positions_by_listing[listing] for listing in listings]
-        first_column = column_positions[0]
-        last_column = first_column + len(listings)
-        columns = (
-            slice(first_column, last_column)
-            if column_positions == list(range(first_column, last_column))
-            else column_positions
-        )
+        view = _capture_view(prepared, sessions, listings)
 
         def bounded(values: FloatArray) -> FloatArray:
-            selected = values[: len(sessions), columns]
-            return selected if borrow_prepared else selected.copy()
+            return view(values) if borrow_prepared else view(values).copy()
 
         ohlcv = {name: bounded(values) for name, values in prepared.ohlcv.items()}
         observed = {name: bounded(values) for name, values in prepared.observations.items()}
@@ -1549,7 +1562,8 @@ def _read_workspace_component_inputs(
             if not raw_simple.flags.writeable:
                 raw_simple = raw_simple.copy()
             raw_simple[len(points) :] = np.nan
-        actions = [prepared.actions[column] for column in column_positions]
+        captured_actions = dict(zip(prepared.ordered_listing_ids, prepared.actions, strict=True))
+        actions = [captured_actions[listing] for listing in listings]
         for listing_actions in actions:
             _action_dividends(listing_actions, through=formation)
     reference_eligible: BoolArray | None = None
@@ -1557,9 +1571,9 @@ def _read_workspace_component_inputs(
     if not capture and schedule.bootstrap is not None:
         reference_eligible = np.zeros(shape, dtype=np.bool_)
         nominal = np.empty(len(sessions), dtype=np.int64)
-        for rows, columns in schedule.epoch_columns(listing_positions):
-            reference_eligible[rows, columns] = True
-            nominal[rows] = len(columns)
+        for rows, members in schedule.epoch_columns(listing_positions):
+            reference_eligible[rows, members] = True
+            nominal[rows] = len(members)
         assert formation_days is not None
         for exclusion in exclusions:
             left = formation_days.searchsorted(np.datetime64(exclusion.first_session))
@@ -1608,21 +1622,6 @@ def _read_workspace_component_inputs(
     formula_values: dict[str, FloatArray] = {}
     training_lanes: FloatArray | None = None
     if formula_ids:
-        required = set(stored) | (set(formula_ids) & extension.keys())
-        if prepared is not None and not required <= prepared.formula_values.keys():
-            # A renewed authority can ask for another Feature set. The ordinary
-            # full reader retains the new authority's exact declaration.
-            result = _read_workspace_component_inputs(
-                workspace,
-                formation=formation,
-                observed_at=observed_at,
-                expected_source_hash=expected_source_hash,
-                ordered_feature_ids=ordered_feature_ids,
-                training_factor_ids=training_factor_ids,
-                inputs=inputs,
-            )
-            _market_source_proof(market, proof)
-            return result
         if prepared is not None:
             selected = (*stored, *(name for name in formula_ids if name in extension))
             if training_factor_ids and not capture and set(training_factor_ids) <= set(selected):
@@ -1631,13 +1630,7 @@ def _read_workspace_component_inputs(
                 # once, never selected and then stacked again.
                 training_lanes = np.empty((len(training_factor_ids), *shape), dtype=np.float64)
                 for lane, name in zip(training_lanes, training_factor_ids, strict=True):
-                    held = prepared.formula_values[name][: len(sessions)]
-                    if isinstance(columns, slice):
-                        lane[...] = held[:, columns]
-                    else:
-                        # The capture's own positions, checked against its listings above: "clip"
-                        # gathers into the lane directly, where "raise" would buffer `out`.
-                        np.take(held, columns, axis=1, out=lane, mode="clip")
+                    lane[...] = view(prepared.formula_values[name])
             lanes = (
                 {}
                 if training_lanes is None

@@ -108,14 +108,17 @@ def test_the_feature_extension_recipe_is_owned_only_by_its_capability() -> None:
 
 
 def test_product_host_is_the_only_installed_composition_root() -> None:
-    """Product host is the only installed composition root."""
+    """Product host is the only installed composition root; the package run as a module is its
+    command, and names nothing but that command's entry."""
 
+    command = ("__main__.py:", "alphalattice.control.product_host.composition.entry")
     offenders = [
         f"{where} -> {module}"
         for where, module in _imported_modules(SOURCE_ROOT)
         if "product_host" in module
         and not where.startswith("control\\product_host")
         and not where.startswith("control/product_host")
+        and not (where.startswith(command[0]) and module == command[1])
     ]
     assert offenders == []
 

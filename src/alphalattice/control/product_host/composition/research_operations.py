@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, cast
 
 from pydantic import ValidationError
 
+from alphalattice.control.observation_runtime.log_reads import LogObservations
 from alphalattice.control.product_host.composition.company_name_display import show_preparation
 from alphalattice.control.product_host.composition.plain_refusals import (
     explain,
@@ -16,6 +17,7 @@ from alphalattice.control.product_host.data_preparation.application import (
     WorkspacePreparationCommand,
 )
 from alphalattice.control.task_control.contracts import TaskLifecycle
+from alphalattice.foundation.data_layer.history_runtime import opened_log
 from alphalattice.interface.local_application.failure_codes import (
     located_failure,
     owner_failure_code,
@@ -113,6 +115,21 @@ def _strategy(
             return operations.research_strategies.prepare(
                 request.experiment_plan_hash, caller=caller, dispatcher=operations.dispatcher
             )
+        if request.strategy_package_id is not None:
+            if operations.activations is None:
+                return refused("strategy_activation.research_strategy_required")
+            package = request.strategy_package_id
+            status = operations.activations.summary(package)["status"]
+            state: dict[str, object] = {"strategy_package_id": package, "status": status}
+            if status == "INACTIVE" and (opened := opened_log()) is not None:
+                stopped = LogObservations(*opened).strategy_stop(package)
+                if stopped is not None and (stopped.reason is not None or stopped.reason_withheld):
+                    state["stop_record_id"] = stopped.record_id
+                    state["stopped_at"] = stopped.occurred_at.isoformat()
+                    if stopped.reason is not None:
+                        state["stop_reason"] = stopped.reason
+                        state["stop_reason_by"] = "AGENT" if stopped.by_agent else "PERSON"
+            return state
         assert request.task_id is not None
         if request.operation == "RESEARCH_STRATEGY_INSTALL":
             return operations._install(request.task_id)

@@ -1,65 +1,40 @@
-# Downloads, data sources and terms
-Last checked: 2026-12-29 against 0.3.3.1 at develop `1a1e5d1908a8ce9a1dc996c268b393d81b5b76ff`
+# Data sources and terms
 
-AlphaLattice is Apache-2.0. Software, models and data retain their terms; [NOTICE](../../NOTICE) lists included material and separately installed model licenses.
+## Where do the data come from?
 
-## Commercial use
+Price data come from Yahoo Finance, with Market History as the fallback for US shares. SEC EDGAR supplies public filings, and Wikipedia supplies index membership. A plugin you add uses the credentials and terms of its own providers. The access shown here needs no key. We checked the linked terms on 29 December 2026.
 
-Yes. The Apache-2.0 license lets anyone use AlphaLattice for commercial work, change it and pass it on, free of
-charge, as long as the license and its notices stay with it. It gives no right to the data. Yahoo Finance and
-every other source have their own terms, which may not allow commercial use, so read them first.
+<a id="yahoo-finance"></a>
+<a id="market-history"></a>
+<a id="wikipedia-membership"></a>
+<a id="sec-edgar-filings"></a>
 
-## Network and installation
-
-The [agent guide](../../AGENTS.md) owns first-use authority and [your choices](../../AGENTS.md#what-only-a-person-decides). Acquisition starts closed, except that a [question that names its companies](privacy.md#a-question-that-names-its-companies) reads their public data for that question alone; `ALPHALATTICE_NETWORK_DISABLED=1` forces it offline; calculations stay offline. Installation's `--network` consent is separate from workspace authority, and the override still holds the download offline. Local import accepts held pinned files.
-
-Each outbound request has a timeout and a source-specific list of HTTPS hosts. When a request follows a redirect, it checks the new destination before connecting. The list covers the existing Yahoo Finance, Wikipedia, SEC EDGAR, and Hugging Face sources, including the Hub's file-delivery hosts. The product's local Host remains reachable while outbound networking is disabled.
-
-## Local retrieval models
-
-Evidence retrieval runs on the Host's retrieval store, which uses two packs: a static encoder and an English reranker. Setup (`--install retrieval-store`) fetches their pinned files from `https://huggingface.co/<repository>/resolve/<revision>/<file>` and verifies their hashes. Setup installs only the retrieval store; it refuses the earlier recipes' names.
-
-| Repository | Pinned revision | Estimated bytes | License |
-| --- | --- | ---: | --- |
-| `hotchpotch/bekko-static-embedding-v1` | `c18167b8f244c1bc6de21ce9b710bac8a29c4615` | 108,305,839 | MIT |
-| `cross-encoder/ettin-reranker-17m-v1` | `9e4aa35321a6dd1a43ca313f500c4b4f7cfb5cc6` | 20,976,635 | Apache-2.0 |
-
-Verified packs are reused, and interrupted installations resume their staged files. On Windows, `%LOCALAPPDATA%/AlphaLattice/models` is the default store. `ALPHALATTICE_MODEL_STORE` or `--store` changes its location, and a store packs were installed into is remembered in the data root's `model-store.json`, which any session the Host serves may write, so later runs find it without the variable. A pointer an earlier version wrote in the user's home (`~/.alphalattice/model-store.json`), and the older platform-store pointer, are still read when the data root holds none. Workspaces share linked pack files. Locked Python packages install during setup and keep their own licenses.
-
-## Yahoo Finance
-
-The US profile uses `yfinance`, USD, the `XNYS_XNAS` calendar and split-adjusted daily prices for current-universe research, kept with their corporate actions.
-
-| Acquired | Provider call | Timing |
-| --- | --- | --- |
-| Daily OHLCV, adjusted-close observations and corporate actions are acquired for admitted listings. The same provider serves requests for other US-listed symbols when it has data for them. | `yfinance.Ticker(...).history(...)` supplies observations and adjustment history. | The Host fetches during preparation and maintenance, or when asked for a symbol whose prices are missing. Preparation and maintenance need the workspace's network; a question that names the symbol is enough for its own prices, unless you have turned the network off. |
-| SPY prices and adjustment history provide the market reference. | The market-reference maintainer uses the same provider. | Acquisition occurs in maintenance, when the SPY reference is refreshed. |
-| Current Sector labels use `sector` and `sectorKey`. | `yfinance.Ticker(...).get_info()` supplies the labels. | Acquisition occurs when the Sector reference is absent or its refresh is due. |
-
-Yahoo's own terms apply to the data. Observations are stored in your workspace. Sector labels are current observations rather than historical GICS. Current membership and historical backfill do not establish a survivorship-free point-in-time universe.
-
-## Wikipedia membership
-
-Preparation and due maintenance capture the union of three current tables with `httpx`; readiness reads fetch nothing:
-
-| Index | Source |
+| Source | What it gives, and its terms |
 | --- | --- |
-| S&P 500 | [List of S&P 500 companies](https://en.wikipedia.org/wiki/List_of_S%26P_500_companies) |
-| NASDAQ-100 | [List of NASDAQ-100 companies](https://en.wikipedia.org/wiki/List_of_NASDAQ-100_companies) |
-| DJIA | [List of Dow Jones Industrial Average companies](https://en.wikipedia.org/wiki/List_of_Dow_Jones_Industrial_Average_companies) |
+| Yahoo Finance | Daily prices, corporate actions, sector labels and exchange rates. Yahoo's terms restrict automated collection and commercial reuse. Read the [Yahoo terms](https://legal.yahoo.com/us/en/yahoo/terms/otos/index.html) before use. For business, [connect a source you are authorized to use](https://alphalattice.dev/docs/extend/data-source/). |
+| Market History | US daily closes when Yahoo Finance is temporarily unavailable. Internal research and operations are allowed. Sharing derived results is allowed if recipients cannot reconstruct the raw data in bulk. Raw data may not be redistributed under the standard license. [Market History terms](https://getmarkethistory.com/docs/terms) |
+| Wikipedia | Current index membership. Reuse of article text follows the applicable license, generally CC BY-SA 4.0 and, where available, GFDL. Attribution is required under those licenses. [Wikimedia terms](https://foundation.wikimedia.org/wiki/Policy:Terms_of_Use) |
+| SEC EDGAR | Public filings, filing lists and reported figures. The SEC permits access to and reuse of public EDGAR filings and SEC-created content. Automated requests follow SEC fair-access rules. [Reuse policy](https://www.sec.gov/about/webmaster-frequently-asked-questions) and [EDGAR access rules](https://www.sec.gov/search-filings/edgar-application-programming-interfaces) |
+| Federal Reserve H.10 | Exchange rates used to check Yahoo currency rates. The Board's public information may be copied and distributed unless otherwise indicated. The Board asks to be cited. [Federal Reserve terms](https://www.federalreserve.gov/disclaimer.htm) |
+| Hong Kong Exchanges and Clearing | Download the [Securities List workbook](https://www.hkex.com.hk/eng/services/trading/securities/securitieslists/ListOfSecurities.xlsx) in your browser to supply board-lot sizes and stamp-duty flags. If you leave it out, the list still works. AlphaLattice sizes orders in single shares and reports the fallback. |
+| Hugging Face | Two model packs used for local filing retrieval. The packs carry their own MIT and Apache-2.0 licenses. [Model details](verification/data-source-details.md#local-retrieval-models) and [NOTICE](../../NOTICE) |
 
-The five-minute trial fetches no membership. Its list ships with the release: the whole Nasdaq-100, every common-equity holding in the [Invesco QQQ Trust's Form NPORT-P for 2026-09-30](https://www.sec.gov/Archives/edgar/data/1067839/000106783926000035/0001067839-26-000035-index.html), public from 2026-11-30. The filing names securities without tickers, so a ticker is often worked out from the issuer's name.
+<a id="network-and-installation"></a>
+<a id="local-retrieval-models"></a>
+<a id="cost-and-scope"></a>
 
-Records keep the URL, retrieval time, response hash and membership evidence. Wikipedia text is under CC BY-SA 4.0 and GFDL. Reuse credits authors with a source link. Captured membership and its URLs remain local without redistribution.
+## Do I pay for SEC filings or a monthly subscription?
 
-## SEC EDGAR filings
+Public SEC filings and reported figures are free to access. AlphaLattice and its built-in data and retrieval have no monthly fee. Your agent app may charge separately.
 
-Admitted live Evidence uses `httpx` to read `https://www.sec.gov/files/company_tickers.json`, `https://data.sec.gov/submissions/CIK<10-digit-CIK>.json` and selected bodies under `https://www.sec.gov/Archives/edgar/data/`. A search of filings (`evidence search`) reads the SEC's own full-text search at `https://efts.sec.gov/LATEST/search-index`, with the phrases, dates and company numbers of your question in the address, and each found filing's header; `evidence quote` reads at most 25 of those filings. Explicit XBRL requests use `https://data.sec.gov/api/xbrl/companyfacts/CIK<10-digit-CIK>.json`.
+See the [data source reference](verification/data-source-details.md) for addresses, request limits, model versions and local storage. [Privacy](privacy.md) explains what each request sends and how to turn access off.
 
-Requests use the [project's declared SEC contact](../../src/alphalattice/evidence/alternative_evidence/sources/sec-contact.json). An operator who needs a different contact can set `SEC_USER_AGENT` to a contact containing `@`. Requests to the SEC start at most five per second, with at least 0.2 seconds between starts; the limit applies per host across all clients in one process. Response and attempt caps, delayed retries for 429 and server errors, and allowed-path checks apply.
+<a id="commercial-use"></a>
 
-Live admission requires source consent and workspace network authority. The SEC's list of a company's filings and its file of reported figures are read when a question names the company and asks what it has reported or filed; the text of a filing is not. Otherwise Evidence uses its recorded package offline. Reused filings require no fresh acquisition. A review takes the filings the SEC had accepted by its reading cutoff. AlphaLattice grants no license to user-supplied official documents.
+## May a business use it?
 
-## Cost and scope
+Yes. The Apache License, Version 2.0 permits commercial use of AlphaLattice under its terms. Data access, reuse and redistribution depend on each source's terms. Check that the relevant provider permits your intended use. For queries and exports, [connect a licensed source](https://alphalattice.dev/docs/extend/data-source/) to use in place of Yahoo Finance.
 
-Built-in acquisition and retrieval use no paid data feed or hosted model service. Product paths have no billing step. Access to Claude Code or Codex is separate. [Data and care](data-and-care.md) covers storage and recovery.
+## Software license
+
+AlphaLattice uses the [Apache License, Version 2.0](../../LICENSE). The license governs changes and redistribution, including the notices that must stay with redistributed copies. [NOTICE](../../NOTICE) lists included third-party material and the licenses for separately installed models.

@@ -20,7 +20,7 @@ from alphalattice.interface.local_application.factor_page import (
     on_todays_members,
     state_of,
 )
-from alphalattice.interface.local_application.message_catalog import catalog_words
+from alphalattice.interface.local_application.message_catalog import catalog_words, filled
 from alphalattice.interface.local_application.person_report import Reading, person_page
 from alphalattice.interface.local_application.record_report import entry_page
 from alphalattice.investment.portfolio_strategy_lab.reporting.static import (
@@ -63,7 +63,9 @@ _DISPLAY_WORDS = {
     "COST": "Cost",
     "PERFORMANCE": "Performance",
     "POSITIVE_OOS_EVIDENCE": "Positive out-of-sample evidence",
-    "DIRECTIONAL_NOT_CONFIRMED": "Positive direction out of sample, not confirmed",
+    "DIRECTIONAL_NOT_CONFIRMED": filled(
+        "factor_research.directional_not_confirmed", {}, locale="en"
+    ),
     "MIXED_OOS_EVIDENCE": "Mixed out-of-sample evidence",
     "NO_DETECTABLE_EFFECT": "No detectable effect",
     "NEGATIVE_OOS_EVIDENCE": "Negative out-of-sample evidence",
@@ -742,6 +744,15 @@ def _factor_report(body: dict[str, Any]) -> str:
     )
 
 
+def _holdout_words(body: dict[str, Any]) -> str:
+    """Render both forms of the current reading supplied by the result's owner."""
+    reading = body.get("holdout_reading")
+    if not reading:
+        return ""
+    words = reading["words"]
+    return f'<p lang="en">{_text(words["en"])}</p><p lang="zh-CN">{_text(words["zh-CN"])}</p>'
+
+
 def factor_report_section(body: dict[str, Any]) -> str:
     """Render the selected immutable facts; JSON remains the exact machine view. A factor that
     would pass on today's members reads as the Workbench says it, and why."""
@@ -794,6 +805,7 @@ def factor_report_section(body: dict[str, Any]) -> str:
         "<h1>Factor research evidence</h1>"
         "<p>Development evidence only. No Foundation admission, strategy activation"
         " or timely advice.</p>"
+        + _holdout_words(body)
         + _study_context(body)
         + f"<dl><dt>Status</dt><dd>{_text(body.get('status'), 'status')}</dd>"
         f"<dt>Method</dt><dd>{_text(program.get('kind'))}</dd>"
@@ -828,6 +840,11 @@ def _alpha_report(body: dict[str, Any]) -> str:
     )
 
 
+def _first_words(body: dict[str, Any]) -> str:
+    """What came of the study, before anything it is made of."""
+    return "".join(f"<p>{_text(line)}</p>" for line in body.get("in_words", ()))
+
+
 def alpha_report_section(body: dict[str, Any]) -> str:
     """Render the Alpha result or lifecycle reconstruction section.
 
@@ -843,8 +860,8 @@ def alpha_report_section(body: dict[str, Any]) -> str:
         qualification = body["alpha_qualification"]
         return (
             "<h1>Alpha family qualification</h1>"
-            "<p>Qualified over the whole attempted family, the sealed holdout unread; not a "
-            "current strategy activation.</p>"
+            "<p>Qualification covers the whole attempted family.</p>"
+            + _holdout_words(body)
             + _study_context(body)
             + _facts(
                 {
@@ -863,7 +880,8 @@ def alpha_report_section(body: dict[str, Any]) -> str:
         receipt, preview = body["lifecycle_research"], body["execution_preview"]
         return (
             "<h1>Model lifecycle research</h1>"
-            "<p>Local reconstruction on this input, not the original historical package "
+            + _first_words(body)
+            + "<p>Local reconstruction on this input, not the original historical package "
             "or a current strategy activation. Scoring is not Portfolio execution.</p>"
             + _study_context(body)
             + _facts(
@@ -927,8 +945,10 @@ def alpha_report_section(body: dict[str, Any]) -> str:
     )
     return (
         "<h1>Alpha development evidence</h1>"
-        "<p>Development measurement only. A named research Foundation is not strategy activation, "
-        "independent scientific validation or timely advice. No winner is selected.</p>"
+        + _first_words(body)
+        + "<p>Development measurement only. A named research Foundation is not strategy "
+        "activation, independent scientific validation or timely advice. No winner is selected.</p>"
+        + _holdout_words(body)
         + _study_context(body)
         + _facts(facts)
         + "<p>Counts describe the completing execution; verified children may come "

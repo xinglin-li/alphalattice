@@ -165,7 +165,7 @@ def _outcome_read_cases(artifact_root: Path):
     reader = CausalExecutionOutcomeDevelopmentReader(artifact_root)
     store = reader.artifacts
     cases = []
-    for manifest in store.manifests():
+    for manifest in store.documents("manifests", CausalExecutionOutcomeManifest):
         ref = reader.manifest_uri(manifest.snapshot_hash)
         reader.marker_for_snapshot(manifest.snapshot_hash)
         reader.resolve_method_seal(manifest.snapshot_hash)

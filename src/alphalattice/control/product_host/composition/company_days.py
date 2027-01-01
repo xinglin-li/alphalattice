@@ -26,12 +26,13 @@ from uuid import UUID
 import numpy as np
 import numpy.typing as npt
 
-from alphalattice.capabilities.data.calendar import exchange_calendar
+from alphalattice.capabilities.data import market_days
 from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
 from alphalattice.capabilities.domain_contracts.waits import CEILING
 from alphalattice.capabilities.portfolio_backtesting.execution import drift_holdings
 from alphalattice.control.product_host.composition.company_name_display import (
     company_names,
+    former_names,
     page_companies,
 )
 from alphalattice.control.product_host.composition.company_prices import (
@@ -41,11 +42,11 @@ from alphalattice.control.product_host.composition.company_prices import (
     known,
     list_prices,
 )
-from alphalattice.control.product_host.composition.day_facts import (
-    index_sessions,
-    told_industries,
-)
+from alphalattice.control.product_host.composition.day_facts import told_industries
 from alphalattice.control.product_host.composition.local_web_query import (
+    PUBLICATION_FIELD,
+    TodayUnreadable,
+    _optional,
     dated,
     dated_field,
     language_of,
@@ -54,12 +55,17 @@ from alphalattice.control.product_host.composition.local_web_query import (
 from alphalattice.control.product_host.composition.portfolio_result_context import (
     DatedRisk,
     dated_risk,
-    installed_authority,
     saved_sector_context,
 )
-from alphalattice.control.product_host.data_preparation.left_out import listed
+from alphalattice.control.product_host.data_preparation.left_out import listed, listed_elsewhere
+from alphalattice.control.product_host.strategies.strategy_sources import installed_authority
+from alphalattice.control.product_host.verdicts.index_days import index_sessions
 from alphalattice.control.task_control.contracts import TaskLifecycle
-from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.foundation.market_data_ops.storage.duckdb import (
+    MarketDataRepository,
+    market_store,
+)
+from alphalattice.foundation.market_data_ops.storage.listing_markets import listing_market
 from alphalattice.interface.local_application.company_page import (
     Company,
     Market,
@@ -75,6 +81,7 @@ from alphalattice.interface.local_application.person_report import (
     moved,
 )
 from alphalattice.interface.local_application.review_page import company_review
+from alphalattice.interface.local_application.web import LocalWebError
 from alphalattice.investment.portfolio_strategy_lab.application.contracts import (
     HELD_WEIGHT_EPSILON,
 )
@@ -152,6 +159,8 @@ class _Book:
     trades; None for a book weighed as a whole."""
     sectors: Mapping[str, str | None]
     """Each listing's industry on the session the last day's companies were chosen on."""
+    listed: Mapping[str, str] = field(default_factory=dict)
+    """The ticker of each company of its own list that is on no other list here, by its listing."""
     lived: date | None = None
     """The first day the book was held and not replayed; None where every day is the replay's."""
     chosen: Mapping[str, Any] | None = None
@@ -226,7 +235,7 @@ class BookDays:
         told = self.book.risk
         if isinstance(told, DatedRisk):
             as_of = told.as_of.isoformat()
-            return Risk("", told.volatility, told.annualized, told.systematic, as_of)
+            return Risk("", told.volatility, told.annualized, told.systematic, as_of, told.covered)
         return None if told is None else Risk(told)
 
     def moves(self) -> list[Moves]:
@@ -283,9 +292,17 @@ class BookDays:
             chosen=chosen["ranks"].get(ticker, {}) if chosen else None,
         )
 
-    def market(self, at: int, names: Mapping[str, str], filed: str | None = None) -> Market:
+    def market(
+        self,
+        at: int,
+        names: Mapping[str, str],
+        filed: str | None = None,
+        former: str = "",
+        language: Language = "en",
+    ) -> Market:
         """What the prices say of one column, beside its industry and the index, and since a day a
-        filing of it came in."""
+        filing of it came in; `former` is the name it went by before."""
+        of = listing_market((self.listings[at],))
         prices, last = self.prices, self.prices.last(at)
         sector = self.sector(at)
         alike = [
@@ -296,21 +313,39 @@ class BookDays:
         volatility, fall = prices.swings(at)
         tickers = [self.tickers[self.listings[other]] for other in prices.closest.get(at, ())]
         ticker = self.tickers[self.listings[at]]
-        after = None
+        came, over, after = {}, {}, None
+        for span, back in BACK.items():
+            own, beside, index, over[span] = prices.came(at, alike, back)
+            came[span] = own, beside, index
         if filed is not None:
             row = next((row for row, day in enumerate(self.days) if day.isoformat() >= filed), None)
-            after = None if row is None else prices.came_after(at, row)
+            if row is not None:
+                own, index, sessions, over["filed"] = prices.came_after(at, row)
+                after = own, index, sessions
         return Market(
             name=names.get(ticker, ticker),
             sector=sector,
-            came={span: prices.came(at, alike, back) for span, back in BACK.items()},
+            came=came,
             volatility=volatility,
             fall=fall,
             traded=known(prices.traded[at]),
             through="" if last is None else self.days[last].isoformat(),
             closest=[names.get(one, one) for one in tickers],
             index=[known(value) for value in prices.index[-SPAN:]],
+            index_own=[
+                (day.isoformat(), known(value))
+                for day, value in zip(prices.index_days, prices.index_close, strict=True)
+                if self.days[-SPAN:][0] <= day <= self.days[-1]
+            ],
             after=after,
+            former=former,
+            exchange="" if of.currency == "USD" else of.name["zh-CN" if language == "zh" else "en"],
+            currency=of.currency or "USD",
+            index_over={
+                span: (self.days[rows[0]].isoformat(), self.days[rows[1]].isoformat())
+                for span, rows in over.items()
+                if rows is not None
+            },
         )
 
 
@@ -337,7 +372,8 @@ def read_workbench_company(
 ) -> dict[str, Any]:
     """One company beside a book on one of its days, for the page that opens it; with the day a
     filing of it came in (`filed`), what it came to since."""
-    asked, language = dated(query, "company", "filed"), language_of(query)
+    asked, language = dated(query, PUBLICATION_FIELD, "company", "filed"), language_of(query)
+    asked[PUBLICATION_FIELD] = _optional(query, PUBLICATION_FIELD, publication_task_field="update")
     company, filed = named(query, "company"), dated_field(query, "filed")
     shown = _day_shown(operations, asked, language)
     days = _book_days(operations, asked, shown)
@@ -348,7 +384,8 @@ def read_workbench_company(
         said: dict[str, Any] = not_priced(company, language)
         return said
     names = _names(operations, days, language)
-    market = days.market(at, names, filed)
+    former = _former(operations, days.tickers[days.listings[at]])
+    market = days.market(at, names, filed, former, language)
     page: dict[str, Any] = company_page(days.company(at, SPAN), market, language)
     return page | _reviewed(operations, shown, days.tickers[days.listings[at]], language)
 
@@ -358,7 +395,8 @@ def read_workbench_companies(
 ) -> dict[str, Any]:
     """Every company a day holds or let go, as its row and the small card of it show it, with what
     the last days that changed the book did, in one read."""
-    asked, language = dated(query), language_of(query)
+    asked, language = dated(query, PUBLICATION_FIELD), language_of(query)
+    asked[PUBLICATION_FIELD] = _optional(query, PUBLICATION_FIELD, publication_task_field="update")
     days = _book_days(operations, asked, _day_shown(operations, asked, language))
     if days is None:
         return {"status": "NO_BOOK", "date": asked["day"]}
@@ -455,9 +493,15 @@ def _day_shown(
     operations: _PortfolioOperationsCore, asked: Mapping[str, str | None], language: Language
 ) -> dict[str, Any]:
     """The day asked for as its own page picks and shows it; NO_BOOK where no update holds it."""
-    return cast(
-        dict[str, Any], operations.today(asked["day"], language, asked["book"], asked["update"])
-    )
+    publication = asked.get(PUBLICATION_FIELD)
+    exact = {PUBLICATION_FIELD: publication} if publication else {}
+    try:
+        return cast(
+            dict[str, Any],
+            operations.today(asked["day"], language, asked["book"], asked["update"], **exact),
+        )
+    except TodayUnreadable as error:
+        raise LocalWebError(str(error)) from error
 
 
 def _selected(fields: Mapping[str, Any]) -> BookSelector:
@@ -507,6 +551,12 @@ def _recorded(operations: _PortfolioOperationsCore) -> dict[str, str]:
     return company_names(operations.workspace_session.workspace, registry)
 
 
+def _former(operations: _PortfolioOperationsCore, ticker: str) -> str:
+    """The name a company went by before; empty for one that kept its name."""
+    registry = None if operations.review is None else operations.review.registry
+    return former_names(operations.workspace_session.workspace, registry).get(ticker, "")
+
+
 def _priced_at(market: Path) -> tuple[tuple[int, int], ...]:
     """When the workspace's prices were last written, without opening them."""
     files = (path for path in (market, market.with_name(market.name + ".wal")) if path.is_file())
@@ -542,11 +592,26 @@ def _book_days(
     with _READING:  # a page asks for its rows and for an opened company at once
         held: BookDays | None = _HELD.get(key)
         if held is None:
-            sessions = index_sessions(workspace)
-            found = _unbooked(day, sessions) if read is None else read()
+            if read is None:  # no book: the days the index has a price on
+                sessions = index_sessions(workspace)
+                found = _unbooked(day, sessions)
+            else:
+                found = read()
+                sessions = () if found is None else _own_sessions(workspace, found)
             if found is not None:
                 held = _HELD[key] = _days(workspace, found, sessions)
     return held
+
+
+def _own_sessions(workspace: Path, book: _Book) -> tuple[date, ...]:
+    """The sessions of a book's own exchange up to its day, from the first one a company of it has
+    a price on, as far back as an opened company is looked back on."""
+    held, market = book.rows[book.day].listings, market_store(MarketDataRepository(workspace))
+    ranges = {} if market is None else market.listing_raw_ranges(held, through=book.day)
+    if not ranges:
+        return ()
+    began = max(min(first for first, _ in ranges.values()), book.day - timedelta(days=2 * SPAN))
+    return tuple(market_days.sessions(listing_market(held), began, book.day).tolist())
 
 
 def _unbooked(day: str | None, sessions: Sequence[date]) -> _Book | None:
@@ -572,7 +637,7 @@ def _replayed(operations: _PortfolioOperationsCore, book: UUID, day: date | None
     if bound is None:
         return _Book(day, rows, {}, {}, None, {})
     root, authority = bound
-    sectors, tickers = _classified(root, program, rows[day].formed)
+    sectors, tickers = _classified(workspace, root, program, rows[day].formed)
     if (recipe := book_recipe(authority, program.policy_recipe_hash)) is None:
         return None
     scored = kept_scores(root, authority, recipe, rows[day].formed, SPAN)
@@ -599,7 +664,9 @@ def _updated(operations: _PortfolioOperationsCore, selector: Mapping[str, Any]) 
     def told() -> dict[str, Any]:
         row = lived[positions.schedule.entry_session]
         return {
-            "risk": dated_risk(workspace, manifest, readback, positions),
+            "risk": dated_risk(
+                workspace, manifest, operations.research_updates, readback, positions
+            ),
             "left_out": _kept_out(operations, row, tickers),
         }
 
@@ -607,6 +674,7 @@ def _updated(operations: _PortfolioOperationsCore, selector: Mapping[str, Any]) 
     beside = aside.submit(copy_context().run, told)  # its request's own verified reads with it
     rows: dict[date, _Row] = {}
     sectors: Mapping[str, str | None] = {}
+    others: Mapping[str, str] = {}
     task = readback["realized_performance"]["source_book_task_id"]
     saved = None if task is None else application.pipeline.find_for_task(UUID(task))
     # a strategy file's names have no score, and no study's book stands before its days
@@ -618,9 +686,10 @@ def _updated(operations: _PortfolioOperationsCore, selector: Mapping[str, Any]) 
         if (bound := _bound(workspace, manifest, program)) is not None:
             kept = kept_scores(*bound, recipe, formed, SPAN)
             scored = {score: kept.get(score, {}) | days for score, days in scored.items()} or kept
-            sectors, _ = _classified(bound[0], program, formed)
+            sectors, _ = _classified(workspace, bound[0], program, formed)
     elif isinstance(checkpoint, PortfolioFileCheckpoint):
-        sectors = told_industries(workspace, readback, formed.isoformat())
+        sectors, names = told_industries(workspace, readback, formed.isoformat())
+        others = listed_elsewhere(workspace, {*names} - tickers.keys())
     return _Book(
         day=positions.schedule.entry_session,
         rows=rows | lived,
@@ -628,6 +697,7 @@ def _updated(operations: _PortfolioOperationsCore, selector: Mapping[str, Any]) 
         scored=scored,
         rule=None if recipe is None or checkpoint.selected_book is not None else _rule(recipe),
         sectors=sectors,
+        listed=others,
         lived=first,
         chosen=operations._day_chosen(readback, checkpoint) or None,
         beside=beside,
@@ -658,9 +728,9 @@ def _replay(ledger: PortfolioLedgerStore, result: str, through: date) -> dict[da
     execution = ledger.load_execution(ledger.load_result(result).execution_ledger_hash)
     chosen_on = execution.formation_sessions
     reopened = chosen_on[-1] + timedelta(days=10)  # past the longest the exchanges stay closed
-    sessions = exchange_calendar("XNYS").sessions_in_range(chosen_on[0], reopened)
-    entered = dict(pairwise(session.date() for session in sessions))
     shape, listings = execution.executed_weights_shape, execution.ordered_listing_ids
+    sessions = market_days.sessions(listing_market(listings), chosen_on[0], reopened)
+    entered: dict[date, date] = dict(pairwise(sessions.tolist()))
 
     def lane(category: str, digest: str) -> Floats:
         payload = ledger.load_lane(category=category, content_hash=digest)
@@ -756,12 +826,12 @@ def _bound(
 
 
 def _classified(
-    root: Path, program: PortfolioExecutionProgram, formed: date
+    workspace: Path, root: Path, program: PortfolioExecutionProgram, formed: date
 ) -> tuple[Mapping[str, str | None], Mapping[str, str]]:
     """Each listing's industry on a session, as a saved book's strategy classified it, and its
     ticker; none where the record is no longer kept."""
     try:
-        sectors, tickers = saved_sector_context(root, program.sector_map_hash, formed)
+        sectors, tickers = saved_sector_context(workspace, root, program.sector_map_hash, formed)
     except (ValueError, OSError, KeyError):
         return {}, {}
     return sectors["by_listing"], tickers
@@ -774,7 +844,8 @@ def _rule(recipe: FrozenHistoricalBookRecipe) -> dict[str, int]:
 def _days(workspace: Path, book: _Book, sessions: Sequence[date]) -> BookDays:
     """The last years of a book's days on one axis: its own companies, then the list's others."""
     recorded = sorted(book.rows)
-    symbols, taken = listed(MarketDataRepository(workspace)), set(book.tickers.values())
+    symbols = listed(MarketDataRepository(workspace)) | dict(book.listed)
+    taken = set(book.tickers.values())
     others = [listing for listing, ticker in symbols.items() if ticker not in taken]
     own = (listing for day in reversed(recorded) for listing in book.rows[day].listings)
     listings = tuple(dict.fromkeys((*own, *others)))

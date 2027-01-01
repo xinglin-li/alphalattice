@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -18,18 +19,24 @@ import numpy as np
 import pyarrow as pa
 from numpy.typing import NDArray
 
-from alphalattice.capabilities.data.calendar import exchange_calendar
+from alphalattice.capabilities.data import market_days
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.arrow_identity import arrow_table_content_hash
+from alphalattice.capabilities.domain_contracts.own_file import own_file
+from alphalattice.control.product_host.verdicts.index_days import project_held_prices
+from alphalattice.control.task_control.file_list import OWN_LIST
 from alphalattice.control.workspace_runtime.storage.capacity import free_floor_shortfall
 from alphalattice.foundation.data_layer import (
     asking,
     history,
+    history_file_tries,
     table_rows,
     tables,
     world_tables,
 )
-from alphalattice.foundation.data_layer.log import HostLog, drop, hold
+from alphalattice.foundation.data_layer.calls import record_price_read
+from alphalattice.foundation.data_layer.log import HostLog
+from alphalattice.foundation.data_layer.sql_read import price_days
 from alphalattice.foundation.feature_engine.runtime.strategy_days import (
     listed,
     lived_days,
@@ -44,20 +51,22 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
     RawMarket,
     market_store,
 )
+from alphalattice.foundation.market_data_ops.storage.listing_markets import own_market
 from alphalattice.foundation.market_data_ops.storage.world_reads import cutoff
 from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE
 from alphalattice.kernel.clock import utc_now
+from alphalattice.kernel.identity import identity_blake3
+from alphalattice.kernel.storage import drop, hold
 from alphalattice.protocols.plugin_contract import readers
 
-from .data_question import told
-from .day_facts import listing_prices, project_held_prices
+from .data_question import INDEX, factors_here, told
+from .day_facts import listing_prices
 
 if TYPE_CHECKING:
     from .portfolio_operations_core import _PortfolioOperationsCore
 
 AT_MOST: Final = 512_000_000
 """How many bytes one table's file may take."""
-INDEX: Final = "SPY"
 _NAME: Final = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,63}")
 
 
@@ -131,6 +140,7 @@ def _source_rows(
         if made.body is None:
             return readers.TableRows(None, _sessions(()), made.steps, made.through, made.name)
         read = tables.read_rows(made.body, made.card)
+        _record_table_lineage(made.steps)
         return readers.TableRows(
             read,
             _of(read),
@@ -149,6 +159,7 @@ def _source_rows(
                     to=to,
                     at_most=AT_MOST,
                     waits=waits,
+                    factors=factors_here(operations, by_us=known_us),
                     cutoff_us=known_us,
                     exact=exact,
                 )
@@ -160,13 +171,38 @@ def _source_rows(
             ) from error
         if said is None:
             raise readers.NotHeld("experience.history_unavailable")
+        if tables.STATEMENT.match(source):
+            record_price_read(price_days(source))
         read = tables.read_rows(to, said["columns"], exact=exact)
     if said["through"] is None:
         read = _by_our_names(read)
     steps = {"from": source, "do": []}
     if any(one.whole_precision is not None for one in read.values()):
         steps["exact"] = True
-    return readers.TableRows(read, _of(read), steps, said["through"], notes=tuple(said["notes"]))
+    return readers.TableRows(
+        read,
+        _of(read),
+        steps,
+        said["through"],
+        notes=tuple(said["notes"]),
+        by_the_price_traded=said.get("by_the_price_traded"),
+    )
+
+
+def _record_table_lineage(steps: Mapping[str, Any]) -> None:
+    """Use the source and joined sources already recorded with a kept table."""
+    source = steps.get("from")
+    if isinstance(source, str) and tables.STATEMENT.match(source):
+        record_price_read(price_days(source))
+    for step in steps.get("do", ()):
+        if (
+            step.get("after")
+            or (step.get("left") and {"size", "beta"}.intersection(step["left"].get("of", ())))
+            or any(re.search(r"\bmarket\b", formula) for formula in step.get("new", {}).values())
+        ):
+            record_price_read((date.min, date.max))
+        if joined := step.get("join", {}).get("made_by"):
+            _record_table_lineage(joined)
 
 
 def _list_rows(
@@ -207,9 +243,9 @@ def _list_rows(
         raise readers.NotHeld("table.expected_unreadable")
     symbols = list(asked) * len(days) if asked else [names[listing] for listing in listings]
     columns = {
-        "day": readers.TableColumn(np.repeat(sessions, counts), 0),
-        "symbol": readers.TableColumn(np.asarray(symbols), 0),
-        "listing_id": readers.TableColumn(np.asarray(listings), 0),
+        "day": readers.TableColumn(np.repeat(sessions, counts), 0, in_shares=0),
+        "symbol": readers.TableColumn(np.asarray(symbols), 0, in_shares=0),
+        "listing_id": readers.TableColumn(np.asarray(listings), 0, in_shares=0),
     }
     return readers.TableRows(
         columns,
@@ -291,6 +327,11 @@ def _file(source: str) -> Path:
     return path
 
 
+_UNNAMED: Final = "column0"
+"""What the reader calls a file's first column where its head is empty: a table's own days, as many
+a program writes them."""
+
+
 def _by_our_names(read: dict[str, readers.TableColumn]) -> dict[str, readers.TableColumn]:
     """A person's own columns under the names ours have, where the file has none of that name."""
     also = world_tables.SURFACE["columns_also"]
@@ -298,11 +339,22 @@ def _by_our_names(read: dict[str, readers.TableColumn]) -> dict[str, readers.Tab
     for name, one in read.items():
         ours = also.get(name.lower(), name.lower())
         named[ours if ours in {"day", "symbol"} and ours not in read else name] = one
+    if "day" not in named and _UNNAMED in named:
+        named["day"] = named.pop(_UNNAMED)
+    if "day" not in named:  # under whatever name, a file's only column of dates is its days
+        dates = [name for name, one in named.items() if one.values.dtype.kind == "M"]
+        if len(dates) == 1:
+            named["day"] = named.pop(dates[0])
     return named
 
 
+_BEGAN: Final = timedelta(days=40)
+"""How long before its day a row's return may have begun: a month, and the session before it."""
+
+
 def _of(read: Mapping[str, readers.TableColumn]) -> NDArray[np.datetime64]:
-    """The sessions from the rows' first day on, to today or to their last where that is later."""
+    """The sessions from a month and more before the rows' first day, where what its row returned
+    began, to today or to their last where that is later."""
     if "day" not in read or not len(read["day"].values):
         return _sessions(())
     try:
@@ -314,14 +366,16 @@ def _of(read: Mapping[str, readers.TableColumn]) -> NDArray[np.datetime64]:
     days = days[~np.isnat(days)]
     if not len(days):
         return _sessions(())
-    return _sessions((days.min().item(), max(days.max().item(), utc_now().date())))
+    first, known = days.min().item(), market_days.first_known(own_market(OWN_LIST))
+    if first < known:
+        raise readers.NotHeld("table.before_calendar", asked=str(first), first=str(known))
+    return _sessions((max(first - _BEGAN, known), max(days.max().item(), utc_now().date())))
 
 
 def _sessions(span: tuple[date, date] | tuple[()]) -> NDArray[np.datetime64]:
     if not span:
         return np.empty(0, dtype="datetime64[D]")
-    found = exchange_calendar("XNYS").sessions_in_range(*span)
-    return np.asarray(found.values, dtype="datetime64[D]")
+    return market_days.sessions(own_market(OWN_LIST), *span)
 
 
 def bars_of(
@@ -344,7 +398,7 @@ def bars_of(
     many after, as they stand or as they were known at `known_us`."""
     sessions = _bar_sessions(first, last, before=before, ahead=ahead)
     if inspect_prices:
-        return _inspection_bars(
+        result = _inspection_bars(
             operations,
             names,
             inspect_listings or listing_ids,
@@ -353,9 +407,37 @@ def bars_of(
             share_coverage=share_coverage,
             coverage_only=coverage_only,
         )
-    return _price_bars(
-        *(operations, names, sessions, before, include_prices, listing_ids), known_us=known_us
+    else:
+        result = _price_bars(
+            *(operations, names, sessions, before, include_prices, listing_ids), known_us=known_us
+        )
+        if ahead and not listing_ids:
+            result = replace(result, ends=_ends(result))
+    if len(sessions):
+        record_price_read(
+            (date.fromisoformat(str(sessions[0])), date.fromisoformat(str(sessions[-1])))
+        )
+    return result
+
+
+def _ends(bars: readers.TableBars) -> NDArray[np.int64] | None:
+    """The row of each name's last price where its prices stop, as a book reads it: none for as
+    many sessions as a holding is kept without one, up to the last the market has here. No day
+    but those already read is looked at, so a name that trades again after them counts too."""
+    from alphalattice.investment.portfolio_strategy_lab.application import (  # lazy: on use
+        decision_updates,
     )
+
+    market = np.flatnonzero(np.isfinite(bars.market))
+    if not len(market):
+        return None
+    through = int(market[-1])
+    seen = np.isfinite(bars.returns) | np.isfinite(bars.traded)
+    last = np.where(seen.any(axis=0), len(seen) - 1 - np.argmax(seen[::-1], axis=0), -1)
+    stops = (last >= 0) & (through - last >= decision_updates.SESSIONS_WITHOUT_A_BAR)
+    if not stops.any():
+        return None
+    return np.append(np.where(stops, last, -1), through)
 
 
 def _bar_sessions(first: date, last: date, *, before: int, ahead: int) -> NDArray[np.datetime64]:
@@ -599,10 +681,11 @@ def factors_of(
 
     workspace = operations.workspace_session.workspace
     begins, through = sessions_held(workspace)
+    selected = sorted(day for day in days if begins <= day <= through)
     read = strategy_days(
         workspace,
         feature_activations.workspace_feature_catalog(workspace),
-        sorted(day for day in days if begins <= day <= through),
+        selected,
         now_us=cutoff(utc_now()),
         lived=lived_days(history.read_forward_record()),
     )
@@ -611,6 +694,9 @@ def factors_of(
             yield readers.FactorDay(found.table.day, found.table.names, found.table.ranks)
     except DataError as error:
         raise readers.NotHeld(error.failure.code, statement_error=error.failure.message) from error
+    finally:
+        if selected:
+            record_price_read((selected[0], selected[-1]))
 
 
 def look_ahead(operations: _PortfolioOperationsCore, spans: int) -> int:
@@ -623,7 +709,32 @@ def look_ahead(operations: _PortfolioOperationsCore, spans: int) -> int:
 def pair_look(operations: _PortfolioOperationsCore, pair: tuple[str, str]) -> int:
     """Count this pair once among the pairs this goal or session has asked about."""
     log, workspace, _ = _opened()
-    return tables.pair_look(log, workspace, _looked_by(operations), pair)
+    first, second = map(_counted_as, pair)
+    return tables.pair_look(log, workspace, _looked_by(operations), (first, second))
+
+
+def _counted_as(name: str) -> str:
+    """What a name is counted by: a person's file by a digest, so no path of theirs is kept."""
+    if own_file(name) is None:
+        return name
+    return f"file:{identity_blake3(os.path.normcase(name).encode()).hexdigest()[:16]}"
+
+
+def tries_told(
+    _operations: object, columns: Mapping[str, readers.TableColumn], tried: int | None
+) -> int:
+    """Keep how many versions a person's own returns are said to be the best of, where that is more
+    than was said of the same rows before; the most ever told of them, 1 where nobody said."""
+    log, workspace, _ = _opened()
+    cells = {name: np.asarray(columns[name].values).astype(str) for name in sorted(columns)}
+    content = arrow_table_content_hash(pa.table(cells))
+    sent = REQUEST_PROVENANCE.get()
+    actor = ("agent", sent.vendor) if sent is not None and sent.vendor else ("host", "host")
+    with log.unit(durable=tried is not None) as con:
+        history_file_tries.tell_tries_in(
+            log, con, workspace, content, tried, source="returns", actor=actor
+        )
+    return history_file_tries.tries_told(log, content)
 
 
 def _looked_by(operations: _PortfolioOperationsCore) -> str:
@@ -666,6 +777,7 @@ def keep_table(
             "known": of.known,
             "spans": of.spans,
             "hides": list(of.hides),
+            "in_shares": of.in_shares,
             **({"made_by": of.made_by.wire()} if of.made_by is not None else {}),
         }
         for one, of in columns.items()

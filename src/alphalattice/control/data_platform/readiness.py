@@ -20,8 +20,14 @@ from alphalattice.capabilities.data.calendar import (
     materialize_calendar_schedule,
     us_session_day_window,
 )
+from alphalattice.capabilities.data.market_days import session_clocks
 from alphalattice.control.data_platform.candidate_requalification import (
     CandidateDataRequalification,
+)
+from alphalattice.control.data_platform.data_decision_rule import (
+    SHIPPED_PRECISION,
+    SHIPPED_REBASE_FLOOR,
+    SHIPPED_REBASE_PRECISION,
 )
 from alphalattice.control.data_platform.index_changes import (
     IndexChangeTaken,
@@ -80,6 +86,7 @@ from alphalattice.foundation.research_foundation.storage.repository import (
     ResearchFoundationStateRepository,
 )
 from alphalattice.kernel.identity import identity_blake3, tagged_blake3
+from alphalattice.markets import Market, market
 
 
 class WorkspaceReadinessStatus(StrEnum):
@@ -246,6 +253,7 @@ def build_workspace_readiness(
     provider: MarketDataProvider | None = None,
     source_loader: SourceLoader | None = None,
     index_rule: IndexRule | None = None,
+    of: Market | None = None,
 ) -> WorkspaceReadinessGate:
     """One composition for CLI, initial preparation and subsequent updates."""
     profile = read_market_profile(profile_path)
@@ -255,7 +263,8 @@ def build_workspace_readiness(
         panel_state=PanelStateRepository(market.database, market_data=market),
         profile_path=profile_path,
         provider=market_provider(market.workspace, profile.provider, provider),
-        _profile_id=profile.market_profile_id,
+        _profile_id=profile.market_profile_id if of is None else of.id,
+        venue=of,
         source_loader=source_loader
         if source_loader is not None
         else partial(guarded_membership_source, workspace=market.workspace),
@@ -406,6 +415,19 @@ def latest_settled_us_session(observed_at: datetime) -> date:
     return max(shared_sessions)
 
 
+def latest_settled_session(observed_at: datetime, *, of: Market | None = None) -> date:
+    """The latest source-ready close on the chosen strategy's calendar."""
+    if of is None:
+        return latest_settled_us_session(observed_at)
+    day = observed_at.astimezone(of.zone).date()
+    settled: date = max(
+        clock.day
+        for clock in session_clocks(of, day - timedelta(days=14), day)
+        if daily_source_ready_at(clock.closes) <= observed_at
+    )
+    return settled
+
+
 @dataclass
 class WorkspaceReadinessGate:
     """A concrete pre-Front-Desk gate; it is intentionally not a generic base."""
@@ -427,6 +449,7 @@ class WorkspaceReadinessGate:
     """What takes an index's own changes without asking; without it every change is asked."""
 
     _profile_id: InitVar[str | None] = None
+    venue: Market | None = None
 
     def __post_init__(self, _profile_id: str | None) -> None:
         """Resolve the installed profile and the candidate Data requalification owner."""
@@ -535,7 +558,7 @@ class WorkspaceReadinessGate:
             )
         )
         if fingerprint == record.active_membership_fingerprint:
-            self.market_data.keep_waiting_list(self.market_profile_id, None)
+            self.market_data.keep_waiting_list(self.market_profile_id, None, observed_at=now)
             self._save(
                 record,
                 status=(
@@ -571,7 +594,9 @@ class WorkspaceReadinessGate:
             covered=rule is not None and rule.yes() is not None,
         )
         if judged.verdict == "ASK":
-            self.market_data.keep_waiting_list(self.market_profile_id, None)
+            self.market_data.keep_waiting_list(
+                self.market_profile_id, None, observed_at=observed_at
+            )
             asked = self._propose_manifest_refresh(
                 record, bootstrap=bootstrap, observed_at=observed_at, renamed=judged.renamed
             )
@@ -585,7 +610,7 @@ class WorkspaceReadinessGate:
             read_on=alike,
             settled=judged.verdict == "TAKE",
         )
-        self.market_data.keep_waiting_list(self.market_profile_id, waiting)
+        self.market_data.keep_waiting_list(self.market_profile_id, waiting, observed_at=observed_at)
         kept = self._save(
             record,
             status=(
@@ -656,7 +681,7 @@ class WorkspaceReadinessGate:
             bootstrap=bootstrap_from_candidate_manifest_document(change.document),
             observed_at=observed_at,
         )
-        self.market_data.keep_waiting_list(self.market_profile_id, None)
+        self.market_data.keep_waiting_list(self.market_profile_id, None, observed_at=observed_at)
         return decision
 
     def _carry_forward_source(
@@ -831,6 +856,19 @@ class WorkspaceReadinessGate:
             bootstrap = loader(observed_at=now)
             proposal = self._initial_proposal(bootstrap)
             inherited_listing_ids: tuple[str, ...] = ()
+        elif (
+            self.venue is not None
+            and record.active_manifest_id is not None
+            and (
+                consent.action is WorkspaceConsentAction.REFRESH_MANIFEST
+                and record.status != WorkspaceReadinessStatus.MANIFEST_UPDATE_PENDING.value
+            )
+        ):
+            bootstrap = loader(observed_at=now)
+            asked = self._propose_manifest_refresh(record, bootstrap=bootstrap, observed_at=now)
+            assert asked.proposal is not None
+            proposal = asked.proposal
+            inherited_listing_ids = self._inherited_listing_ids(record, bootstrap)
         else:
             if (
                 record.status != WorkspaceReadinessStatus.MANIFEST_UPDATE_PENDING.value
@@ -844,7 +882,7 @@ class WorkspaceReadinessGate:
             )
             proposal = self._pending_proposal(record, bootstrap)
             inherited_listing_ids = self._inherited_listing_ids(record, bootstrap)
-        latest = latest_settled_us_session(now)
+        latest = latest_settled_session(now, of=self.venue)
         if target_session is not None and target_session > latest:
             raise ValueError("workspace_readiness.target_not_available_at_approval")
         qualification_start = (
@@ -863,6 +901,8 @@ class WorkspaceReadinessGate:
             as_of_session=target_session or latest,
             history_start=qualification_start,
             retained_listing_ids=inherited_listing_ids,
+            adjusted_tolerance=SHIPPED_PRECISION,
+            rebase_agreement=(SHIPPED_REBASE_PRECISION, SHIPPED_REBASE_FLOOR),
         )
         self.market_data.bootstrap(runner.acquisition_manifest)
         # Persist the reconstructable Data task before exposing resumable
@@ -876,7 +916,6 @@ class WorkspaceReadinessGate:
                 membership_fingerprint=proposal.membership_fingerprint,
                 additions=proposal.additions,
                 removals=proposal.removals,
-                lifecycle="ONBOARDING_IN_PROGRESS",
                 approved_at=now,
                 created_at=now,
                 approved_by=consent.authority(),
@@ -939,6 +978,8 @@ class WorkspaceReadinessGate:
                 as_of_session=as_of_session,
                 history_start=history_start,
                 retained_listing_ids=self._inherited_listing_ids(record, bootstrap),
+                adjusted_tolerance=SHIPPED_PRECISION,
+                rebase_agreement=(SHIPPED_REBASE_PRECISION, SHIPPED_REBASE_FLOOR),
             ),
             bootstrap=bootstrap,
             transition_id=proposal.transition_id,
@@ -1043,8 +1084,9 @@ class WorkspaceReadinessGate:
             manifest = self._active_manifest(record)
             panel = self.panel_state.active_feature_panel(self.market_profile_id)
             snapshot = self.panel_state.feature_panel_snapshot_for_active(self.market_profile_id)
-            spy_range = self.market_data.market_reference_raw_range("SPY")
-            spy_reference = self.feature_state.market_reference("SPY")
+            reference = (self.venue or market(None)).reference
+            spy_range = self.market_data.market_reference_raw_range(reference)
+            spy_reference = self.feature_state.market_reference(reference)
             if (
                 panel is None
                 or str(panel["manifest_revision"]) != manifest.revision_sha256
@@ -1114,7 +1156,6 @@ class WorkspaceReadinessGate:
             membership_fingerprint=proposal.membership_fingerprint,
             additions=proposal.additions,
             removals=proposal.removals,
-            lifecycle="PROPOSED",
             approved_at=None,
             created_at=observed_at,
             renamed=renamed,
@@ -1223,6 +1264,8 @@ class WorkspaceReadinessGate:
         target_session: date | None = None,
         operation_started_at: datetime | None = None,
     ) -> bool:
+        if self.venue is not None:
+            return False  # A person's named list does not follow an index's membership.
         reference = target_session if target_session is not None else latest_settled_us_session(now)
         return source_check_due(
             record.last_checked_at,

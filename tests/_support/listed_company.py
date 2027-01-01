@@ -12,6 +12,5 @@ def reviewer(**others):
     """A review application that admits both listings and maps the first to its CIK."""
     entry = SimpleNamespace(ticker="AAPL", entity_id="apple", cik="0000320193")
     listed = SimpleNamespace(ticker_by_listing={row["listing_id"]: row["name"] for row in ROWS})
-    return SimpleNamespace(
-        listing_authority=listed, registry=SimpleNamespace(entries=[entry]), **others
-    )
+    registry = SimpleNamespace(entries=[entry], registry_hash="r1")
+    return SimpleNamespace(listing_authority=listed, registry=registry, **others)

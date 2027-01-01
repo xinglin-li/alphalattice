@@ -76,6 +76,13 @@ It includes the following third-party material, each under its own license:
   DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+- The form of the pages of the documents (docs/site/prose, docs/site/cases.yml and
+  docs/drawing.py): from FinanceToolkit (https://github.com/JerBouma/FinanceToolkit), Copyright
+  (c) 2025 Jeroen Bouma, licensed under the MIT License, the order of a page of a method: what the
+  number says, a small case, a picture of it, the formula in the picture's colours, the same formula
+  with the case's numbers, and how to read it. From the documents of Orca, named above, the order by
+  task of the guides and the page of what to do when something stops. Changed: every word, case,
+  picture and line of code is this product's own. No other part of either is included.
 - The cl100k_base token encoding
   (src/alphalattice/protocols/actor_execution/cl100k_base.tiktoken.gz): the cl100k_base rank file
   published by OpenAI for tiktoken (https://github.com/openai/tiktoken, MIT License), fetched from

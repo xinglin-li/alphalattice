@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from dataclasses import replace
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -18,11 +19,12 @@ from alphalattice.interface.local_application.client import (
 )
 from alphalattice.interface.local_application.web import LocalWebApplication
 from alphalattice.kernel.clock import utc_now
+from alphalattice.kernel.files import resolved_path
 
 
 def publish_client_connection(
     connection: LocalResearchConnection, *, serving_host: dict[str, object] | None = None
-) -> None:
+) -> LocalResearchConnection:
     """Atomically publish an exact local connection beside the data root's lock.
 
     The publishing Host holds its data root's lock, so no other Host serves on that root: a
@@ -39,6 +41,7 @@ def publish_client_connection(
             ``ReplaceBlockedConflict`` (``catalog.replace_blocked``), an OSError; the record is
             unchanged.
     """
+    connection = replace(connection, workspace=str(resolved_path(connection.workspace)))
     path = connection.path(Path(connection.workspace))
     path.parent.mkdir(parents=True, exist_ok=True)
     with NamedTemporaryFile(dir=path.parent, prefix=".client-", delete=False) as stream:
@@ -62,6 +65,7 @@ def publish_client_connection(
         replace_with_retry(temporary, path)
     finally:
         temporary.unlink(missing_ok=True)
+    return connection
 
 
 def remove_client_connection(connection: LocalResearchConnection) -> None:

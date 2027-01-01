@@ -1,0 +1,20 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:5667af9884b191ed9476251cb93172cbb33db66518d605be1437eae89279be2f",
+   "successor": "blake3:d4db87001af2606c6fe2ea80dd4d0ee3c171c08a0383fe90865e4ebced37c379",
+   "change": "A registered sentence reads in Chinese wherever its filled English arrives",
+   "reason": "Two lists kept by hand named the sentences that may be read back"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:61bf585e31cb58813355bfa64eeb0be353e1cbf37249cb0f322d739a5ecef631",
+   "successor": "blake3:3bae19f87d51d5ba77a7d4d3fd3e4a11f9743419a2cb6142b6ea349d3ea434bc",
+   "change": "A registered sentence reads in Chinese wherever its filled English arrives",
+   "reason": "Two lists kept by hand named the sentences that may be read back"
+  }
+ ]
+}

@@ -49,7 +49,7 @@ import marshal
 import os
 import threading
 import zipfile
-from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Generator, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, ExitStack, closing, contextmanager, nullcontext
 from dataclasses import asdict, dataclass
 from functools import partial
@@ -298,11 +298,13 @@ def keep_packed(
     workspace: str | None,
     durable: bool = True,
     capacity: Callable[[int], None] | None = None,
+    named: Callable[[str], None] | None = None,
 ) -> str:
     """Keep a lane's packed bytes for one `use` and return their BLAKE3 digest. `capacity` admits
-    the body's exact size before any of it is written."""
+    the body's exact size before any of it is written; `named` writes the events that name the body,
+    in one unit with its own, so no stop leaves a held body that nothing names."""
     array = describe_packed(payload)
-    return _keep(root, log, array, workspace, durable, capacity, use=admitted(use))
+    return _keep(root, log, array, workspace, durable, capacity, use=admitted(use), named=named)
 
 
 EARLIER_CODEC = "snappy"  # the codec array bodies were written with before they were uncompressed
@@ -795,6 +797,7 @@ def _keep(
     *,
     use: str | None,
     when_written: Callable[[str], None] | None = None,
+    named: Callable[[str], None] | None = None,
 ) -> str:
     """Keep a described array. Its use is None only for a body that an earlier version kept. One
     that its own work cannot make again names the workspace that holds it."""
@@ -814,17 +817,21 @@ def _keep(
                     f"the digest {content_digest} already names an array of another dtype or shape",
                     code="data_layer.array_digest_reused",
                 )
-            if known["body_state"] == "collected":
-                _restore(log, target, known, array, workspace, capacity)
-            elif known["body_state"] == "present":
-                if not in_place(root, log.read, artifact, content_digest):
-                    staged, _size, sealed = _write_staged(target, array, capacity)
-                    publish_body(staged, target, sealed=sealed, whole_file=False, synced=True)
-                _hold(log, artifact, workspace)
-            else:
-                raise _missing_body(content_digest)
-            if use is not None:
-                name_use(log, artifact, use, workspace)
+            state = known["body_state"]
+            if state == "present" and not in_place(root, log.read, artifact, content_digest):
+                staged, _size, sealed = _write_staged(target, array, capacity)
+                publish_body(staged, target, sealed=sealed, whole_file=False, synced=True)
+            with log.unit():
+                if state == "collected":
+                    _restore(log, target, known, array, workspace, capacity)
+                elif state == "present":
+                    _hold(log, artifact, workspace)
+                else:
+                    raise _missing_body(content_digest)
+                if use is not None:
+                    name_use(log, artifact, use, workspace)
+                if named is not None:
+                    named(content_digest)
         else:
             staged, size, sealed = _write_staged(target, array, capacity)
             _unplaced[target] = staged
@@ -834,15 +841,20 @@ def _keep(
                 if use is not None:
                     registered(log, workspace)
                     attrs["tags"] = {KEY: use}
-                log.record(
-                    "artifact.produced",
-                    ("artifact", artifact),
-                    attrs,
-                    workspace=workspace,
-                    committed=lambda done: _settled(target, staged, seal=sealed, committed=done),
-                )
+                with log.unit():
+                    log.record(
+                        "artifact.produced",
+                        ("artifact", artifact),
+                        attrs,
+                        workspace=workspace,
+                        committed=lambda done: _settled(
+                            target, staged, seal=sealed, committed=done
+                        ),
+                    )
+                    if named is not None:
+                        named(content_digest)
             except BaseException:
-                del _unplaced[target]  # refused: its staged body goes at the next start
+                _unplaced.pop(target, None)  # refused: its staged body goes at the next start
                 raise
             if when_written is not None:
                 when_written(content_digest)
@@ -1121,9 +1133,11 @@ def read_parquet_file(
     return table
 
 
-def parquet_table(payload: bytes | memoryview) -> pa.Table:
-    """Decode a kept Parquet body in hand, its schema metadata kept."""
-    return pq.read_table(pa.BufferReader(payload))
+def parquet_table(payload: bytes | memoryview, *, columns: Sequence[str] | None = None) -> pa.Table:
+    """Decode a kept Parquet body in hand, or its `columns`, its schema metadata kept."""
+    return pq.read_table(
+        pa.BufferReader(payload), columns=None if columns is None else list(columns)
+    )
 
 
 def parquet_bytes(table: pa.Table) -> bytes:
@@ -1133,11 +1147,16 @@ def parquet_bytes(table: pa.Table) -> bytes:
     return bytes(output.getvalue().to_pybytes())
 
 
-def write_parquet_file(path: Path, table: pa.Table) -> str:
-    """Write `table` as a Zstandard Parquet file sealed as it is written; return its file seal."""
-    return cast(
-        str, write_sealed_file(path, lambda out: pq.write_table(table, out, compression="zstd"))
-    )
+def write_parquet_file(path: Path, table: pa.Table, distinct: Collection[str] = ()) -> str:
+    """Write `table` as a Zstandard Parquet file sealed as it is written; return its file seal.
+    `distinct`: the columns whose values seldom repeat, written with no dictionary and their
+    numbers split by byte, smaller and in under half the time."""
+    packed: dict[str, Any] = {"compression": "zstd"}
+    if distinct:
+        numbers = [name for name in distinct if pa.types.is_float64(table.schema.field(name).type)]
+        packed["use_dictionary"] = [name for name in table.column_names if name not in distinct]
+        packed["column_encoding"] = dict.fromkeys(numbers, "BYTE_STREAM_SPLIT")
+    return cast(str, write_sealed_file(path, lambda out: pq.write_table(table, out, **packed)))
 
 
 def _encode_table(table: Any, sink: Any, codec: str, *, statistics: bool) -> None:

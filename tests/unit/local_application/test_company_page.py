@@ -12,6 +12,8 @@ from alphalattice.interface.local_application.company_page import (
     company_cards,
     company_page,
 )
+from alphalattice.interface.local_application.strategy_page import worded
+from alphalattice.markets import MARKETS
 
 TEST_SOURCE = "src/alphalattice/interface/local_application/company_page.py"
 
@@ -246,6 +248,15 @@ def test_its_prices_are_said_beside_its_industry_and_the_index():
         "through": "2026-12-21",
         "closest": "西屋制动、美国模拟器件",
     }
+    away = replace(MARKET, exchange="Hong Kong", currency="HKD")
+    facts = {one["name"]: one["value"] for one in _told("en", away)["facts"]}
+    assert (facts["Exchange"], facts["Average daily volume"]) == ("Hong Kong", "HKD 641.0M")
+    facts = {one["key"]: one["value"] for one in _told("zh", away)["facts"]}
+    assert facts["traded"] == "6.4 亿港元"
+    for code in {one.currency for one in MARKETS.values()} - {None}:
+        assert worded(f"report.currency.{code.lower()}", "zh") != code, (
+            "every market's money has its name"
+        )
     assert [(one["key"], one["value"], one["note"], one["tone"]) for one in en["figures"]] == [
         ("risk", "1.4%", "", ""),
         ("held", "4 sessions", "2 in the backtest", ""),
@@ -274,6 +285,26 @@ def test_a_filings_day_says_what_the_company_came_to_since():
     alone = _told(market=replace(MARKET, after=(0.02, None, 3)))["filed"]
     assert (alone["value"], alone["note"]) == ("+2.0%", "3 个交易日")
     assert "filed" not in _told(market=replace(MARKET, after=(None, None, 0)))
+
+
+@pytest.mark.proves("local_application.an_opened_company_says_why_the_book_changed_it")
+def test_an_index_whose_exchange_was_closed_on_the_last_day_says_from_when_to_when():
+    """Of a company in Hong Kong, whose own figures run to its own last day."""
+    over = {"month": ("2026-11-20", "2026-12-18"), "filed": ("2026-12-09", "2026-12-18")}
+    away = replace(MARKET, after=(-0.041, -0.023, 8), index_over=over)
+    en, zh = _told("en", away), _told("zh", away)
+    assert en["peers"]["rows"] == _told("en")["peers"]["rows"]
+    assert en["peers"]["said"].endswith("The S&P 500 is over: 1 month (2026-11-20 to 2026-12-18).")
+    assert "2026-11-20 \u81f3 2026-12-18" in zh["peers"]["said"]
+    assert en["filed"]["note"] == "8 sessions, S&P 500 \u22122.3% (2026-12-09 to 2026-12-18)"
+    assert "said" not in _told("en")["peers"]
+    # its line stands on its own days, where those are others than the company's
+    own = [("2026-12-16", 500.0), ("2026-12-19", 507.0), ("2026-12-22", 510.0)]
+    assert _told("en", replace(MARKET, index_own=own))["index"] == {
+        "name": "S&P 500",
+        "days": ["2026-12-16", "2026-12-19", "2026-12-22"],
+        "close": [500.0, 507.0, 510.0],
+    }
 
 
 @pytest.mark.proves("local_application.an_opened_company_says_why_the_book_changed_it")
@@ -314,6 +345,8 @@ def test_a_days_cards_say_every_row_at_once():
     assert cards["moves"] == [told]
     told = {"day": "1.22%", "year": "19.3%", "market": "96%", "as_of": "2026-12-21"}
     assert cards["risk"] == told
+    part = company_cards(DAYS[-1], rows, moves, replace(risk, covered=0.7), kept_out, "en")
+    assert part["risk"] == told | {"covered": "70.0%"}
     assert cards["left_out"] == [{"words": kept_out[0][0], "tickers": ["P"]}]
     bare = company_cards(DAYS[-1], [], [], Risk(why="risk_research.no_model"), (), "en")
     assert (bare["date"], bare["rows"]) == (DAYS[-1], [])

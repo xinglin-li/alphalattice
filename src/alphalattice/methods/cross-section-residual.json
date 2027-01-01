@@ -26,9 +26,22 @@
   "zh": "各项得分中无法由指定变量解释的部分。"
  },
  "how": {
-  "en": "Fit a separate least-squares regression across stocks each day. Use the specified groups and numerical variables as predictors and keep the residuals.",
-  "zh": "每天在股票截面上单独做最小二乘回归。用指定的分组和数值变量解释得分，保留残差。"
+  "en": "Each day, the values of all stocks are regressed on the groups and numbers you name. The residuals are kept.",
+  "zh": "每天以指定的分组和数值变量，对全部股票的数值作最小二乘回归，保留残差。"
  },
+ "formulas": [
+  {
+   "gives": {
+    "en": "Residuals of one day",
+    "zh": "单日残差"
+   },
+   "tex": "\\hat e_t = y_t - X_t \\left( X_t^{\\top} X_t \\right)^{-1} X_t^{\\top} y_t",
+   "where": {
+    "en": "On day $t$, $y_t$ holds the values of all stocks and $X_t$ the columns to take out: a constant, each number less its mean, and one column for each group but the first. $\\hat e_t$ is what they leave.",
+    "zh": "在第 $t$ 日，$y_t$ 为各只股票的数值，$X_t$ 为需要剔除的各列，包括常数项、减去均值后的数值变量，以及除首组外每组一列的分组变量。$\\hat e_t$ 为剔除后的残差。"
+   }
+  }
+ ],
  "numbers": {},
  "ours": {
   "en": "AlphaLattice fits one regression per day without testing significance. No specific paper is cited.",

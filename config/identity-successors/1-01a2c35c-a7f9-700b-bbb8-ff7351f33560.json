@@ -1,0 +1,125 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:4cc47a53607f407e4055f29a0d1a7582d5401524f28f4f5e476448ccf45f4d46",
+   "successor": "blake3:7d684c9887beae1bcf96ddf3ebe6e51cbff97ea809f66b91963972188b95fe0f",
+   "change": "Share verified outcome snapshot listing metadata",
+   "reason": "The development replay found every record and listing family equal. Empty and populated outcome snapshots kept their complete JSON and content hashes."
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:31db79ed254bf298d1d61408b87964d97a4ae7126f2dc91a329dbc9edf85a8e3",
+   "successor": "blake3:73775d4d67154373b5e0c76e9b5b4167b676b6ecaf87b0e2a4a57bf9d536b8aa",
+   "change": "Share verified outcome snapshot listing metadata",
+   "reason": "The development replay found every record and listing family equal. Empty and populated outcome snapshots kept their complete JSON and content hashes."
+  },
+  {
+   "role": "factor_research.review_decision_policy",
+   "predecessor": "blake3:5045d9da46998039cbdd7774e227889280badffa4875f4c46535561e85152aff",
+   "successor": "blake3:05b3c0b944f093a6e56ef37f2aea822c370c725b253afebab96654bdba97d320",
+   "change": "Share verified outcome snapshot listing metadata",
+   "reason": "The development replay found every record and listing family equal. Empty and populated outcome snapshots kept their complete JSON and content hashes."
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:ff049be10cf1ee22017df1421ca092785d3ae97169d1a39d9d3ae7012df4f298",
+   "successor": "blake3:6ae9a0a0e6449ef9aeeb7175280361c4ee838e9d0ba94cbe5568d06abd8a333b",
+   "change": "Share verified outcome snapshot listing metadata",
+   "reason": "The development replay found every record and listing family equal. Empty and populated outcome snapshots kept their complete JSON and content hashes."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:69b1567eb7d32966572702cade4a18b9768756dd46912a0d446076012dd7ec7d",
+   "successor": "blake3:d0e894a49bcaf5525ccd5acbbf4f617820dfb37d427bd6b8efeed2a6838aea37",
+   "change": "Share verified outcome snapshot listing metadata",
+   "reason": "The development replay found every record and listing family equal. Empty and populated outcome snapshots kept their complete JSON and content hashes."
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:d3d47db405855d66b518101b2dd30d36c144aa609dd05b341651bab8823e9965",
+   "successor": "blake3:135f2a0414ae45a12a9a2e26297763011c9e7e7ac62beb0db3bd71d433d8e929",
+   "change": "Share verified outcome snapshot listing metadata",
+   "reason": "The development replay found every record and listing family equal. Empty and populated outcome snapshots kept their complete JSON and content hashes."
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:17d5cf284cc2225eb332c6af6b5105336c12d3c411a5fc604467d2e32bc01816",
+   "successor": "blake3:2a2b18c815c99d2a8f71881181f0de2361a67a30298a99ee92c936f011436ff8",
+   "change": "Share verified outcome snapshot listing metadata",
+   "reason": "The development replay found every record and listing family equal. Empty and populated outcome snapshots kept their complete JSON and content hashes."
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:0f026cae5f68fd19aa8e63b16eb7bd9d4c340628825416810ac256d90e8d2148",
+   "successor": "blake3:31841b1fad8022d2cd35b1cb55b6d75136af0b193c16ed7d50ff56d0c787903c",
+   "change": "Share verified outcome snapshot listing metadata",
+   "reason": "The development replay found every record and listing family equal. Empty and populated outcome snapshots kept their complete JSON and content hashes."
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:a1c389d4019de264247036da2d7d4d43339b09e86b0f6dec52d13f3266603ff2",
+   "successor": "blake3:9971b398609e06f2112091c9408fad68a10c57e98ca073692df8d312e13cd988",
+   "change": "Share verified outcome snapshot listing metadata",
+   "reason": "The development replay found every record and listing family equal. Empty and populated outcome snapshots kept their complete JSON and content hashes."
+  },
+  {
+   "role": "product_host.strategy_file_daily",
+   "predecessor": "blake3:f3c9143f763b69bb17e00fdca47db17199b53bd597c9c2449ca253ba2bb73d9f",
+   "successor": "blake3:568f3729bdf13de395f5cf58902363bf2832e847ce130808b776e5f74c6bb25c",
+   "change": "Share verified outcome snapshot listing metadata",
+   "reason": "The development replay found every record and listing family equal. Empty and populated outcome snapshots kept their complete JSON and content hashes."
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:f167630eeb87d37c94c913227ae86911cb6cf62d02e27f94c59d0e9774c3c82c",
+   "successor": "blake3:7c9cc7338b6cc3892516231bdafc686694dcd58a9dba5ea63058db2506b9511c",
+   "change": "Share verified outcome snapshot listing metadata",
+   "reason": "The development replay found every record and listing family equal. Empty and populated outcome snapshots kept their complete JSON and content hashes."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:e4f8abecd686b51955be65e0ebaadc8b6952bcc7b570b0269ecda435429bb611",
+   "successor": "blake3:02ee099347731e57b163a16a639bd54d6f3d66e0ba0c74060cdf371ca0e9de91",
+   "change": "Share verified outcome snapshot listing metadata",
+   "reason": "The development replay found every record and listing family equal. Empty and populated outcome snapshots kept their complete JSON and content hashes."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:e4f8abecd686b51955be65e0ebaadc8b6952bcc7b570b0269ecda435429bb611",
+   "successor": "blake3:02ee099347731e57b163a16a639bd54d6f3d66e0ba0c74060cdf371ca0e9de91",
+   "change": "Share verified outcome snapshot listing metadata",
+   "reason": "The development replay found every record and listing family equal. Empty and populated outcome snapshots kept their complete JSON and content hashes."
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:f16a799913730a287a00ec57d52f1c9341abfc46b5131c877353760051d22b18",
+   "successor": "blake3:efda34cdbbd51b6bd1646375fa93a3d4964a4881b1974459b2e98aa31ab38f97",
+   "change": "Share verified outcome snapshot listing metadata",
+   "reason": "The development replay found every record and listing family equal. Empty and populated outcome snapshots kept their complete JSON and content hashes."
+  },
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:12fa422079d2867b89f0a05dbaa3b36a3c1a34a6822c064c4c80c4c82d45d2db",
+   "successor": "blake3:c6cd83929f19b34a241b33f9a14282a3b261f3c0a880d112ae2b9eb881a86a27",
+   "change": "Share verified outcome snapshot listing metadata",
+   "reason": "The development replay found every record and listing family equal. Empty and populated outcome snapshots kept their complete JSON and content hashes."
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:ee1406ba028f97608de7a1a3c6797433ed9bce6f6632ab4d98ca0eb6265858dc",
+   "successor": "blake3:d46ed334263ec310796502d03878aec891cb1658684464eea6f51efaac31ff74",
+   "change": "Share verified outcome snapshot listing metadata",
+   "reason": "The development replay found every record and listing family equal. Empty and populated outcome snapshots kept their complete JSON and content hashes."
+  },
+  {
+   "role": "sector_research.development_execution",
+   "predecessor": "blake3:8dabbee4ac55fc2002c9bbfead951a5136365bd0ce0711069c55358f6eed64b0",
+   "successor": "blake3:c9b92af21db177da06aca4bbb19aad44338ad11345d0c7c7eef15be6c67fa0bf",
+   "change": "Share verified outcome snapshot listing metadata",
+   "reason": "The development replay found every record and listing family equal. Empty and populated outcome snapshots kept their complete JSON and content hashes."
+  }
+ ]
+}

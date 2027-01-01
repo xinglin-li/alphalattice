@@ -17,6 +17,7 @@ from typing import Any
 import pytest
 import yaml
 
+from alphalattice.capabilities.knowledge import pages
 from alphalattice.control.product_host.plugins import registry
 from alphalattice.control.product_host.plugins.registry import (
     PluginRefused,
@@ -25,7 +26,7 @@ from alphalattice.control.product_host.plugins.registry import (
 )
 from alphalattice.control.task_control.plugin_child import GuardedPlugin
 from alphalattice.foundation.data_layer.chain import digest
-from alphalattice.interface.local_application import native_setup
+from alphalattice.interface.local_application import mcp_stdio, native_setup
 from alphalattice.interface.local_application.native_bridge import HOSTS
 from alphalattice.interface.local_application.native_usage import native_host_scope
 from alphalattice.interface.local_application.project_instructions import shipped_digests, whose
@@ -34,7 +35,13 @@ from alphalattice.interface.local_application.thin_cli import (
     AGENT_SESSION_VARIABLES,
     CLI_ENVIRONMENT,
 )
-from alphalattice.kernel.config import AGENT_HOSTS, Config, declared_agent_hosts
+from alphalattice.kernel.config import (
+    AGENT_HOSTS,
+    Config,
+    agent_app,
+    agent_hosts,
+    declared_agent_hosts,
+)
 from alphalattice.kernel.door import Decisions
 from alphalattice.kernel.identity import integrity_blake3_canonical, integrity_blake3_path
 from alphalattice.protocols.plugin_contract.agent_host import (
@@ -66,7 +73,18 @@ FOLDER = Path(registry.__file__).parent / "agent_apps"
 NAMED = {name: name.lower() for name in CARD_TOOLS}
 OWN_CARDS = [name for name in IMPLEMENTATIONS if agent_host_profile(name).role_tools]
 OWN = {"role_tools": NAMED, "roles": ".my-agent/agents"}
-PAGE = Path(__file__).resolve().parents[3] / "docs/public-source/agent-apps.md"
+PAGE = Path(__file__).resolve().parents[3] / "docs/public-source/plugins.md"
+CHINESE_PAGE = PAGE.parents[1] / "site/prose/zh/guide/handbook/plugins.md"
+
+
+def _sections(page: Path) -> dict[str, pages.Section]:
+    return dict(pages.sections_of(page.read_text(encoding="utf-8"), ""))
+
+
+def _least_app_file(sections: dict[str, pages.Section]) -> str:
+    section = sections["#the-least-a-file-says"]
+    (example,) = re.findall(r"(?ms)^```json\n(.*?)\n```$", section.words)
+    return example
 
 
 @pytest.mark.proves("plugin_contract.an_agent_app_is_its_declaration")
@@ -93,11 +111,24 @@ def test_an_app_is_added_by_the_one_file_its_page_shows(
 ) -> None:
     """The least file on the page for app authors makes one more app and sets up a folder, whose
     session reads the guide, the Skill and every role there and writes no settings file."""
-    page = PAGE.read_text(encoding="utf-8")
-    assert {name for name in HostProfile.model_fields if f"`{name}`" not in page} == {
-        "schema_version"
+    english, chinese = _sections(PAGE), _sections(CHINESE_PAGE)
+    declared = json.loads(_least_app_file(english))
+    assert app_file_problems("my-agent", _least_app_file(chinese).encode(), ()) == []
+    fields_shown = english["#what-more-a-file-can-say"].words
+    other_fields = HostProfile.model_fields.keys() - declared.keys()
+    assert {name for name in other_fields if f"`{name}`" not in fields_shown} == {"schema_version"}
+    assert HostProfile.model_validate(declared).behavior == AGENT_HOSTS["agent"].behavior
+    without_route = {key: value for key, value in declared.items() if key != "first_request"}
+    assert app_file_problems("my-agent", json.dumps(without_route).encode(), ())[0]["field"] == (
+        "first_request"
+    )
+    declared["behavior"] = {
+        "mcp_client_prefixes": ["fixture app"],
+        "noninteractive_mcp_hints": True,
+        "mcp_session_tools": True,
+        "windows_server_start": "host.open_the_workbench",
     }
-    least = page.split("```json\n")[1].split("```")[0]
+    least = json.dumps(declared)
     apps, project = tmp_path / "apps", tmp_path / "project"
     shutil.copytree(FOLDER, apps)
     (apps / "my-agent.json").write_text(least, encoding="utf-8")
@@ -117,6 +148,11 @@ def test_an_app_is_added_by_the_one_file_its_page_shows(
     monkeypatch.setattr(native_setup, "AGENT_APPS", apps)
     monkeypatch.setattr(native_setup, "INSTALLED", True)
     monkeypatch.setattr(native_setup, "ROOT", project)
+    legacy = declared.copy()
+    del legacy["first_request"]
+    (apps / "my-agent.json").write_text(json.dumps(legacy), encoding="utf-8")
+    profile = HostProfile.model_validate(legacy)
+    assert profile.first_request.guidance == profile.first_request.tools == "unmeasured"
     monkeypatch.setattr(native_setup.sys, "argv", ["native", "configure", "--host", "my-agent"])
     with native_host_scope(
         lambda name: profile if name == "my-agent" else agent_host_profile(name)
@@ -131,6 +167,83 @@ def test_an_app_is_added_by_the_one_file_its_page_shows(
     cards = {path.name for path in Path(read_on["specialists"]).iterdir()}
     assert "alphalattice_evidence_analyst.md" in cards
     assert not (project / profile.configuration).exists()
+
+    monkeypatch.setattr(agent_hosts, "AGENT_HOSTS", found)
+    for name, hints_expected in (("Fixture App 1.0", True), ("undeclared", False)):
+        hints = {tool.name: tool.annotations for tool in mcp_stdio.tools_for(name)}
+        told = [hints[one] for one in ("run", *mcp_stdio.ANSWERS)]
+        unasked = [one is not None and one.destructive_hint is False for one in told]
+        assert unasked == [hints_expected] * 3
+        again = {one for one, hint in hints.items() if hint and hint.idempotent_hint}
+        assert again == {"serve_workspace", "committee_submit"}
+    workspace, data_root = project / "workspaces" / "my-research", tmp_path / "data"
+    assert mcp_stdio.holds_its_host("Fixture App 1.0") is (sys.platform == "win32")
+    assert mcp_stdio.member_session(
+        "Fixture App 1.0", {"threadId": "fixture"}, {"step": "fixture"}
+    ) == ("my-agent", "fixture")
+    app_file = apps / "my-agent.json"
+    transport = json.loads((FOLDER / "codex.json").read_bytes())["wake_transport"]
+    for changes, field, problem in (
+        ({"behavior": {"mcp_session_tools": "yes"}}, "behavior", "mcp_session_tools"),
+        (
+            {"behavior": {"mcp_client_prefixes": ["codex"]}},
+            "behavior.mcp_client_prefixes",
+            "mcp_client_prefixes",
+        ),
+        (
+            {"behavior": {"first_use_message": "first_use.unknown_to_the_catalog"}},
+            "behavior.first_use_message",
+            "first_use_message",
+        ),
+        (
+            {"behavior": {"first_use_message": "research_update.data_update_settles_inputs"}},
+            "behavior.first_use_message",
+            "subject",
+        ),
+        (
+            {"supports_wake": True, "wake_transport": transport},
+            "supports_wake",
+            "track_session_requests",
+        ),
+    ):
+        invalid = json.dumps(declared | changes).encode()
+        assert app_file_problems("my-agent", invalid, AGENT_HOSTS.values())[0]["field"] == field
+        app_file.write_bytes(invalid)
+        monkeypatch.setattr(native_setup.sys, "argv", ["native", "check-app", str(app_file)])
+        assert native_setup.main() != 0
+        assert json.loads(capsys.readouterr().out)["fields"][0]["field"] == field
+        with pytest.raises(ValueError, match=problem):
+            declared_agent_hosts(apps)
+    wake_app = declared | {
+        "supports_wake": True,
+        "wake_transport": transport,
+        "behavior": declared["behavior"] | {"track_session_requests": True},
+    }
+    app_file.write_text(json.dumps(wake_app), encoding="utf-8")
+    assert app_file_problems("my-agent", app_file.read_bytes(), AGENT_HOSTS.values()) == []
+    assert declared_agent_hosts(apps)["my-agent"].supports_wake
+    app_file.write_text(least, encoding="utf-8")
+    launches = []
+
+    def start(workspace, root, **options):
+        launches.append((workspace, root, options["port"]))
+        return mcp_stdio.HostStartOutcome.READY, "http://127.0.0.1:48000"
+
+    monkeypatch.setattr(mcp_stdio, "serve_target", lambda _args, **_: (workspace, data_root))
+    monkeypatch.setattr(mcp_stdio, "serve_held", start)
+    first = mcp_stdio.serve_workspace({"port": 48000}, cwd=project, client="Fixture App 1.0")
+    assert first["status"] == "STARTED"
+    assert launches == [(workspace, data_root, 48000)]
+    assert first["next_command_launch"] == f"{profile.follow[0].upper()}{profile.follow[1:]}."
+    assert "<their exact sentence>" in first["next_command"]
+    assert agent_app("unrecognized").behavior == agent_app("agent").behavior
+    assert (
+        mcp_stdio.member_session("codexlike", {"threadId": "attempt"}, {"step": "attempt"}) is None
+    )
+    assert (
+        mcp_stdio.member_session("unrecognized", {"threadId": "attempt"}, {"step": "attempt"})
+        is None
+    )
 
 
 _BUNDLE = ("bundle submit", "session unbind", "--workspace * session bind")
@@ -252,13 +365,47 @@ def test_a_card_the_person_has_is_never_written_over(
 
 
 @pytest.mark.proves("plugin_contract.our_server_stands_in_its_apps_settings")
+def test_setup_refuses_a_vibe_alias_of_its_server_before_writing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+) -> None:
+    """Vibe treats the person's existing alias as the product server's name."""
+    name = ".vibe/config.toml"
+    path = tmp_path / name
+    path.parent.mkdir()
+    original = b'mcp_servers = [{name = "_alphalattice", transport = "stdio", command = "node"}]\n'
+    path.write_bytes(original)
+    template = (
+        '[[mcp_servers]]\nname = "alphalattice"\ntransport = "stdio"\n'
+        'command = "alphalattice-mcp"\n'
+    )
+    monkeypatch.setattr(native_setup, "ROOT", tmp_path)
+    monkeypatch.setattr(native_setup, "INSTALLED", True)
+    monkeypatch.setattr(
+        native_setup,
+        "generated_apps",
+        lambda _: {"vibe": {"servers": [name], "files": {name: template}}},
+    )
+    monkeypatch.setattr(native_setup.project_layout, "own_launch", lambda: ("alphalattice",))
+    monkeypatch.setattr(native_setup.sys, "argv", ["native", "configure", "--host", "vibe"])
+
+    with native_host_scope(agent_host_profile):
+        assert native_setup.main() == 2
+    refusal = json.loads(capsys.readouterr().out)
+    assert refusal["failure_code"] == "native_bridge.existing_configuration_differs"
+    assert refusal["configuration_file"] == name
+    assert "_alphalattice" in refusal["detail"]
+    assert path.read_bytes() == original
+    assert [item for item in tmp_path.rglob("*") if item.is_file()] == [path]
+
+
+@pytest.mark.proves("plugin_contract.our_server_stands_in_its_apps_settings")
 @pytest.mark.parametrize("installed", [True, False], ids=["installed", "source-checkout"])
 def test_setup_lists_our_server_and_keeps_every_setting_of_the_persons(
     installed: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
 ) -> None:
     """The entry starts this installation's own server. Another that stands under its name stays
-    as it is and is named, for its launch may be the person's own; so does a settings file we
-    cannot read."""
+    as it is and is named, for its launch may be the person's own, and in a project that holds
+    texts of ours those are still renewed; a settings file we cannot read stops setup."""
     monkeypatch.setattr(native_setup, "INSTALLED", installed)
     monkeypatch.setattr(native_setup, "ROOT", tmp_path)
     monkeypatch.setattr(native_setup.sys, "argv", ["native", "configure", "--host", "opencode"])
@@ -285,18 +432,108 @@ def test_setup_lists_our_server_and_keeps_every_setting_of_the_persons(
     assert after(json.dumps(made))[0] == json.dumps(made)
     for another in ({"command": ["mine"]}, {"codemode": True}):
         kept = json.dumps({"mcp": {"servers": {"alphalattice": ours | another}}})
-        text, refused = after(kept)
-        assert text == kept and refused["configuration_file"] == ".opencode/opencode.json"
-        assert "mcp.servers.alphalattice" in refused["detail"]
+        text, said = after(kept)
+        assert text == kept and "mcp.servers.alphalattice" in said["detail"]
+        named = said["kept"][0]["file"] if installed else said["configuration_file"]
+        assert named == ".opencode/opencode.json"
     text, refused = after('{"model": "a/b"} // mine')
     assert text == '{"model": "a/b"} // mine'
     assert refused["configuration_file"] == ".opencode/opencode.json"
+
+    if installed:
+        project = tmp_path / "continue-project"
+        path = project / ".continue/mcpServers/mcp.json"
+        path.parent.mkdir(parents=True)
+        monkeypatch.setattr(native_setup, "ROOT", project)
+        monkeypatch.setattr(native_setup.sys, "argv", ["native", "configure", "--host", "continue"])
+        monkeypatch.setattr(
+            native_setup.project_layout,
+            "own_launch",
+            lambda: ("owned uv", "tool", "run", "alphalattice"),
+        )
+        relative = path.relative_to(project).as_posix()
+        template = {
+            "mcpServers": {"alphalattice": {"command": "alphalattice-mcp", "type": "stdio"}}
+        }
+        reads = []
+
+        skill = ".continue/skills/alphalattice-research/SKILL.md"
+        other_role = project / ".claude/agents/alphalattice_factor.md"
+        other_role.parent.mkdir(parents=True)
+        other_role.write_bytes(b"Personal role for Claude only.\n")
+
+        def templates(root):
+            reads.append(root)
+            return {
+                "continue": {
+                    "servers": [relative],
+                    "files": {relative: json.dumps(template), skill: "# Research\n"},
+                }
+            }
+
+        monkeypatch.setattr(native_setup, "generated_apps", templates)
+        original = '{// project choice\n"model":"my-model","mcpServers":{"mine":{"type":null,"url":"https://mine"},},\n}\n'
+        path.write_text(original, encoding="utf-8")
+        with native_host_scope(agent_host_profile):
+            assert native_setup.main() == 0
+        assert reads == [native_setup.RESOURCE_ROOT]
+        configured = json.loads(capsys.readouterr().out)
+        assert configured["host"] == "continue"
+        assert configured["status"] == "LOCAL_DECLARATIONS_CONFIGURED"
+        assert configured["detail"] == native_setup.worded("native_setup.product_mcp_entry_checked")
+        assert configured["continue_here"]["read"] == [
+            str(project / "AGENTS.md"),
+            str(project / skill),
+        ]
+        assert "specialists" not in configured["continue_here"]
+        assert other_role.read_bytes() == b"Personal role for Claude only.\n"
+        assert list(other_role.parent.iterdir()) == [other_role]
+        written = path.read_text(encoding="utf-8")
+        value = json.loads(native_setup._jsonc_text(written)[1])
+        assert "// project choice" in written and value["model"] == "my-model"
+        servers = value["mcpServers"]
+        assert servers["mine"] == {"type": None, "url": "https://mine"}
+        assert servers["alphalattice"] == {
+            "type": "stdio",
+            "command": "owned uv",
+            "args": ["tool", "run", "alphalattice-mcp"],
+        }
+
+        servers["alphalattice"]["args"].append("--different")
+        personal = json.dumps(value)
+        path.write_text(personal, encoding="utf-8")
+        with native_host_scope(agent_host_profile):
+            assert native_setup.main() == 2
+        refusal = json.loads(capsys.readouterr().out)
+        assert refusal["failure_code"] == "native_bridge.existing_configuration_differs"
+        assert path.read_text(encoding="utf-8") == personal
+
+        bad_project = tmp_path / "continue-refused"
+        bad_settings = bad_project / relative
+        bad_settings.parent.mkdir(parents=True)
+        malformed = b'{"mcpServers": {'
+        bad_settings.write_bytes(malformed)
+        monkeypatch.setattr(native_setup, "ROOT", bad_project)
+        with native_host_scope(agent_host_profile):
+            assert native_setup.main() == 2
+        refusal = json.loads(capsys.readouterr().out)
+        assert refusal["app"] == "continue"
+        assert refusal["configuration_file"] == relative
+        assert json.loads(refusal["manual_configuration"])["mcpServers"] == {
+            "alphalattice": {
+                "type": "stdio",
+                "command": "owned uv",
+                "args": ["tool", "run", "alphalattice-mcp"],
+            }
+        }
+        assert bad_settings.read_bytes() == malformed
+        assert [entry for entry in bad_project.rglob("*") if entry.is_file()] == [bad_settings]
 
 
 @pytest.mark.proves("plugin_contract.an_agent_app_is_its_declaration")
 def test_an_app_on_the_shared_cards_may_leave_their_model_out() -> None:
     """Its helpers then run on the session's model, and none is shown for them."""
-    least = json.loads(PAGE.read_text(encoding="utf-8").split("```json\n")[1].split("```")[0])
+    least = json.loads(_least_app_file(_sections(PAGE)))
     body = json.dumps(least | {"role_model": None}).encode()
     assert app_file_problems("my-agent", body, ()) == []
     header = "---\nmodel: haiku\neffort: medium\n---"
@@ -348,7 +585,7 @@ def test_a_file_that_declares_no_app_is_refused_by_its_field(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """The check names each field at fault, with the nearest name or value that works."""
-    least = json.loads(PAGE.read_text(encoding="utf-8").split("```json\n")[1].split("```")[0])
+    least = json.loads(_least_app_file(_sections(PAGE)))
     file = tmp_path / "my-agent.json"
     file.write_text(json.dumps(least | changed), encoding="utf-8")
     monkeypatch.setattr(native_setup.sys, "argv", ["native", "check-app", str(file)])

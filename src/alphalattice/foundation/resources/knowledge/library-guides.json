@@ -3,12 +3,12 @@
   "chance-score": {
    "source": {
     "distribution": "scikit-learn",
-    "revision": "866c0f51e7560ef0303cbcc5f159df5382ea9e3f",
+    "revision": "6bc0bbcca5e0d30fec68ec4be8363e5a1a787516",
     "path": "doc/modules/model_evaluation.rst",
     "section": "Brier score loss",
     "address": "https://scikit-learn.org/stable/modules/model_evaluation.html#brier-score-loss"
    },
-   "version": "1.9.1",
+   "version": "1.10.0",
    "text": "Brier score loss\n----------------\n\nThe :func:`brier_score_loss` function computes the `Brier score\n<https://en.wikipedia.org/wiki/Brier_score>`_ for binary and multiclass\nprobabilistic predictions and is equivalent to the mean squared error.\nQuoting Wikipedia:\n\n    \"The Brier score is a strictly proper scoring rule that measures the accuracy of\n    probabilistic predictions. [...] [It] is applicable to tasks in which predictions\n    must assign probabilities to a set of mutually exclusive discrete outcomes or\n    classes.\"\n\nLet the true labels for a set of :math:`N` data points be encoded as a 1-of-K binary\nindicator matrix :math:`Y`, i.e., :math:`y_{i,k} = 1` if sample :math:`i` has\nlabel :math:`k` taken from a set of :math:`K` labels. Let :math:`\\hat{P}` be a matrix\nof probability estimates with elements :math:`\\hat{p}_{i,k} \\approx \\operatorname{Pr}(y_{i,k} = 1)`.\nFollowing the original definition by [Brier1950]_, the Brier score is given by:\n\n.. math::\n\n  BS(Y, \\hat{P}) = \\frac{1}{N}\\sum_{i=0}^{N-1}\\sum_{k=0}^{K-1}(y_{i,k} - \\hat{p}_{i,k})^{2}\n\nThe Brier score lies in the interval :math:`[0, 2]` and the lower the value the\nbetter the probability estimates are (the mean squared difference is smaller).\nActually, the Brier score is a strictly proper scoring rule, meaning that it\nachieves the best score only when the estimated probabilities equal the\ntrue ones.\n\nNote that in the binary case, the Brier score is usually divided by two and\nranges between :math:`[0,1]`. For binary targets :math:`y_i \\in \\{0, 1\\}` and\nprobability estimates :math:`\\hat{p}_i  \\approx \\operatorname{Pr}(y_i = 1)`\nfor the positive class, the Brier score is then equal to:\n\n.. math::\n\n   BS(y, \\hat{p}) = \\frac{1}{N} \\sum_{i=0}^{N - 1}(y_i - \\hat{p}_i)^2\n\nThe :func:`brier_score_loss` function computes the Brier score given the\nground-truth labels and predicted probabilities, as returned by an estimator's\n``predict_proba`` method. The `scale_by_half` parameter controls which of the\ntwo above definitions to follow.\n\n\n    >>> import numpy as np\n    >>> from sklearn.metrics import brier_score_loss\n    >>> y_true = np.array([0, 1, 1, 0])\n    >>> y_true_categorical = np.array([\"spam\", \"ham\", \"ham\", \"spam\"])\n    >>> y_prob = np.array([0.1, 0.9, 0.8, 0.4])\n    >>> brier_score_loss(y_true, y_prob)\n    0.055\n    >>> brier_score_loss(y_true, 1 - y_prob, pos_label=0)\n    0.055\n    >>> brier_score_loss(y_true_categorical, y_prob, pos_label=\"ham\")\n    0.055\n    >>> brier_score_loss(\n    ...    [\"eggs\", \"ham\", \"spam\"],\n    ...    [[0.8, 0.1, 0.1], [0.2, 0.7, 0.1], [0.2, 0.2, 0.6]],\n    ...    labels=[\"eggs\", \"ham\", \"spam\"],\n    ... )\n    0.146\n\n.. note::\n    As a strictly proper scoring rules for probabilistic predictions,\n    the Brier score assesses calibration (reliability) and\n    discriminative power (resolution) of a model, as well as the randomness of the data\n    (uncertainty) at the same time. This follows from the well-known Brier score\n    decomposition of Murphy [Murphy1973]_. As it is not clear which term dominates,\n    the score is of limited use for assessing calibration alone (unless one computes\n    each term of the decomposition). A lower Brier loss, for instance, does not\n    necessarily mean a better calibrated model, it could also mean a worse calibrated\n    model with much more discriminatory power, e.g. using many more features.\n\n.. rubric:: Examples\n\n* See :ref:`sphx_glr_auto_examples_calibration_plot_calibration.py`\n  for an example of Brier score loss usage to perform probability\n  calibration of classifiers.\n\n.. rubric:: References\n\n.. [Brier1950] G. Brier (1950).\n  :doi:`\"Verification of forecasts expressed in terms of probability\"\n  <10.1175/1520-0493(1950)078%3C0001:VOFEIT%3E2.0.CO;2>`.\n  Monthly Weather Review 78(1), 1-3\n\n.. [Murphy1973] Allan H. Murphy (1973).\n  :doi:`\"A New Vector Partition of the Probability Score\"\n  <10.1175/1520-0450(1973)012%3C0595:ANVPOT%3E2.0.CO;2>`\n  Journal of Applied Meteorology and Climatology, 12(4), 595-600\n\n.. _class_likelihood_ratios:\n"
   },
   "false-discovery-rate": {
@@ -25,12 +25,12 @@
   "principal-directions": {
    "source": {
     "distribution": "scikit-learn",
-    "revision": "866c0f51e7560ef0303cbcc5f159df5382ea9e3f",
+    "revision": "6bc0bbcca5e0d30fec68ec4be8363e5a1a787516",
     "path": "doc/modules/decomposition.rst",
     "section": "Exact PCA and probabilistic interpretation",
     "address": "https://scikit-learn.org/stable/modules/decomposition.html#exact-pca-and-probabilistic-interpretation"
    },
-   "version": "1.9.1",
+   "version": "1.10.0",
    "text": "Exact PCA and probabilistic interpretation\n------------------------------------------\n\nPCA is used to decompose a multivariate dataset in a set of successive\northogonal components that explain a maximum amount of the variance. In\nscikit-learn, :class:`PCA` is implemented as a *transformer* object\nthat learns :math:`n` components in its ``fit`` method, and can be used on new\ndata to project it on these components.\n\nPCA centers but does not scale the input data for each feature before\napplying the SVD. The optional parameter ``whiten=True`` makes it\npossible to project the data onto the singular space while scaling each\ncomponent to unit variance. This is often useful if the models down-stream make\nstrong assumptions on the isotropy of the signal: this is for example the case\nfor Support Vector Machines with the RBF kernel and the K-Means clustering\nalgorithm.\n\nBelow is an example of the iris dataset, which is comprised of 4\nfeatures, projected on the 2 dimensions that explain most variance:\n\n.. figure:: ../auto_examples/decomposition/images/sphx_glr_plot_pca_vs_lda_001.png\n    :target: ../auto_examples/decomposition/plot_pca_vs_lda.html\n    :align: center\n    :scale: 75%\n\n\nThe :class:`PCA` object also provides a\nprobabilistic interpretation of the PCA that can give a likelihood of\ndata based on the amount of variance it explains. As such it implements a\n:term:`score` method that can be used in cross-validation:\n\n.. figure:: ../auto_examples/decomposition/images/sphx_glr_plot_pca_vs_fa_model_selection_001.png\n    :target: ../auto_examples/decomposition/plot_pca_vs_fa_model_selection.html\n    :align: center\n    :scale: 75%\n\n\n.. rubric:: Examples\n\n* :ref:`sphx_glr_auto_examples_decomposition_plot_pca_iris.py`\n* :ref:`sphx_glr_auto_examples_decomposition_plot_pca_vs_lda.py`\n* :ref:`sphx_glr_auto_examples_decomposition_plot_pca_vs_fa_model_selection.py`\n\n\n.. _IncrementalPCA:\n"
   },
   "rank-correlation": {
@@ -47,17 +47,17 @@
   "walk-forward": {
    "source": {
     "distribution": "scikit-learn",
-    "revision": "866c0f51e7560ef0303cbcc5f159df5382ea9e3f",
+    "revision": "6bc0bbcca5e0d30fec68ec4be8363e5a1a787516",
     "path": "doc/modules/cross_validation.rst",
     "section": "Time Series Split",
     "address": "https://scikit-learn.org/stable/modules/cross_validation.html#time-series-split"
    },
-   "version": "1.9.1",
+   "version": "1.10.0",
    "text": "Time Series Split\n^^^^^^^^^^^^^^^^^\n\n:class:`TimeSeriesSplit` is a variation of *k-fold* which\nreturns first :math:`k` folds as train set and the :math:`(k+1)` th\nfold as test set. Note that unlike standard cross-validation methods,\nsuccessive training sets are supersets of those that come before them.\nAlso, it adds all surplus data to the first training partition, which\nis always used to train the model.\n\nThis class can be used to cross-validate time series data samples\nthat are observed at fixed time intervals. Indeed, the folds must\nrepresent the same duration, in order to have comparable metrics across folds.\n\nExample of 3-split time series cross-validation on a dataset with 6 samples::\n\n  >>> from sklearn.model_selection import TimeSeriesSplit\n\n  >>> X = np.array([[1, 2], [3, 4], [1, 2], [3, 4], [1, 2], [3, 4]])\n  >>> y = np.array([1, 2, 3, 4, 5, 6])\n  >>> tscv = TimeSeriesSplit(n_splits=3)\n  >>> print(tscv)\n  TimeSeriesSplit(gap=0, max_train_size=None, n_splits=3, test_size=None)\n  >>> for train, test in tscv.split(X):\n  ...     print(\"%s %s\" % (train, test))\n  [0 1 2] [3]\n  [0 1 2 3] [4]\n  [0 1 2 3 4] [5]\n\nHere is a visualization of the cross-validation behavior.\n\n.. figure:: ../auto_examples/model_selection/images/sphx_glr_plot_cv_indices_013.png\n   :target: ../auto_examples/model_selection/plot_cv_indices.html\n   :align: center\n   :scale: 75%\n"
   }
  },
  "licenses": {
-  "scikit-learn@866c0f51e7560ef0303cbcc5f159df5382ea9e3f": "BSD 3-Clause License\n\nCopyright (c) 2007-2026 The scikit-learn developers.\nAll rights reserved.\n\nRedistribution and use in source and binary forms, with or without\nmodification, are permitted provided that the following conditions are met:\n\n* Redistributions of source code must retain the above copyright notice, this\n  list of conditions and the following disclaimer.\n\n* Redistributions in binary form must reproduce the above copyright notice,\n  this list of conditions and the following disclaimer in the documentation\n  and/or other materials provided with the distribution.\n\n* Neither the name of the copyright holder nor the names of its\n  contributors may be used to endorse or promote products derived from\n  this software without specific prior written permission.\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS \"AS IS\"\nAND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE\nIMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE\nDISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE\nFOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL\nDAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR\nSERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER\nCAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,\nOR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE\nOF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.\n",
+  "scikit-learn@6bc0bbcca5e0d30fec68ec4be8363e5a1a787516": "BSD 3-Clause License\n\nCopyright (c) 2007-2026 The scikit-learn developers.\nAll rights reserved.\n\nRedistribution and use in source and binary forms, with or without\nmodification, are permitted provided that the following conditions are met:\n\n* Redistributions of source code must retain the above copyright notice, this\n  list of conditions and the following disclaimer.\n\n* Redistributions in binary form must reproduce the above copyright notice,\n  this list of conditions and the following disclaimer in the documentation\n  and/or other materials provided with the distribution.\n\n* Neither the name of the copyright holder nor the names of its\n  contributors may be used to endorse or promote products derived from\n  this software without specific prior written permission.\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS \"AS IS\"\nAND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE\nIMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE\nDISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE\nFOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL\nDAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR\nSERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER\nCAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,\nOR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE\nOF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.\n",
   "statsmodels@278ff9950636cdd4939b4055e339a8e681d79cab": "Copyright (C) 2006, Jonathan E. Taylor\nAll rights reserved.\n\nCopyright (c) 2006-2008 Scipy Developers.\nAll rights reserved.\n\nCopyright (c) 2009-2018 statsmodels Developers.\nAll rights reserved.\n\n\nRedistribution and use in source and binary forms, with or without\nmodification, are permitted provided that the following conditions are met:\n\n  a. Redistributions of source code must retain the above copyright notice,\n     this list of conditions and the following disclaimer.\n  b. Redistributions in binary form must reproduce the above copyright\n     notice, this list of conditions and the following disclaimer in the\n     documentation and/or other materials provided with the distribution.\n  c. Neither the name of statsmodels nor the names of its contributors\n     may be used to endorse or promote products derived from this software\n     without specific prior written permission.\n\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS \"AS IS\"\nAND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE\nIMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE\nARE DISCLAIMED. IN NO EVENT SHALL STATSMODELS OR CONTRIBUTORS BE LIABLE FOR\nANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL\nDAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR\nSERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER\nCAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT\nLIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY\nOUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH\nDAMAGE.\n",
   "scipy@e4e854eaa8f18d807cd3496028e257e36caa93cc": "Copyright (c) 2001-2002 Enthought, Inc. 2003, SciPy Developers.\nAll rights reserved.\n\nRedistribution and use in source and binary forms, with or without\nmodification, are permitted provided that the following conditions\nare met:\n\n1. Redistributions of source code must retain the above copyright\n   notice, this list of conditions and the following disclaimer.\n\n2. Redistributions in binary form must reproduce the above\n   copyright notice, this list of conditions and the following\n   disclaimer in the documentation and/or other materials provided\n   with the distribution.\n\n3. Neither the name of the copyright holder nor the names of its\n   contributors may be used to endorse or promote products derived\n   from this software without specific prior written permission.\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS\n\"AS IS\" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT\nLIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR\nA PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT\nOWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,\nSPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT\nLIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,\nDATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY\nTHEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT\n(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE\nOF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.\n"
  },
@@ -640,11 +640,11 @@
   },
   "sklearn.decomposition.PCA": {
    "path": "sklearn/decomposition/_pca.py",
-   "version": "1.9.1",
-   "offset": 3875,
-   "length": 11313,
-   "checksum": "PT3ULVghD5l1FMGUhFe_MMxxe6l2BXzoxwyXm1Qlops",
-   "size": 35071,
+   "version": "1.10.0",
+   "offset": 3887,
+   "length": 11067,
+   "checksum": "jtphnrZUfWGrwsgdgR8l4BIHqZRS6nQsxmbNgyz4qoo",
+   "size": 33998,
    "passages": [
     [
      0,
@@ -688,99 +688,99 @@
     ],
     [
      2547,
-     4446
+     4416
     ],
     [
-     4448,
-     4610
+     4418,
+     4550
     ],
     [
-     4612,
-     4814
+     4552,
+     4724
     ],
     [
-     4816,
-     5144
+     4726,
+     5054
     ],
     [
-     5146,
-     5400
+     5056,
+     5310
     ],
     [
-     5402,
-     5669
+     5312,
+     5549
     ],
     [
-     5671,
-     6024
+     5551,
+     5904
     ],
     [
-     6026,
-     6332
+     5906,
+     6184
     ],
     [
-     6334,
-     6581
+     6186,
+     6433
     ],
     [
-     6583,
-     6855
+     6435,
+     6679
     ],
     [
-     6857,
-     6992
+     6681,
+     6816
     ],
     [
-     6994,
-     7322
+     6818,
+     7146
     ],
     [
-     7324,
-     7384
+     7148,
+     7208
     ],
     [
-     7386,
-     7859
+     7210,
+     7683
     ],
     [
-     7861,
-     7957
+     7685,
+     7753
     ],
     [
-     7959,
-     8155
+     7755,
+     7951
     ],
     [
-     8157,
-     8392
+     7953,
+     8188
     ],
     [
-     8394,
-     8611
+     8190,
+     8407
     ],
     [
-     8613,
-     8933
+     8409,
+     8729
     ],
     [
-     8935,
-     8999
+     8731,
+     8795
     ],
     [
-     9001,
-     9481
+     8797,
+     9277
     ],
     [
-     9483,
-     9810
+     9279,
+     9606
     ],
     [
-     9812,
-     10022
+     9608,
+     9818
     ],
     [
-     10024,
-     10223
+     9820,
+     10019
     ]
    ]
   },

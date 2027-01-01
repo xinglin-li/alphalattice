@@ -1,0 +1,118 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:138034cd11035b432f62a03778ecaa93f30c9cc5b9a893ebbb7fdd546bc7f50d",
+   "successor": "blake3:d3a2f0b6cf7e531c5af63802a8077c3545a0e6e4d228908c63664e8e2af2c6ae",
+   "change": "Holdings, Company and Book Risk show the publication you opened from Evidence.",
+   "reason": "Holdings, Company and Book Risk show the publication you opened from Evidence."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:af0d5edd75b9f59fafa817303924a6420115580cea32963ea28882e9eabcbc1e",
+   "successor": "blake3:786755ee6b61fd68a87a40a113a8a85be0b9e567def733bea4b38432d00af42a",
+   "change": "Holdings, Company and Book Risk show the publication you opened from Evidence.",
+   "reason": "Holdings, Company and Book Risk show the publication you opened from Evidence."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:af0d5edd75b9f59fafa817303924a6420115580cea32963ea28882e9eabcbc1e",
+   "successor": "blake3:786755ee6b61fd68a87a40a113a8a85be0b9e567def733bea4b38432d00af42a",
+   "change": "Holdings, Company and Book Risk show the publication you opened from Evidence.",
+   "reason": "Holdings, Company and Book Risk show the publication you opened from Evidence."
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:6590a5e6cb851f9873ef0c2b27bf2a217eaf0a20a1ffc9a03ae1b51e735fa2b7",
+   "successor": "blake3:6a0b5b5dc3a631d760cf119f6e686de3fcfc7a21d6cad510cfc00faee41ff904",
+   "change": "Holdings, Company and Book Risk show the publication you opened from Evidence.",
+   "reason": "Holdings, Company and Book Risk show the publication you opened from Evidence."
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:b867fc0c9e99f14398baae7ad4898d2dd2c04d9660c5ce691a59ebcea88b4277",
+   "successor": "blake3:c230881891423bd62bbba4a3bca900977ad3793823b42baad30cbe80eb15b52c",
+   "change": "Holdings, Company and Book Risk show the publication you opened from Evidence.",
+   "reason": "Holdings, Company and Book Risk show the publication you opened from Evidence."
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:1acb821be7946e9f7f77a73af3799ed1797454da66942e32ff8c80161da784e5",
+   "successor": "blake3:fd13d836755f3a83760493a261205c459fd0b60b4da6d54aae6f59bdbed5fe70",
+   "change": "Holdings, Company and Book Risk show the publication you opened from Evidence.",
+   "reason": "Holdings, Company and Book Risk show the publication you opened from Evidence."
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:731864904473ff9eab0ef239caba8f634e67d64adb757d49418963e9e3671497",
+   "successor": "blake3:0397df9b7a7d48f118905252bd2c006a83aa5722c1aabced506777bcecd455a8",
+   "change": "Holdings, Company and Book Risk show the publication you opened from Evidence.",
+   "reason": "Holdings, Company and Book Risk show the publication you opened from Evidence."
+  },
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:6e85316f6dae8263e4a167edd280ea816617c697649f301d65a526b6d05e81e3",
+   "successor": "blake3:a6f8161bad87bcf6597293594e9ab8057c938f548008bc113d036e710cb941d1",
+   "change": "Holdings, Company and Book Risk show the publication you opened from Evidence.",
+   "reason": "Holdings, Company and Book Risk show the publication you opened from Evidence."
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:294cc35870beba1e72ece61012ad94469d38aa3aec87d34be4ca5e26d5a790be",
+   "successor": "blake3:592262476433addfe0383bbd24eda5290129bd1fac0e44426085cbcd1c7bf093",
+   "change": "Holdings, Company and Book Risk show the publication you opened from Evidence.",
+   "reason": "Holdings, Company and Book Risk show the publication you opened from Evidence."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:06119d394083d19043851ba563c51471e33c9f23b960a85741a0fc9c7fa46b53",
+   "successor": "blake3:e67b41411e257ad2ec4cbe0018eadd49d253edd1f4af3f7516d2308feee5d98f",
+   "change": "Holdings, Company and Book Risk show the publication you opened from Evidence.",
+   "reason": "Holdings, Company and Book Risk show the publication you opened from Evidence."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:b2076ecaebcc58902ce5dddeb68accd83ffc3df18123c1f41d9367e293e46fe0",
+   "successor": "blake3:0d8dab4afb2c55acc0c7d3c69447c67f56b6194fc947f12ca6d6088411ecc751",
+   "change": "Holdings, Company and Book Risk show the publication you opened from Evidence.",
+   "reason": "Holdings, Company and Book Risk show the publication you opened from Evidence."
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:17affeea2020a9869c1273531951d25f74db5ac852f029c5ecb9596e1f9731d0",
+   "successor": "blake3:aaac626f54f766b50b1786b9d04ab996578440487267621ed5fbba059310abb6",
+   "change": "Holdings, Company and Book Risk show the publication you opened from Evidence.",
+   "reason": "Holdings, Company and Book Risk show the publication you opened from Evidence."
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:4a80f768d4bab884cd4764d47986abbf69c923c0d3aef806f6665e7c2b8ffc5e",
+   "successor": "blake3:39fcee860ca0a1f52421355d12a1c3ba2b82bc8f94a84420730a5e33a9cff1f5",
+   "change": "Holdings, Company and Book Risk show the publication you opened from Evidence.",
+   "reason": "Holdings, Company and Book Risk show the publication you opened from Evidence."
+  },
+  {
+   "role": "sector_research.development_execution",
+   "predecessor": "blake3:aadfc972b5ebec11d1a0109cc79c91347b8d960b943dbe6c8863ee1feab077be",
+   "successor": "blake3:f066647331b05cd9957221cfc34599a1476995acac1f3e0c27d112401b9edce5",
+   "change": "Holdings, Company and Book Risk show the publication you opened from Evidence.",
+   "reason": "Holdings, Company and Book Risk show the publication you opened from Evidence."
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:87caab6057e04b4a9f5942a5bb57ca669ed921d00139169436faa1a9d8dee949",
+   "successor": "blake3:47c92c0e50856d7d1613e4560e52e629c46ea68c8239e5d852e930ddfa6a1c42",
+   "change": "Holdings, Company and Book Risk show the publication you opened from Evidence.",
+   "reason": "Holdings, Company and Book Risk show the publication you opened from Evidence."
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:c10ae8f647c591bb44272cf04eee2c5fd2e43a16a7668d83db9eec621ba50878",
+   "successor": "blake3:2f5a802cd264b160e96d1c8d4d5ff795d6180bcefb6af5deb1c6e9dfcc10dbb1",
+   "change": "Holdings, Company and Book Risk show the publication you opened from Evidence.",
+   "reason": "Holdings, Company and Book Risk show the publication you opened from Evidence."
+  }
+ ]
+}

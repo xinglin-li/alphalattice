@@ -96,8 +96,11 @@ class ThreadWork(Protocol):
         """Keep the latest request arriving while this key is in flight."""
         ...
 
-    def wait_next[T](self, futures: Iterable[Future[T]]) -> set[Future[T]]:
-        """Wait for a completion or wake for the Task's accepted stop."""
+    def wait_next[T](
+        self, futures: Iterable[Future[T]], *, timeout: float | None = None
+    ) -> set[Future[T]]:
+        """Wait for a completion or wake for the Task's accepted stop; none where `timeout`
+        seconds pass first."""
         ...
 
     def cancel_batch(self, futures: Iterable[Future[Any]]) -> None:

@@ -1,5 +1,7 @@
 """What to change in a statement the SQL parser cannot read (sql_read.py): the place it stopped at,
-from the parser's own position, and the usual cause there. The engine's sentence is never given."""
+from the parser's own position, and the usual cause there. The engine's sentence is never given.
+And what a statement means that guesses a name: a view's own under another spelling, or the list
+of columns that a database keeps."""
 
 from __future__ import annotations
 
@@ -22,6 +24,15 @@ _TESTS: Final = frozenset({"where", "on", "having"})
 """The parts of a statement, and those that hold conditions rather than a list."""
 _TOKEN: Final = re.compile(r"'(?:[^']|'')*'|\"(?:[^\"]|\"\")*\"|\w+|\S")
 _BARE_DATE: Final = re.compile(r"\d{4}-\d{1,2}-\d{1,2}")
+_OF_THE_WHOLE: Final = re.compile(r"_(?:history|versions|all|table|view|data)$")
+"""What a guess adds to a relation's name and still means all of its rows. `_latest` and `_asof`
+mean fewer, so they are no other spelling."""
+_DESCRIBES: Final = frozenset({"describe", "desc", "show", "table_info"})
+_KEPT_LISTS: Final = frozenset(
+    {"columns", "tables", "views", "sqlite_master", "duckdb_columns", "duckdb_tables"}
+)
+"""The words before a relation whose columns are asked for, and the names under which a database
+keeps its own relations and columns."""
 
 
 def unread(statement: str, position: int, columns: Collection[str], words: Collection[str]) -> str:
@@ -45,6 +56,45 @@ def bare_date(statement: str) -> str:
     bare = " ".join(one if one[0] not in "'\"" else "?" for one in _TOKEN.findall(statement))
     found = _BARE_DATE.search(bare.replace(" - ", "-"))
     return found[0] if found else ""
+
+
+def spelled(name: str, views: Collection[str]) -> str | None:
+    """The one view whose own name `name` is under another spelling: in the plural, or with a word
+    after it that means all its rows. None where it could mean another thing."""
+    base = _OF_THE_WHOLE.sub("", name.lower())
+    forms = {base, base.removesuffix("s"), f"{base.removesuffix('ies')}y"}
+    found = [one for one in views if one in forms]
+    return found[0] if len(found) == 1 else None
+
+
+def respelled(statement: str, places: Collection[tuple[int, str, str, bool]]) -> str:
+    """`statement` with each relation at its place, so many bytes in, read from the view it means:
+    `(place, name, view, aliased)`. One without an alias keeps its written name as that, so every
+    other word stands as it was. A place that does not hold the name is left alone."""
+    told = statement.encode()
+    for place, name, view, aliased in sorted(places, reverse=True):
+        found = re.match(rf'"{re.escape(name)}"|{re.escape(name)}(?!\w)', told[place:].decode())
+        if found is not None:
+            kept = "" if aliased else f" AS {found[0]}"
+            told = told[:place] + f"{view}{kept}".encode() + told[place + len(found[0].encode()) :]
+    return told.decode()
+
+
+def lists_columns(statement: str) -> tuple[str, ...] | None:
+    """The names a statement asks the columns of, none of them where it asks for every relation;
+    None where it asks for rows."""
+    said = [one.lower() for one in _TOKEN.findall(statement) if one not in {";", "(", ")"}]
+    if said[:1] == ["pragma"] or said.count("from") == 1:
+        said = said[said.index("from") + 1 if "from" in said else 1 :]
+    if said[:2] == ["information_schema", "."]:
+        said = said[2:]
+    lead, *rest = said or [""]
+    if lead in _KEPT_LISTS:
+        return tuple(one[1:-1] for one in rest if one[0] == "'")
+    named = [one.strip("'\"") for one in rest if one not in {"all", "table"}]
+    if lead not in _DESCRIBES or len(named) > 1:
+        return None
+    return tuple(one for one in named if one not in _KEPT_LISTS)
 
 
 def _cause(
@@ -89,4 +139,4 @@ def _as(word: str) -> str:
     return f'write AS {word}, or "{word}" in double quotes'
 
 
-__all__ = ["bare_date", "unread"]
+__all__ = ["bare_date", "lists_columns", "respelled", "spelled", "unread"]

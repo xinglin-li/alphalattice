@@ -931,7 +931,7 @@ class WorkspaceDataUpdateBinding(_SealedDataUpdate):
     """
 
     kind: Literal["WorkspaceDataUpdateBinding"] = "WorkspaceDataUpdateBinding"
-    market_profile_id: Literal["us-current-index-research"] = "us-current-index-research"
+    market_profile_id: str = Field(default="us-current-index-research", min_length=1)
     profile_file_hash: str = Field(pattern=BLAKE3_PATTERN)
     data_policy_hash: str = Field(pattern=BLAKE3_PATTERN)
     feature_catalog_hash: str = Field(pattern=BLAKE3_PATTERN)
@@ -963,8 +963,11 @@ class WorkspaceInputStatus(_SealedDataUpdate):
     data_revision_hash: str
     data_through: date | None
     adjusted_through: date | None
-    panel_hash: str
-    panel_through: date
+    panel_hash: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    panel_through: date | None = Field(default=None, exclude_if=lambda v: v is None)
+    strategy_feature_hash: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    strategy_feature_through: date | None = Field(default=None, exclude_if=lambda v: v is None)
+    listing_workbook_reused_on: date | None = Field(default=None, exclude_if=lambda v: v is None)
     readiness_status: str
     sources_checked_at: datetime | None
     source_check_failed_at: datetime | None = Field(default=None, exclude_if=lambda v: v is None)
@@ -979,6 +982,11 @@ class WorkspaceInputStatus(_SealedDataUpdate):
     # revision that admits the same listings (a governance-only change) is
     # told apart from one that changes the membership.
     listing_set_hash: str | None = Field(default=None, exclude_if=lambda v: v is None)
+
+    @property
+    def feature_through(self) -> date | None:
+        """Latest verified Feature session for this input, with or without a Panel."""
+        return self.panel_through or self.strategy_feature_through
 
 
 class WorkspaceDataChange(_SealedDataUpdate):

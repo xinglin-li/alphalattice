@@ -698,6 +698,17 @@
       "physical_namespace_target": "alphalattice.tools"
     },
     {
+      "package_id": "markets",
+      "product_area": "markets",
+      "capability_owner": "Market Declarations",
+      "role": "CROSS_DOMAIN_PROTOCOL",
+      "dependency_level": 0,
+      "authority_kind": "PRODUCT_RESOURCE_DATA",
+      "allowed_peer_dependencies": [],
+      "artifact_writer": false,
+      "physical_namespace_target": "alphalattice.markets"
+    },
+    {
       "package_id": "methods",
       "product_area": "methods",
       "capability_owner": "Method Records",
@@ -774,6 +785,7 @@
     "alphalattice.control.product_host.scripts.runs": "Load what keeps a script's run when the first run of a script reaches the Host.",
     "alphalattice.interface.local_application.script_run": "Load the owner of a script's child process only for the command that runs one.",
     "alphalattice.foundation.data_layer.admit": "Scan credentials at the Host's input-recording boundary without importing the history admission code in the CLI.",
+    "alphalattice.interface.local_application.command_cards": "Load what is said of a command only when its help, its schema or a refusal of its form is shown.",
     "alphalattice.interface.local_application.search_docs": "Load the product's declared texts only when a sentence is asked of them, not with every command.",
     "alphalattice.foundation.data_layer.passages": "Load NumPy and SQLite only at a process's first sentence.",
     "alphalattice.foundation.data_layer.history_arrays": "Load the kept arrays' owner when a Task that fits models ends, not with the Host.",
@@ -796,17 +808,20 @@
     "alphalattice.capabilities.data.errors": "Load typed data startup failures only for Host launch, beyond the thin CLI.",
     "alphalattice.evidence.alternative_evidence.runtime.execution": "Load the typed workspace CPU setting before numerical imports.",
     "alphalattice.control.workspace_runtime.content_store": "Load the file writer when native usage settings are written.",
+    "alphalattice.control.product_host.upgrades.store_move": "Ask what upgrade a workspace owes when its Host starts, before anything composes.",
     "alphalattice.control.product_host.plugins.registry": "Read static plugin registrations when the Host composes or a native host's setup or observations need its verified profile.",
     "alphalattice.control.product_host.plugins.sec_source": "Construct the guarded SEC source reader when the Host admits the official source.",
     "alphalattice.control.product_host.plugins.authoring": "Write, record or verify a workspace plugin only when its command runs.",
     "alphalattice.control.task_control.source_authoring": "Write, record or check a data source only when its command runs.",
     "alphalattice.control.task_control.source_rows": "Run a data source, or list what one brought, only when asked.",
     "alphalattice.control.task_control.library_environment": "Find a library's environment only when a source that a library asks is run.",
+    "alphalattice.control.task_control.database_run": "Start the trusted database child only for a source that declares a database.",
     "alphalattice.control.task_control.library_run": "Start a library's own process only when a source that a library asks is run.",
     "alphalattice.control.task_control.source_child": "Read or write a data source's rows only during its run, and in its child only when it is one.",
     "alphalattice.foundation.feature_engine.catalog.papers": "Name the shipped factors only when a sentence is asked of the product, not with every command.",
     "alphalattice.foundation.feature_engine.catalog.contracts": "Name the factors a file's day gives only when a strategy or a model is written or checked.",
     "alphalattice.interface.local_application.message_catalog": "Say what each factor is only when a strategy or a model is written or checked.",
+    "alphalattice.control.task_control.handed_over": "Say what a strategy seen elsewhere needs only when strategy check runs.",
     "alphalattice.control.task_control.strategy_authoring": "Write or check a strategy's file only when strategy new or strategy check runs.",
     "alphalattice.control.task_control.model_authoring": "Write or check a model's file only when model new or model check runs.",
     "alphalattice.control.task_control.child": "Take a kept worker only after the installed capability is verified for dispatch.",
@@ -853,6 +868,7 @@
     "alphalattice.control.product_host.composition.daily_portfolio_sizing": "Load the selected Portfolio sizing owner when decision advancement is first composed.",
     "alphalattice.control.product_host.composition.data_operations": "Dispatch only requests that read or prepare workspace data.",
     "alphalattice.control.product_host.composition.decision_advancement": "Read or run decision-advancement Tasks and their saved stages.",
+    "alphalattice.interface.local_application.host_lookup": "Look into a named folder that is no workspace for the one that stands in it.",
     "alphalattice.control.product_host.composition.entry": "Load the shared workspace binder after the MCP entry has reserved protocol stdout.",
     "alphalattice.control.product_host.composition.tryout_journey": "Load the trial policy when the validated Goal kind selects it.",
     "alphalattice.control.product_host.composition.tryout_ranking": "Load the illustrative ranking only for a tryout Goal or when its saved result is reviewed.",
@@ -941,10 +957,12 @@
     "alphalattice.capabilities.alpha_modeling.model_contract": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.capabilities.alpha_modeling.model_scaffold": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.capabilities.portfolio_backtesting.contracts": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
+    "alphalattice.capabilities.portfolio_backtesting.active_metrics": "Name the yearly scale beside the metrics of a selected window, when one is asked for.",
     "alphalattice.capabilities.portfolio_backtesting.metrics": "Load return metrics only when a saved report requests performance for a selected window.",
     "alphalattice.control.data_platform.maintenance.registry": "Defer this numerical or optional implementation until its owner requests it; dependencies: duckdb.",
     "alphalattice.control.observation_runtime.telemetry.progress": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.control.product_host.composition.committee": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
+    "alphalattice.control.product_host.composition.goal_check": "Loaded by the start that takes over what a project was asked, to name a Task under way; no other start runs any of it.",
     "alphalattice.control.product_host.composition.company_name_display": "Loaded by the read that names companies; a Host's start runs none of it.",
     "alphalattice.control.product_host.composition.evidence_review_delivery": "Defer this numerical or optional implementation until its owner requests it; dependencies: duckdb.",
     "alphalattice.interface.local_application.example_host": "Serve the example only for the command that opens it.",
@@ -971,11 +989,13 @@
     "alphalattice.control.product_host.composition.record_operations": "Loaded by the read of the record and by a goal's export; a Host's start and first answer run none of it.",
     "alphalattice.interface.local_application.record_report": "Loaded to name the file of an entry's page; no other command draws one.",
     "alphalattice.control.product_host.composition.workbench_models": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.control.product_host.evaluation.learned": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
     "alphalattice.control.product_host.evaluation.words": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
     "alphalattice.control.product_host.composition.workbench_team": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
     "alphalattice.control.product_host.composition.workbench_plugins": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
     "alphalattice.interface.local_application.tool_shelf": "Loaded by the read of the plugins; a Host's start and first answer run none of it.",
     "alphalattice.interface.local_application.project_team": "Loaded by the read of the team; a Host's start and first answer run none of it.",
+    "alphalattice.investment.portfolio_strategy_lab.reporting.model_scorecard": "Loaded by the line of a kept model's scorecard; a list of works that names no model runs none of it.",
     "alphalattice.investment.portfolio_strategy_lab.reporting.static": "Loaded on the day after an entry that could not buy a company; every other day prints no planned share.",
     "alphalattice.control.product_host.data_preparation.left_out": "Loaded by a page that lists the workspace's companies; naming one holding opens no market store.",
     "alphalattice.capabilities.domain_contracts.identity_successors": "Read ahead once a Host stands idle; its start reads none of the ledger's files.",
@@ -983,6 +1003,7 @@
     "alphalattice.control.product_host.composition.workbench_review": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
     "alphalattice.control.product_host.workbench.shown": "Told by a served Host alone, which registers its routes; no command loads it.",
     "alphalattice.control.product_host.composition.opened_things": "Read the companies of an opened try or factor only for the page that opens it.",
+    "alphalattice.control.product_host.counts.pages": "Count the calls of tools and the works only for the two pages of figures.",
     "alphalattice.control.product_host.composition.workspace_folder": "Read the manifest data-root metadata when a command selects a workspace.",
     "alphalattice.control.product_host.maintenance.daily_health": "Load the catalog health writer and Task receipt reader when verifying or reading a Daily.",
     "alphalattice.control.product_host.maintenance.data_update": "Defer this numerical or optional implementation until its owner requests it; dependencies: duckdb.",
@@ -1001,7 +1022,6 @@
     "alphalattice.foundation.factor_research.experiments.development_evidence": "Defer this numerical or optional implementation until its owner requests it; dependencies: pyarrow.",
     "alphalattice.foundation.factor_research.programs.program": "Load the Factor program readback at full Host composition so its first Query can read the existing program projection; dependencies: pyarrow.",
     "alphalattice.foundation.feature_engine.panels.development_overlay": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
-    "alphalattice.foundation.feature_engine.runtime.closure_genesis": "Defer this numerical or optional implementation until its owner requests it; dependencies: duckdb.",
     "alphalattice.foundation.market_data_ops.publication.session_marks": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.foundation.market_data_ops.runtime.universe_onboarding": "Load the market-data runtime only for the dated first-use calendar boundary; making this import eager added320ms in the CLI startup profile.",
     "alphalattice.foundation.research_foundation.publication.sponsorship": "Defer this numerical or optional implementation until its owner requests it; dependencies: pyarrow.",
@@ -1015,6 +1035,7 @@
     "alphalattice.interface.local_application.experiment_report": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.interface.local_application.failure_codes": "Translate workspace admission failures only after the full CLI selects the trial command.",
     "alphalattice.interface.local_application.goals": "Load research goal orchestration when the first-use command runs.",
+    "alphalattice.interface.local_application.what_follows": "Read what each command gives only where an answer offers one.",
     "alphalattice.interface.local_application.labels": "Load the installed label catalog when an answer needs to render an installed name.",
     "alphalattice.interface.local_application.lead_steps": "Read how a first use's next step goes through the server only for that first use's own answers.",
     "alphalattice.interface.local_application.mcp_stdio": "Load the MCP SDK and Host client after the protocol descriptor is isolated from startup diagnostics.",
@@ -1024,6 +1045,7 @@
     "alphalattice.interface.local_application.native_usage": "Resolve the native host profile only after the receiver admits an export.",
     "alphalattice.interface.local_application.operations": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.interface.local_application.tool_table": "Read the tools' rows when a tool's declaration is checked against the front.",
+    "alphalattice.interface.local_application.tool_lines": "Render the replacement tool call only when the shell refuses a retired request.",
     "alphalattice.interface.local_application.plain_agents": "Read how a session starts a specialist only for an answer that hands one its bundle.",
     "alphalattice.interface.local_application.portfolio_research": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.interface.local_application.questions": "Load the registered person questions for a relayed or requested decision.",
@@ -1074,6 +1096,7 @@
     "alphalattice.investment.risk_research.experiments.window": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.investment.sector_research.inputs.storage": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.capabilities.data.calendar": "Defer this numerical or optional implementation until its owner requests it; dependencies: pyarrow.",
+    "alphalattice.capabilities.data.market_days": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy, pyarrow.",
     "alphalattice.foundation.data_layer.arrays": "Load the array door only when a lane is kept, read, carried or settled; dependencies: numpy, pyarrow and blake3.",
     "alphalattice.foundation.data_layer.inputs": "Load the research-input door only when a binding is kept, held, read, carried or upgraded; dependency: blake3.",
     "alphalattice.foundation.data_layer.panel_storage": "Load the Panel verifier to keep or carry a legacy research input; dependency: pyarrow.",
@@ -1084,6 +1107,7 @@
     "alphalattice.foundation.data_layer.history": "Load the Host's history only for a step a Host records; it brings the OpenTelemetry SDK.",
     "alphalattice.foundation.data_layer.log": "Record a kept worker in its data root only when its first call names the root; the data-layer package it loads brings blake3 and DuckDB, which a worker's start does not need.",
     "alphalattice.foundation.data_layer.root": "Preflight the Host log or name the data root when a kept worker's call is handed over or run. Loading the data-layer package brings blake3 and DuckDB, which a worker's start does not need.",
+    "alphalattice.markets": "Read the markets' files only for a session that binds the market's views; every command loads the data root's names from the same module.",
     "alphalattice.foundation.data_layer.result_receipts": "Load the receipt proof owner when a catalog reader takes its live connection. Its file verification dependency loads DuckDB.",
     "alphalattice.foundation.data_layer.store": "Open the DuckDB/DuckLake writer only when a Host admits world rows or receives or reads native telemetry; ordinary history and CLI startup need no catalog.",
     "alphalattice.foundation.data_layer.telemetry": "Load decoding only for Host ingest; the data-layer package imports numerical storage dependencies that a spawned launcher must not load before its worker budget.",
@@ -1102,6 +1126,8 @@
     "alphalattice.control.product_host.composition.experience_read": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
     "alphalattice.control.product_host.composition.research_experiment_projection": "Load the experiment projection before the full Host publishes its endpoint so its first Query can read it immediately.",
     "alphalattice.control.product_host.composition.research_prerequisites": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.foundation.data_layer.calls": "Collect resolved read dates inside a Host request and look them up when stating a result.",
+    "alphalattice.foundation.data_layer.sql_read": "Load the SQL selector reader only for a data query or a sealed study statement.",
     "alphalattice.control.product_host.composition.result_standing": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
     "alphalattice.control.product_host.composition.retrieval_recipe": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
     "alphalattice.control.product_host.data_preparation.host": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
@@ -1143,6 +1169,7 @@
     "alphalattice.foundation.factor_research.programs.walk_forward": "Load the horizon-specific split policy when the Host composes a longer Factor study.",
     "alphalattice.foundation.feature_engine.panels.observation_clock_authority": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
     "alphalattice.foundation.feature_engine.storage.contracts": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.foundation.market_data_ops.sources.market_history": "Load the alternate HTTP source only for a permitted asked-name fallback.",
     "alphalattice.foundation.market_data_ops.sources.sector_forward": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
     "alphalattice.investment.alpha_research.experiments.campaign_evidence": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
     "alphalattice.investment.alpha_research.experiments.campaign_execution": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
@@ -1230,6 +1257,7 @@
       "alphalattice.protocols.plugin_contract.evidence_source.EvidenceSourceRequest"
     ],
     "alphalattice.evidence.alternative_evidence.sources.sec_plugin": [
+      "alphalattice.evidence.alternative_evidence.sources.contracts.unread_filings",
       "alphalattice.evidence.alternative_evidence.sources.sec_observations",
       "alphalattice.evidence.alternative_evidence.sources.sec_selection",
       "alphalattice.protocols.plugin_contract.ExecutionContext"
@@ -1239,6 +1267,7 @@
       "alphalattice.evidence.alternative_evidence.sources.contracts.SecFilingInventoryEntry",
       "alphalattice.evidence.alternative_evidence.sources.contracts.SecFilingSelectionDeferral",
       "alphalattice.evidence.alternative_evidence.sources.contracts.SecFilingSelectionDraft",
+      "alphalattice.evidence.alternative_evidence.sources.contracts.SecUnreadFiling",
       "alphalattice.evidence.alternative_evidence.sources.contracts.companyfact_witnesses",
       "alphalattice.evidence.alternative_evidence.sources.contracts.sec_submission_fields"
     ]
@@ -1474,10 +1503,6 @@
       "count": 1,
       "reason": "the upgrade reads an older heartbeat store once to carry its rows"
     },
-    "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_adjusted_return_semantic_revision::unrecorded-seal": {
-      "count": 1,
-      "reason": "the moving cursor names a sealed adjusted-return revision and has no reader of a raw cursor digest"
-    },
     "src/alphalattice/foundation/causal_outcomes/execution/artifacts.py::_ExecutionOutcomeArtifactStore._read_local_qa_table::file-verification": {
       "count": 2,
       "reason": "a stored file proved against its recorded digest outside the trust door, which holds no stamp record for this store"
@@ -1509,14 +1534,6 @@
     "src/alphalattice/foundation/feature_engine/panels/development_overlay.py::DevelopmentFeatureOverlayService.materialize_prepared::unrecorded-seal": {
       "count": 1,
       "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
-    },
-    "src/alphalattice/foundation/feature_engine/storage/repositories.py::PanelStateRepository.feature_input_case_documents::attach-file": {
-      "count": 1,
-      "reason": "a SQL statement held in a name its scope binds more than once, which the guard cannot read; one binding per statement makes it readable"
-    },
-    "src/alphalattice/foundation/feature_engine/storage/repositories.py::PanelStateRepository.feature_input_delegation_documents::attach-file": {
-      "count": 1,
-      "reason": "a SQL statement held in a name its scope binds more than once, which the guard cannot read; one binding per statement makes it readable"
     },
     "src/alphalattice/foundation/market_data_ops/storage/duckdb.py::MarketDataRepository.raw_bar_sessions_by_listing::attach-file": {
       "count": 2,

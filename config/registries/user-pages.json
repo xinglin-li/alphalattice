@@ -1,0 +1,205 @@
+{
+ "schema": "alphalattice.user-pages.v1",
+ "release": "0.3.3",
+ "developers": [
+  "docs/public-source/release-notes.md",
+  "docs/public-source/plugins.md",
+  "docs/public-source/design-principles.md",
+  "docs/public-source/where-a-change-goes.md",
+  "docs/public-source/verification/*",
+  "docs/site/prose/*/reference/*",
+  "docs/site/prose/zh/guide/handbook/release-notes.md",
+  "docs/site/prose/zh/guide/handbook/plugins.md",
+  "docs/site/prose/zh/guide/handbook/design-principles.md",
+  "docs/site/prose/zh/guide/handbook/where-a-change-goes.md",
+  "docs/public-source/architecture.md",
+  "docs/public-source/architecture.zh-CN.md"
+ ],
+ "words": {
+  "en": {
+   "snapshot": "the data as it stood that day",
+   "digest": "a check that the file is the same",
+   "hash": "a check that the file is the same",
+   "receipt": "the record of it",
+   "manifest": "the list of files",
+   "checkpoint": "the place it goes on from",
+   "payload": "what is sent",
+   "envelope": "the answer",
+   "lifecycle": "what happens to it from start to end",
+   "materiali*": "write to a file",
+   "admission": "the check before it starts",
+   "orchestrat*": "run in order",
+   "idempotent*": "safe to run again"
+  },
+  "zh": {
+   "快照": "当天的数据",
+   "摘要值": "校验值",
+   "回执": "记录",
+   "清单文件": "文件列表",
+   "检查点": "上次停下的地方",
+   "信封": "返回的结果",
+   "物化": "写成文件",
+   "幂等": "可以重复运行"
+  }
+ },
+ "ceiling": {
+  "README.md": {
+   "code": {
+    "Does buying the past year's biggest winners beat #39a23bc2": 1,
+    "Set up AlphaLattice in this folder as \"For AI ag #db2b1722": 1,
+    "curl.exe -fL --retry 5 --retry-all-errors -O htt #aca9fd2b": 1,
+    "uvx --offline --isolated --managed-python --pyth #01d45a95": 1
+   }
+  },
+  "README.zh-CN.md": {
+   "code": {
+    "curl.exe -fL --retry 5 --retry-all-errors -O htt #aca9fd2b": 1,
+    "uvx --offline --isolated --managed-python --pyth #01d45a95": 1
+   }
+  },
+  "docs/public-source/commands.md": {
+   "code": {
+    "\"market.price.columns.symbol\": \"The symbol the s #59473a37": 1
+   },
+   "inside": {
+    "admission": 8,
+    "checkpoint": 4,
+    "digest": 1,
+    "envelope": 1,
+    "hash": 52,
+    "lifecycle": 4,
+    "manifest": 3,
+    "receipt": 18,
+    "snapshot": 4
+   },
+   "name": {
+    "evidence_report": 213,
+    "first_day": 2,
+    "former_symbols": 2,
+    "goal_id": 1,
+    "last_day": 2,
+    "litigation_inventory": 1,
+    "next_cursor": 2,
+    "next_left": 1,
+    "omitted_sections": 213,
+    "period_end": 2,
+    "public_day": 2,
+    "recovery_task_id": 1,
+    "session_windows": 1,
+    "strategy_controls": 1,
+    "time_view": 2,
+    "topic_coverage": 1,
+    "total_return": 2,
+    "tried_before": 2
+   }
+  },
+  "docs/public-source/examples/0.2.13/codex-luna/positions-2026-12-08.md": {
+   "name": {
+    "position_basis": 1
+   }
+  },
+  "docs/public-source/methods.md": {
+   "code": {
+    "uv --no-config --no-python-downloads pip sync -- #1fb8441e": 1,
+    "uv run python docs/public-source/verification/zi #9e36a521": 1
+   },
+   "wall": {
+    "The [replay script and pinned Zipline dependenci #e1838076": 1
+   }
+  },
+  "docs/public-source/methods.zh-CN.md": {
+   "code": {
+    "uv --no-config --no-python-downloads pip sync -- #1fb8441e": 1,
+    "uv run python docs/public-source/verification/zi #9e36a521": 1
+   }
+  },
+  "docs/site/prose/en/examples/momentum-trials.md": {
+   "code": {
+    "Among large US companies, does buying only the p #1915b05e": 1
+   }
+  },
+  "docs/site/prose/en/record/lessons.md": {
+   "sentence": {
+    "": 1
+   }
+  },
+  "docs/site/prose/en/research/scripts.md": {
+   "code": {
+    "Write a script that shows how closely JPMorgan,  #3df2d84f": 1
+   }
+  },
+  "docs/site/prose/en/research/strategy.md": {
+   "code": {
+    "Does buying the 20 stocks that rose most over th #006ebce6": 1
+   }
+  },
+  "docs/site/prose/zh/guide/handbook/commands.md": {
+   "code": {
+    "\"market.price.columns.symbol\": \"The symbol the s #59473a37": 1
+   },
+   "inside": {
+    "回执": 1,
+    "快照": 3,
+    "检查点": 2
+   },
+   "name": {
+    "goal_id": 1,
+    "tried_before": 2
+   }
+  },
+  "docs/site/prose/zh/record/lessons.md": {
+   "sentence": {
+    "": 1
+   }
+  }
+ },
+ "commands": {
+  "activity refusals": "view_last_days",
+  "analyze compare": "names! since until",
+  "analyze foretell": "ahead names!",
+  "analyze gap": "pair!",
+  "analyze look": "amount names! since until",
+  "analyze relate": "names! since until",
+  "analyze table": "keep_always rows_from! save_as steps",
+  "automation set": "automation_enabled automation_package_ids declared_capital_usd person_asked person_confirmation person_question_code person_repeat question_id strategy_package_id",
+  "data ask": "sql!",
+  "data take": "first_day last_day sql table_fields table_format table_list table_names",
+  "direction keep": "direction_said!",
+  "evidence quote": "filing_quotes filing_search_id!",
+  "evidence search": "companies filing_phrases filing_question filing_years",
+  "experience recall": "experience_known_at experience_limit experience_query! experience_workspace",
+  "experience record": "review_note review_subject! review_verdict!",
+  "feature plan": "feature_document recovery_task_hash recovery_task_id",
+  "feature run": "feature_output feature_plan_hash! recovery_task_hash recovery_task_id",
+  "first-use prepare": "bundle_root evidence_as_of first_use_list=nasdaq-100|large new_research objective! preparation_binding_hash strategy_package_id target_date! update_task_id",
+  "goal take": "goal_id record_id",
+  "model check": "model_id!",
+  "model new": "model_id! start=tuned-ranker",
+  "plugin new": "kind=factor|data plugin_name!",
+  "plugin verify": "plugin_name!",
+  "portfolio risk": "beside task_id! update_publication_hash",
+  "record judge": "person_asked person_confirmation person_question_code person_repeat question_id record_id! record_replaces record_said record_word!",
+  "record list": "history_cursor history_limit record_kind record_state record_words",
+  "record show": "record_export record_id!",
+  "research-update run": "recovery_task_hash recovery_task_id update_plan_hash!",
+  "review continue": "bundle_root! cro_root strategy_package_id",
+  "review dossier": "delivery_budget_bytes delivery_part experiment_receipt_hash experiment_task_id handoff_hash portfolio_session position_basis result_hash review_dossier_hash review_read_at update_publication_hash update_task_id",
+  "script run": "script_arguments script_file!",
+  "strategy check": "as=share|percent|worth beside cash file kept plugin_name pool tries",
+  "strategy days": "first_day! last_day!",
+  "strategy deploy": "bundle_directory person_asked person_confirmation person_question_code person_repeat question_id strategy_beside strategy_name! strategy_off_schedule strategy_replaced",
+  "strategy judge": "another_comparison changed_from person_sentence search_overrun_reason strategy_chance strategy_change strategy_claim strategy_considered strategy_file! strategy_idea strategy_label strategy_vary tried_in_scripts",
+  "strategy limits": "",
+  "strategy new": "cash days=daily|weekly|monthly from_table keep largest names plugin_name! score start weight",
+  "strategy set-limit": "deepest_fall largest_name largest_sector limit_opens limit_removed person_asked person_confirmation person_question_code person_repeat question_id traded_a_day",
+  "strategy watch": "strategy_package_id",
+  "study run": "experience_hypothesis experiment_plan_hash! person_sentence recovery_task_hash recovery_task_id",
+  "study show": "experiment_plan_hash portfolio_session task_id"
+ },
+ "why": {
+  "data ask": "The pages show questions in words and the SELECT itself, never the field a call gives it by, which is now named sql.",
+  "data take": "The pages show questions in words and the SELECT itself, never the field a call gives it by, which is now named sql.",
+  "strategy judge": "An agent says it of a number its own scripts compared; the pages tell a person what a verdict counts, which is as it was.",
+  "strategy check": "research/outside.md now says that payments and a return too high for its swings are asked about; the pages of a strategy's own file do not tell of a CSV's options."
+ }
+}

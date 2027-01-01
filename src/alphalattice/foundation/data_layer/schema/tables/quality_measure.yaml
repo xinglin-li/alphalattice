@@ -1,0 +1,115 @@
+# What a workspace's checks measured of a company's prices before it took the company in. An Open Data Contract Standard file;
+# `customProperties` holds what the standard has no word for (world_tables.py).
+apiVersion: v3.2.0
+kind: DataContract
+id: quality_measure
+version: "2"
+status: active
+schema:
+  - name: quality_measure
+    physicalType: table
+    dataGranularityDescription: One company's measures in one bringing in of a list.
+    description: >-
+      Before a company joins a list its prices are counted against the market's sessions: how many are there,
+      how many are missing, and how long the longest gap is. The judgement those numbers led to stands in
+      `listing_quality`; these are the numbers.
+    properties:
+      - name: workspace_id
+        logicalType: string
+        physicalType: VARCHAR
+        primaryKey: true
+        primaryKeyPosition: 1
+        required: true
+        description: The workspace whose update wrote it.
+        customProperties:
+          - {property: identity, value: link}
+      - name: onboarding_id
+        logicalType: string
+        physicalType: VARCHAR
+        primaryKey: true
+        primaryKeyPosition: 2
+        required: true
+        description: The bringing in of a list it was measured for.
+        customProperties:
+          - {property: identity, value: "value: the workspace's own name of that run"}
+      - name: listing_id
+        logicalType: string
+        physicalType: UUID
+        primaryKey: true
+        primaryKeyPosition: 3
+        required: true
+        description: The company's listing.
+        customProperties:
+          - {property: identity, value: link}
+      - name: known_as
+        logicalType: string
+        physicalType: VARCHAR
+        required: true
+        description: The name the workspace gives that listing in its own records and hashes.
+      - name: eligible
+        logicalType: boolean
+        physicalType: BOOLEAN
+        required: true
+        description: Whether the prices pass.
+      - name: expected_sessions
+        logicalType: integer
+        physicalType: INTEGER
+        required: true
+        description: The sessions the market had in the span.
+        customProperties:
+          - {property: unit, value: sessions}
+      - name: observed_sessions
+        logicalType: integer
+        physicalType: INTEGER
+        required: true
+        description: Those with a price.
+        customProperties:
+          - {property: unit, value: sessions}
+      - name: missing_sessions
+        logicalType: integer
+        physicalType: INTEGER
+        required: true
+        description: Those without one.
+        customProperties:
+          - {property: unit, value: sessions}
+      - name: missing_ratio
+        logicalType: number
+        physicalType: DOUBLE
+        required: true
+        description: The missing ones as a part of those expected.
+        customProperties:
+          - {property: unit, value: share}
+      - name: maximum_consecutive_gap
+        logicalType: integer
+        physicalType: INTEGER
+        required: true
+        description: The longest run of missing sessions.
+        customProperties:
+          - {property: unit, value: sessions}
+      - name: reasons_json
+        logicalType: string
+        physicalType: VARCHAR
+        required: true
+        description: Why it does not pass, by the codes of the checks, as a JSON list.
+      - name: observed_at
+        logicalType: timestamp
+        physicalType: TIMESTAMPTZ
+        required: true
+        description: >-
+          What orders two measures of a company: when it was measured, or a microsecond after the one before it
+          where the computer's clock had not moved on since.
+        customProperties:
+          - {property: compared, value: false}
+      - name: measured_at
+        logicalType: timestamp
+        physicalType: TIMESTAMPTZ
+        required: false
+        description: When it was measured, by the computer's clock; empty in the rows of version 1.
+    customProperties:
+      - {property: knownFrom, value: observed_at}
+      - {property: knownLagSeconds, value: 0}
+      - {property: marketClose, value: false}
+      - {property: judgedBy, value: observed_at}
+      - {property: source, value: workspace-checks}
+slaProperties:
+  - {property: retention, value: forever}

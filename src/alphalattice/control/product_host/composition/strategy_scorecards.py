@@ -5,7 +5,9 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import suppress
 from functools import lru_cache
+from itertools import count
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Literal
 
@@ -16,15 +18,27 @@ from alphalattice.control.task_control.model_file import MODEL
 from alphalattice.control.task_control.strategy_file import STRATEGY
 from alphalattice.control.task_control.strategy_guard import StrategyRefused
 from alphalattice.control.workspace_runtime.paths import resolve_confined
-from alphalattice.foundation.data_layer.history_file_research import ResearchTry, research
-from alphalattice.foundation.data_layer.history_file_tries import version_keys
+from alphalattice.control.workspace_runtime.verified_facts import verified_bytes
+from alphalattice.foundation.data_layer.history_file_research import (
+    ResearchTry,
+    files_of,
+    research,
+)
+from alphalattice.foundation.data_layer.history_file_tries import (
+    ledger,
+    version_keys,
+    versions_shown,
+)
 from alphalattice.foundation.data_layer.history_runtime import opened_log
+from alphalattice.interface.local_application.cli_contract import entry, worded
 from alphalattice.interface.local_application.goals import SearchReading, planned_search
 from alphalattice.interface.local_application.message_catalog import catalog_words, filled
+from alphalattice.interface.local_application.request_offers import join, shell
 from alphalattice.interface.local_application.strategy_lines import change_said, titled
-from alphalattice.investment.portfolio_strategy_lab.reporting import (
-    model_scorecard,
-    strategy_scorecard,
+from alphalattice.investment.portfolio_strategy_lab.reporting import strategy_scorecard
+from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_direction import (
+    TRIES,
+    highest_lead,
 )
 
 if TYPE_CHECKING:
@@ -35,11 +49,17 @@ if TYPE_CHECKING:
 _LINES_HELD: Final = 1024
 """How many tries' lines the Host keeps read, each a few hundred bytes of a 100 KB scorecard, a
 model's with its months 16 KB."""
-_LINE_OF: Final[Mapping[str, Callable[[Mapping[str, Any]], dict[str, Any]]]] = {
-    STRATEGY.noun: strategy_scorecard.line_of,
-    MODEL.noun: model_scorecard.line_of,
-}
-"""What is read of a scorecard whose file ran, by the kind it is of."""
+
+
+def _line_of(kind: str, scorecard: Mapping[str, Any]) -> dict[str, Any]:
+    """What is read of a scorecard whose file ran, by the kind it is of."""
+    if kind != MODEL.noun:
+        return strategy_scorecard.line_of(scorecard)
+    from alphalattice.investment.portfolio_strategy_lab.reporting import (  # lazy: a model's own
+        model_scorecard,
+    )
+
+    return model_scorecard.line_of(scorecard)
 
 
 @lru_cache(maxsize=_LINES_HELD)
@@ -51,7 +71,7 @@ def kept_line(workspace: Path, digest: str) -> dict[str, Any]:
     named = {"kind": scorecard["kind"]} if "kind" in scorecard else {}  # a strategy's says none
     if "failed" in scorecard:
         return named | {name: scorecard[name] for name in ("span", "failed")}
-    return named | _LINE_OF[named.get("kind", STRATEGY.noun)](scorecard)
+    return named | _line_of(named.get("kind", STRATEGY.noun), scorecard)
 
 
 def kept_file[F: AuthoredFile](workspace: Path, file: str | None, kind: Kind[F]) -> F | None:
@@ -87,6 +107,69 @@ def goal_search(store: GoalStore, goal: Goal) -> SearchReading | None:
     log, workspace = opened
     found = research(log, workspace, str(goal.goal_id), through_close=goal.completion is not None)
     return search_reading(log, store, goal, found.tries)
+
+
+def beside_its_question(
+    workspace: Path, trial: str, read: Mapping[str, Any], goal: Goal | None, asked: dict[str, Any]
+) -> dict[str, Any]:
+    """What an answer about a judged strategy says beside what its open question asks (`asked`).
+
+    The same for every word: how many tries the question had and has left, which of them has the
+    highest lead against its error, and the commands that put this file in an account and that copy
+    it for one change. None of them is weighed here. A closed question adds nothing.
+    """
+    if goal is None or not asked or "direction" not in read:
+        return asked
+    log, held = ledger()
+    if search := asked.get("search"):
+        limit = search["versions"]
+        had = limit - search["versions_left"] + search["over_limit"]
+    else:
+        limit, had = TRIES, len(versions_shown(log, str(goal.goal_id)))
+    tries: dict[str, Any] = {"limit": limit, "left": max(limit - had, 0)}
+    words = [str(worded("strategy_judge.tries_had", slots={"had": had, "limit": limit}))]
+    if best := highest_lead(research(log, held, str(goal.goal_id)).tries):
+        slots = {"lead": f"{best.lead:.1%}", "error": f"{best.error:.1%}", "best": best.one.label}
+        words.append(str(worded("strategy_judge.highest_lead", slots=slots)))
+        tries["highest_lead"] = {"trial": best.one.trial_id, "lead": best.lead, "error": best.error}
+    commands = _of_this_file(workspace, files_of(log, held, trial)[0])
+    return asked | {
+        "question_tries": tries | {"in_words": words},
+        "next_commands": commands | asked["next_commands"],
+    }
+
+
+def file_called(workspace: Path, file: str | None) -> str | None:
+    """What the workspace's file of these bytes is called; None once it was edited or removed. A
+    name that leads out of the workspace, or to nothing, is no file of it."""
+    try:
+        folder = resolve_confined(workspace, STRATEGY.folder)
+        names = sorted(one.stem for one in folder.iterdir() if one.suffix == ".py")
+    except (OSError, WorkspaceSecurityError):
+        return None
+    for name in names:
+        with suppress(OSError, WorkspaceSecurityError, StrategyRefused):
+            if verified_bytes(resolve_confined(workspace, STRATEGY.shown(name)))[1] == file:
+                return str(name)
+    return None
+
+
+def _of_this_file(workspace: Path, file: str | None) -> dict[str, str]:
+    """What can be done with a judged file the workspace still holds, whatever its word: put it in
+    an account, which asks the person, or copy it under a free name for one change."""
+    if (stem := file_called(workspace, file)) is None:
+        return {}
+    root = stem.rstrip("0123456789").removesuffix("-") or stem
+    names = (f"{root}-{number}" for number in count(2))
+    free = next(one for one in names if not (workspace / STRATEGY.shown(one)).exists())
+    return {
+        "account": _command(workspace, "deploy", stem),
+        "change": _command(workspace, "new", free, "--like", stem),
+    }
+
+
+def _command(workspace: Path, *words: str) -> str:
+    return str(join([*entry(workspace), STRATEGY.noun, *words], shell()))
 
 
 def version_names(

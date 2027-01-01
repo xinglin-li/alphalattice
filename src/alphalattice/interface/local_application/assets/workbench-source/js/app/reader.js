@@ -23,18 +23,18 @@ const Reader = (() => {
   const one = (key, {name, note = '', state = '', tools = '', body}) => html`<article class="reader-one" aria-label="${name}"><header class="reader-head"><div class="reader-title"><h2>${name}${note ? html` <small>${note}</small>` : ''}</h2>${tools ? html`<span class="page-tools">${tools}</span>` : ''}</div>${state ? html`<p class="reader-state">${state}</p>` : ''}</header><div class="reader-body" id="reading-${key}" tabindex="0">${body}</div></article>`;
   function draw(id, spec) {
     now = {id, page: app.page, ...spec, rows: spec.rows || []};
-    const {label, lead = '', empty = '', key, row, read, fresh} = spec, chosen = here(), {part = spec.part, read: seen = []} = kept(id), known = new Set(seen);
+    const {label, lead = '', empty = '', foot = '', key, row, read, fresh} = spec, chosen = here(), {part = spec.part, read: seen = []} = kept(id), known = new Set(seen);
     const face = (x) => {
       const {mark = '', name, aside = '', under = '', figure = ''} = row(x), unread = fresh && x !== chosen && !known.has(fresh(x));
       return html`<span class="reader-mark">${mark}</span><b data-tip="@overflow">${name}</b><span class="reader-aside">${unread ? html`<i class="reader-new" role="img" aria-label="${say('unread')}"></i>` : ''}${aside}</span><span class="reader-under">${under}${figure ? html`<span class="reader-figure num">${figure}</span>` : ''}</span>`;
     };
-    const item = (x) => html`<li${x === chosen ? html` class="is-read${asked() || spec.stands ? ' is-asked' : ''}"` : ''}>${btnAttrs(face(x), 'reader-open', key(x), 'reader-row', x === chosen ? 'aria-current="true"' : '')}${x === chosen ? one(key(x), read(x)) : ''}</li>`;
+    const item = (x) => html`<li${x === chosen ? html` class="is-read${asked() || spec.stands ? ' is-asked' : ''}"` : ''}>${btnAttrs(face(x), 'reader-open', key(x), spec.whole ? 'reader-row is-whole' : 'reader-row', x === chosen ? 'aria-current="true"' : '')}${x === chosen ? one(key(x), read(x)) : ''}</li>`;
     const waiting = html`${Array.from({length: 6}, () => html`<li aria-hidden="true"><span class="reader-row is-waiting">${bars(2)}</span></li>`)}<li><div class="reader-one" aria-busy="true" aria-label="${t('Reading')}"><div class="reader-head">${bars(2)}</div><div class="reader-body">${bars(4)}</div></div></li>`;
     const rule = html`<div class="reader-rule" role="separator" aria-orientation="vertical" tabindex="0" aria-label="${say('width')}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(part || 33)}"></div>`;
     if (chosen) queueMicrotask(note);
     const over = lead ? html`<div class="table-controls">${lead}</div>` : '';
     if (spec.rows && !chosen) return html`<section class="reading" aria-label="${label}">${over}<p class="page-none">${empty}</p></section>`;
-    return html`<section class="reading" aria-label="${label}">${over}<div class="reader" data-reader="${id}"${part ? html` style="--reader-part:${part}%"` : ''}><ol class="reader-list" aria-label="${label}">${spec.rows ? spec.rows.map(item) : waiting}</ol>${rule}</div></section>`;
+    return html`<section class="reading" aria-label="${label}">${over}<div class="reader" data-reader="${id}"${part ? html` style="--reader-part:${part}%"` : ''}><ol class="reader-list" aria-label="${label}">${spec.rows ? spec.rows.map(item) : waiting}${foot ? html`<li class="reader-foot">${foot}</li>` : ''}</ol>${rule}</div></section>`;
   }
   /* What was read is remembered once it has stood on screen, and the texts it cuts show how to unfold them. */
   function note() {

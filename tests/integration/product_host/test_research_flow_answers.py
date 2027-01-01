@@ -20,7 +20,6 @@ from alphalattice.control.product_host.composition.plain_refusals import refused
 from alphalattice.control.product_host.composition.research_workspace import (
     ResearchWorkspaceManifest,
 )
-from alphalattice.control.product_host.publication.goals import GoalStore
 from alphalattice.control.task_control.queue import write_queue_setting
 from alphalattice.control.workspace_runtime.content_store import (
     ContentAddressedStoreError,
@@ -33,7 +32,10 @@ from alphalattice.investment.portfolio_strategy_lab.application.contracts import
     PortfolioResearchSpec,
 )
 from alphalattice.kernel.identity import blake3_filename, file_stamp
+from devtools.architecture.answer_continuations import saved_offer_line
+from tests._support.goal_stores import goal_store
 from tests._support.identity_fixtures import fixture_digest
+from tests._support.portfolio_book_fixtures import entry_book_without_paper
 from tests._support.scheduled_workspaces import BOTH, ONE, data, workspace
 from tests.portfolio_strategy_lab.host_requests import _json, _request
 from tests.portfolio_strategy_lab.local_web_support import _agent, _resolved, _Resolver
@@ -716,6 +718,15 @@ def test_a_daily_read_waits_for_a_provider_deferred_task_that_was_resumed(monkey
     projection = SimpleNamespace(task_id=task.task_id, lifecycle=task.lifecycle)
     projection.model_copy = lambda *, update: SimpleNamespace(task_id=task.task_id, **update)
     registry.safe_projection = lambda _key: projection
+
+    def advancement_readback(_key, *, publication_hash=None):
+        assert publication_hash is None
+        return {
+            "status": task.lifecycle.value,
+            "task_id": str(task.task_id),
+            "failure_code": task.failure_code,
+        }
+
     operations = SimpleNamespace(
         service=True,
         dispatcher=dispatcher,
@@ -724,11 +735,7 @@ def test_a_daily_read_waits_for_a_provider_deferred_task_that_was_resumed(monkey
         _led_on=lambda _body, _task, _nobody_did_it: None,
         workspace_session=SimpleNamespace(task_control_registry=registry),
         _strategy_task=lambda request: request.task_id,
-        _advancement_readback=lambda _key: {
-            "status": task.lifecycle.value,
-            "task_id": str(task.task_id),
-            "failure_code": task.failure_code,
-        },
+        _advancement_readback=advancement_readback,
         _research_update_way=lambda _key, read: read,
         _positions=lambda body, _caller: body,
     )
@@ -889,7 +896,7 @@ def test_automation_uses_durable_settings_and_sequential_wakes(tmp_path):
         return ResearchUpdateAutomation(
             index=index,
             manifest=manifest,
-            ledger=GoalStore(tmp_path / "goals", "automation"),
+            ledger=goal_store(tmp_path / "goals", "automation"),
             installed_package_ids=("one", "two"),
             clock=lambda: datetime.now(UTC),
             execute=execute,
@@ -1009,6 +1016,9 @@ def test_an_overtaken_dated_plan_offers_the_update_that_published_its_positions(
         SCHEMA,
         DecisionAdvancementApplication,
     )
+    from alphalattice.control.product_host.composition.portfolio_operations_plans import (
+        PortfolioOperationsPlans,
+    )
     from alphalattice.control.product_host.composition.portfolio_operations_recovery import (
         PortfolioOperationsRecovery,
     )
@@ -1037,7 +1047,10 @@ def test_an_overtaken_dated_plan_offers_the_update_that_published_its_positions(
     )
     updates = SimpleNamespace(
         clock=clock,
-        running=lambda _package: SimpleNamespace(history_hash=fixture_digest("running book")),
+        running=lambda _package: SimpleNamespace(
+            history_hash=fixture_digest("running book"),
+            initial_book=entry_book_without_paper(formation),
+        ),
         store=SimpleNamespace(decision_history=lambda _root: (exact, later)),
         session=SimpleNamespace(
             workspace=tmp_path, task_control_registry=SimpleNamespace(tasks=tuple)
@@ -1052,6 +1065,7 @@ def test_an_overtaken_dated_plan_offers_the_update_that_published_its_positions(
         research_updates=owner,
         dispatcher=SimpleNamespace(clock=clock),
     )
+    operations._inputs_way = lambda body: PortfolioOperationsPlans._inputs_way(operations, body)
     request = PortfolioResearchOperationRequest(
         operation="RESEARCH_UPDATE_PLAN", strategy_package_id="p", positions_date=trade.isoformat()
     )
@@ -1124,7 +1138,7 @@ def test_a_held_dated_update_runs_once_at_its_time_without_the_daily_setting(tmp
     automation = ResearchUpdateAutomation(
         index=CommittedIndex(tmp_path, ContentAddressedStore(tmp_path, uri_prefix="test://held")),
         manifest=ResearchWorkspaceManifest.research_only("automation"),
-        ledger=GoalStore(tmp_path / "goals", "automation"),
+        ledger=goal_store(tmp_path / "goals", "automation"),
         installed_package_ids=("one",),
         clock=lambda: now[0],
         execute=lambda request: daily.append(request.operation) or {},
@@ -1223,7 +1237,7 @@ def test_automation_attends_what_it_admitted_and_never_replans_a_stopped_update(
     automation = ResearchUpdateAutomation(
         index=CommittedIndex(tmp_path, ContentAddressedStore(tmp_path, uri_prefix="test://a")),
         manifest=ResearchWorkspaceManifest.research_only("automation"),
-        ledger=GoalStore(tmp_path / "goals", "automation"),
+        ledger=goal_store(tmp_path / "goals", "automation"),
         installed_package_ids=("one",),
         clock=lambda: clock[0],
         execute=execute,
@@ -1321,7 +1335,7 @@ def _check_book_support_refusal(live, monkeypatch):
     assert worded["next_requests"]["portfolio_draft"]["task_id"] == "a-1"
     assert stop_detail("research_experiment", code, "TASK_CONTROL") == explain(code)["detail"]
     unworded = stop_detail("research_experiment", "an_owner.code_without_words", "TASK_CONTROL")
-    assert unworded.startswith("The Task stopped at a governed boundary")
+    assert "Nothing was retried" in unworded and "recovery view" in unworded
     left_open = stop_detail("workspace_preparation", "host.resource_left_open", "TASK_CONTROL")
     assert "never your data's" in left_open and "resume this Task" in left_open
     host = live.operations
@@ -1609,7 +1623,7 @@ def test_strategy_risk_recovery_keeps_history_ranges_and_selected_input(tmp_path
     assert answer["next_requests"] == recovery["next_requests"]
 
 
-def test_the_first_intent_is_the_way_forward_and_names_it_in_words() -> None:
+def test_the_first_intent_is_the_way_forward_and_names_it_in_words(tmp_path: Path) -> None:
     "First-use intent offers strategy preparation or the installed strategy's book."
     from alphalattice.control.product_host.composition.portfolio_research_operations import (
         PortfolioResearchOperations,
@@ -1622,8 +1636,10 @@ def test_the_first_intent_is_the_way_forward_and_names_it_in_words() -> None:
     forward = PortfolioResearchOperations._forward_intents
     shut = SimpleNamespace(first_use=lambda: None, first_use_list=lambda: None)
     nothing_runs = SimpleNamespace(running_files=())
+    session = SimpleNamespace(workspace=tmp_path, task_control_registry=SimpleNamespace(task=None))
     empty = SimpleNamespace(
         _packages={},
+        workspace_session=session,
         activations=None,
         installed=lambda: False,
         goals=shut,
@@ -1631,12 +1647,13 @@ def test_the_first_intent_is_the_way_forward_and_names_it_in_words() -> None:
     )
     (none,) = forward(empty)
     assert none["status"] == "NO_RESEARCH_STRATEGY_INSTALLED"
-    assert none["detail"] == RUN_FORWARD_WORDS[False] and "need no Factor study" in none["detail"]
+    assert none["detail"] == RUN_FORWARD_WORDS[False] and "needs no Factor study" in none["detail"]
     assert none["next_requests"] == {
         "strategy_controls": {"operation": "RESEARCH_STRATEGY_CONTROLS"}
     }
     installed = SimpleNamespace(
         _packages={"PKG": object()},
+        workspace_session=session,
         installed=lambda: True,
         activations=object(),
         _activation_offer=lambda _package: {"status": "INACTIVE"},
@@ -1648,8 +1665,6 @@ def test_the_first_intent_is_the_way_forward_and_names_it_in_words() -> None:
     # Under an open first use, the book is its numerical check, never a review before activation.
     declared = SimpleNamespace(target_date=date(2026, 8, 12))
     first = SimpleNamespace(declaration=declared, goal_id=uuid4())
-    tasks = SimpleNamespace(task_control_registry=SimpleNamespace(task=None))
-    empty.workspace_session = installed.workspace_session = tasks
     road = SimpleNamespace(
         first_use=lambda: first, first_use_delegation=lambda _goal: {"active": True}
     )
@@ -1843,11 +1858,7 @@ def test_a_cancelled_research_update_keeps_its_stop_and_offers_its_task_record(l
                 str(live.workspace),
                 "--view",
                 "full",
-                "request",
-                "--from",
-                str(saved),
-                "--action",
-                "task",
+                *saved_offer_line(saved, "task"),
             ],
             serve=lambda _: 99,
         )
@@ -2079,7 +2090,7 @@ def test_a_strategys_latest_work_is_read_by_its_package_and_never_anothers(
     assert crossed["failure_code"] == f"research_update.task_of_another_strategy:{beta}"
     saved = tmp_path / "refused.json"
     assert cli("research-update", "show", "--output", str(saved))[0] == 2
-    _code, followed = cli("request", "--from", str(saved), "--action", f"readback:{BETA}")
+    _code, followed = cli(*saved_offer_line(saved, f"readback:{BETA}"))
     assert followed["data"]["task_id"] == beta, followed
     monkeypatch.setattr(live.operations.automation, "installed", (ALPHA, BETA))
     monkeypatch.setattr(live.operations.activations, "state", lambda _package: {"status": "ACTIVE"})
@@ -2118,3 +2129,8 @@ def test_a_strategys_latest_work_is_read_by_its_package_and_never_anothers(
         assert sorted(refused["data"]["next_requests"]) == [f"readback:{ALPHA}", f"readback:{BETA}"]
         code, crossed = cli(command, "show", "--task", other, "--package", ALPHA)
         assert code == 2 and crossed["failure_code"] == f"{owner}.task_of_another_strategy:{other}"
+    # A Task this workspace does not hold is said so by each read, never as an update to plan again.
+    for command in ("research-update", "portfolio-update", "score", "calibration"):
+        code, absent = cli(command, "show", "--task", str(uuid4()))
+        assert (code, absent["failure_code"]) == (2, "task_control.task_not_found"), absent
+        assert set(absent["data"]["next_requests"]) == {"tasks", "history"}, absent

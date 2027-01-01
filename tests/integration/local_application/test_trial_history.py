@@ -48,6 +48,7 @@ def test_a_run_and_its_rerun_are_two_trials_of_one_selection_and_recipe(
     workflow: Any = _workflow(real_risk_workspace, tmp_path)
     who = {"actor_kind": ActorKind.HUMAN, "actor_id": "researcher"}
     workflow.preflight(document, **who)
+    history.close_history()  # what the preflight asked of this process's own log
     monkeypatch.setenv(history.DATA_ROOT_ENV, str(root))  # the Host's data root
     sealed = workflow.prepare(document, **who)
     history.open_history("w-risk", "risk", tmp_path)
@@ -218,13 +219,14 @@ def test_a_run_and_its_rerun_are_two_trials_of_one_selection_and_recipe(
         )
         # Risk admits each return chunk the workspace keeps as it first reads it, and stores
         # one covariance artifact per formation. The two computed trials still each own their
-        # evidence, and the reuse trial owns none.
+        # evidence, and the reuse trial owns none. The array is the Panel's build receipts.
         kept = real_risk_workspace.artifact_root / "data-operations/risk-returns/chunks"
         assert artifact.fetchall() == (
             [("market_condition", "none", 0)]
             + [("risk_return", "table", 0)] * len(list(kept.glob("*.parquet")))
             + [("risk_covariance_formation", "table", 0)] * len(first.formation_sessions)
             + [("research_evidence", "none", 1)] * 2
+            + [("array", "blob", 0)]
         )
         with closing(replay(con, tmp_path / "replayed.sqlite")) as target:
             assert differences(con, target) == []

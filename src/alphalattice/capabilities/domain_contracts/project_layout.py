@@ -41,10 +41,16 @@ from alphalattice.capabilities.domain_contracts.runtime_resources import (
 from alphalattice.capabilities.domain_contracts.runtime_resources import (
     tracked_path as tracked_path,
 )
-from alphalattice.kernel.config import DATA_ROOT_ENV, Change, data_root, declare
+from alphalattice.kernel.config import DATA_ROOT_ENV, Change, data_root, declare, users_data_root
 from alphalattice.kernel.config import current as process_config
-from alphalattice.kernel.files import replace_with_retry
-from alphalattice.kernel.identity import verified_install_file
+from alphalattice.kernel.files import (
+    path_spelling,
+    publish_new,
+    read_replaced,
+    replace_with_retry,
+    resolved_path,
+)
+from alphalattice.kernel.identity import identity_blake3, verified_install_file
 
 
 @dataclass(slots=True)
@@ -91,6 +97,9 @@ entry trampoline sit within three."""
 
 BUNDLE_WORKSPACE: Final = "workspace.json"
 _BUNDLE_LOCATOR_BYTES: Final = 128 * 1024
+_BUNDLE_LOCATOR_KEYS: Final = frozenset(
+    {"workspace", "release", "binding", "files", "read_through"}
+)
 
 
 def bundle_workspace_location(directory: Path) -> Path | None:
@@ -115,7 +124,7 @@ def bundle_workspace_location(directory: Path) -> Path | None:
     record = json.loads(raw)
     value = (
         record.get("workspace")
-        if isinstance(record, dict) and set(record) == {"workspace"}
+        if isinstance(record, dict) and record.keys() <= _BUNDLE_LOCATOR_KEYS
         else None
     )
     if not isinstance(value, str) or not Path(value).is_absolute() or "\x00" in value:
@@ -367,7 +376,9 @@ def recorded_workspace(workspace: Path, *, for_first_use: bool = False) -> Recor
     try:
         document = read_research_workspace_document(workspace)
     except FileNotFoundError:
-        return RecordedWorkspace()
+        # One not made yet goes where its project's questions are, since it takes them over.
+        asked = questions_of(project_of(workspace))
+        return RecordedWorkspace(None if asked is None else str(asked.parents[1]))
     except (OSError, ValueError) as error:
         raise WorkspaceDataRootRefusal("research_workspace.manifest_unreadable", None) from error
     if not isinstance(document, dict):
@@ -448,7 +459,117 @@ def _refuse_redirected_appdata() -> None:
 
 def workspace_in_project(workspace: Path, project: Path) -> bool:
     """Whether the resolved workspace is strictly inside the resolved agent project."""
+    workspace, project = path_spelling(workspace), path_spelling(project)
     return workspace != project and workspace.is_relative_to(project)
+
+
+def question_home(project: Path, root: Path) -> Path:
+    """Where the workspace of a question stands that is asked in a project with none: under the data
+    root, by the project's own place, so that the person's folder stays as it was. The first work
+    in the project takes it over, wherever it makes the project's workspace."""
+    place = os.fsencode(os.path.normcase(resolved_path(project)))
+    return root / "questions" / identity_blake3(place).hexdigest()[:16]
+
+
+ARRIVING: Final = ".arriving"
+"""The folder that stands in a project's new workspace while what its questions left moves in:
+from its first step on, the project's workspace is this one, and a start of it goes on with the
+move wherever it was cut off."""
+
+
+LEAVING: Final = "research-workspace.leaving.json"
+"""The manifest of a question's workspace from the first step of its move: it is no workspace any
+more, and what is asked meanwhile finds the project's."""
+
+
+def keep_question_home(home: Path, project: Path, workspace: Path | None = None) -> None:
+    """Write beside a question's workspace which project it is of, which its own name does not say,
+    and, as a move begins, which `workspace` takes it over, after any that did before. The record
+    stays, for whoever still names the old place and for the backups made of it.
+
+    The move writes under the lease of the place it empties. A question holds none, and its start
+    may have met no other, so it only ever makes a record: one that stands, read or not, may say
+    what took the place over, and stays."""
+    from uuid import uuid4  # lazy: only a place's first question and its move write one
+
+    home.parent.mkdir(parents=True, exist_ok=True)
+    record = home.with_suffix(".project")
+    taken = _question_record(home).get("taken_over_by", [])
+    if workspace is not None and str(resolved_path(workspace)) not in taken[-1:]:
+        taken = [*taken, str(resolved_path(workspace))]
+    kept = {"project": str(resolved_path(project)), "taken_over_by": taken}
+    staged = record.with_name(f".{record.name}.{uuid4().hex}.tmp")
+    try:
+        staged.write_text(json.dumps(kept), encoding="utf-8")
+        (publish_new if workspace is None else replace_with_retry)(staged, record)
+    except FileExistsError:
+        pass  # another start's, or the move's, stands
+    finally:
+        staged.unlink(missing_ok=True)
+
+
+def _question_record(home: Path) -> dict[str, Any]:
+    """What `keep_question_home` wrote of a question's place; empty for any other folder."""
+    if home.parent.name != "questions":
+        return {}
+    try:
+        record = json.loads(read_replaced(home.with_suffix(".project")))
+        ours = question_home(Path(record["project"]), home.parents[1]) == home
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+    return record if ours else {}
+
+
+def project_asked_in(workspace: Path) -> Path | None:
+    """The project whose questions this workspace holds, or held until its first work; None for a
+    workspace that a project or a person made."""
+    record = _question_record(workspace)
+    return Path(record["project"]) if record else None
+
+
+def taken_over_by(home: Path) -> Path | None:
+    """The workspace that took over what a question's place held, or is taking it over; None while
+    the place holds it."""
+    if not (taken := _question_record(home).get("taken_over_by")):
+        return None
+    workspace = Path(taken[-1])
+    stands = (workspace / RESEARCH_WORKSPACE_MANIFEST_NAME).is_file()
+    return workspace if stands or (workspace / ARRIVING).is_dir() else None
+
+
+def held_questions_of(place: Path, workspace: Path) -> bool:
+    """Whether this very workspace took over what a question's place held, itself lost since or
+    not; a copy of it did not."""
+    return str(resolved_path(workspace)) in _question_record(place).get("taken_over_by", ())
+
+
+def question_homes(project: Path) -> tuple[Path, ...]:
+    """Where a question's workspace of this project may stand: in this process's data root, in the
+    project's own that a Windows Codex start and a bare `serve` take, and, for a process that took
+    that one, in the user's, which every other app has."""
+    own = project_data_root(project / "workspaces" / "my-research", project)
+    roots = [data_root().resolve(), *([] if own is None else [own.resolve()])]
+    if own is not None and roots[0] == roots[1]:
+        roots.append(users_data_root().resolve())
+    return tuple(question_home(project, root) for root in dict.fromkeys(roots))
+
+
+def questions_of(project: Path) -> Path | None:
+    """The one place that holds what a project was asked and no workspace took over whole."""
+    return next(
+        (
+            home
+            for home in question_homes(project)
+            if (home / RESEARCH_WORKSPACE_MANIFEST_NAME).is_file() or (home / LEAVING).is_file()
+        ),
+        None,
+    )
+
+
+def project_of(workspace: Path) -> Path:
+    """The project a workspace is laid out in: the folder above it, or above its `workspaces`."""
+    above = resolved_path(workspace).parent
+    return above.parent if above.name == "workspaces" else above
 
 
 def project_data_root(workspace: Path, project: Path) -> Path | None:
@@ -457,12 +578,12 @@ def project_data_root(workspace: Path, project: Path) -> Path | None:
     project itself nor inside that root) and the root is reached through no link; else None,
     and the ordinary default applies."""
     project = project.resolve()
-    target = workspace.resolve()
+    target = resolved_path(workspace)
     local = project / "alphalattice-data"
     if (
         workspace_in_project(target, project)
-        and not target.is_relative_to(local)
-        and local.resolve() == local
+        and not target.is_relative_to(path_spelling(local))
+        and resolved_path(local) == path_spelling(local)
     ):
         return local
     return None
@@ -484,7 +605,9 @@ def _record_path(project: Path, *paths: Path) -> Path:
     """
     path = project / RESEARCH_WORKSPACE_RECORD
     linked = (p for p in (path.parent, path, *paths) if p.is_symlink() or p.is_junction())
-    if next(linked, None) is not None or not path.resolve().is_relative_to(project):
+    if next(linked, None) is not None or not resolved_path(path).is_relative_to(
+        path_spelling(project)
+    ):
         raise ValueError(RECORD_UNREADABLE)
     return path
 
@@ -504,7 +627,7 @@ def record_research_workspace(project: Path, workspace: Path) -> None:
     except ValueError:
         return
     path.parent.mkdir(parents=True, exist_ok=True)
-    named = workspace.relative_to(project).as_posix()
+    named = path_spelling(workspace).relative_to(path_spelling(project)).as_posix()
     staged.write_text(json.dumps({"schema": _RECORD_SCHEMA, "workspace": named}), "utf-8")
     replace_with_retry(staged, path)  # whole or absent; each reader checks its completion
     keep_release_files(project)
@@ -579,7 +702,7 @@ def resolve_workspace_data_root(
 
     Return the chosen folder and whether relocation must be recorded by the manifest owner. An
     override that differs from a recorded folder still there is refused, or with
-    `require_matching_override` off gives way to it.
+    `require_matching_override` off, or where the program only inferred it, gives way to it.
     """
     override = process_config().public.get(DATA_ROOT_ENV)
     chosen = (
@@ -596,7 +719,8 @@ def resolve_workspace_data_root(
     original = Path(absolute_recorded_data_root(recorded))
     if original.is_absolute() and original.is_dir():
         original = original.resolve()
-        if require_matching_override and chosen is not None and chosen != original:
+        named = require_matching_override and process_config().named(DATA_ROOT_ENV)
+        if named and chosen is not None and chosen != original:
             raise WorkspaceDataRootRefusal("research_workspace.data_root_conflict", recorded)
         return original, False
     if chosen is None:
@@ -807,3 +931,17 @@ def tool_bin(environment: Mapping[str, str], cwd: Path) -> Path:
             return Path(value).parent / "bin" if name == "XDG_DATA_HOME" else Path(value)
     home = environment.get("USERPROFILE" if os.name == "nt" else "HOME")
     return Path(home if home else Path.home(), ".local", "bin")
+
+
+def uv_cache(environment: Mapping[str, str], cwd: Path) -> Path:
+    """uv's cache, the folder `uv cache dir` names where no file of uv's sets another, read
+    without starting uv: UV_CACHE_DIR, then `%LOCALAPPDATA%/uv/cache` on Windows, and elsewhere uv's
+    folder in XDG_CACHE_HOME, by default `~/.cache` (uv's storage reference, "Cache directory")."""
+    if override := environment.get("UV_CACHE_DIR"):
+        return Path(os.path.abspath(cwd / override))
+    if os.name == "nt":
+        local = environment.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+        return Path(local, "uv", "cache")
+    shared = environment.get("XDG_CACHE_HOME", "")
+    home = environment.get("HOME") or str(Path.home())
+    return Path(shared if Path(shared).is_absolute() else Path(home, ".cache"), "uv")

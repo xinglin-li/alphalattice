@@ -1339,6 +1339,51 @@ def _assert_windows_live_admission(budget, members, monkeypatch):
     assert returned == [True]
 
 
+_ENDS_AS_ITS_CHILD_IS_MADE = """
+import ctypes, os, sys
+from alphalattice.capabilities.domain_contracts import spawn
+from alphalattice.kernel.execution import spawn as owner
+
+class Kernel:
+    def __init__(self, real): self.real = real
+    def __getattr__(self, name): return getattr(self.real, name)
+    def CreateProcessW(self, *arguments):
+        assert self.real.CreateProcessW(*arguments)
+        os.write(1, str(arguments[-1]._obj.dwProcessId).encode())
+        self.real.TerminateProcess(ctypes.c_void_p(-1), 9)
+
+class Job(owner.ChildJob):
+    def __init__(self, **asked):
+        super().__init__(**asked)
+        self.kernel = Kernel(self.kernel)
+
+owner.ChildJob = Job
+child = "import threading; threading.Event().wait(60)"
+spawn.run([sys.executable, "-I", "-c", child], capture_output=True)
+"""
+
+
+@pytest.mark.proves("domain_contracts.child_processes_are_bounded_and_isolated")
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows Job accounting")
+def test_a_child_ends_with_a_parent_that_ended_the_moment_it_was_made():
+    """A child is in its parent's Job as Windows makes it, so none is left standing suspended by
+    a parent closed before it could admit it."""
+    parent = subprocess.run(
+        [sys.executable, "-c", _ENDS_AS_ITS_CHILD_IS_MADE],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        timeout=60,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    assert parent.returncode == 9, parent.stderr
+    child = int(parent.stdout)
+    try:
+        wait_until(lambda _left: not psutil.pid_exists(child), timeout=10, what="the child ended")
+    finally:
+        with suppress(psutil.NoSuchProcess):
+            psutil.Process(child).kill()
+
+
 @pytest.mark.proves("domain_contracts.child_processes_are_bounded_and_isolated")
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows Job accounting")
 def test_a_job_stop_is_proved_when_a_member_joined_and_exited_after_its_capture():
@@ -1658,6 +1703,19 @@ thread = os.getpriority(os.PRIO_PROCESS, early.native_id) if linux else psutil.P
 with open({report!r}, "w", encoding="utf-8") as out:
     json.dump([first, psutil.Process().nice(), thread], out)
 """
+
+
+@pytest.mark.proves("execution.a_parallel_worker_runs_below_the_foreground")
+def test_a_sandbox_that_refuses_the_lower_priority_stops_no_start(monkeypatch) -> None:
+    """A refused right is passed over; any other failure of the system call is told."""
+    refused = MagicMock(
+        side_effect=[PermissionError(1, "Operation not permitted"), OSError(22, "bad")]
+    )
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(os, "nice", refused, raising=False)
+    execution_spawn.lower_worker_priority()
+    with pytest.raises(OSError, match="bad"):
+        execution_spawn.lower_worker_priority()
 
 
 @pytest.mark.proves("execution.a_parallel_worker_runs_below_the_foreground")

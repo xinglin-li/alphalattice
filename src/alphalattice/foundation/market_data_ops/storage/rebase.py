@@ -14,8 +14,8 @@ import math
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
-from itertools import chain
-from typing import Any, Final
+from pathlib import Path
+from typing import Any
 
 import numpy as np
 import numpy.typing as npt
@@ -26,8 +26,9 @@ from alphalattice.foundation.market_data_ops.sources.contracts import (
     CorporateActionEvent,
     RawDailyBar,
 )
-from alphalattice.kernel import storage
 from alphalattice.kernel.identity import canonical_hash
+
+from . import own_records
 
 PRICES = ("open", "high", "low", "close")
 """The bar fields a rebase scales by its price factor; volume takes its volume factor."""
@@ -37,8 +38,6 @@ HALF = 0.5
 """A share count is rounded half away from zero, as the provider rounds it: floor(x + HALF)."""
 RAW_REBASES = "raw_rebases"
 """The rebases a refresh kept, as its change document and the Goal disclose them."""
-_REBASE_VALUES_MAX_ROWS: Final = 32
-"""Use one parameterized VALUES statement through the measured small-set bound."""
 
 
 _RECEIPT = (
@@ -207,6 +206,20 @@ def _of(
     )
 
 
+def unseen_splits(
+    actions: Iterable[CorporateActionEvent], held: Iterable[Any]
+) -> list[CorporateActionEvent]:
+    """The splits a read tells that the store does not hold, by their day and ratio."""
+    known = {(a.effective_date, a.new_shares_per_old_share) for a in held}
+    return [
+        a
+        for a in actions
+        if a.action_kind == "SPLIT"
+        and a.new_shares_per_old_share not in (None, 1.0)
+        and (a.effective_date, a.new_shares_per_old_share) not in known
+    ]
+
+
 def recognize(
     stored: pa.Table,
     observed: Sequence[RawDailyBar],
@@ -270,93 +283,44 @@ def apply(
     )
 
 
-def record(connection: Any, rebases: Iterable[RawBarRebase], ingestion_id: str) -> None:
-    """Keep each rebase, once by its receipt, with the ingestion that wrote it."""
-    _record_rows(connection, ((item, ingestion_id) for item in rebases))
+def record(
+    connection: Any, database: Path, rebases: Iterable[RawBarRebase], ingestion_id: str
+) -> None:
+    """Keep each rebase, once by its receipt, with the ingestion that wrote it, in the transaction
+    that is open on `connection`."""
+    _record_rows(connection, database, ((item, ingestion_id) for item in rebases))
 
 
-def declare_rebases(connection: Any) -> None:
-    """Declare the receipts of prices brought to another basis.
-
-    Args:
-        connection: Writable connection to the workspace's market store.
-    """
-    connection.execute(
-        """
-        CREATE TABLE IF NOT EXISTS raw_bar_rebase (
-            receipt_hash VARCHAR PRIMARY KEY, listing_id VARCHAR NOT NULL,
-            provider VARCHAR NOT NULL, ex_date DATE NOT NULL, first_session DATE NOT NULL,
-            last_session DATE NOT NULL, price_factor DOUBLE NOT NULL,
-            volume_factor DOUBLE NOT NULL, largest_difference DOUBLE NOT NULL,
-            observed_at TIMESTAMP NOT NULL, ingestion_id VARCHAR NOT NULL
-        )
-        """
-    )
-
-
-def _record_rows(connection: Any, rebases: Iterable[tuple[RawBarRebase, str]]) -> None:
-    rows: dict[str, tuple[Any, ...]] = {}
+def _record_rows(
+    connection: Any, database: Path, rebases: Iterable[tuple[RawBarRebase, str]]
+) -> None:
+    given: dict[str, tuple[RawBarRebase, str]] = {}
     for rebase, ingestion_id in rebases:
-        receipt = rebase.receipt_hash
-        if receipt not in rows:
-            rows[receipt] = (
-                receipt,
-                *(getattr(rebase, name) for name in _RECEIPT),
-                ingestion_id,
-            )
-    if not rows:
+        given.setdefault(rebase.receipt_hash, (rebase, ingestion_id))
+    if not given:
         return
-    declare_rebases(connection)
-    if len(rows) <= _REBASE_VALUES_MAX_ROWS:
-        values = ", ".join(["(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"] * len(rows))
-        connection.execute(
-            f"INSERT INTO raw_bar_rebase VALUES {values} ON CONFLICT DO NOTHING",
-            list(chain.from_iterable(rows.values())),
-        ).complete()
-        return
-    names = ("receipt_hash", *_RECEIPT, "ingestion_id")
-    types = (
-        pa.string(),
-        pa.string(),
-        pa.string(),
-        pa.date32(),
-        pa.date32(),
-        pa.date32(),
-        pa.float64(),
-        pa.float64(),
-        pa.float64(),
-        pa.timestamp("us"),
-        pa.string(),
+    named = "receipt_hash IN (SELECT unnest(?::VARCHAR[]))"
+    with own_records.placed(connection, database, own_records.REBASE, named, [list(given)]) as held:
+        known = connection.execute(f"SELECT receipt_hash FROM {held}").fetchnumpy()["receipt_hash"]
+    kept = set(known.tolist())
+    own_records.record(
+        connection,
+        own_records.REBASE,
+        (
+            {
+                "receipt_hash": receipt,
+                **{name: getattr(rebase, name) for name in _RECEIPT},
+                "ingestion_id": ingestion_id,
+            }
+            for receipt, (rebase, ingestion_id) in given.items()
+            if receipt not in kept
+        ),
     )
-    columns = dict(zip(names, zip(*rows.values(), strict=True), strict=True))
-    observed = columns.pop("observed_at")
-    naive = [value if value.utcoffset() is None else None for value in observed]
-    aware = [value if local is None else None for value, local in zip(observed, naive, strict=True)]
-    batch = pa.table(
-        {
-            **{
-                name: pa.array(columns[name], type=kind)
-                for name, kind in zip(names, types, strict=True)
-                if name != "observed_at"
-            },
-            "observed_at": pa.array(naive, type=pa.timestamp("us")),
-            "observed_with_zone": pa.array(aware, type=pa.timestamp("us", tz="UTC")),
-        }
-    )
-    connection.register("raw_bar_rebase_rows", batch)
-    try:
-        payload = ", ".join(name for name in columns if name != "ingestion_id")
-        connection.execute(
-            f"INSERT INTO raw_bar_rebase SELECT {payload},"
-            " coalesce(observed_at, CAST(observed_with_zone AS TIMESTAMP)), ingestion_id"
-            " FROM raw_bar_rebase_rows ON CONFLICT DO NOTHING"
-        ).complete()
-    finally:
-        connection.unregister("raw_bar_rebase_rows")
 
 
 def unrebased(
     connection: Any,
+    database: Path,
     changed: str,
     writes: Iterable[tuple[int, Sequence[RawBarRebase], str]],
 ) -> tuple[str, list[list[int] | list[date]]]:
@@ -373,7 +337,7 @@ def unrebased(
             ends.append(rebase.last_session)
     if not items:
         return changed, []
-    _record_rows(connection, receipts)
+    _record_rows(connection, database, receipts)
     return (
         f"""
         SELECT changed.* FROM ({changed}) AS changed
@@ -388,9 +352,9 @@ def unrebased(
     )
 
 
-def watermark(connection: Any, listing_ids: Sequence[str]) -> dict[str, Any]:
+def watermark(connection: Any, database: Path, listing_ids: Sequence[str]) -> dict[str, Any]:
     """These listings' rebases in a source watermark: none while there are none, so it holds."""
-    rebases = recorded(connection, listing_ids)
+    rebases = recorded(connection, database, listing_ids)
     return {RAW_REBASES: [item.receipt_hash for item in rebases]} if rebases else {}
 
 
@@ -417,7 +381,7 @@ def rebase_changes(
 
 
 def ex_date_deltas(
-    connection: Any, manifest: Any, after: datetime, through: date
+    connection: Any, database: Path, manifest: Any, after: datetime, through: date
 ) -> list[tuple[Any, ...]]:
     """A manifest's rebases recorded after `after`, each a raw change at its ex-date.
 
@@ -427,12 +391,15 @@ def ex_date_deltas(
     listings, provider = [item.listing_id for item in manifest.listings], manifest.profile.provider
     return [
         (r.listing_id, r.ex_date, r.receipt_hash, r.receipt_hash, r.observed_at)
-        for r in recorded(connection, listings, provider=provider, after=after, through=through)
+        for r in recorded(
+            connection, database, listings, provider=provider, after=after, through=through
+        )
     ]
 
 
 def recorded(
     connection: Any,
+    database: Path,
     listing_ids: Sequence[str],
     ingested: str = "",
     *,
@@ -446,24 +413,14 @@ def recorded(
     which a restart after the bars' commit reads back to disclose. Provider and date bounds
     select the rebases that contribute to a manifest's semantic deltas.
     """
-    if (
-        storage.first(
-            connection.execute("SELECT 1 FROM duckdb_tables() WHERE table_name = 'raw_bar_rebase'")
-        )
-        is None
-    ):
-        return ()
-    rows = connection.execute(
-        """
-        SELECT listing_id, provider, ex_date, first_session, last_session, price_factor,
-               volume_factor, largest_difference, observed_at
-        FROM raw_bar_rebase
-        WHERE listing_id IN (SELECT unnest(?)) AND starts_with(ingestion_id, ?)
-          AND (? IS NULL OR provider = ?)
-          AND (? IS NULL OR observed_at > ?)
-          AND (? IS NULL OR ex_date <= ?)
-        ORDER BY observed_at, ex_date, listing_id
-        """,
-        [list(listing_ids), ingested, provider, provider, after, after, through, through],
-    ).fetchall()
+    named = (
+        "listing_id IN (SELECT unnest(?::VARCHAR[])) AND starts_with(ingestion_id, ?)"
+        " AND (? IS NULL OR provider = ?) AND (? IS NULL OR observed_at > ?)"
+        " AND (? IS NULL OR ex_date <= ?)"
+    )
+    only = [list(listing_ids), ingested, provider, provider, after, after, through, through]
+    with own_records.placed(connection, database, own_records.REBASE, named, only) as held:
+        rows = connection.execute(
+            f"SELECT {', '.join(_RECEIPT)} FROM {held} ORDER BY observed_at, ex_date, listing_id"
+        ).fetchall()
     return tuple(RawBarRebase(*row) for row in rows)

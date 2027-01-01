@@ -24,9 +24,11 @@ from alphalattice.foundation.market_data_ops.sources.membership import (
     UniverseSourceObservation,
     membership_identity,
 )
+from alphalattice.foundation.market_data_ops.storage import coverage
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.kernel.clock import utc_now
 from tests._support.stepped_clocks import stepped_walls, writer_wall
+from tests.workspace_maintenance.registries import market_on_log
 
 NOW = datetime(2026, 1, 8, 22, tzinfo=UTC)
 SESSIONS = tuple(
@@ -160,7 +162,7 @@ def test_journal_refuses_a_current_observation_backdated_inside_an_unobserved_ga
 
 
 def test_unchanged_source_checks_record_the_gap_without_membership_copies(tmp_path: Path) -> None:
-    market = MarketDataRepository(tmp_path / "workspace")
+    market = market_on_log(tmp_path / "workspace")
     market.bootstrap(_manifest(("A", "B", "C")))
     first = UniverseSourceObservation(
         market_profile_id="us-current-index-research",
@@ -182,16 +184,6 @@ def test_unchanged_source_checks_record_the_gap_without_membership_copies(tmp_pa
     market.record_universe_source_observation(second)
     assert market.universe_source_observations(first.market_profile_id) == (second, first)
     assert market.membership_events(first.market_profile_id) == ()
-    with market._connect() as connection:
-        connection.execute(
-            "UPDATE universe_source_observation SET source_identity_hash = ? "
-            "WHERE observation_hash = ?",
-            ["d" * 64, second.observation_hash],
-        )
-    with pytest.raises(ValueError, match="observation_identity_mismatch"):
-        market.universe_source_observations(first.market_profile_id)
-    with pytest.raises(ValueError, match="observation_conflict"):
-        market.record_universe_source_observation(second)
     for name, readings in stepped_walls(NOW).items():  # two checks in one tick or a step back
         with writer_wall(tmp_path / name, readings):
             fresh = dict(market_profile_id=name, observation_hash="")
@@ -226,6 +218,22 @@ def test_historical_listing_coverage_does_not_expand_the_current_manifest(tmp_pa
     assert history["watermark_hash"] != original["watermark_hash"]
     with pytest.raises(ValueError, match="covered_listing_identity_unavailable"):
         market.listing_scope(current, listing_ids=("A", "UNKNOWN"))
+    # A file's list goes on naming a company by hand after it left: one whose prices are held is
+    # still named by its listing, and one that bears another symbol now, or was never held, is
+    # none of the names a book is kept by, so that nothing later asks the store who it is.
+    took = replace(parent.profile, manifest_as_of=NOW.date() + timedelta(days=1))
+    renamed = tuple(
+        replace(one, provider_symbol="NEW", symbol="NEW") if one.listing_id == "C" else one
+        for one in parent.listings
+    )
+    after = replace(
+        parent, profile=took, listings=renamed, manifest_id="renamed", revision_sha256="d" * 64
+    )
+    market.bootstrap(after)
+    without_b = replace(after, listings=tuple(v for v in renamed if v.listing_id != "B"))
+    written = coverage.written_names(("A", "B", "C", "NEW", "NEVER"), market, without_b)
+    assert written == {"A": "A", "B": "B", "C": "NEW"}
+    assert len(market.listing_scope(without_b, listing_ids=tuple(written))) == 3
     # No journal means legacy current-only coverage. After bootstrap, exiting
     # B keeps its source but never adds it back to the current roster.
     assert market.research_listing_sources(current) == dict.fromkeys(

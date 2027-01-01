@@ -72,7 +72,8 @@ const LiveSteps = (() => {
     const all = (parts) => html`${parts.map((one) => part(one, x.key))}`;
     return html`${section('given', all(whole.takes))}${section('came', all(whole.gives))}${section('inside', inside(x), x.under.length)}`;
   }
-  const facts = (x, busy) => kv([[say('began'), clock(x.began)], [say('ended'), clock(x.ended)], [say('took'), x.paused ? LiveRecord.unpaused(timed(x), x.paused) : timed(x)], [say('state'), say('state_' + x.state)], ...x.parent ? [] : [[say('busy'), lasted(busy)], [say('between'), x.seconds === null ? '' : lasted(Math.max(0, x.seconds - busy))]]].filter(([, value]) => value));
+  const codesOf = (x) => { const all = [...new Set((x.refused || []).map(({code}) => code).filter(Boolean))]; return all.length ? html`<span class="mono">${all.join(' ')}</span>` : ''; };
+  const facts = (x, busy) => kv([[say('began'), clock(x.began)], [say('ended'), clock(x.ended)], [say('took'), x.paused ? LiveRecord.unpaused(timed(x), x.paused) : timed(x)], [say('state'), say('state_' + x.state)], [say('code'), codesOf(x)], ...x.parent ? [] : [[say('busy'), lasted(busy)], [say('between'), x.seconds === null ? '' : lasted(Math.max(0, x.seconds - busy))]]].filter(([, value]) => value));
   function one(x, work, {busy}) {
     const whole = S.whole.has(x.key) && Researches.step(work, x.key).value?.step || x, body = went(x, whole), held = !isBlank(body), side = held ? S.side : 'facts';
     const tabs = tabStrip(say('views'), [...held ? ['went'] : [], 'facts'].map((key) => ({word: say('view_' + key), action: 'step-side', value: key, on: key === side})));
@@ -98,7 +99,7 @@ const LiveSteps = (() => {
     const {value, error} = Researches.steps(x.id), label = say('label');
     if (error && !value) return html`<div class="page-column is-thing">${notRead(say('not_read'), error, '', btn(t('Try again'), 'researches-again'))}</div>`;
     if (!value) return html`<div class="steps" aria-busy="true" aria-label="${t('Reading')}"><div class="steps-side">${bars(8)}</div><div class="step-one">${bars(4)}</div></div>`;
-    const all = grown(value.steps), [root] = all.values(), chosen = all.get(hashParams().get('step')) || root, shown = rows(all, chosen);
+    const all = grown(value.steps), [root] = all.values(), asked = hashParams().get('step'), chosen = all.get(asked) || [...all.values()].find((one) => one.refused?.some(({call}) => call === asked)) || root, shown = rows(all, chosen);
     if (S.chosen?.key !== chosen.key) queueMicrotask(() => document.querySelector('.step-row.is-chosen')?.scrollIntoView({block: 'nearest', behavior: 'instant'}));
     S.chosen = chosen;
     const from = Date.parse(root.began), until = Date.parse(root.ended || new Date().toISOString()), at = {chosen, shown: new Set(shown.map((one) => one.key)), whole: {from, until: new Date(until).toISOString(), lasts: Math.max(1, until - from)}};

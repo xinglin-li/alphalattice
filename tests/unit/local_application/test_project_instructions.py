@@ -46,7 +46,16 @@ class Read:
 
 
 def _app(name: str, **more: Any) -> HostProfile:
-    return HostProfile(host_id=name, title=name, session_variable="S", follow="Wait.", **more)
+    return HostProfile.model_validate(
+        {
+            "host_id": name,
+            "title": name,
+            "session_variable": "S",
+            "follow": "Wait.",
+            "first_request": {"guidance": "unmeasured", "tools": "unmeasured"},
+            **more,
+        }
+    )
 
 
 APPS = {

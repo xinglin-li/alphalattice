@@ -141,6 +141,6 @@ def test_an_installed_strategy_is_served_by_the_running_host_without_a_restart(
         plan_file.write_text(
             json.dumps({"operation": "PLAN", "spec": controls["template"]}), encoding="utf-8"
         )
-        planned = _cli(live, capsys, "request", "--file", str(plan_file))
+        planned = _cli(live, capsys, "strategy-book", "preview", "--file", str(plan_file))
     # The installed package owns the plan's refusal when its admitted score evidence is gone.
     assert planned["failure_code"] == "alpha_research.replay_manifest_absent", planned

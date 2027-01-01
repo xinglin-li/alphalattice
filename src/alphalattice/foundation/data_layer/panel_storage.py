@@ -13,7 +13,6 @@ from operator import itemgetter
 from pathlib import Path
 from sys import getsizeof
 from typing import Any
-from uuid import uuid4
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -26,16 +25,16 @@ from alphalattice.capabilities.domain_contracts.bounded_memo import (
 )
 from alphalattice.capabilities.domain_contracts.identity import canonical_json
 from alphalattice.capabilities.domain_contracts.persistence import (
-    DURABLE_REPLACE_DELAYS,
-    fsync_directory,
     replace_with_retry,
 )
 from alphalattice.capabilities.domain_contracts.spans import span
 from alphalattice.control.workspace_runtime.artifacts import (
+    PANEL_LIFECYCLES,
     ArtifactDescriptor,
     ArtifactReachabilityReport,
     ArtifactResolver,
     artifact_metadata_hash,
+    bind_panel_files,
     feature_panel_manifest_identity,
 )
 from alphalattice.control.workspace_runtime.content_store import (
@@ -46,7 +45,6 @@ from alphalattice.control.workspace_runtime.verified_facts import (
     file_read_stamp,
     file_value_reuse_stamp,
     verified_file_digest,
-    write_sealed_file,
 )
 from alphalattice.foundation.data_layer.arrays import write_parquet_file
 from alphalattice.foundation.data_layer.inputs import (
@@ -60,7 +58,6 @@ from alphalattice.foundation.data_layer.panel_catalog import (
     FEATURE_INPUT_KIND,
     PART_KIND,
     PART_ROWS,
-    RETENTION_KIND,
     PanelFileSeal,
     PanelStorageBinding,
     _array_seal_as,
@@ -73,8 +70,10 @@ from alphalattice.foundation.data_layer.panel_catalog import (
     require_panel_files,
     verify_panel_body,
 )
+from alphalattice.foundation.data_layer.panels import panel_files
 from alphalattice.foundation.data_layer.root import MappedBody, mapped_body
 from alphalattice.kernel import storage
+from alphalattice.kernel.files import resolved_path, unlink_with_retry
 from alphalattice.kernel.identity import (
     Stamp,
     blake3_from_filename,
@@ -413,32 +412,6 @@ def read_panel_closure(
     return result
 
 
-def publish_panel_retention_receipt(
-    target: Path, serialized: bytes, *, workspace: Path, content_hash: str
-) -> None:
-    """Place the immutable retirement receipt under its existing name."""
-
-    exists = target.exists()
-    if exists and target.read_bytes() != serialized:
-        raise ValueError("storage.eviction_readback_failed")
-    digest: str | None = None
-
-    def seals() -> list[PanelFileSeal]:
-        nonlocal digest
-        proof = _panel_document_proof(RETENTION_KIND, content_hash, serialized)
-        digest = proof.body_digest
-        return [proof]
-
-    admit_workspace_panel_files(workspace, seals)
-    if exists:
-        return
-    if digest is None:
-        place_panel_closure_file(target, serialized)
-    else:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        write_sealed_file(target, serialized, digest=digest, published=True, durable=False)
-
-
 def admit_workspace_panel_files(
     workspace: Path, seals: Callable[[], Sequence[PanelFileSeal]]
 ) -> None:
@@ -452,33 +425,6 @@ def admit_workspace_panel_files(
         return
     _log, _root, port = history_runtime._result_writer(None)
     admit_panel_files(port, seals(), workspace=workspace_id)
-
-
-def publish_panel_manifest_file(target: Path, serialized: bytes, *, workspace: Path) -> str:
-    """Expose a manifest for admitted parts and return the digest sealed by its writer."""
-    target.parent.mkdir(parents=True, exist_ok=True)
-    digest = write_sealed_file(target, serialized)
-    fsync_directory(target.parent.parent)
-    fsync_directory(target.parent.parent.parent)
-    fsync_directory(workspace)
-    return digest
-
-
-def place_panel_closure_file(
-    target: Path, body: bytes | memoryview, *, sealed: bool = False
-) -> str | None:
-    """Place the one compatibility file in a folder-backed closure. A `sealed` body is hashed once
-    as it is written and synced, and its digest recorded with no read of the file and returned."""
-    target.parent.mkdir(parents=True, exist_ok=True)
-    if sealed:
-        return write_sealed_file(target, body)
-    staged = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
-    try:
-        staged.write_bytes(body)
-        replace_with_retry(staged, target, delays=DURABLE_REPLACE_DELAYS)
-    finally:
-        staged.unlink(missing_ok=True)
-    return None
 
 
 def _feature_input_facts(path: Path, digest: str, *, placed: bool) -> tuple[pa.Schema, int]:
@@ -622,7 +568,7 @@ def _compatibility_admission(
     """Read the physical proof of a compatibility body of `kind`; none for a pre-change body."""
     from alphalattice.foundation.data_layer import history_runtime  # lazy: live catalog owner
 
-    with history_runtime._array_reader() as (root, read):
+    with history_runtime.log_reader() as (root, read):
         rows = read(
             "SELECT a.artifact_id, a.body_state FROM artifact a"
             " JOIN definition d ON d.definition_id = a.type_id AND d.version = a.type_version"
@@ -851,7 +797,7 @@ def _held_admission(
     """The part's exact active hold, read as `open_panel_catalog_part` reads it first."""
     from alphalattice.foundation.data_layer import history_runtime  # lazy: live catalog owner
 
-    with history_runtime._array_reader() as (_root, read):
+    with history_runtime.log_reader() as (_root, read):
         return _authorize_panel_catalog_part(read, workspace, binding, content_hash, input_binding)
 
 
@@ -867,7 +813,7 @@ def open_panel_catalog_part(
 
     from alphalattice.foundation.data_layer import history_runtime  # lazy: live catalog owner
 
-    with history_runtime._array_reader() as (root, read):
+    with history_runtime.log_reader() as (root, read):
         binding, body_bytes = _authorize_panel_catalog_part(
             read, workspace, binding, content_hash, input_binding
         )
@@ -919,7 +865,7 @@ def _open_panel_catalog_parts(
 
     from alphalattice.foundation.data_layer import history_runtime  # lazy: live catalog owner
 
-    with history_runtime._array_reader() as (root, read):
+    with history_runtime.log_reader() as (root, read):
         authorized = [
             (
                 *_authorize_panel_catalog_part(read, workspace, binding, digest, input_binding),
@@ -1033,7 +979,7 @@ def _input_panel_binding(artifact_root: Path) -> _PanelInputBinding | None:
         source_id = entry.get("panel_source_workspace_id") if isinstance(entry, dict) else None
         if source_id is None:
             return None  # an older bundle holds its own original file parts
-        with history_runtime._array_reader() as (root, read):
+        with history_runtime.log_reader() as (root, read):
             if not manifest_held(root, read, binding_hash, body):
                 raise ValueError(f"feature_panel.chunk_unserved: input binding {binding_hash}")
         proofs = tuple(sorted(tuple(proof) for proof in entry["panel_parts"]))
@@ -1064,7 +1010,7 @@ class PanelPathEscape(ValueError):
 
 def _legacy_panel_path(resolver: ArtifactResolver, content_hash: str) -> Path:
     path = resolver._feature_panel_chunk_path(content_hash)
-    if not path.resolve().is_relative_to(resolver.root.parent.resolve()):
+    if not resolved_path(path).is_relative_to(resolved_path(resolver.root.parent)):
         raise PanelPathEscape(f"Panel part {content_hash} escapes its workspace")
     return path
 
@@ -1122,7 +1068,7 @@ def open_panel_part(
             raise ValueError(f"feature_panel.chunk_unserved: input part {content_hash}")
         from alphalattice.foundation.data_layer import history_runtime  # lazy: input authority
 
-        with history_runtime._array_reader() as (root, read):
+        with history_runtime.log_reader() as (root, read):
             return open_legacy_input_part(
                 root, read, bound.binding_hash, bound.source_workspace_id, expected
             )
@@ -1255,7 +1201,8 @@ def verify_panel_manifest_files(
 ) -> PanelFileSizes:
     """Verify a manifest's bodies as `verify_panel_manifest_parts` does, and name the files the
     Panel lies in for a later `panel_files_stand`: the manifest's own and its bodies'."""
-    paths = {resolver._feature_panel_manifest_path(snapshot_hash): None}
+    manifest = resolver.panel_files.place(resolver.panel_document("manifests", snapshot_hash))
+    paths = {} if manifest is None else {manifest: None}  # on the log, it is no file that may go
     parts = verify_panel_manifest_parts(resolver, chunks, held_files=paths)
     paths |= {part.path: None for part in parts if isinstance(part, PanelChunkFile)}
     return tuple((path, _file_size(path)) for path in paths)
@@ -1288,9 +1235,9 @@ def panel_snapshot_missing_files(
     resolver: ArtifactResolver, *, snapshot_hash: str, manifest_uri: str
 ) -> tuple[Path, ...]:
     """Report missing legacy files and verify every present Panel part through its owner."""
-    manifest_path = resolver._feature_panel_manifest_path(snapshot_hash).resolve()
-    if not manifest_path.is_file():
-        return (manifest_path,)
+    name = resolver.panel_document("manifests", snapshot_hash)
+    if not resolver.panel_files.exists(name):
+        return ((resolver.root / resolver._FEATURE_PANEL_ROOT / name).resolve(),)
     manifest = resolver.load_feature_panel_manifest(manifest_uri)
     chunks = manifest.get("chunks")
     if not isinstance(chunks, list):
@@ -1337,10 +1284,7 @@ def panel_storage_facts(
 
     active = {_panel_part_key(entry): entry for entry in entries}
     reachable = dict(active)
-    for path in _panel_entries(resolver.root / "feature-panel" / "manifests", ".json"):
-        manifest_hash = blake3_from_filename(path.stem)
-        if manifest_hash is None:
-            raise ValueError("artifact content hash must be tagged BLAKE3")
+    for manifest_hash in sorted(panel_manifest_hashes(resolver)):
         manifest = resolver.load_feature_panel_manifest(
             resolver.feature_panel_manifest_uri(manifest_hash)
         )
@@ -1426,16 +1370,15 @@ def panel_reachability(
 
     panel_root = resolver.root / resolver._FEATURE_PANEL_ROOT
     manifests = {
-        identity: path
-        for path in _panel_entries(panel_root / "manifests", ".json")
-        if (identity := blake3_from_filename(path.stem)) is not None
+        identity: panel_root / resolver.panel_document("manifests", identity)
+        for identity in panel_manifest_hashes(resolver)
     }
     chunks = {
         identity: path
         for path in _panel_entries(panel_root / "chunks", ".parquet")
         if (identity := blake3_from_filename(path.stem)) is not None
     }
-    with history_runtime._array_reader() as (_, read):
+    with history_runtime.log_reader() as (_, read):
         held = read(
             "SELECT a.content_digest FROM artifact a"
             " JOIN definition d ON d.definition_id = a.type_id AND d.version = a.type_version"
@@ -1452,9 +1395,7 @@ def panel_reachability(
     for uri in root_manifest_uris:
         try:
             snapshot_hash = resolver._hash_from_uri(uri, "manifests")
-            payload = resolver._load_feature_panel_manifest(
-                resolver._feature_panel_manifest_path(snapshot_hash), snapshot_hash
-            )
+            payload = resolver._load_feature_panel_manifest(snapshot_hash)
         except (FileNotFoundError, ValueError):
             unknown.add(uri)
             continue
@@ -1465,9 +1406,7 @@ def panel_reachability(
                 continue
             reachable_chunks.add(str(item["chunk_hash"]))
     all_known_paths = set(manifests.values()) | set(chunks.values())
-    lifecycle_path = resolver._feature_panel_lifecycle_path()
-    if lifecycle_path.is_file():
-        all_known_paths.add(lifecycle_path)
+    all_known_paths.add(panel_root / PANEL_LIFECYCLES)
 
     def unreadable(error: OSError) -> None:
         if not isinstance(error, FileNotFoundError):
@@ -1497,14 +1436,12 @@ def panel_reachability(
 
 
 def panel_manifest_hashes(resolver: ArtifactResolver) -> set[str]:
-    """List the workspace's retained Panel versions."""
-    return {
-        identity
-        for path in _panel_entries(
-            resolver.root / resolver._FEATURE_PANEL_ROOT / "manifests", ".json"
-        )
-        if (identity := blake3_from_filename(path.stem)) is not None
-    }
+    """List the workspace's retained Panel versions; a name that is no identity is refused."""
+    names = [n for n in resolver.panel_files.names("manifests") if n.lower().endswith(".json")]
+    found = {blake3_from_filename(name[: -len(".json")]) for name in names}
+    if None in found:
+        raise ValueError("artifact content hash must be tagged BLAKE3")
+    return {identity for identity in found if identity is not None}
 
 
 @dataclass(frozen=True, slots=True)
@@ -1523,7 +1460,7 @@ class LegacyPanelCleanupFile:
 
     def unlink(self) -> None:
         """Release this file after the plan's start is journalled."""
-        self._path.unlink()
+        unlink_with_retry(self._path)
 
 
 def legacy_panel_cleanup_file(workspace: Path, relative: str) -> LegacyPanelCleanupFile | None:
@@ -1576,7 +1513,7 @@ def legacy_panel_retirement_targets(
     retained = local_paths(current)
     for identity in protected - {active}:
         retained.update(local_paths(entries(identity)))
-    with history_runtime._array_reader() as (_, read):
+    with history_runtime.log_reader() as (_, read):
         held = read(
             "SELECT DISTINCT p.value FROM artifact b"
             " JOIN live_ref h ON h.artifact_id = b.artifact_id AND h.root_kind = 'workspace'"
@@ -1607,6 +1544,9 @@ class PublishedPanelChunk(ArtifactDescriptor):
 
     storage: PanelStorageBinding | None
     writer_body_proof: tuple[str, str, str] | None = field(default=None, repr=False, compare=False)
+
+
+bind_panel_files(panel_files)
 
 
 class PanelArtifactResolver(ArtifactResolver):
@@ -1723,9 +1663,8 @@ class PanelArtifactResolver(ArtifactResolver):
         identity.pop("snapshot_hash")
         if feature_panel_manifest_identity(identity, ensure_ascii=False) != snapshot_hash:
             raise ValueError("feature panel manifest payload hash is invalid")
-        target = self._feature_panel_manifest_path(snapshot_hash)
-        exists = target.exists()
-        if exists:
+        name = self.panel_document("manifests", snapshot_hash)
+        if self.panel_files.exists(name):
             # A prior manifest owns its original proofs for this semantic identity.
             payload, metadata_hash = self._admitted_panel_manifest(
                 self.feature_panel_manifest_uri(snapshot_hash), wire_digest=True
@@ -1742,9 +1681,7 @@ class PanelArtifactResolver(ArtifactResolver):
                 raise ValueError("feature panel chunk row count does not match descriptor")
         if metadata_hash is None:
             serialized = canonical_json(payload, ensure_ascii=False).encode("utf-8")
-            metadata_hash = publish_panel_manifest_file(
-                target, serialized, workspace=self.root.parent
-            )
+            metadata_hash = self.panel_files.write_sealed(name, serialized)
         return ArtifactDescriptor(
             kind="feature-panel-manifest",
             content_hash=snapshot_hash,

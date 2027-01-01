@@ -31,8 +31,74 @@
   "zh": "相对原股票池等权组合的年化超额收益，以及相对此前策略的年化增量。"
  },
  "how": {
-  "en": "Subtract the equally weighted list’s daily return from the strategy’s on the same days, both after costs. Annualize the mean difference using {year:.0f} sessions per year. Test the lead using its block standard error and the cutoff for all recorded tries. If the lead passes, test the incremental lead against the same cutoff using the larger of the two standard errors. Fewer than {spoken} sessions are insufficient for a verdict. Today’s list alone cannot establish a historical lead.",
-  "zh": "按同一交易日比较扣除成本后的收益率。用策略日收益率减去原股票池等权组合的日收益率，取均值后按全年 {year:.0f} 个交易日年化。用区块标准误和全部检验次数对应的临界值检验超额收益。通过后，再用同一临界值检验相对此前策略的增量，标准误取两者中较大的一个。样本不足 {spoken} 个交易日时不作判定。用当前成分股回溯历史时，无法确认策略领先。"
+  "en": "The annualized lead is the average daily difference between the strategy and its equally weighted list, over {year:.0f} sessions a year. Both are measured after trading costs.",
+  "zh": "年化超额收益是策略与原股票池等权组合每日收益率之差的平均值，按全年 {year:.0f} 个交易日折算。两者都已扣除交易成本。"
+ },
+ "tests": {
+  "null": {
+   "en": "After costs, the strategy earns no more than holding every company of its list equally.",
+   "zh": "扣除成本后，策略的平均收益不高于同一股票池的等权组合。"
+  },
+  "statistic": {
+   "en": "The t value: the annualized excess return divided by its standard error.",
+   "zh": "t 值，即年化超额收益除以它的标准误。"
+  },
+  "error": {
+   "en": "Holdings change little from one day to the next, so returns on nearby days may be related. Each {together} trading days in a row count as one group, and the spread of the groups’ average leads gives the error.",
+   "zh": "相邻几天持仓相近，收益率也可能相关。计算时把连续 {together} 个交易日看作一组，用各组平均超额收益的波动来估计标准误。"
+  },
+  "verdicts": [
+   {
+    "says": {
+     "en": "Passed",
+     "zh": "通过"
+    },
+    "when": {
+     "en": "The t value is above the threshold for every test run so far, the list is the one known on each day, and earlier strategies do not already explain the lead.",
+     "zh": "t 值高于按累计检验次数计算的临界值，股票池为逐日成分，并且超额收益不能由此前的策略解释。"
+    }
+   },
+   {
+    "says": {
+     "en": "Failed",
+     "zh": "未通过"
+    },
+    "when": {
+     "en": "The t value is not above the threshold, whichever list was used. A strategy that clearly trails is counted here too.",
+     "zh": "t 值未超过临界值，与使用哪种股票池无关。明显落后的策略也归入此类。"
+    }
+   },
+   {
+    "says": {
+     "en": "Undetermined",
+     "zh": "无法判断"
+    },
+    "when": {
+     "en": "The t value is above the threshold, but the backtest applied today’s companies to past years.",
+     "zh": "t 值超过临界值，但回测用今天的成分股回溯历史。"
+    }
+   },
+   {
+    "says": {
+     "en": "Explained by earlier ones",
+     "zh": "旧策略已能解释"
+    },
+    "when": {
+     "en": "The t value is above the threshold, but strategies tested earlier already explain the lead.",
+     "zh": "t 值超过临界值，但此前检验过的策略已能解释这部分超额收益。"
+    }
+   },
+   {
+    "says": {
+     "en": "Too short to tell",
+     "zh": "样本期限不足"
+    },
+    "when": {
+     "en": "The backtest has fewer than {spoken} trading days.",
+     "zh": "回测不足 {spoken} 个交易日。"
+    }
+   }
+  ]
  },
  "formulas": [
   {
@@ -40,22 +106,60 @@
     "en": "Annualized lead",
     "zh": "年化超额收益"
    },
-   "tex": "L = \\frac{N}{n} \\sum_{t=1}^{n} d_t",
+   "tex": "d_t = r^{\\mathrm{s}}_t - r^{\\mathrm{ew}}_t, \\qquad \\bar d = \\frac{1}{n} \\sum_{t=1}^{n} d_t, \\qquad L = A\\, \\bar d",
    "where": {
-    "en": "dₜ is the strategy’s return on day t minus the equally weighted list’s return that day, both after costs. The sample contains n sessions, with N = {year:.0f} sessions per year.",
-    "zh": "dₜ 为第 t 日策略与原股票池等权组合的收益率之差，两者均已扣除成本。n 为样本交易日数，N = {year:.0f} 为全年交易日数。"
-   }
+    "en": "$r^{{\\mathrm{{s}}}}_t$ and $r^{{\\mathrm{{ew}}}}_t$ are the simple returns on day $t$ of the strategy and of its equally weighted list, both after trading costs. Over $n$ trading days, $d_t$ is the daily lead and $\\bar d$ its mean. With $A$ = {year:.0f} trading days in a year, $L$ is the annualized lead.",
+    "zh": "$r^{{\\mathrm{{s}}}}_t$ 为策略第 $t$ 日的收益率，$r^{{\\mathrm{{ew}}}}_t$ 为同一股票池等权组合当日的收益率，均为扣除交易成本后的简单收益率。$n$ 为交易日数，$d_t$ 为日超额收益，$\\bar d$ 为其均值。按全年 $A$ = {year:.0f} 个交易日折算，得到年化超额收益 $L$。"
+   },
+   "source": "sensoy"
   },
   {
    "gives": {
-    "en": "Conditions for a significant lead",
-    "zh": "判定策略领先的条件"
+    "en": "Hypotheses",
+    "zh": "原假设与备择假设"
    },
-   "tex": "n \\ge n_0, \\qquad L > c_m E, \\qquad A > c_m \\max(E_A, E)",
+   "tex": "H_0:\\ \\mathbb{E}[d_t] \\le 0, \\qquad H_1:\\ \\mathbb{E}[d_t] > 0",
    "where": {
-    "en": "n is the number of sessions and n₀ = {spoken} is the minimum for a verdict. E is the annualized block standard error of lead L. The cutoff for m tries is cₘ. A is the annualized incremental lead and its standard error is E with subscript A. All conditions must hold. Skip the final condition if there are no earlier strategies. With today’s list, even a result above the cutoff remains inconclusive.",
-    "zh": "n 为交易日数，n₀ = {spoken} 为给出判定所需的最少交易日数。E 为年化超额收益 L 的区块标准误，cₘ 为检验 m 次后的临界值。A 为相对此前策略的年化增量，下标为 A 的 E 表示增量的标准误。各条件须同时满足。此前没有检验过的策略时，跳过最后一项。用当前成分股回溯历史时，即使超过临界值，结论仍为“无法判断”。"
-   }
+    "en": "The null hypothesis $H_0$ says that the expected daily lead is zero or less. The alternative $H_1$ says that it is above zero. The test is one-sided, so a strategy that trails its list cannot pass.",
+    "zh": "原假设 $H_0$ 认为日超额收益的期望不大于零，备择假设 $H_1$ 认为它大于零。这是单侧检验，落后于股票池的策略不会通过。"
+   },
+   "states": true
+  },
+  {
+   "gives": {
+    "en": "Test statistic",
+    "zh": "检验统计量"
+   },
+   "tex": "T = \\frac{\\bar d}{\\widehat{\\mathrm{se}}(\\bar d)}",
+   "where": {
+    "en": "$\\widehat{{\\mathrm{{se}}}}(\\bar d)$ is the block standard error of $\\bar d$. Holdings change little from one day to the next, so the error is estimated from blocks of $b$ = {together} trading days. Annualizing both sides leaves the ratio as it is: $T = L / \\widehat{{\\mathrm{{se}}}}(L)$. Künsch (1989) keeps the blocks inside the sample; here they wrap from the last day to the first, so that each day has equal weight.",
+    "zh": "$\\widehat{{\\mathrm{{se}}}}(\\bar d)$ 为 $\\bar d$ 的区块标准误。相邻几天的持仓相近，收益率可能相关，所以按 $b$ = {together} 个交易日的区块估计。分子和分母同时年化，比值不变，即 $T = L / \\widehat{{\\mathrm{{se}}}}(L)$。Künsch (1989) 的区块不超出样本首尾，这里的区块首尾相接，使每个交易日权重相同。"
+   },
+   "source": "kunsch"
+  },
+  {
+   "gives": {
+    "en": "Rule of rejection",
+    "zh": "拒绝条件"
+   },
+   "tex": "T > c_m, \\qquad c_m = F^{-1}_{t_\\nu}\\!\\left((1 - \\alpha)^{1/m}\\right), \\qquad \\nu = \\frac{n}{b} - 1",
+   "where": {
+    "en": "Reject $H_0$ when $T$ from (3) exceeds the threshold $c_m$. $F_{{t_\\nu}}$ is the distribution function of Student’s $t$ with $\\nu$ degrees of freedom. After $m$ tests, $\\alpha$ = {luck:.0%} is the probability that at least one passes by chance, if the tests are independent as Šidák (1967) assumes. Counting the $n/b$ blocks as independent observations is AlphaLattice’s own approximation. Under {spoken} trading days, no verdict is given.",
+    "zh": "按 (3) 计算的 $T$ 大于临界值 $c_m$ 时，拒绝 $H_0$。$F_{{t_\\nu}}$ 为自由度 $\\nu$ 的 $t$ 分布函数，$m$ 为累计检验次数。$\\alpha$ = {luck:.0%} 为各次检验中至少有一次因偶然通过的概率，沿用 Šidák (1967) 的假设，各次检验相互独立。把 $n/b$ 个区块当作独立观测来确定自由度，是 AlphaLattice 采用的近似。不足 {spoken} 个交易日时不作判定。"
+   },
+   "source": "sidak"
+  },
+  {
+   "gives": {
+    "en": "Lead beyond earlier strategies",
+    "zh": "扣除此前策略后的条件"
+   },
+   "tex": "\\hat a > c_m \\max\\left\\{\\widehat{\\mathrm{se}}(\\hat a),\\ \\widehat{\\mathrm{se}}(\\bar d)\\right\\}",
+   "where": {
+    "en": "This applies only when (4) holds and other strategies were tested before. $\\hat a$ is the mean daily lead that a fixed mix of them does not explain, and $\\widehat{{\\mathrm{{se}}}}(\\hat a)$ its standard error. Huberman and Kandel (1987) test the intercept and the weights together. Here the intercept alone is tested, against the larger of the two errors, so that a small, steady saving in costs does not pass.",
+    "zh": "只在 (4) 成立且以前检验过其他策略时使用。$\\hat a$ 为这些策略的固定权重组合无法解释的日均超额收益，$\\widehat{{\\mathrm{{se}}}}(\\hat a)$ 为它的标准误。Huberman 和 Kandel (1987) 联合检验截距与权重，这里只检验截距，并取两个标准误中较大的一个，以免微小而稳定的成本节省通过检验。"
+   },
+   "source": "huberman87"
   }
  ],
  "numbers": {
@@ -65,11 +169,14 @@
   "luck": "alphalattice.capabilities.validation.chance:_LUCK"
  },
  "sources": [
-  "sensoy"
+  "sensoy",
+  "kunsch",
+  "sidak",
+  "huberman87"
  ],
  "ours": {
-  "en": "The cited study describes bias from choosing an index. AlphaLattice uses the strategy’s own list and the larger standard error for the incremental test. Using the incremental error alone allowed a small, steady saving in trading costs to pass. [Zipline replay](../../guide/handbook/methods.md#zipline) reports the independently calculated book returns.",
-  "zh": "文献讨论了自行选择指数带来的偏差。AlphaLattice 选用策略自身的股票池作对照，检验增量时取较大的标准误。只用增量自身的标准误，微小而稳定的交易成本节省也可能通过检验。 [Zipline 回放核对](../../guide/handbook/methods.md#zipline)列出了独立复算的组合收益。"
+  "en": "Sensoy (2009) describes the bias that comes from choosing an index. AlphaLattice therefore compares a strategy with its own list. [Zipline replay](../../guide/handbook/methods.md#zipline) reports the independently calculated book returns.",
+  "zh": "Sensoy (2009) 讨论了自行选择指数带来的偏差，因此 AlphaLattice 用策略自身的股票池作对照。[Zipline 回放核对](../../guide/handbook/methods.md#zipline)列出了独立复算的组合收益。"
  },
  "why": {
   "en": "Beating an index may reflect differences in list membership alone.",
@@ -89,8 +196,8 @@
    "zh": "回测可能将当前成分股用于过去的交易日。"
   },
   "seen": {
-   "en": "In that case the result cannot establish a lead.",
-   "zh": "这种情况下，领先与否的结论为“无法判断”。"
+   "en": "A t value up to the threshold then reads “Failed”, and one above it reads “Undetermined”.",
+   "zh": "这时，t 值未超过临界值记为“未通过”，超过时记为“无法判断”。"
   },
   "then": {
    "en": "Repeat the test with the list as it was known on each date.",
@@ -103,7 +210,7 @@
  },
  "example": {
   "given": {
-   "en": "Over 504 sessions the strategy led by 2.71 percentage points per year, with a standard error of 1.58 percentage points. There were no earlier tries.",
+   "en": "Over 504 sessions the strategy led by 2.71 percentage points per year, with a standard error of 1.58 percentage points. There were no earlier tests.",
    "zh": "在 504 个交易日内，策略的年化超额收益为 2.71 个百分点，标准误为 1.58 个百分点。此前没有检验过其他版本。"
   },
   "run": [
@@ -127,8 +234,8 @@
    "2 2.06240 1.71519 3.26"
   ],
   "means": {
-   "en": "With one try, the cutoff is 1.71387 standard errors. The lead of 2.71 percentage points just clears it. With 2 tries, the required lead would rise to 3.26 percentage points and the same result would fall short.",
-   "zh": "只检验 1 次时，临界值为 1.71387 倍标准误，结果刚好通过。检验 2 次时，超额收益须达到 3.26 个百分点，同样的结果未通过。"
+   "en": "After one test, the t value of 1.71519 is just above the threshold of 1.71387. After two tests the threshold rises to 2.06240, and the same t value falls below it.",
+   "zh": "只检验一次时，t 值 1.71519 略高于临界值 1.71387。累计检验两次后，临界值升至 2.06240，同一个 t 值就低于临界值了。"
   }
  },
  "parts": [

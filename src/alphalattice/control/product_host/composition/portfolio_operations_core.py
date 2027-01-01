@@ -27,7 +27,6 @@ from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
 )
 from alphalattice.control.product_host.composition.data_question import names_told
-from alphalattice.control.product_host.composition.goal_ends import GoalEnds
 from alphalattice.control.product_host.composition.goals import GoalApplication
 from alphalattice.control.product_host.composition.research_review_outcome import (
     _review_outcome_body as _review_outcome_body,
@@ -528,7 +527,6 @@ class _PortfolioOperationsCore:
     )
     _file_scrub: IdleFileTrustScrub | None = field(init=False, default=None, repr=False)
     _first_use_packs: FirstUsePacks | None = field(init=False, default=None, repr=False)
-    goal_ends: GoalEnds = field(init=False, repr=False)
     work_notes: WorkNotes = field(init=False, repr=False)
     _activation_task: StrategyActivationCommand | None = field(
         init=False, default=None, repr=False, metadata={"owner": "activation_task"}
@@ -599,7 +597,6 @@ class _PortfolioOperationsCore:
             schedule=lambda: self.automation,
             questions=self._goal_questions,
         )
-        self.goal_ends = GoalEnds(self.goals.store)
         self.work_notes = WorkNotes(self, self.timers)
         self.bound_statements()
         self.dispatcher.on_idle, self.dispatcher.timers = self._worker_idle, self.timers
@@ -722,16 +719,19 @@ class _PortfolioOperationsCore:
             review.read_update = self._read_review_update
             review.installed_packages = self.application.resolver.installed_packages
             workspace = self.workspace_session.workspace
-            manifest = self.workspace_manifest
 
-            def review_temporal_statements(start: date, end: date) -> tuple[str, ...]:
+            def review_temporal_statements(
+                start: date, end: date, *, authority_hash: str
+            ) -> tuple[str, ...]:
 
-                # A review of the installed book reads its temporal statements.
+                # A review of a trained strategy's book reads its own temporal statements.
                 from .portfolio_result_context import (  # lazy: on use
                     installed_temporal_statements,
                 )
 
-                return installed_temporal_statements(workspace, manifest, start, end)
+                return installed_temporal_statements(
+                    *(workspace, self.current_manifest, start, end), authority_hash=authority_hash
+                )
 
             review.installed_temporal_statements = review_temporal_statements
 
@@ -778,6 +778,7 @@ class _PortfolioOperationsCore:
                 )
                 if self.has_portfolio:
                     update.portfolio_obligations = self._portfolio_obligations
+                    update.names_apart = self._names_apart
                     update.cycle_owner = lambda cycle_id: self._decision_advancement()._cycle_owner(
                         cycle_id
                     )
@@ -966,6 +967,10 @@ class _PortfolioOperationsCore:
         updates = self.updates
         assert updates is not None
         return updates.valuation_obligations()
+
+    def _names_apart(self) -> tuple[str, ...]:
+        updates = self.updates
+        return () if updates is None else updates.names_apart()
 
     def _held_listings(self) -> frozenset[str]:
         """Every listing a book of this workspace holds or is about to enter."""
@@ -1303,6 +1308,7 @@ class _PortfolioOperationsCore:
                         experiments=lambda: self.experiments,
                         installed=lambda: str(canonical_hash(self._installed_study_identities())),
                         clock=self.dispatcher.clock,
+                        asked_work=self.dispatcher.asked_work,
                     )
         return self._sweep
 
@@ -1593,6 +1599,7 @@ class _PortfolioOperationsCore:
             committee_context: dict[str, Any] | None = None,
             before: dict[str, str] | None = None,
             day: PublishedDay | None = None,
+            position_at: datetime | None = None,
         ) -> dict[str, object]: ...
 
         def pending_decisions(self, *, caller: OperationCaller = "HUMAN") -> dict[str, object]: ...

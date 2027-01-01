@@ -12,6 +12,7 @@ const reads=[];
 let conversationSpec=null;
 // One entry per verified-readback request, in request order; each keeps its own settlers.
 const verifications=[];
+const paintedLogRows=[];
 const finish=(index)=>verifications[index].resolve();
 const fail=(index)=>verifications[index].reject();
 const declaration=(hash)=>({title:'T '+hash,objective:'O?',kind:'RESEARCH',scope:'',constraints:[],
@@ -82,7 +83,7 @@ const c={URLSearchParams,app:{page:'goal'},render(){},closeDialog(){},openDialog
     +`${s.word||''} ${r.name} ${r.why||''}${(s.props||[]).join(' ')}${s.time||''}</div>`,
   mono:(v,n)=>String(v||'').slice(0,n),actorWords:(v)=>String(v||''),badge:(s,
       l)=>`<b data-status="${s}">${l}</b>`,
-  logLine:(l)=>`<div class="log-line">${l.at||''} ${l.by} ${l.words} ${l.code||''}</div>`,
+  logLine:(l)=>{paintedLogRows.push(l);return `<div class="log-line">${l.at||''} ${l.by} ${l.words} ${l.code||''}</div>`;},
   runLog:(o)=>`<section class="run-log">${o.title} ${o.count}${o.lines.join('')}</section>`,
   Inspect:{openFacts(){}},LiveReview:{open(){}},
   noteLine:(title,body='',tone='',action='')=>
@@ -123,6 +124,7 @@ const c={URLSearchParams,app:{page:'goal'},render(){},closeDialog(){},openDialog
     throw Error('unexpected '+url);}}};
 const sharedWords=library.words(require('path').dirname(require('node:path').join(_appDir,'live-goals.js')));
 c.goalReferenceIntegrity=sharedWords.goalReferenceIntegrity;c.MESSAGE_KINDS=sharedWords.MESSAGE_KINDS;
+c.AGENT_APPS=library(_appDir).AGENT_APPS;
 library.countedWords(c,_appDir);
 library.context(c);
 vm.runInContext(fs.readFileSync(require('path').join(require('path').dirname(require('node:path').join(_appDir,'live-goals.js')),
@@ -166,6 +168,8 @@ const folder=async(page)=>{c.app.page=page;route.set('page',page);};
         'Reference attached · Alpha',
     'Reference integrity checked · Reference integrity only; not scientific approval.'),
     'the timeline: '+String(c.live.page()).slice(0,2000));
+  assert.equal(paintedLogRows.findLast(row=>row.code==='m1').ic,
+    sharedWords.MESSAGE_KINDS.assignment[1],'a finished assignment has its message kind mark');
   assert.ok(shows('Sessions and usage','gpt-6','10 in · 5 out · 2 cache read · 1 cache written',
       'differs from its card: effort'),'the sessions\u2019 models and tokens');
   // the goal's time is read on request, never on opening: then its calls in time order, the agent's gap between

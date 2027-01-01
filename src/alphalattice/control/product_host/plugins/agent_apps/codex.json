@@ -1,12 +1,17 @@
 {
   "host_id": "codex",
+  "first_request": {
+    "version": "0.180.0",
+    "guidance": "project",
+    "tools": "automatic"
+  },
   "title": "Codex",
   "provider": "openai",
   "producer_id": "codex-native",
   "usage_channel": "CODEX_OTLP",
   "shell": "powershell",
   "follow": "on Codex with no active goal, register the wake with --notify codex-queue (activity wait --task, or an agent verb) and end your turn; the Host's queued line wakes you. Under an active goal (get_goal), keep this one call and read its output again at each yield: the goal's next turn starts before a queued line is taken. Save the output and use head or tail only on the saved file after completion",
-  "start_member": "spawn_agent(agent_type=\"{role}\", fork_turns=\"none\", message=<pack assignment>)",
+  "start_member": "spawn_agent(task_name=\"<task name>\", agent_type=\"{role}\", fork_turns=\"none\", message=<pack assignment>)",
   "session_variable": "CODEX_THREAD_ID",
   "home_variable": "CODEX_HOME",
   "default_home": ".codex",
@@ -152,6 +157,32 @@
         "trace_exporter",
         "traces"
       ]
+    ]
+  },
+  "display_message": "workbench.app.codex",
+  "behavior": {
+    "windows_server_start": "host.start.codex_mcp",
+    "windows_loopback_failure": "local_client.codex_loopback_denied",
+    "mcp_client_prefixes": [
+      "codex"
+    ],
+    "mcp_session_tools": true,
+    "noninteractive_mcp_hints": true,
+    "helper_sessions": true,
+    "native_answers": true,
+    "workspace_binding": true,
+    "track_session_requests": true,
+    "streams_shell_output": true,
+    "first_use_message": "first_use.begins_here_codex",
+    "cached_input_in_total": true,
+    "first_use_launch_message": "first_use.launch_terminal",
+    "skip_unobserved_goal_usage": true,
+    "usage_request_events": [
+      "codex.api_request"
+    ],
+    "producer_aliases": [
+      "codex-cli",
+      "openai-codex"
     ]
   }
 }

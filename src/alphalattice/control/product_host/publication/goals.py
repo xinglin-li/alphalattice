@@ -1,16 +1,14 @@
-"""Revisioned goals and the sessions bound to them, on the content store and the Host's lease."""
+"""Revisioned goals, the sessions bound to them and what was done under them, on the log."""
 
 from __future__ import annotations
 
 import json
-import os
 import re
-from collections.abc import Callable, Iterable, Mapping, Sequence
-from contextlib import nullcontext
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from secrets import token_hex
-from threading import Lock, RLock
-from typing import Final, NamedTuple, cast
+from typing import Any, Final, NamedTuple, Protocol, cast
 from uuid import UUID
 
 from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
@@ -28,17 +26,26 @@ from alphalattice.control.workspace_runtime.content_store import (
     ContentAddressedStore,
     ContentAddressedStoreError,
 )
+from alphalattice.control.workspace_runtime.verified_facts import full_proof
+from alphalattice.foundation.data_layer.admit import text_secret, without_secrets
+from alphalattice.foundation.data_layer.goal_files import GoalFolder
+from alphalattice.foundation.data_layer.goal_record import (
+    BOUND,
+    FILED,
+    PLACED,
+    Entry,
+    GoalRecord,
+    Revision,
+    session_key,
+)
 from alphalattice.foundation.data_layer.project import uuid7
-from alphalattice.foundation.data_layer.root import link_body
 from alphalattice.interface.local_application.cli_contract import refusal_words
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.interface.local_application.goals import (
-    DECLARATION_ENCODING,
     Goal,
     GoalAcceptedAnswerContext,
     GoalDeclaration,
     GoalSession,
-    declaration_hash,
     is_first_use,
 )
 from alphalattice.interface.local_application.message_catalog import language_of
@@ -46,13 +53,7 @@ from alphalattice.interface.local_application.operations import GRAMMAR
 from alphalattice.interface.local_application.thin_cli import workspace_connection_key
 from alphalattice.kernel.config import AGENT_HOSTS
 from alphalattice.kernel.door import DECISIONS_DATABASE, AnsweredQuestion, Decisions
-from alphalattice.kernel.execution import EVENTS
-from alphalattice.kernel.identity import (
-    blake3_filename,
-    integrity_blake3_canonical,
-    is_blake3,
-    read_keyed_file,
-)
+from alphalattice.kernel.identity import integrity_blake3_canonical, is_blake3
 from alphalattice.kernel.telemetry import resolved_input
 
 
@@ -105,17 +106,25 @@ def opened_by_host(title: str | None) -> bool:
     return title is not None and _SESSION_WORK.fullmatch(title) is not None
 
 
+HOST_OPENED: Final = {"goal_origin": "SESSION_WORK"}
+"""What a goal's record says where the Host opened it for a session's first request."""
+AUTHORED: Final = {"goal_origin": "AUTHORED"}
+"""What it says where a person or an agent declared it in the words the Host uses."""
+
+
 def session_work_operation(declaration: GoalDeclaration) -> str | None:
-    """The operation whose automatic declaration this exactly is, for its display; None for
-    any other. The record keeps its declaration as written: a page says it in the operation's
-    own words, never its command."""
+    """The operation whose automatic declaration this looks to be; None for any other. Who opened
+    a goal is `GoalStore.session_work`'s to say, which asks its record too.
+    It is known by what it holds, never by the sentences a release would write today: the
+    command its title names, quoted in its objective, and its one criterion's id. The record
+    keeps its declaration as written: a page says it in the operation's own words, never its
+    command."""
     if (operation := session_work_named(declaration.title)) is None:
         return None
-    for vendor in AGENT_HOSTS:
-        automatic = session_work_declaration(operation, vendor)
-        if declaration == GoalDeclaration.model_validate(automatic):
-            return operation
-    return None
+    command = GRAMMAR[operation]
+    own = [one.criterion_id for one in declaration.criteria] == ["recorded"]
+    quoted = f"`{command.noun} {command.verb}`: " in declaration.objective
+    return operation if own and quoted else None
 
 
 def _deliverables(goal: Goal) -> list[dict[str, object]] | None:
@@ -142,14 +151,14 @@ def _deliverables(goal: Goal) -> list[dict[str, object]] | None:
     ]
 
 
-def _metadata(value: Goal) -> dict[str, object]:
+def _metadata(value: Goal, session_work: str | None) -> dict[str, object]:
     """The same owner facts in discovery rows and the selected question."""
     return {
         "goal_id": str(value.goal_id),
         "goal_hash": value.goal_hash,
         "title": value.declaration.title,
         "objective": value.declaration.objective,
-        "session_work": session_work_operation(value.declaration),
+        "session_work": session_work,
         "target_date": value.declaration.model_dump(mode="json", include={"target_date"}).get(
             "target_date"
         ),
@@ -211,8 +220,8 @@ def _goal_item_refusal(goal_id: str, error: BaseException, *, item: str) -> dict
         else f"Goal {goal_id}'s saved session attribution cannot be read."
     )
     way_on = (
-        "Read workspace show and the kept backups; use goal schema before deliberately authoring "
-        "a new goal. No prior revision is inferred."
+        "Read workspace show and the kept backups; use schema show goal before deliberately "
+        "authoring a new goal. No prior revision is inferred."
         if head
         else "Read workspace show and the kept backups; use goal list to find other readable "
         "records. No session association is inferred."
@@ -260,26 +269,32 @@ _GUIDES_EXAMPLE: Final = re.compile(r"Positions for \d{4}-\d{2}-\d{2}, reviewed\
 """The sentence the guides once showed. Agents sent it in place of the person's own, so a goal
 that keeps it says nothing of the language they write."""
 
-BODIES = "bodies"
-"""Each small record body once, by its digest: every event receipt and session binding that
-holds those bytes names it (`ContentAddressedStore.publish_named`)."""
-
-
 SCHEDULE = "daily-schedule"
 """The authority of a day the person's daily schedule ran. Its ledger is the Task's own, kept
 under the Task's id beside the Goals' and never one of them."""
 
 
-_ENTRIES: BoundedMemo[Path, dict[tuple[str, int, int], bytes]] = BoundedMemo(
-    capacity=1_024,
-    cache_id="product_host.goal_entries",
-    retained_size_estimate=lambda _folder, held: sum(200 + len(body) for body in held.values()),
+REVISION_BYTES: Final = 1 << 20
+"""The most a revision holds. The largest of the workshop's kept stores has 10,392 bytes."""
+REVISIONS_READ: BoundedMemo[str, Goal] = BoundedMemo(
+    capacity=4_096,
+    cache_id="product_host.goal_revisions",
     byte_capacity=33_554_432,
+    retained_size_estimate=lambda _hash, goal: 4 * len(goal.model_dump_json()),
 )
-"""What each goal's record holds, by its folder: every entry's own words, by its name and when
-and how large it was written. An entry is written once, so only one not held yet is opened."""
-_ENTRIES_READING: Final = Lock()
-"""One reader opens what is new while the others wait for it."""
+"""Each revision this process has read and whose hash it worked out again, by that hash."""
+
+
+class _Held(Protocol):
+    """Where a workspace's goals stand: on the log, or in the folder of an earlier release."""
+
+    def goals(self) -> tuple[str, ...]: ...
+
+    def head(self, goal_id: str) -> Revision | None: ...
+
+    def revision(self, goal_hash: str) -> Revision | None: ...
+
+    def entries(self, ledger: str) -> list[Any]: ...
 
 
 class RuledDay(NamedTuple):
@@ -293,53 +308,99 @@ class RuledDay(NamedTuple):
     panel: tuple[KeptPanel, ...] = ()
 
 
-def _entries_named(folder: Path) -> dict[tuple[str, int, int], str]:
-    """The entries a goal's folder lists now, oldest first; none for a goal that recorded none."""
+def revision_attrs(goal: Goal) -> dict[str, object]:
+    """What a revision's event says beside its bytes, as every reader finds it by."""
+    said = {
+        "goal_hash": goal.goal_hash,
+        "parent_hash": goal.parent_hash,
+        "revision": goal.revision,
+        "state": goal.state,
+        "kind": goal.declaration.kind,
+        "title": goal.declaration.title,
+    }
+    return {name: value for name, value in said.items() if value is not None}
+
+
+def found_by(entry: Mapping[str, Any]) -> dict[str, object]:
+    """What an entry is found by beside its place: a committee's or a review's thread, and the
+    number of its message there."""
+    message = entry.get("committee_message")
+    row = entry.get("committee_open") or message
+    found = {} if row is None else {"thread": row["update_task_id"]}
+    number = (message or {}).get("id")
+    return found if number is None else found | {"message": number}
+
+
+def verified(held: Revision) -> Goal:
+    """A revision as its bytes say, whose hash is worked out again once a process."""
+    known: Goal | None = REVISIONS_READ.get(held.goal_hash)
+    if known is not None and not full_proof():
+        return known
     try:
-        with os.scandir(folder) as listing:
-            found = [
-                ((item.name, item.stat().st_mtime_ns, item.stat().st_size), item.path)
-                for item in listing
-                if item.name.endswith(".json")
-            ]
-    except (FileNotFoundError, NotADirectoryError):
-        return {}
-    return dict(sorted(found))
+        goal: Goal = Goal.model_validate_json(held.text)
+    except ValueError as error:
+        raise ContentAddressedStoreError(f"goal.text_damaged:{held.goal_id}") from error
+    if goal.goal_hash != held.goal_hash:
+        raise ContentAddressedStoreError(f"goal.text_damaged:{held.goal_id}")
+    REVISIONS_READ[held.goal_hash] = goal
+    return goal
 
 
-def _entry(path: str) -> bytes:
-    """One entry's words as they stand alone, so that many are read as one list."""
-    value = json.loads(Path(path).read_bytes())
-    if not isinstance(value, dict):
-        raise ValueError("goal.attribution_invalid")
-    return json.dumps(value).encode()
+def _credential_at(value: object, place: str = "") -> str | None:
+    """Where a value holds a credential, by the names that lead to it."""
+    if isinstance(value, str):
+        return place if text_secret(value) else None
+    if isinstance(value, Mapping):
+        inside: Iterable[tuple[object, object]] = value.items()
+    elif isinstance(value, list | tuple):
+        inside = enumerate(value)
+    else:
+        return None
+    found = (_credential_at(item, f"{place}.{name}".lstrip(".")) for name, item in inside)
+    return next((one for one in found if one is not None), None)
+
+
+def _without_credentials(value: Any) -> Any:
+    """An entry's value as the log may keep it: each credential in it taken out."""
+    if isinstance(value, str):
+        return without_secrets(value) if text_secret(value) else value
+    if isinstance(value, Mapping):
+        return {name: _without_credentials(item) for name, item in value.items()}
+    if isinstance(value, list | tuple):
+        return [_without_credentials(item) for item in value]
+    return value
 
 
 class GoalStore:
-    """Goal revisions by content, each goal's head, its sessions and its record."""
+    """Goal revisions by their hash, each goal's head, its sessions and its record.
 
-    def __init__(self, artifact_root: Path, workspace_id: str) -> None:
-        """Open the workspace's goal store under its artifacts."""
-        self.content = ContentAddressedStore(
-            artifact_root / "product-host" / "goals",
-            uri_prefix="playpen://product-host/goals",
-            link=link_body,
-        )
+    The Host writes, alone; any other process reads. A workspace this release has not upgraded yet
+    is read from the folder it still has.
+    """
+
+    def __init__(self, artifact_root: Path, workspace_id: str, root: str | None = None) -> None:
+        """Open the workspace's goals; `root` names the data root its manifest records, for a read
+        from outside its own Host."""
         self.workspace_id = workspace_id
         self.workspace = artifact_root.parent
+        self.record = GoalRecord(workspace_id, None if root is None else Path(root))
+        self._held: _Held = GoalFolder.standing(artifact_root, self.record.root) or self.record
         self.decisions = Decisions(self.workspace / DECISIONS_DATABASE, lambda: UUID(uuid7()))
-        # HTTP handlers share this one store under the existing process writer lease.
-        self.lock = RLock()
+
+    @contextmanager
+    def deciding(self) -> Iterator[None]:
+        """One decision on the goals: nothing is written to them between what it reads and what it
+        writes, and all of that stands or none of it. It reads and writes the log alone."""
+        with self.record.writing():
+            yield
 
     def load(self, goal_hash: str) -> Goal:
         """One exact revision, verified by its content hash."""
-        value = self.content.load_model(
-            category="revisions",
-            content_hash=goal_hash,
-            model=Goal,
-            identity_field="goal_hash",
-            record_seal=True,
-        )
+        ContentAddressedStore.require_hash(goal_hash)
+        held = self._held.revision(goal_hash)
+        if held is None:
+            raise ContentAddressedStoreError(f"content_store.artifact_missing:{goal_hash}")
+        value = verified(held)
         if value.workspace_id != self.workspace_id:
             raise ValueError("goal.workspace_mismatch")
         resolved_input("goal_hash", goal_hash, value.goal_hash)
@@ -373,30 +434,32 @@ class GoalStore:
 
     def head(self, goal_id: UUID) -> Goal | None:
         """A goal's current revision, or nothing when no such goal was opened."""
-        path = self.content.root / "heads" / f"{goal_id}.json"
-        if not path.is_file():
+        held = self._held.head(str(goal_id))
+        if held is None:
             return None
-        try:
-            pointer = json.loads(path.read_bytes())
-            value = self.load(pointer["goal_hash"])
-            if value.goal_id != goal_id:
-                raise ValueError
-            return value
-        except ContentAddressedStoreError:
-            # The pointer is valid; its sealed revision keeps absence, corruption or hash refusal.
-            raise
-        except (KeyError, TypeError, ValueError, OSError) as error:
-            raise ValueError("goal.head_invalid") from error
+        value = verified(held)
+        if value.goal_id != goal_id:
+            raise ValueError("goal.head_invalid")
+        return value
 
     def publish(
         self,
         value: Goal,
         expected: str | None,
         *,
-        before_head: Callable[[], None] | None = None,
+        opening: Mapping[str, object] | None = None,
+        declared: str | None = None,
+        actor: tuple[str, str] = ("host", "host"),
     ) -> Goal:
-        """Publish the next revision over its expected head, preparing a winning revision first."""
-        with self.lock:
+        """Publish the next revision over its expected head, which is compared in the unit that
+        writes it. A first one says the declaration and opener it was opened by (`declared`), and
+        what is known of it only then (`opening`).
+
+        Raises:
+            ValueError: The head moved, the goal has ended, or the revision holds a credential or
+                more than `REVISION_BYTES`. Nothing was written.
+        """
+        with self.record.writing() as writing:
             head = self.head(value.goal_id)
             if head is not None and head.goal_hash == value.goal_hash:
                 return head
@@ -411,31 +474,22 @@ class GoalStore:
                 raise ValueError("goal.revision_invalid")
             if head is not None and head.state != "OPEN":
                 raise ValueError("goal.closed_open_a_follow_up")
-            # An interrupted content-first write may leave small unreferenced metadata,
-            # never a head naming absent bytes. Old revisions are not overwritten.
-            self.content.publish_model(
-                category="revisions", value=value, identity_field="goal_hash", record_seal=True
-            )
-            if before_head is not None:
-                before_head()
-            self.content.atomic_write(
-                self.content.root / "heads" / f"{value.goal_id}.json",
-                json.dumps({"goal_hash": value.goal_hash}, sort_keys=True).encode(),
-            )
-        EVENTS.publish(("goal", str(value.goal_id)))
+            document = value.model_dump(mode="json")
+            body = json.dumps(document, sort_keys=True, separators=(",", ":"))
+            if (place := _credential_at(document)) is not None:
+                raise ValueError(f"goal.credential_refused:{place}")
+            if len(body.encode()) > REVISION_BYTES:
+                raise ValueError("goal.revision_too_large")
+            known = revision_attrs(value) | ({} if declared is None else {"declared": declared})
+            writing.revise(str(value.goal_id), body, {**(opening or {}), **known}, actor)
         return value
-
-    def _session_path(self, session: GoalSession) -> Path:
-        return self.content.root / "sessions" / session.vendor / f"{session.session_id}.json"
 
     def bind(self, session: GoalSession, goal_id: UUID) -> None:
         """Bind an agent session to one goal, replacing any earlier binding."""
-        with self.lock:
-            self.content.publish_named(
-                self._session_path(session),
-                json.dumps({"goal_id": str(goal_id)}, sort_keys=True).encode(),
-                category=BODIES,
-            )
+        with self.record.writing() as writing:
+            if self.record.bound(session.vendor, session.session_id) != str(goal_id):
+                key = session_key(session.vendor, session.session_id)
+                writing.tell(BOUND, key, {"goal": str(goal_id)})
 
     def bound(self, session: GoalSession) -> Goal | None:
         """The open goal a session is bound to, if any; a closed goal binds no more work."""
@@ -444,93 +498,25 @@ class GoalStore:
 
     def named(self, session: GoalSession) -> Goal | None:
         """The goal a session's binding names, whatever its state, for a read of it alone."""
-        path = self._session_path(session)
-        if not path.is_file():
-            return None
-        try:
-            goal_id = UUID(json.loads(path.read_bytes())["goal_id"])
-        except (KeyError, ValueError, OSError) as error:
-            raise ValueError("goal.session_binding_invalid") from error
-        return self.head(goal_id)
-
-    def _declarations(self) -> Path:
-        return self.content.root / "declarations" / f"v{DECLARATION_ENCODING}"
+        goal_id = self.record.bound(session.vendor, session.session_id)
+        return None if goal_id is None else self.head(UUID(goal_id))
 
     def declared(self, key: str) -> UUID | None:
-        """The goal opened under this `declaration_hash`, if any: one file per (encoding
-        version, hash), and the hash covers the opener, so each is unique on all three."""
-        path = self._declarations() / f"{blake3_filename(key)}.json"
-        if not path.is_file():
-            return None
-        try:
-            entry = read_keyed_file(path, json.loads)
-            if entry is None:
-                raise ValueError("goal.declaration_index_invalid")
-            return UUID(entry["goal_id"])
-        except (KeyError, TypeError, ValueError, OSError) as error:
-            raise ValueError("goal.declaration_index_invalid") from error
+        """The goal opened under this `declaration_hash`, if any: the hash covers the opener and
+        its own encoding's version, so each is unique on all three."""
+        found = self.record.declared(key)
+        return None if found is None else UUID(found)
 
-    def declare(self, key: str, opener: object, goal_id: UUID) -> UUID:
-        """Index a new goal by its `declaration_hash` before its first revision is published, so
-        a retry after a crash between them opens the same id; the first goal indexed keeps it."""
-        with self.lock:
-            held = self.declared(key)
-            if held is not None:
+    def _receipt(self, key: str, decide: Callable[[], dict[str, object]]) -> dict[str, object]:
+        """What was answered to the first receipt of this key: the first answer written stands."""
+        if (held := self.record.receipt(key)) is not None:
+            return held
+        decided = decide()
+        with self.record.writing() as writing:
+            if (held := self.record.receipt(key)) is not None:
                 return held
-            entry = {"goal_id": str(goal_id), "opener": opener, "encoding": DECLARATION_ENCODING}
-            path = self._declarations() / f"{blake3_filename(key)}.json"
-            body = json.dumps(entry, sort_keys=True).encode()
-            self.content.publish_keyed_file(path, body)
-            return goal_id
-
-    def declare_opened(self, opened_id: Callable[[GoalDeclaration, object], UUID]) -> int:
-        """The upgrade step, once per store: index each goal opened before the index by its
-        first declaration and its opener. The opener is the one candidate (its submitter, or a
-        session its record or a binding names) whose `opened_id` is the goal's id; a goal whose
-        id no candidate makes (a supplied id) stays unindexed. Returns how many it indexed."""
-        done = self._declarations() / "upgraded.json"
-        with self.lock:
-            if done.is_file():
-                return 0
-            indexed = 0
-            for goal_id in self.goal_ids():
-                first = self.head(goal_id)
-                while first is not None and first.parent_hash is not None:
-                    first = self.load(first.parent_hash)
-                if first is None:
-                    continue
-                for opener in self._openers(first):
-                    if opened_id(first.declaration, opener) == first.goal_id:
-                        key = declaration_hash(first.declaration, opener)
-                        indexed += self.declare(key, opener, first.goal_id) == first.goal_id
-                        break
-            self.content.atomic_write(done, json.dumps({"indexed": indexed}).encode())
-            return indexed
-
-    def _openers(self, first: Goal) -> list[object]:
-        """Who may have opened a goal: its submitter, then each agent session named by its
-        record or bound to it, as `GoalSession` dumps them."""
-        named = [
-            (entry.get("agent_vendor"), entry.get("agent_session"))
-            for entry in self.attributed(first.goal_id)
-        ]
-        sessions = self.content.root / "sessions"
-        try:  # an unreadable binding is refused, never read as no binding
-            with os.scandir(sessions) if sessions.is_dir() else nullcontext(()) as vendors:
-                for folder in vendors:
-                    with os.scandir(folder.path) as bindings:
-                        for binding in bindings:
-                            bound = json.loads(Path(binding.path).read_bytes()).get("goal_id")
-                            if bound == str(first.goal_id):
-                                named.append((folder.name, Path(binding.name).stem))
-        except (OSError, ValueError) as error:
-            raise ValueError("goal.declaration_index_invalid") from error
-        found: list[object] = [first.submitted_by]
-        for vendor, session_id in named:
-            if vendor in AGENT_HOSTS and isinstance(session_id, str):
-                session = {"vendor": vendor, "session_id": session_id}
-                found.append(GoalSession.model_validate(session).model_dump(mode="json"))
-        return found
+            writing.tell(FILED, key, decided)
+        return decided
 
     def event_goal(self, key: str, decide: Callable[[], UUID | None]) -> UUID | None:
         """The goal an external event was filed under at its first receipt, or none.
@@ -539,19 +525,13 @@ class GoalStore:
         producer sequence only with the same content, so a replay reads the first receipt's
         answer rather than deciding again after its session took another goal.
         """
-        path = self.content.artifact_path(category="events", content_hash=key)
-        decided = None if path.is_file() else decide()
-        with self.lock:
-            if not path.is_file():
-                value = None if decided is None else str(decided)
-                body = json.dumps({"goal_id": value}).encode()
-                self.content.publish_named(path, body, category=BODIES)
-                return decided
-            try:
-                recorded = json.loads(path.read_bytes())["goal_id"]
-                return None if recorded is None else UUID(recorded)
-            except (KeyError, TypeError, ValueError, OSError) as error:
-                raise ValueError("goal.event_filing_invalid") from error
+
+        def filed() -> dict[str, object]:
+            goal = decide()
+            return {"goal_id": None if goal is None else str(goal)}
+
+        goal_id = self._receipt(key, filed)["goal_id"]
+        return None if goal_id is None else UUID(str(goal_id))
 
     def reserve_relay(
         self,
@@ -561,12 +541,8 @@ class GoalStore:
         operation: str,
         question: AnsweredQuestion | None = None,
     ) -> dict[str, object] | None:
-        """Read legacy reservations and reserve new relays through the Door; with `question`,
-        the same write admits and settles the catalog question it answers."""
-        path = self.content.artifact_path(category="relays", content_hash=key)
-        if path.is_file():  # contract: retained relays still refuse reuse after upgrade
-            held: dict[str, object] = json.loads(path.read_bytes())
-            return held
+        """Reserve a relay through the Door; with `question`, the same write admits and settles the
+        catalog question it answers."""
         return self.decisions.hold_relay(
             key,
             operation,
@@ -580,56 +556,57 @@ class GoalStore:
         self.decisions.release_relay(key, question)
 
     def relay_nonce(self, nonce: str) -> dict[str, object] | None:
-        """The used yes that issued this nonce, including retained pre-Door answers."""
-        if (held := self.decisions.relay_nonce(nonce)) is not None:
-            return held
-        folder = self.content.root / "relays"
-        for path in sorted(folder.glob("*.json")) if folder.is_dir() else ():
-            record: dict[str, object] = json.loads(path.read_bytes())
-            if record.get("nonce") == nonce:
-                return record
-        return None
+        """The used yes that issued this nonce."""
+        return self.decisions.relay_nonce(nonce)
 
-    def committee(
-        self, task: str, goal_id: UUID | None = None, *, route: str | None = None
-    ) -> dict[str, str] | None:
-        """The goal whose ledger holds an update's committee floor, and the floor's key seed.
-
-        Given `goal_id`, it is kept for the update unless one already is, with the `route` a
-        review member's bundle was given (None: its answer file). The seed stays here, outside
-        every goal record, so no read returns it.
-        """
-        path = self.content.root / "committees" / f"{UUID(task)}.json"
-        if goal_id is not None:
-            with self.lock:
-                if not path.is_file():
-                    record = {"goal_id": str(goal_id), "seed": token_hex(32)}
-                    record |= {} if route is None else {"route": route}
-                    self.content.atomic_write(path, json.dumps(record, sort_keys=True).encode())
-        if not path.is_file():
+    def committee(self, task: str) -> dict[str, str] | None:
+        """The goal whose record holds an update's committee or a review's thread, with its route
+        where it has one, and the seed of its members' keys: none where the workspace was restored
+        without it."""
+        placed = self.record.committee(str(UUID(task)))
+        if placed is None:
             return None
-        held: dict[str, str] = json.loads(path.read_bytes())
+        seed = self.record.seed(str(UUID(task)))
+        return {**placed, **({} if seed is None else {"seed": seed})}
+
+    def place_committee(
+        self, task: str, goal_id: UUID, *, route: str | None = None
+    ) -> dict[str, str]:
+        """Keep an update's committee or a review's thread under a goal unless it is kept already,
+        with the `route` a review member's bundle was given (None: its answer file).
+
+        Its seed is kept first and apart, so no read of the record returns it, and none is made
+        for one the log knows already: that one's keys came from the seed it was placed with.
+        """
+        name = str(UUID(task))
+        if self.record.committee(name) is None:
+            self.record.keep_seed(name, token_hex(32))
+            placed = {"goal_id": str(goal_id)} | ({} if route is None else {"route": route})
+            with self.record.writing() as writing:
+                if self.record.committee(name) is None:
+                    writing.tell(PLACED, name, placed)
+        held = self.committee(name)
+        assert held is not None
         return held
 
     def committee_tasks(self) -> tuple[str, ...]:
         """The updates whose committee floor this store holds, by Task id."""
-        folder = self.content.root / "committees"
-        return tuple(sorted(path.stem for path in folder.glob("*.json")))
+        return self.record.committees()
 
     def attribute(self, goal_id: UUID, entry: Mapping[str, object]) -> int:
-        """Keep one request or event a goal's work made: one immutable file each.
+        """Keep one request or event a goal's work made, or a Task's no goal owns.
 
-        Each file is named by its place in the record, so the record reads back in the order
-        it was kept. Returns that place, the count of those before it.
+        Returns its place in the record, the count of those before it. A committee's row is on the
+        disk when this returns; it says its thread and its number there.
         """
-        folder = self.content.root / "attribution" / str(goal_id)
-        with self.lock:
-            place = len(list(folder.glob("*.json"))) if folder.is_dir() else 0
-            self.content.atomic_write(
-                folder / f"{place:08d}.json", json.dumps(dict(entry), sort_keys=True).encode()
+        kept = _without_credentials(dict(entry))
+        found = found_by(kept)
+        with self.record.writing() as writing:
+            return writing.enter(
+                str(goal_id),
+                Entry(json.dumps(kept, sort_keys=True), found),
+                durable="thread" in found,
             )
-        EVENTS.publish(("goal", str(goal_id)))
-        return place
 
     def accepted_answer_context(
         self, key: str, decide: Callable[[], GoalAcceptedAnswerContext]
@@ -640,35 +617,22 @@ class GoalStore:
         Goal-only receipts stay readable with an unknown packet; a retry never backfills
         them from later assignments or a new Session binding.
         """
-        path = self.content.artifact_path(category="events", content_hash=key)
-        with self.lock:
-            if not path.is_file():
-                context = decide()
-                body = json.dumps(context.model_dump(mode="json"), sort_keys=True).encode()
-                self.content.publish_named(path, body, category=BODIES)
-                return context
-            try:
-                validated = GoalAcceptedAnswerContext.model_validate_json(path.read_bytes())
-                if not isinstance(validated, GoalAcceptedAnswerContext):
-                    raise ValueError("goal.event_filing_invalid")
-                return validated
-            except (TypeError, ValueError, OSError) as error:
-                raise ValueError("goal.event_filing_invalid") from error
+        filed = self._receipt(
+            key, lambda: cast(dict[str, object], decide().model_dump(mode="json"))
+        )
+        try:
+            validated: GoalAcceptedAnswerContext = GoalAcceptedAnswerContext.model_validate(filed)
+        except ValueError as error:
+            raise ValueError("goal.event_filing_invalid") from error
+        return validated
 
     def goal_ids(self) -> tuple[UUID, ...]:
         """Every goal this workspace holds, by its ID."""
-        heads = self.content.root / "heads"
-        return (
-            tuple(sorted(UUID(path.stem) for path in heads.glob("*.json")))
-            if heads.is_dir()
-            else ()
-        )
+        return tuple(UUID(one) for one in self._held.goals())
 
     def updates_ruled(self) -> tuple[UUID, ...]:
         """The Tasks no goal owned whose rule choices this store keeps, by Task id."""
-        records = self.content.root / "attribution"
-        kept = {UUID(path.name) for path in records.iterdir()} if records.is_dir() else set()
-        return tuple(sorted(kept - set(self.goal_ids())))
+        return tuple(UUID(one) for one in self.record.updates())
 
     def tryout(self) -> Goal | None:
         """The workspace's one five-minute trial goal, if already opened."""
@@ -702,7 +666,7 @@ class GoalStore:
     def resume(self, goal_id: UUID, ended: UUID) -> None:
         """Record once the ended first use this goal resumes: the entry's one writer. A goal that
         names itself, or one already behind it, is refused, so the record read back always ends."""
-        with self.lock:
+        with self.deciding():
             if self._resumed(self.attributed(goal_id)) == ended:
                 return  # a crash's retry
             earlier: UUID | None = ended
@@ -715,7 +679,7 @@ class GoalStore:
     def issue_opening(self, goal_id: UUID, decisions: Sequence[str], at: str) -> bool:
         """Whether a first use's opening questions, queued under `decisions`, are issued now to be
         asked: once for the goal, after it admitted its preparation, and recorded by those ids."""
-        with self.lock:
+        with self.deciding():
             entries = self.attributed(goal_id)
             admitted = any(
                 e.get("operation") == "WORKSPACE_PREPARE_CONFIRM" and e.get("task_id")
@@ -727,44 +691,38 @@ class GoalStore:
             return True
 
     def attributed(self, goal_id: UUID) -> tuple[dict[str, object], ...]:
-        """Every request and event recorded under a goal, oldest first, the caller's own to change.
-
-        The folder is listed at each ask and only an entry it has not held yet is opened, so one
-        recorded since is in the answer, one that is gone is not, and one a backup restored, which
-        carries another time or size, is read again.
-        """
-        folder = self.content.root / "attribution" / str(goal_id)
+        """Every request and event recorded under a goal, or under a Task no goal owns, oldest
+        first, the caller's own to change."""
         try:
-            named = _entries_named(folder)
-            held = _ENTRIES.get(folder, {})
-            if held.keys() != named.keys():
-                with _ENTRIES_READING:
-                    held = _ENTRIES.get(folder, {})
-                    if held.keys() != named.keys():
-                        held = {row: held.get(row) or _entry(path) for row, path in named.items()}
-                        _ENTRIES[folder] = held
-            entries: list[dict[str, object]] = json.loads(b"[%b]" % b",".join(held.values()))
-            return tuple(entries)
-        except (TypeError, ValueError, OSError) as error:
+            entries = tuple(self._held.entries(str(goal_id)))
+        except json.JSONDecodeError as error:
             raise ValueError("goal.attribution_invalid") from error
+        if not all(isinstance(entry, dict) for entry in entries):
+            raise ValueError("goal.attribution_invalid")
+        return entries
+
+    def session_work(
+        self, goal: Goal, entries: Iterable[Mapping[str, object]] | None = None
+    ) -> str | None:
+        """The operation of the session's first request, where the Host opened the goal for it;
+        None for a goal somebody declared, however its declaration reads. `entries` are its record
+        where the caller holds it; one that cannot be read says nothing of its origin."""
+        operation = session_work_operation(goal.declaration)
+        if operation is None:
+            return None
+        if entries is None:
+            try:
+                entries = self.attributed(goal.goal_id)
+            except (ValueError, OSError):
+                return operation
+        authored = any(AUTHORED.items() <= entry.items() for entry in entries)
+        return None if authored else operation
 
     def question(self, goal: Goal, entries: tuple[dict[str, object], ...]) -> str | None:
         """Authored intent, never an automatic session label; old records remain unchanged."""
-        if goal.revision == 1 and any(e.get("goal_origin") == "SESSION_WORK" for e in entries):
+        if goal.revision == 1 and any(HOST_OPENED.items() <= e.items() for e in entries):
             return None
-        first = next((e for e in entries if e.get("operation")), {})
-        operation, vendor = first.get("operation"), first.get("agent_vendor")
-        if (
-            isinstance(operation, str)
-            and operation in GRAMMAR
-            and vendor in AGENT_HOSTS
-            and goal.declaration
-            == (
-                GoalDeclaration.model_validate(
-                    session_work_declaration(str(operation), str(vendor))
-                )
-            )
-        ):
+        if self.session_work(goal, entries) is not None:
             return None
         return goal.declaration.objective
 
@@ -784,7 +742,7 @@ class GoalStore:
         goal = None if goal_id is None else self.head(goal_id)
         if goal is not None and goal.declaration.kind != "FIRST_USE":
             entries = self.attributed(goal.goal_id)
-            host = any(entry.get("goal_origin") == "SESSION_WORK" for entry in entries)
+            host = any(HOST_OPENED.items() <= entry.items() for entry in entries)
             if not host and (said := self.question(goal, entries)) is not None:
                 return said
             goal = None
@@ -992,9 +950,8 @@ class GoalStore:
     ) -> dict[str, object]:
         """List scoped Goal metadata and share its verified records within this read."""
         token_paging = page_size is not None or page_token is not None
-        # Keep the new page's head and attribution read in one view under the Host writer lease.
-        with self.lock if token_paging else nullcontext():
-            rows, sessions, current, refused = self._listing_view(agent_session, task_id, records)
+        # A page's token covers all that was read, so what moves meanwhile makes the next one stale.
+        rows, sessions, current, refused = self._listing_view(agent_session, task_id, records)
 
         next_token = None
         next_cursor = None
@@ -1067,15 +1024,7 @@ class GoalStore:
         sessions: dict[str, list[dict[str, str]]] = {}
         heads: list[tuple[Goal, dict[str, object]]] = []
         records = {} if records is None else records
-        for path in (self.content.root / "heads").glob("*.json"):
-            try:
-                goal_id = UUID(path.stem)
-            except ValueError as error:
-                # A session-scoped listing cannot safely associate an invalid identifier with
-                # the requested session, so it omits that refusal rather than disclose it.
-                if agent_session is None:
-                    refused.append(_goal_item_refusal(path.stem, error, item="HEAD"))
-                continue
+        for goal_id in self.goal_ids():
             try:
                 value = self.head(goal_id)
                 if value is None:
@@ -1104,7 +1053,11 @@ class GoalStore:
                 if not any(item["session_id"] == agent_session for item in named):
                     continue
                 sessions[str(value.goal_id)] = named
-            metadata = _metadata(value)
+            if str(goal_id) not in records:  # one that cannot be read is named by its question
+                with suppress(ValueError, OSError):
+                    records[str(goal_id)] = self.attributed(goal_id)
+            work = self.session_work(value, records.get(str(goal_id), ()))
+            metadata = _metadata(value, work)
             heads.append((value, metadata))
             rows.append(metadata)
         rows.sort(key=lambda r: (str(r["recorded_at"]), str(r["goal_id"])), reverse=True)

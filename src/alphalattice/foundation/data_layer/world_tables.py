@@ -14,6 +14,7 @@ import json
 import re
 from collections import ChainMap
 from collections.abc import Iterator, Mapping, Sequence
+from fractions import Fraction
 from importlib import resources
 from typing import Any, Final, NamedTuple
 
@@ -23,7 +24,7 @@ from alphalattice.foundation.data_layer.root import schema_text
 from alphalattice.kernel import storage
 from alphalattice.protocols.research_authoring.selection import (
     DOCUMENT_ERROR,
-    load_safe_yaml_document,
+    load_shipped_document,
 )
 
 _KNOWN_LINE: Final = (
@@ -94,6 +95,9 @@ class Declared(NamedTuple):
     view: View | None
     value_column: str | None = None
     session_date: str | None = None
+    market_close: bool = False
+    """Whether a row's own day begins to count at the close of the first session on or after it, in
+    its listing's own market."""
 
     def shape(self, key: Sequence[str]) -> dict[str, Any]:
         """What the version is of, as the log keeps it: no word that only explains."""
@@ -110,7 +114,7 @@ class Declared(NamedTuple):
             "source": self.source,
             "checks": self.checks,
             "keep": "forever" if self.value_column is None else "source_terms",
-        }
+        } | ({"market_close": True} if self.market_close else {})
 
     def words(self) -> dict[str, str]:
         """Each condition a row must meet by the word its refusal is counted under: that a
@@ -195,7 +199,7 @@ def _view(name: str, entry: Mapping[str, Any], columns: Mapping[str, Column]) ->
     _only(name, entry, "name physicalType description synonyms properties")
     own = _own(name, entry, _VIEW_OWN)
     marks = dict(own["marks"])
-    if unknown := sorted(marks.keys() - {"unsaid", "hides"}):
+    if unknown := sorted(marks.keys() - {"unsaid", "hides", "shares", "own"}):
         raise _invalid(name, f"says {', '.join(unknown)}, which nothing here reads")
     unsaid, hides = [*marks.get("unsaid", ())], dict(marks.get("hides", {}))
     lines = {
@@ -208,7 +212,12 @@ def _view(name: str, entry: Mapping[str, Any], columns: Mapping[str, Column]) ->
     register = {
         "line": " ".join(entry["description"].split()),
         "columns": lines,
-        "marks": {"day": KNOWN_DAY, "unsaid": unsaid, "hides": hides},
+        "marks": {
+            "day": KNOWN_DAY,
+            "unsaid": unsaid,
+            "hides": hides,
+            **{one: marks[one] for one in ("shares", "own") if one in marks},
+        },
         "days": own["days"],
         "also": [one["synonym"] for one in entry.get("synonyms", ())],
         "asks": [[one["question"], " ".join(one["statement"].split())] for one in own["asks"]],
@@ -221,7 +230,7 @@ def read(name: str, text: str) -> WorldTable:
     and what is wrong in it: a word nothing here reads, a key, a day or an order that is no
     required column, and a promise the store does not keep (`forever` is the one it does)."""
     try:
-        document = load_safe_yaml_document(text)
+        document = load_shipped_document(text)
         _only(name, document, "apiVersion kind id name version status schema slaProperties")
         table, *others = document["schema"]
         _only(name, table, "name physicalType description dataGranularityDescription properties"
@@ -240,7 +249,7 @@ def read(name: str, text: str) -> WorldTable:
                 raise _invalid(
                     name, "must be a proposed observation with no source, retention or view"
                 )
-            shared = load_safe_yaml_document(schema_text("observation-row.yaml"))
+            shared = load_shipped_document(schema_text("observation-row.yaml"))
             own |= _own(name, shared, _OWN - {"source"})
             properties = [*shared["properties"], *properties]
             quality = [*shared["quality"], *quality]
@@ -262,9 +271,9 @@ def read(name: str, text: str) -> WorldTable:
             view=view,
             value_column=own["valueColumn"] if draft else None,
             session_date=own.get("sessionDate"),
+            market_close=own["marketClose"],
         )
         kept = None if draft else promises["retention"]
-        market = own["marketClose"]
         named = table["name"]
     except (DOCUMENT_ERROR, KeyError, TypeError, ValueError, AttributeError) as error:
         raise _invalid(name, f"does not read ({type(error).__name__}: {error})") from error
@@ -295,8 +304,14 @@ def read(name: str, text: str) -> WorldTable:
         raise _invalid(name, f"is known from {declared.known}, which is no day and no moment")
     if type(declared.lag_seconds) is not int or declared.lag_seconds < 0:
         raise _invalid(name, "has a lag that is no whole number of seconds of 0 or more")
-    if market is not False:
-        raise _invalid(name, "counts from a market's close, which no declared table does yet")
+    if type(declared.market_close) is not bool:
+        raise _invalid(name, "says of marketClose neither true nor false")
+    if declared.market_close:
+        listing = columns.get("listing_id")
+        if listing is None or not listing.required or listing.kind != "UUID":
+            raise _invalid(name, "counts from a market's close, and no row names its listing")
+        if columns[declared.known].kind != TYPES["DATE"]:
+            raise _invalid(name, f"counts from the close of {declared.known}, which is no day")
     if not draft and kept != "forever":
         raise _invalid(name, f"is kept `{kept}`; the store keeps every row: say `forever`")
     if bad := sorted(word for word in checks if word in FATES or not _NAME.fullmatch(word)):
@@ -304,6 +319,7 @@ def read(name: str, text: str) -> WorldTable:
     if view is not None:
         marks, shown = view.entry["marks"], view.entry["columns"].keys()
         spans = {*view.entry["days"], marks["day"], *marks["unsaid"], *marks["hides"]}
+        spans |= {*marks.get("shares", ()), *marks.get("own", ())}
         if gone := sorted(spans - shown):
             raise _invalid(
                 name, f"has a view that spans or marks {', '.join(gone)}, no column of it"
@@ -349,15 +365,26 @@ def _rules() -> dict[str, list[dict[str, Any]]]:
 
 
 def marks_of(view: Mapping[str, Any]) -> sql_known.Marks:
-    """The marks of a view's columns, read from its entry in the register."""
+    """The marks of a view's columns, read from its entry in the register. `shares` names those in
+    today's shares, each with the power of a later split it stands in, or with the column whose
+    word says it; `own` names what tells the view's names apart."""
     own = view["marks"]
     hides, unsaid = own.get("hides", {}), own.get("unsaid", ())
-    return {
-        column: sql_known.Mark(
-            column not in unsaid, tuple(hides.get(column, ())), column == own.get("day")
+    shares, keys = own.get("shares", {}), own.get("own", ())
+    found = {}
+    for column in view["columns"]:
+        power = shares.get(column, None if "shares_today" in hides.get(column, ()) else 0)
+        by_name = power if isinstance(power, dict) else {}
+        found[column] = sql_known.Mark(
+            column not in unsaid,
+            tuple(hides.get(column, ())),
+            column == own.get("day"),
+            None if by_name or power is None else Fraction(power),
+            column if column in keys else "",
+            frozenset(keys) if column in shares else frozenset(),
+            by_name,
         )
-        for column in view["columns"]
-    }
+    return found
 
 
 ADMISSION_RULES: Final = _rules()
@@ -393,6 +420,11 @@ VIEWS: Final[Mapping[str, dict[str, Any]]] = ChainMap(
 """Every registered view by its name, the market's first."""
 
 
+FACTOR: Final = "factor"
+"""The view of a workspace's factor values, in the register while a workspace's stand in the
+session (`factor_view.lay`)."""
+
+
 def _written() -> frozenset[str]:
     """The names of the tables, views and macros the package's own SQL makes."""
     schema = resources.files(__package__).joinpath("schema")
@@ -409,7 +441,7 @@ def _taken() -> tuple[set[str], set[str]]:
     """The names a table or a view has already, and the words of `data show`."""
     words = {word for view in VIEWS.values() for word in view.get("also", ())}
     made = _SQL_NAMES | {one for table in WORLD for one in names(table)}
-    return set(made), words | VIEWS.keys()
+    return set(made), words | VIEWS.keys() | {FACTOR}
 
 
 def names(table: str) -> tuple[str, ...]:
@@ -530,7 +562,9 @@ def raised(table: WorldTable, held: Mapping[str, Any]) -> bool:
     if shape == held or version > table.declared.version:
         return False
     free = {"version", "columns", "checks"}
-    if moved := sorted(name for name in shape if name not in free and shape[name] != held[name]):
+    if moved := sorted(
+        name for name in shape if name not in free and shape[name] != held.get(name)
+    ):
         raise _mismatch(table.name, f"changed its {', '.join(moved)}")
     kept = {name: said for name, said in shape["columns"].items() if name in held["columns"]}
     if kept != held["columns"]:
@@ -540,18 +574,42 @@ def raised(table: WorldTable, held: Mapping[str, Any]) -> bool:
     return True
 
 
+def current_rows(table: str) -> str:
+    """A world table's current versions, as a subquery: those not withdrawn and not replaced."""
+    return (
+        f"(SELECT * FROM lake.world.{table} x WHERE NOT x.retracted AND NOT EXISTS (SELECT 1"
+        f" FROM lake.world.superseded s WHERE s.table_id = world_table_id('{table}')"
+        " AND s.version_id = x.version_id))"
+    )
+
+
+MARKETS: Final = (
+    # a listing that changed market has no market for a date before the change
+    "SELECT listing_id, any_value(market_id) AS market_id FROM lake.world.listing"
+    " WHERE NOT retracted GROUP BY listing_id HAVING count(DISTINCT market_id) = 1"
+)
+"""The one market each listing has been on."""
+
+
+def first_close(row: str, day: str, *, markets: str = "", sessions: str = "") -> str:
+    """The joins that give `row`, which names its listing, the first session on or after `day` in
+    that listing's own market as `a`; the relations may be ones held already."""
+    return (
+        f" LEFT JOIN {markets or f'({MARKETS})'} l ON l.listing_id = {row}.listing_id"
+        f" ASOF LEFT JOIN {sessions or current_rows('session')} a"
+        f" ON a.market_id = l.market_id AND {day} <= a.session_date"
+    )
+
+
 def views(
     known: Mapping[str, Registered],
     held: Mapping[str, Mapping[str, tuple[str, bool]]],
-    *,
-    market: bool,
 ) -> Iterator[str]:
     """The statements that bind each declared table in a session: `<table>_asof(cutoff)`,
-    `<table>_versions` and `<table>_latest`, and with the `market` `<table>_known`, every
-    version with the first session that knew it, and its registered view. `held` is
-    the catalog's columns by table. A table the catalog does not hold yet answers empty, so a view
-    that joins it reads as it did before. The table's id is written into each, so a session that
-    has not been told of a table shows none of its rows, never the replaced beside the current."""
+    `<table>_versions` and `<table>_latest`. `held` is the catalog's columns by table. A table the
+    catalog does not hold yet answers empty, so a view that joins it reads as it did before. The
+    table's id is written into each, so a session that has not been told of a table shows none of
+    its rows, never the replaced beside the current."""
     for name, table in WORLD.items():
         if table.declared is None:
             continue
@@ -587,17 +645,29 @@ def views(
             f"CREATE OR REPLACE VIEW {name}_latest AS SELECT r.* FROM {rows} r"
             f" ANTI JOIN ({gone}) s ON s.version_id = r.version_id WHERE NOT r.retracted"
         )
-    for table in WORLD.values():  # after every table's own, which a joining view may read
-        view = None if table.declared is None else table.declared.view
-        if not market or table.declared is None:
+
+
+def market_views() -> Iterator[str]:
+    """After `views` and the market's own: of each declared table `<table>_known`, every version
+    with the first session that knew it, and its registered view. That session is of the row's own
+    market where the table counts from its listing's close; else, and where the listing's market is
+    not known, of the market a listing naming none is of."""
+    for table in WORLD.values():
+        if table.declared is None:
             continue
-        lag = f"to_seconds({table.declared.lag_seconds})"
-        own = f"CAST(r.{table.declared.known} AS TIMESTAMPTZ) + {lag}"
+        view = table.declared.view
+        day, closes = f"r.{table.declared.known}", ""
+        own, of = f"CAST({day} AS TIMESTAMPTZ)", "''"
+        if table.declared.market_close:
+            own, closes = "a.close_utc", first_close("r", day)
+            of = "coalesce(CAST(l.market_id AS VARCHAR), '')"
+        own += f" + to_seconds({table.declared.lag_seconds})"
         yield (
             f"CREATE OR REPLACE VIEW {table.name}_known AS SELECT r.*,"
             f" c.session_date AS {KNOWN_DAY}, r.known_asof > {own} AS corrected"
-            f" FROM (SELECT * FROM {table.name}_versions WHERE NOT retracted) r"
-            " ASOF LEFT JOIN market_close c ON c.closed_at >= r.known_asof"
+            f" FROM (SELECT * FROM {table.name}_versions WHERE NOT retracted) r{closes}"
+            f" ASOF LEFT JOIN market_close c ON coalesce(CAST(c.market_id AS VARCHAR), '') = {of}"
+            " AND c.closed_at >= r.known_asof"
         )
         if view is not None:  # its columns by name, in the register's order, as its marks are read
             plain = f"SELECT * FROM {table.name}_known WHERE visible_to IS NULL"

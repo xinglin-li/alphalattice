@@ -12,6 +12,10 @@ from typing import Final
 
 from alphalattice.capabilities.domain_contracts.ranked_history import RANKED_SESSIONS
 from alphalattice.foundation.market_data_ops.sources.filings import FilingMember, FundFiling
+from alphalattice.foundation.market_data_ops.sources.manifest import (
+    UniverseManifest,
+    build_current_index_acquisition_manifest,
+)
 from alphalattice.foundation.market_data_ops.sources.providers import HydrationEvidence
 from alphalattice.foundation.market_data_ops.sources.universe import (
     NASDAQ_100_STANDARD,
@@ -141,3 +145,19 @@ def source_loader(
     if day >= IN_TWO:
         listed = [replace(listed[0], index="NASDAQ100 SP500"), *listed[1:]]
     return development.bootstrap(observed_at, listings=listed, standard=STANDARD)
+
+
+def settled_source_loader(
+    *, observed_at: datetime, standard: ResearchWhitelistStandard
+) -> CurrentUniverseBootstrap:
+    """The same list on every day, for a road that is about something else than its changes."""
+    assert standard.construction_rule == NASDAQ_100_STANDARD.construction_rule
+    return development.bootstrap(observed_at, listings=LISTINGS, standard=STANDARD)
+
+
+def manifest(observed_at: datetime) -> UniverseManifest:
+    """The settled list as its first preparation binds it: known before any workspace holds one."""
+    from alphalattice.control.product_host.maintenance.data_update import PROFILE
+
+    listed = settled_source_loader(observed_at=observed_at, standard=STANDARD)
+    return build_current_index_acquisition_manifest(PROFILE, listed)

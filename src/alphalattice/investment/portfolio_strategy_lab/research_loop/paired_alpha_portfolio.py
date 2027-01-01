@@ -21,6 +21,7 @@ import numpy as np
 import numpy.typing as npt
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.portfolio_backtesting.active_metrics import TRADING_SESSIONS_PER_YEAR
 from alphalattice.capabilities.portfolio_backtesting.clocks import (
     EveryFormationClock,
     EveryNFormationsClock,
@@ -788,8 +789,12 @@ def _audit_summary(
         post_constraint_score_utility_mean=float(
             np.mean([value.post_constraint_score_utility for value in audits])
         ),
-        pre_constraint_predicted_risk=float(math.sqrt(max(pre_variance, 0.0) * 252.0)),
-        post_constraint_predicted_risk=float(math.sqrt(max(post_variance, 0.0) * 252.0)),
+        pre_constraint_predicted_risk=float(
+            math.sqrt(max(pre_variance, 0.0) * TRADING_SESSIONS_PER_YEAR)
+        ),
+        post_constraint_predicted_risk=float(
+            math.sqrt(max(post_variance, 0.0) * TRADING_SESSIONS_PER_YEAR)
+        ),
         mean_realized_return_impact=float(np.mean(impacts)) if impacts else 0.0,
         packed_session_audit_hash=packed_hash,
     )
@@ -930,12 +935,12 @@ def _execute_trial(
     )
     supported_gross = gross[predicted_support]
     predicted_risk = (
-        float(math.sqrt(max(float(np.mean(predicted_variances)), 0.0) * 252.0))
+        float(math.sqrt(max(float(np.mean(predicted_variances)), 0.0) * TRADING_SESSIONS_PER_YEAR))
         if predicted_variances.size
         else 0.0
     )
     realized_risk = (
-        float(math.sqrt(float(np.mean(np.square(supported_gross))) * 252.0))
+        float(math.sqrt(float(np.mean(np.square(supported_gross))) * TRADING_SESSIONS_PER_YEAR))
         if supported_gross.size
         else 0.0
     )
@@ -1211,12 +1216,12 @@ def _replay_trial(
     )
     supported_gross = replay_path[support, 0]
     predicted_risk = (
-        float(math.sqrt(max(float(np.mean(predicted[support])), 0.0) * 252.0))
+        float(math.sqrt(max(float(np.mean(predicted[support])), 0.0) * TRADING_SESSIONS_PER_YEAR))
         if bool(np.any(support))
         else 0.0
     )
     realized_risk = (
-        float(math.sqrt(float(np.mean(np.square(supported_gross))) * 252.0))
+        float(math.sqrt(float(np.mean(np.square(supported_gross))) * TRADING_SESSIONS_PER_YEAR))
         if supported_gross.size
         else 0.0
     )

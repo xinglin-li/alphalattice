@@ -9,6 +9,7 @@ the public observer without admitting or running a scientific Task.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 import sqlite3
@@ -974,15 +975,13 @@ def test_every_refusal_is_counted_by_operation_code_caller_and_vendor_and_nothin
 
     session = "00000000-0000-4000-8000-000000000001"
     unknown = "00000000-0000-4000-8000-000000000000"
-    malformed = tmp_path / "malformed.yaml"
-    malformed.write_text("operation: STATUS\ntask_id: not-a-task\n", encoding="utf-8")
     spec = tmp_path / "spec.yaml"
     spec.write_text("{}", encoding="utf-8")
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", session)
     for _ in range(2):
         code, refused = _cli(live, "task", "show", unknown)
         assert code == 2 and refused["failure_code"] == "task_control.task_not_found", refused
-    code, invalid = _cli(live, "request", "--file", str(malformed))
+    code, invalid = _cli(live, "task", "show", "not-a-task")
     assert code != 0 and invalid["failure_code"] == "local_client.request_invalid", invalid
     code, _planned = _cli(live, "strategy-book", "preview", "--file", str(spec))
     assert code == 0  # an answer that is no refusal counts nothing
@@ -1127,7 +1126,9 @@ def test_external_events_carry_the_boundary_assigned_trust_and_refuse_spoofing(
     )
     assert status == 403 and json.loads(body)["refused"].startswith("local_web.external_")
     foreign = LocalResearchClient(live.workspace)
-    foreign.workspace = live.workspace.parent / "another-workspace"
+    foreign.connection = dataclasses.replace(
+        foreign.connection, workspace=str(live.workspace.parent / "another-workspace")
+    )
     assert "refused" in foreign.publish_event(_event(2))
     assert _json(live, "/api/activity")["head"] == page["head"]  # nothing was recorded
 
@@ -1141,7 +1142,7 @@ def test_observer_failure_degrades_visibly_without_failing_or_repeating_work(
     assert activity is not None
     healthy_trace = workspace_activity.trace_record
 
-    def broken_trace(*_args: object) -> None:
+    def broken_trace(*_args: object, **_kwargs: object) -> None:
         raise ObservationStorageError("observation.storage_busy", "fixture: store locked")
 
     monkeypatch.setattr(workspace_activity, "trace_record", broken_trace)

@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import json
 from bisect import bisect_left
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
+from math import prod
 from pathlib import Path
 from typing import Protocol, Self, cast
 
@@ -15,6 +16,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 
 from alphalattice.capabilities.data.calendar import materialize_calendar_schedule
+from alphalattice.capabilities.data.market_days import session_clocks
 from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digest
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash, canonical_json
 from alphalattice.capabilities.domain_contracts.spans import span, spanned
@@ -26,13 +28,20 @@ from alphalattice.foundation.market_data_ops.sources.contracts import (
     CorporateActionEvent,
 )
 from alphalattice.foundation.market_data_ops.sources.manifest import UniverseManifest
+from alphalattice.foundation.market_data_ops.storage import world_reads
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.foundation.market_data_ops.storage.listing_terms import listing_terms_history
+from alphalattice.kernel.files import path_spelling, resolved_path
 from alphalattice.kernel.identity import blake3_filename, blake3_from_filename
+from alphalattice.markets import Market
 
 from .artifacts import (
+    CLAIM_CATEGORY,
     DEVELOPMENT_ONLY_MANIFEST_CATEGORY,
     DEVELOPMENT_ONLY_MARKER_CATEGORY,
     METHOD_BINDING_CATEGORY,
+    METHOD_SEAL_MARKER_CATEGORY,
+    RELEASE_CATEGORY,
     _ExecutionOutcomeArtifactStore,
     chunk_identity,
     rows_intact,
@@ -64,6 +73,7 @@ from .methods import (
     ExecutionOutcomeMethodBinding,
     ExecutionOutcomeMethodError,
     ExecutionOutcomeMethodSeal,
+    ExecutionOutcomeMethodSealMarker,
     ExecutionOutcomeSessionAxis,
     build_installed_execution_outcome_method_catalog,
     build_installed_execution_outcome_publication_policy_catalog,
@@ -75,7 +85,7 @@ from .methods import (
 
 
 def planned_local_qa_schedule(
-    start: date, through: date
+    start: date, through: date, *, of: Market | None = None
 ) -> tuple[CausalExecutionSchedulePoint, ...]:
     """Resolve intended sessions from the installed calendar, not from future bars.
 
@@ -83,6 +93,20 @@ def planned_local_qa_schedule(
     is explicitly a schedule lookup, never evidence of data availability.
     """
     end = through + timedelta(days=14)
+    if of is not None:
+        market_clocks = {
+            clock.day: {
+                "session_open_timestamp": clock.opens,
+                "session_close_timestamp": clock.closes,
+            }
+            for clock in session_clocks(of, start, end)
+        }
+        return resolve_schedule_points(
+            recipe=build_one_session_recipe(),
+            ordered_sessions=tuple(market_clocks),
+            session_clocks=market_clocks,
+        )
+
     table = materialize_calendar_schedule(
         ("XNYS", "XNAS"),
         start=start,
@@ -138,10 +162,17 @@ def read_local_qa_market_snapshot(
     listing_ids: tuple[str, ...],
     observed_at: datetime,
     retained_listing_ids: tuple[str, ...] = (),
+    of: Market | None = None,
 ) -> LocalQAMarketSnapshot:
     """Read only admitted daily bars, including an entry whose exit is still absent."""
-    manifest = _qa_source_manifest(store, listing_ids, retained_listing_ids)
-    schedule = planned_local_qa_schedule(start, through)
+    manifest = (
+        _qa_source_manifest(store, listing_ids, retained_listing_ids)
+        if of is None
+        else store.current_quality_filtered_research_manifest(market_profile_id=of.id)
+    )
+    if manifest is None:
+        raise ValueError("causal_outcomes.qa_source_support_absent")
+    schedule = planned_local_qa_schedule(start, through, of=of)
     point = next((v for v in schedule if v.formation_session == through), None)
     if (
         point is None
@@ -160,6 +191,14 @@ def read_local_qa_market_snapshot(
     for listing in listing_ids:
         bars.extend(_captured_market_bars(bars_by_listing[listing]))
         actions.extend(v for v in actions_by_listing[listing] if v.effective_date <= through)
+    terms = {}
+    if of is not None and of.listing_terms is not None:
+        scoped = store.listing_scope(manifest, listing_ids=listing_ids)
+        by_name = {listing.provider_symbol: listing.listing_id for listing in scoped}
+        history = listing_terms_history(
+            by_name, world_reads.cutoff(observed_at), workspace=world_reads.workspace(store.path)
+        )
+        terms = {by_name[name]: rows for name, rows in history.items()}
     return LocalQAMarketSnapshot.create(
         source_hash=manifest.revision_sha256,
         through=through,
@@ -167,7 +206,33 @@ def read_local_qa_market_snapshot(
         schedule=schedule,
         bars=tuple(sorted(bars, key=lambda v: (v.session_date, v.listing_id))),
         actions=tuple(actions),
+        venue=None if of is None else of.id,
+        listing_terms=terms,
+        settlement_us=(
+            world_reads.cutoff(observed_at)
+            if of is not None and "half_day_settlement" in of.rules
+            else None
+        ),
+        later_split_basis=({} if of is None else _later_split_basis(actions_by_listing, through)),
     )
+
+
+def _later_split_basis(
+    by_listing: Mapping[str, Sequence[CorporateActionEvent]], through: date
+) -> dict[str, float]:
+    """Recover the price scale without admitting a later action as a holding's outcome."""
+    result = {}
+    for listing, events in by_listing.items():
+        factor = prod(
+            event.new_shares_per_old_share
+            for event in events
+            if event.effective_date > through
+            and event.new_shares_per_old_share is not None
+            and event.action_kind == "SPLIT"
+        )
+        if factor != 1:
+            result[listing] = float(factor)
+    return result
 
 
 def local_qa_point_rows(
@@ -224,6 +289,13 @@ def local_qa_prefix(
         v.formation_session for v in snapshot.schedule
     }:
         raise ValueError("causal_outcomes.qa_calendar_support_absent")
+    basis = dict(snapshot.later_split_basis)
+    if snapshot.venue is not None:
+        by_listing: dict[str, list[CorporateActionEvent]] = {}
+        for action in snapshot.actions:
+            by_listing.setdefault(action.listing_id, []).append(action)
+        for name, factor in _later_split_basis(by_listing, through).items():
+            basis[name] = basis.get(name, 1) * factor
     return LocalQAMarketSnapshot.create(
         source_hash=snapshot.source_hash,
         through=through,
@@ -242,6 +314,10 @@ def local_qa_prefix(
             if v.session_date <= through and (start is None or v.session_date >= start)
         ),
         actions=tuple(v for v in snapshot.actions if v.effective_date <= through),
+        venue=snapshot.venue,
+        listing_terms=snapshot.listing_terms,
+        settlement_us=snapshot.settlement_us,
+        later_split_basis=basis,
     )
 
 
@@ -904,10 +980,8 @@ class CausalExecutionOutcomeDevelopmentReader:
         and reading it again does not upgrade it.
         """
         manifest = self.load_manifest(snapshot_hash)
-        markers = tuple(
-            value
-            for value in self.artifacts.method_seal_markers()
-            if value.snapshot_hash == snapshot_hash
+        markers = self.artifacts.documents(
+            METHOD_SEAL_MARKER_CATEGORY, ExecutionOutcomeMethodSealMarker, about=snapshot_hash
         )
         if not markers:
             return ExecutionOutcomeMethodSeal(disposition="LEGACY_READBACK_ONLY")
@@ -940,18 +1014,12 @@ class CausalExecutionOutcomeDevelopmentReader:
 
     def marker_for_snapshot(self, snapshot_hash: str) -> CausalExecutionOutcomeMarker:
         """Resolve the unique marker that authoritatively publishes a snapshot."""
-        root = self.artifacts.root / "markers"
-        matches = tuple(
-            marker
-            for path in (sorted(root.glob("*.json")) if root.is_dir() else ())
-            if (
-                marker := CausalExecutionOutcomeMarker.model_validate_json(path.read_bytes())
-            ).snapshot_hash
-            == snapshot_hash
+        matches = self.artifacts.documents(
+            "markers", CausalExecutionOutcomeMarker, about=snapshot_hash
         )
         if len(matches) != 1:
             raise ValueError("causal execution snapshot does not resolve one marker")
-        return cast(CausalExecutionOutcomeMarker, matches[0])
+        return matches[0]
 
 
 def _development_schedule(
@@ -1063,10 +1131,10 @@ class DevelopmentOnlyExecutionOutcomeReader:
         raise PermissionError("DEVELOPMENT_ONLY_OUTCOME_HAS_NO_SEALED_HOLDOUT")
 
     def marker_for_snapshot(self, snapshot_hash: str) -> DevelopmentOnlyExecutionOutcomeMarker:
-        matches = tuple(
-            value
-            for value in self.artifacts.development_only_markers()
-            if value.snapshot_hash == snapshot_hash
+        matches = self.artifacts.documents(
+            DEVELOPMENT_ONLY_MARKER_CATEGORY,
+            DevelopmentOnlyExecutionOutcomeMarker,
+            about=snapshot_hash,
         )
         if len(matches) != 1:
             raise ValueError("development-only snapshot does not resolve one marker")
@@ -1080,10 +1148,8 @@ class DevelopmentOnlyExecutionOutcomeReader:
         no authority to write it. It refuses rather than degrading to readback.
         """
         manifest = self.load_manifest(snapshot_hash)
-        markers = tuple(
-            value
-            for value in self.artifacts.method_seal_markers()
-            if value.snapshot_hash == snapshot_hash
+        markers = self.artifacts.documents(
+            METHOD_SEAL_MARKER_CATEGORY, ExecutionOutcomeMethodSealMarker, about=snapshot_hash
         )
         if len(markers) != 1:
             raise ExecutionOutcomeMethodError("DEVELOPMENT_ONLY_OUTCOME_SEAL_UNRESOLVED")
@@ -1122,8 +1188,6 @@ class DevelopmentOnlyExecutionOutcomeReader:
 
 class CausalExecutionOutcomePolicyHoldoutReader(CausalExecutionOutcomeDevelopmentReader):
     """Read one claim-bound Policy Holdout without exposing a generic sealed reader."""
-
-    _RELEASE_CATEGORY = "policy-holdout-releases"
 
     def __init__(
         self,
@@ -1221,13 +1285,14 @@ class CausalExecutionOutcomePolicyHoldoutReader(CausalExecutionOutcomeDevelopmen
     @classmethod
     def release_index_exists(cls, *, artifact_root: Path, claim_hash: str) -> bool:
         """Report physical release presence without treating corruption as absence."""
-        artifacts = _ExecutionOutcomeArtifactStore(artifact_root)
-        return (
-            artifacts.root
-            / cls._RELEASE_CATEGORY
-            / "by-claim"
-            / f"{blake3_filename(claim_hash)}.json"
-        ).is_file()
+        return _ExecutionOutcomeArtifactStore(artifact_root).files.exists(
+            cls._release_index(claim_hash)
+        )
+
+    @classmethod
+    def _release_index(cls, claim_hash: str) -> str:
+        """The name of the entry that says which release a claim has."""
+        return _ExecutionOutcomeArtifactStore.name(CLAIM_CATEGORY, claim_hash)
 
     @classmethod
     def load_release(
@@ -1247,14 +1312,8 @@ class CausalExecutionOutcomePolicyHoldoutReader(CausalExecutionOutcomeDevelopmen
 
         """
         artifacts = _ExecutionOutcomeArtifactStore(artifact_root)
-        index = (
-            artifacts.root
-            / cls._RELEASE_CATEGORY
-            / "by-claim"
-            / f"{blake3_filename(claim_hash)}.json"
-        )
         try:
-            payload = json.loads(index.read_text(encoding="utf-8"))
+            payload = json.loads(artifacts.files.read(cls._release_index(claim_hash)) or b"")
             if (
                 set(payload) != {"claim_hash", "release_hash"}
                 or payload["claim_hash"] != claim_hash
@@ -1263,8 +1322,8 @@ class CausalExecutionOutcomePolicyHoldoutReader(CausalExecutionOutcomeDevelopmen
                 raise ValueError("claim mismatch")
             value = PolicyHoldoutExecutionOutcomeRelease.model_validate(
                 artifacts.load_json(
-                    category=cls._RELEASE_CATEGORY,
-                    uri=artifacts._uri(cls._RELEASE_CATEGORY, str(payload["release_hash"])),
+                    category=RELEASE_CATEGORY,
+                    uri=artifacts._uri(RELEASE_CATEGORY, str(payload["release_hash"])),
                 )
             )
         except Exception as error:
@@ -1300,13 +1359,8 @@ class CausalExecutionOutcomePolicyHoldoutReader(CausalExecutionOutcomeDevelopmen
         watermark = self.market_store.execution_source_watermark(
             current, through=final_point.holding_end_session
         )
-        release_index = (
-            self.artifacts.root
-            / self._RELEASE_CATEGORY
-            / "by-claim"
-            / f"{blake3_filename(self.claim_hash)}.json"
-        )
-        if release_index.is_file():
+        index = self._release_index(self.claim_hash)
+        if self.artifacts.files.exists(index):
             durable = self.load_release(
                 artifact_root=self.artifact_root, claim_hash=self.claim_hash
             )
@@ -1344,17 +1398,11 @@ class CausalExecutionOutcomePolicyHoldoutReader(CausalExecutionOutcomeDevelopmen
             release_hash=canonical_hash(identity),
         )
         self.artifacts.publish_json(
-            category=self._RELEASE_CATEGORY,
+            category=RELEASE_CATEGORY,
             payload=release.model_dump(mode="json"),
             identity_field="release_hash",
         )
-        index = (
-            self.artifacts.root
-            / self._RELEASE_CATEGORY
-            / "by-claim"
-            / f"{blake3_filename(self.claim_hash)}.json"
-        )
-        self.artifacts._atomic_write(
+        self.artifacts.files.write(
             index,
             json.dumps(
                 {"claim_hash": self.claim_hash, "release_hash": release.release_hash},
@@ -1566,12 +1614,6 @@ def committed_outcome_chunks(
     only there), and its policy-holdout extensions. A chunk with no file there was written to the
     catalog of the data root it was served on."""
 
-    def json_files(folder: Path) -> list[Path]:
-        try:
-            return sorted(path for path in folder.iterdir() if path.suffix == ".json")
-        except FileNotFoundError:
-            return []
-
     workspace = workspace.resolve()
     roots = [(workspace / "artifacts", False)]
     inputs = workspace / "research-inputs"
@@ -1580,17 +1622,31 @@ def committed_outcome_chunks(
             (path / "source/artifacts", True) for path in sorted(inputs.iterdir()) if path.is_dir()
         )
     for artifact_root, bound in roots:
-        if not artifact_root.resolve().is_relative_to(workspace):
+        if not resolved_path(artifact_root).is_relative_to(path_spelling(workspace)):
             raise ValueError("causal_outcomes.upgrade_path_invalid")
         store = _ExecutionOutcomeArtifactStore(artifact_root)
         published = {
-            CausalExecutionOutcomeMarker.model_validate_json(path.read_bytes()).snapshot_hash
-            for path in json_files(store.root / "markers")
+            one.snapshot_hash for one in store.documents("markers", CausalExecutionOutcomeMarker)
         }
-        diagnostic = {marker.snapshot_hash for marker in store.development_only_markers()}
+        diagnostic = {
+            one.snapshot_hash
+            for one in store.documents(
+                DEVELOPMENT_ONLY_MARKER_CATEGORY, DevelopmentOnlyExecutionOutcomeMarker
+            )
+        }
         readers = (
-            (store.manifests(), published, CausalExecutionOutcomeDevelopmentReader),
-            (store.development_only_manifests(), diagnostic, DevelopmentOnlyExecutionOutcomeReader),
+            (
+                store.documents("manifests", CausalExecutionOutcomeManifest),
+                published,
+                CausalExecutionOutcomeDevelopmentReader,
+            ),
+            (
+                store.documents(
+                    DEVELOPMENT_ONLY_MANIFEST_CATEGORY, DevelopmentOnlyExecutionOutcomeManifest
+                ),
+                diagnostic,
+                DevelopmentOnlyExecutionOutcomeReader,
+            ),
         )
         chunks: list[CausalExecutionOutcomeChunk] = []
         for manifests, markers, reader_type in readers:
@@ -1604,8 +1660,8 @@ def committed_outcome_chunks(
                 if not bound and isinstance(manifest, CausalExecutionOutcomeManifest):
                     chunks.extend(manifest.sealed_holdout_chunks)
         if not bound:
-            for index in json_files(store.root / "policy-holdout-releases" / "by-claim"):
-                claim_hash = blake3_from_filename(index.stem)
+            for name in store.files.names(CLAIM_CATEGORY):
+                claim_hash = blake3_from_filename(name.removesuffix(".json"))
                 if claim_hash is None:
                     raise ValueError("causal_outcomes.upgrade_path_invalid")
                 release = CausalExecutionOutcomePolicyHoldoutReader.load_release(
@@ -1614,7 +1670,7 @@ def committed_outcome_chunks(
                 chunks.append(release.extension_chunk)
         for chunk in chunks:
             path = store._parquet_path(chunk.split, chunk.content_hash)
-            if not path.resolve().is_relative_to(workspace):
+            if not resolved_path(path).is_relative_to(path_spelling(workspace)):
                 raise ValueError("causal_outcomes.upgrade_path_invalid")
             yield store, chunk, path
 

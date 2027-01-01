@@ -335,7 +335,7 @@ def test_only_codex_is_told_that_an_answer_needs_no_approval(client: str) -> Non
         for tool in mcp_stdio.tools_for(client)
     ]
     assert tools == served
-    hinted = {tool["name"] for tool in tools if "annotations" in tool}
+    hinted = {one["name"] for one in tools if "destructiveHint" in one.get("annotations", {})}
     unasked = client == "codex-mcp-client"
     assert [name in hinted for name in mcp_stdio.ANSWERS] == [unasked, unasked]
     (run,) = (tool["annotations"] for tool in tools if tool["name"] == "run")

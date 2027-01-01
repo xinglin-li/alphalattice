@@ -323,14 +323,13 @@ class FeatureBuildStage(StrEnum):
     was not expressible.
 
     Every member below is one recovery, and no two of them are the same work.
-    Corruption in particular is separated from a pending transition: reconciling
-    a transition against damaged state is not a repair, and reporting damage as
-    "recoverable" is how a workspace gets reset instead of investigated.
+    A list whose members cannot be told in particular is no incomplete build:
+    reporting it as "recoverable" is how a workspace gets reset instead of
+    investigated.
     """
 
     BASE_CLOSURE_INCOMPLETE = "base_closure_incomplete"
     BASE_CLOSURE_COMPLETE_PANEL_PENDING = "base_closure_complete_panel_pending"
-    TRANSITION_RECOVERY_PENDING = "transition_recovery_pending"
     CLOSURE_AUTHORITY_UNAVAILABLE = "closure_authority_unavailable"
     PANEL_PUBLISHED_AWAITING_GATEWAY_ADMISSION = "panel_published_awaiting_gateway_admission"
     PANEL_SEMANTIC_INDEX_PENDING = "panel_semantic_index_pending"

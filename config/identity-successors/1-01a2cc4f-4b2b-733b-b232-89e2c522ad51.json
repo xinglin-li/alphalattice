@@ -1,0 +1,41 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:8ff9bb623b7e8efab98c1fcbd50335f2010ef1a9a28ac199542643783d266719",
+   "successor": "blake3:de657d747713388fd3edcc32ca3a32fab83a7bb4284ed59fbe8e802ab3de0a77",
+   "change": "When a payout that was missing is added, the answer that gives the return says so, and one that was left out as a repeat is named with the amount to add if it was real",
+   "reason": "When a payout that was missing is added, the answer that gives the return says so, and one that was left out as a repeat is named with the amount to add if it was real"
+  },
+  {
+   "role": "product_host.strategy_file_daily",
+   "predecessor": "blake3:d46115731aca64431ece4443b66a3feaee8d7c48abdf9304cdbd647342643db5",
+   "successor": "blake3:0bd7e0df732dfa21f37afd92949b2162b60561b5d3daa938c27821b490c8d63c",
+   "change": "When a payout that was missing is added, the answer that gives the return says so, and one that was left out as a repeat is named with the amount to add if it was real",
+   "reason": "When a payout that was missing is added, the answer that gives the return says so, and one that was left out as a repeat is named with the amount to add if it was real"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:af90e44f0b1426e260f5202010c787ee31cf8b11a093794b59d2a4b4c0cea0ed",
+   "successor": "blake3:f1fc8f83a0044adecae893ac66e8d965e2d2999d5f1f4ea126c685eb59d1906f",
+   "change": "When a payout that was missing is added, the answer that gives the return says so, and one that was left out as a repeat is named with the amount to add if it was real",
+   "reason": "When a payout that was missing is added, the answer that gives the return says so, and one that was left out as a repeat is named with the amount to add if it was real"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:6a831d0834e70bed2ff9512c3644d159bf7776a5794fc10e44350677ff340327",
+   "successor": "blake3:bfb305069a33d8bb1bd8e6ac0cd32842f0fdae1da7ae92bc171c4a36522fa742",
+   "change": "When a payout that was missing is added, the answer that gives the return says so, and one that was left out as a repeat is named with the amount to add if it was real",
+   "reason": "When a payout that was missing is added, the answer that gives the return says so, and one that was left out as a repeat is named with the amount to add if it was real"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:edb9a0f7223d0b3c9f12c024e2c8a9ca5faf110701719265ded8b6cc81b41d6d",
+   "successor": "blake3:8358af415f9590271f70d03b009d35034cc899d5b4d01925e379923e67453433",
+   "change": "When a payout that was missing is added, the answer that gives the return says so, and one that was left out as a repeat is named with the amount to add if it was real",
+   "reason": "When a payout that was missing is added, the answer that gives the return says so, and one that was left out as a repeat is named with the amount to add if it was real"
+  }
+ ]
+}

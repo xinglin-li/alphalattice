@@ -4,9 +4,9 @@ description: Keep the person's AlphaLattice user layer (.alphalattice/user/), th
 ---
 
 # AlphaLattice Maintenance
-Date: 2026-10-10
+Date: 2026-12-30
 
-What you do not know of AlphaLattice, ask it: `search_docs`, with a plain sentence in the person's language, the tool or `alphalattice search docs "<sentence>"`. It answers from the documents, the commands, the ways out of a refusal and what is known of the trade. Ask before you guess, read this folder's code or search the web for how AlphaLattice works.
+What you do not know of AlphaLattice, ask it: `search_docs`, with one plain sentence on what you want to do or what went wrong, the tool or `alphalattice search docs "test a strategy file against its list"`. The first command comes with its fields and a call that passes; a command's name alone gives all of it. Ask before you guess a command or a field, send a refused call again, read this folder's code or search the web for how AlphaLattice works.
 
 The checkout ships the guide, the Skills and the cards. The person's tuning lives beside them in
 `.alphalattice/user/`, which no release contains or writes. Each shipped file reads its matching
@@ -94,8 +94,7 @@ Two tiers, each against its own bounds:
 - `guide.md` and each card or skill addition: a short method, rewritten rather than appended,
   never a growing list of prohibitions.
 - The doctor's `user_layer` item counts each tier (`over` names each bound exceeded) and lists
-  what is `due` for review with its reason, the review as its `next_action`; a sealing goal
-  answer lists the same first. An absent layer is fine.
+  what is `due` for review with its reason; a sealing goal answer lists the same first. An absent layer is fine.
 
 ## Review
 
@@ -133,14 +132,19 @@ count before and after; there is no separate ledger.
 1. Before: copy `.alphalattice/user/` (without `backups/`) and each shipped file that
    `git status --porcelain` shows modified into `.alphalattice/user/backups/<YYYY-MM-DD>/`.
 2. Upgrade: inspect the current installation, and use its checkout branch (`git pull`) or release-wheel install route. Follow the upgrade and readiness answers. Ask about the target version only when the installation and request leave it unresolved. Stop your own Host through the existing release's launcher, preserving the absolute workspace and data-root paths. The [operating reference](../alphalattice-research/references/operating.md) explains shutdown. Wait for the workspace lease to be released before replacing the installation.
-   - **Moving to 0.3.3.1:** from 0.3.3, 0.3.2, 0.3.1, 0.3.0, 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13, 0.3.3.1 opens the same data root and workspace in place. Back up `.alphalattice/user/` and stop the old Host first, as the upgrade steps say.
+   - **Moving to 0.3.4:** from 0.3.3.1, 0.3.3, 0.3.2, 0.3.1, 0.3.0, 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13, 0.3.4 opens the same data root and workspace in place. Back up `.alphalattice/user/` and stop the old Host first, as the upgrade steps say.
    - **Moving to 0.2.10 or later from an earlier release:** 0.2.10 and every later release refuse an earlier-format workspace or backup by name and open only data in their BLAKE3 format. Preserve the old data root, workspace and backups for their original release. Use a fresh, absolute data root and a new workspace when starting the new Host. A named earlier-format refusal means the original release is needed to read or restore that store. Keep the person's layer backed up independently of these stores.
    - For other version changes, use the workspace and data root admitted by that release's upgrade instructions. The installation routes leave `.alphalattice/user/` in place.
    - A detached Host stops when idle by default. If the person chooses residency, pass
      `--resident` for that launch or set `ALPHALATTICE_HOST_RESIDENT=1` for future launches.
-3. After: compare the layer with its backup; it must be unchanged. A local edit to a shipped file
-   that the upgrade replaced moves into its user file, rewritten for the new version. Then CLEAN
-   in full against the new version. Keep the last three backups.
+   - **From 0.3.4 there is no way back to an earlier release**, which refuses a data root once a
+     workspace of it has moved. Say so before the person acknowledges that upgrade, and say where
+     the data root's backup is: the upgrade makes it, checks it, and it stays until they remove it.
+3. After: in a project that setup configured, run its `configure` again, as the operating reference
+   gives it. It renews each shipped text nobody changed, and names in `kept` each that was, with the
+   current text in `new`. Move that local edit into its user file, rewritten for the new version,
+   and put the current text in its place. Compare the layer with its backup; it must be unchanged.
+   Then CLEAN in full against the new version. Keep the last three backups.
 
 ## Read and record experience
 
@@ -153,9 +157,12 @@ hypothesis, method, conclusion and lesson to the agent authorized to run
 the research's page. The experience record belongs to the Host's history.
 Say what each lesson is about, so that later work on the same finds it:
 `{"lesson": "The merger closes only after a vote.", "about": [{"kind": "instrument", "name": "TPL"}]}`.
+One on how a command is used is about that command (`{"kind": "command", "name": "strategy judge"}`):
+later agents are handed it, and no page the person reads shows it.
 A new lesson is `unverified` until a later goal finds the same or that it holds. The answer names
 earlier lessons about the same: where one says the same as yours, or your work shows that it holds
-or fails, record that word with `alphalattice experience weigh`. Where a lesson was put about the
+or fails, record that word with `alphalattice experience weigh`, from a session of the work that
+found it: it counts once that work has ended with its result. Where a lesson was put about the
 wrong thing, `alphalattice experience about` gives it the right list. An opening relies on `verified`
 lessons, hands you at most one `unverified` to test, and never shows a broken one.
 Keep a separate user-layer lesson only when it changes how the next session should act.
@@ -173,5 +180,5 @@ Keep a separate user-layer lesson only when it changes how the next session shou
   past view of an issuer.
 - A product defect is fixed in code. Its lesson names the defect and ends with the fix; its
   redacted report is the person's to send, and nothing is sent for them.
-- Never edit a shipped file to keep a lesson, since an upgrade replaces it: the user file beside
-  it is the place.
+- Never edit a shipped file to keep a lesson, since an edited one keeps its old text at every
+  upgrade: the user file beside it is the place.

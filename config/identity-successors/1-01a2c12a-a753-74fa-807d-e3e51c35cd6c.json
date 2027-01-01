@@ -1,0 +1,20 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:7f5256f9c7dcdf075fb090d01da1055496027eb262a6406544b2fa80d2276a93",
+   "successor": "blake3:a481f3e811760232355cf5e0136a2ddfc39e51fef2129c117acf12be6e12eb51",
+   "change": "The market declaration selects when sale proceeds settle.",
+   "reason": "The market rule selects the clearing calendar, and the American development replay was equal."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:31c6ba00ab6f45a7a0282b6355aaab7401cb891ce54c3cf64be281cdca82c2fa",
+   "successor": "blake3:63280d80db9de8179d6401cc95656c8b841a55ca53049a73443d5ecce0d5afda",
+   "change": "The market declaration selects when sale proceeds settle.",
+   "reason": "The market rule selects the clearing calendar, and the American development replay was equal."
+  }
+ ]
+}

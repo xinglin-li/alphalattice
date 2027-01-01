@@ -1,0 +1,20 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:41dcf1479e2663e746adc70425051b40374127accc92f1120af7b2d37a545f74",
+   "successor": "blake3:06439af0af46e34d80da4f64202e897b89e189dd3b62059121ab86f0b9a98a70",
+   "change": "Price and dividend corrections are kept in the record of the data folder",
+   "reason": "the moved roles are compared as current and follow the source of the market store they read through; the development replay against the stack reads ALL EQUAL, so no recorded result changes"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:c37b8949988fef4724dfab6db1ee76a6c022a73e5a95ee9a45fdd238b8dbf409",
+   "successor": "blake3:b43e7243ff0a88130a8c58510199e648383f13b4fb07621750b53d311c91d820",
+   "change": "Price and dividend corrections are kept in the record of the data folder",
+   "reason": "the moved roles are compared as current and follow the source of the market store they read through; the development replay against the stack reads ALL EQUAL, so no recorded result changes"
+  }
+ ]
+}

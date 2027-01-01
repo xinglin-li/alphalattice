@@ -455,7 +455,8 @@ def _rewritten(path: Path, body: bytes, *, mapped: bool = False) -> None:
 def _changed(path: Path, center: _Center) -> None:
     """The body rewritten in place with other values of its shape, under a new stamp."""
     scores = np.array([[9.0, 9.0], [9.0, 9.0]])
-    table = pq.read_table(path)
+    with pq.ParquetFile(path) as source:
+        table = source.read()
     sink = pa.BufferOutputStream()
     pq.write_table(
         table.set_column(0, "scores", pa.array(scores.reshape(-1))), sink, use_dictionary=False
@@ -591,6 +592,7 @@ def test_published_array_keeps_its_writer_proof_until_the_body_changes(
 
     class Log:
         row: tuple[str, str, str] | None = None
+        unit = staticmethod(nullcontext)
 
         def read(self, sql: str, _args: tuple[Any, ...]) -> list[Any]:
             if "FROM definition_current" in sql:

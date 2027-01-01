@@ -2,16 +2,22 @@ from __future__ import annotations
 
 import copy
 from datetime import date, datetime
+from pathlib import Path
+from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import numpy as np
 import pytest
+from yfinance.data import lru_cache_freezeargs
+from yfinance.scrapers.history import PriceHistory
 
 from alphalattice.foundation.market_data_ops.sources.newest_row import (
     NewestRow,
+    drop_after,
     regular_hours,
     settle,
 )
+from alphalattice.foundation.market_data_ops.sources.providers import YFinanceMarketDataProvider
 
 TEST_SOURCE = "src/alphalattice/foundation/market_data_ops/sources/newest_row.py"
 NEW_YORK = ZoneInfo("America/New_York")
@@ -251,3 +257,106 @@ def test_an_intraday_answer_keeps_only_regular_hours():
         _at(day, hour, 30) for day in (MONDAY, TUESDAY) for hour in (9, 10)
     ]
     assert chart["indicators"]["quote"][0]["close"] == [135.0, 141.4, 135.0, 134.91]
+
+
+@pytest.mark.proves("market_data_ops.a_newest_row_is_its_sessions_own")
+def test_the_day_that_runs_is_cut_from_a_quote_that_gives_it_twice():
+    """Gold on 2026-12-30 at 20:04 in New York, as Yahoo gave it: the day's own row has no close,
+    and the quote of that minute stands beside it under the same date."""
+    closes = [3564.199951171875, None, 3521.60009765625]
+    quote = {name: [3609.2, 0.0, 0.0] for name in ("open", "high", "low")}
+    chart = {
+        "meta": {"exchangeTimezoneName": "America/New_York"},
+        "timestamp": [1798520400, 1798606800, 1798679097],
+        "indicators": {
+            "quote": [quote | {"close": [*closes], "volume": [81766, 0, 0]}],
+            "adjclose": [{"adjclose": [*closes]}],
+        },
+    }
+    drop_after({"chart": {"result": [chart]}}, date(2026, 12, 29))
+    (bars,), (adjusted,) = chart["indicators"]["quote"], chart["indicators"]["adjclose"]
+    assert chart["timestamp"] == [1798520400]
+    assert (bars["close"], bars["volume"], adjusted["adjclose"]) == (
+        [closes[0]],
+        [81766],
+        closes[:1],
+    )
+    drop_after({"chart": {"result": None}}, date(2026, 12, 29))  # the library names it itself
+
+
+@pytest.mark.proves("market_data_ops.a_newest_row_is_its_sessions_own")
+def test_a_rate_chart_keeps_its_london_date_at_the_quote_minute(monkeypatch):
+    """The latest quote is on Monday in London and still Sunday in UTC."""
+    monkeypatch.setenv("ALPHALATTICE_NETWORK_DISABLED", "0")
+    symbol = "HKD=X"
+    zone = ZoneInfo("Europe/London")
+    friday, monday = date(2026, 8, 7), date(2026, 8, 10)
+    stamps = [
+        int(datetime(2026, 8, 7, tzinfo=zone).timestamp()),
+        int(datetime(2026, 8, 10, 0, 37, tzinfo=zone).timestamp()),
+    ]
+    result = {
+        "meta": {
+            "symbol": symbol,
+            "instrumentType": "CURRENCY",
+            "currency": "HKD",
+            "exchangeName": "CCY",
+            "exchangeTimezoneName": zone.key,
+            "timezone": "BST",
+            "gmtoffset": 3600,
+            "priceHint": 3,
+            "dataGranularity": "1d",
+            "regularMarketTime": stamps[-1],
+            "regularMarketPrice": 3.5,
+            "validRanges": ["1d", "max"],
+        },
+        "timestamp": stamps,
+        "indicators": {
+            "quote": [
+                dict(
+                    open=[3.0, 3.0],
+                    high=[4.0, 4.0],
+                    low=[2.0, 2.0],
+                    close=[3.5, 3.5],
+                    volume=[0, 0],
+                )
+            ],
+            "adjclose": [{"adjclose": [3.5, 3.5]}],
+        },
+    }
+
+    def get(url, *, params, **options):
+        assert url.endswith(f"/v8/finance/chart/{symbol}")
+        assert params["interval"] == "1d"
+        return SimpleNamespace(
+            status_code=200, text="", json=lambda: {"chart": {"result": [result], "error": None}}
+        )
+
+    class Ticker:
+        def __init__(self, requested, session):
+            self._data = SimpleNamespace(get=get)
+            self.symbol = requested
+
+        def history(self, **options):
+            assert options["repair"] is False
+            return PriceHistory(self._data, self.symbol, zone.key, session=object()).history(
+                **options
+            )
+
+    provider = YFinanceMarketDataProvider(Path("unused"))
+    provider._runtime_module = SimpleNamespace(
+        Ticker=Ticker, data=SimpleNamespace(lru_cache_freezeargs=lru_cache_freezeargs)
+    )
+    evidence = provider.fetch_hydration(
+        listing_id="rate-hkd", provider_symbol=symbol, start=friday, end=monday
+    )
+    assert (evidence.quote_unit, evidence.instrument_type, evidence.quote_zone) == (
+        "HKD",
+        "CURRENCY",
+        "Europe/London",
+    )
+    assert [row["session_date"] for row in evidence.daily_rows] == [
+        friday.isoformat(),
+        monday.isoformat(),
+    ]
+    assert not evidence.provisional_sessions

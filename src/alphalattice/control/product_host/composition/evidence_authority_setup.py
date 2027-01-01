@@ -17,7 +17,7 @@ import os
 import re
 import shlex
 import sys
-from collections.abc import Callable, Collection, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from functools import partial
@@ -52,7 +52,9 @@ from alphalattice.control.product_host.composition.evidence_review_workspace imp
     verify_evidence_review_workspace,
 )
 from alphalattice.control.product_host.composition.evidence_source_ways import (
+    INSTALL_OUTPUTS,
     PACKAGE_RULE,
+    QUIET_INSTALL,
     SETUP_OPTIONS,
 )
 from alphalattice.control.product_host.composition.plain_refusals import refused
@@ -103,6 +105,7 @@ from alphalattice.evidence.alternative_evidence.documents.workspace import (
 )
 from alphalattice.evidence.alternative_evidence.retrieval.service import store_capability
 from alphalattice.evidence.alternative_evidence.runtime.coverage import index_quiet, sources_short
+from alphalattice.evidence.alternative_evidence.runtime.policy import issuer_numbers
 from alphalattice.evidence.alternative_evidence.runtime.service import (
     AlternativeEvidenceDocumentIntelligenceRuntime,
 )
@@ -125,6 +128,7 @@ from alphalattice.evidence.alternative_evidence.sources.contracts import (
     AcquiredEvidenceDocumentSet,
     AcquiredEvidenceSourceReferenceSet,
     SecFilingSelectionPlan,
+    index_before_count,
     parse_source_set,
 )
 from alphalattice.evidence.alternative_evidence.sources.recorded import (
@@ -141,6 +145,7 @@ from alphalattice.interface.local_application.retrieval_environment import (
     load,
 )
 from alphalattice.kernel.clock import utc_now
+from alphalattice.kernel.files import path_spelling, resolved_path
 from alphalattice.kernel.identity import blake3_filename, blake3_from_filename, is_blake3
 from alphalattice.oversight.chief_risk_officer.portfolio_evidence.contracts import (
     AdmittedListingTicker,
@@ -166,7 +171,13 @@ class SourceCoverageRefused(ValueError):
     """
 
     def __init__(
-        self, code: str, *, evidence_as_of: datetime, entities: tuple[str, ...], failed: int
+        self,
+        code: str,
+        *,
+        evidence_as_of: datetime,
+        entities: tuple[str, ...],
+        standing: dict[str, object],
+        failed: int,
     ) -> None:
         """Name the refusal, the cutoff it was counted at and its issuers.
 
@@ -174,9 +185,11 @@ class SourceCoverageRefused(ValueError):
             code: The refusal's code, its numbers after the colon.
             evidence_as_of: The source's cutoff, at which the issuers were counted.
             entities: The package's issuers.
+            standing: What each issuer came to, as an installed package's answer names it.
             failed: The issuers counted without a document: a failed or unread acquisition.
         """
         super().__init__(code)
+        self.standing = standing
         self.evidence_as_of = evidence_as_of
         self.entities = entities
         self.failed = failed
@@ -219,8 +232,8 @@ class SourceFileUnavailable(OptionRefused):
         super().__init__(f"evidence_review.source_file_unavailable:{option}", option)
         named = Path(error.filename).resolve() if isinstance(error.filename, str) else None
         self.file = (
-            named.relative_to(root.resolve()).as_posix()
-            if named is not None and named.is_relative_to(root.resolve())
+            path_spelling(named).relative_to(resolved_path(root)).as_posix()
+            if named is not None and path_spelling(named).is_relative_to(resolved_path(root))
             else None
         )
 
@@ -231,7 +244,7 @@ def _read(path: Path, model: Any):  # type: ignore[no-untyped-def]
 
 def _read_source(root: Path, category: str, identity: str, model: type, field: str):  # type: ignore[no-untyped-def]
     path = (root / category / f"{blake3_filename(identity)}.json").resolve()
-    if not path.is_relative_to(root.resolve()):
+    if not path_spelling(path).is_relative_to(resolved_path(root)):
         raise ValueError("evidence_review.source_path_escapes_root")
     if model is AcquiredEvidenceDocumentSet:
         # Either durable form of a source set: the retained inline sets and
@@ -344,7 +357,7 @@ def _source_documents(
 def _publish(
     path: Path, value: object, identity: str, *, workspace: Path
 ) -> EvidenceReviewArtifactBinding:
-    if not path.resolve().is_relative_to(workspace.resolve()):
+    if not resolved_path(path).is_relative_to(resolved_path(workspace)):
         raise ValueError("evidence_review.package_path_escapes_workspace")
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = value.model_dump_json(indent=2).encode("utf-8") + b"\n"  # type: ignore[attr-defined]
@@ -415,7 +428,6 @@ _CARRIED_REFUSAL = frozenset({"failure_code", "location", "next_commands"})
 """What a blocked install keeps of its refusal beside the Task's code: its subject, its option and
 its way on."""
 INSTALL_STAGES = ("environment", "model", "acquisition", "index", "publish")
-INSTALL_OUTPUTS = Path("runtime") / "evidence-install"
 """Each install Task's stage outputs, by Task id: what a later stage, or a recovery, reads."""
 
 
@@ -562,6 +574,9 @@ class EvidenceInstall:
             self.publishing = False
             refusal = setup_refusal(arguments, error, now=self.clock())
             code = str(refusal["failure_code"])
+            if "issuer_coverage" in refusal:  # what the stop knows, whole (`install_stop`)
+                known = {name: refusal[name] for name in ("failure_code", "issuer_coverage")}
+                self._keep(path, {**held, "stopped": known})
             cause = StageFailureCause(
                 exception_type=type(error).__name__,
                 detail=json.dumps({k: v for k, v in refusal.items() if k in _CARRIED_REFUSAL})[
@@ -574,10 +589,7 @@ class EvidenceInstall:
                 failure_code=code if len(code) <= 120 else code.split(":")[0],
                 failure_cause=cause,
             )
-        path.parent.mkdir(parents=True, exist_ok=True)
-        staged = path.with_name(f"{path.name}.partial")
-        staged.write_bytes(json.dumps(held, sort_keys=True).encode("utf-8"))
-        replace_with_retry(staged, path)
+        self._keep(path, held)
         reference = f"playpen://evidence-install/{task.task_id}/{stage}"
         evidence = TaskEvidence(
             evidence_kind=f"{EVIDENCE_INSTALL_TASK_KIND}.{stage}",
@@ -600,6 +612,13 @@ class EvidenceInstall:
         if held is None or [item.content_hash for item in evidence] != [canonical_hash(held)]:
             raise ValueError("evidence_review.install_failed")
         return evidence
+
+    @staticmethod
+    def _keep(path: Path, held: Mapping[str, object]) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        staged = path.with_name(f"{path.name}.partial")
+        staged.write_bytes(json.dumps(held, sort_keys=True).encode("utf-8"))
+        replace_with_retry(staged, path)
 
     def _path(self, task: TaskRecord) -> Path:
         return self.session.workspace / INSTALL_OUTPUTS / f"{task.task_id}.json"
@@ -630,9 +649,10 @@ class EvidenceInstallCommand:
 
 
 def _listing_authority(
-    universe: dict[str, str], registry: SecIssuerRegistrySnapshot, entities: tuple[str, ...]
+    universe: Mapping[str, str], registry: SecIssuerRegistrySnapshot, entities: tuple[str, ...]
 ) -> AdmittedListingTickerAuthority:
-    """Every universe listing's own symbol, admitted; identity stays the registry's.
+    """The symbol of every listing in `universe`, by listing id, admitted; identity stays the
+    registry's.
 
     A holding's SEC identity comes from the captured official registry, never
     from a symbol alone. Admitting the universe's symbols for every listing
@@ -645,11 +665,12 @@ def _listing_authority(
     registry_by_entity = {value.entity_id: value for value in registry.entries}
     if set(entities) - set(registry_by_entity):
         raise RuntimeError("evidence_review.registry_missing_materialized_entity")
+    symbols = {*universe.values()}
     missing = tuple(
         sorted(
             registry_by_entity[entity].ticker
             for entity in entities
-            if registry_by_entity[entity].ticker not in universe
+            if registry_by_entity[entity].ticker not in symbols
         )
     )
     if missing:
@@ -663,7 +684,7 @@ def _listing_authority(
             sorted(
                 (
                     AdmittedListingTicker(listing_id=listing_id, ticker=symbol.strip().upper())
-                    for symbol, listing_id in universe.items()
+                    for listing_id, symbol in universe.items()
                 ),
                 key=lambda value: value.listing_id,
             )
@@ -702,14 +723,14 @@ class _Setup:
             )
 
             selected = ResearchInputRevisions(session).select(input_id, input_hash)
-            universe = _research_universe_listing_ids(workspace, selected.binding_hash)
+            universe = _research_universe_symbols(workspace, selected.binding_hash)
         elif (manifest := read_research_workspace_manifest(workspace)).purpose == "TRYOUT":
             from .tryout_ranking import open_trial_ranking  # lazy: a trial's own listings
 
             if (ranking := open_trial_ranking(workspace)) is None:
                 raise ValueError("tryout.ranking_not_ready")
             # Every ranked stock keeps its name; filings are fetched only for those reviewed.
-            universe = {row.symbol: row.listing_id for row in ranking.holdings}
+            universe = {row.listing_id: row.symbol for row in ranking.holdings}
             acquirable = {row.symbol for row in ranking.reviewed}
         else:
             if manifest.strategy_installation == "NOT_INSTALLED" and not manifest.runs_files_alone:
@@ -717,12 +738,10 @@ class _Setup:
                     "evidence_review.research_input_selection_required", "research_input_id"
                 )
 
-            # A running strategy's setup reads the universe of its book.
-            from .portfolio_result_context import (  # lazy: on use
-                universe_listing_ids,
-            )
+            # A setup reads the universe of every book that may be reviewed.
+            from .portfolio_result_context import listing_symbols  # lazy: on use
 
-            universe = universe_listing_ids(workspace)
+            universe = listing_symbols(workspace)
         recipe = setup_recipe(
             arguments.recipe,
             installed=_installed_recipe(workspace),
@@ -735,7 +754,7 @@ class _Setup:
         self.official_source = official_source
         self.clock = clock
         self.universe, self.recipe, self.research_input = universe, recipe, (input_id, input_hash)
-        self.acquirable: Collection[str] = universe if acquirable is None else acquirable
+        self.acquirable = {*universe.values()} if acquirable is None else acquirable
         self.profile = (
             None
             if not arguments.model_name
@@ -909,28 +928,61 @@ class _Setup:
             tuple(value for value in documents if value.entity_id in requested)
         )
         # The floor as the coverage run judges it: an issuer whose filing index at
-        # the source's cutoff shows nothing filed in the window holds nothing to count and leaves
+        # the source's cutoff shows nothing to read in the window holds nothing to count and leaves
         # the share; a failed or unread acquisition stays in it. Said whether it installs or not.
         covered = {value.entity_id for value in admitted}
         uncovered = tuple(entity for entity in requested if entity not in covered)
-        filed_nothing = (
+        quiet = (
             index_quiet(
                 _sealed_plans(source_root, uncovered),
                 evidence_as_of=source_request.evidence_as_of,
                 window_days=source_request.source_policy.sec_recent_8k_days,
             )
             if uncovered
-            else frozenset()
+            else {}
         )
-        failed = tuple(entity for entity in uncovered if entity not in filed_nothing)
-        if not admitted:
+        filed_nothing = [entity for entity, plan in quiet.items() if plan.nothing_filed]
+        unread = {
+            entity: index_before_count(plan.evidence_as_of)
+            if (reports := plan.unread_reports) is None
+            else reports.told
+            for entity, plan in quiet.items()
+            if not plan.nothing_filed
+        }
+        apart = f"{len(unread)} nothing read here, " if unread else ""
+        failed = tuple(entity for entity in uncovered if entity not in quiet)
+        entities = requested
+        standing: dict[str, object] = {
+            "hold_a_document": sorted(covered),
+            "filed_nothing": sorted(filed_nothing),
+            **({"unread": dict(sorted(unread.items()))} if unread else {}),
+            "failed": list(failed),
+        }
+        if not admitted and not failed:  # every index answered, and none names a report to read
+            counts = f"{len(filed_nothing)} of {len(requested)} issuers filed nothing"
             raise SourceCoverageRefused(
-                "evidence_review.materialization_has_no_admitted_documents:"
-                f"{len(filed_nothing)} of {len(requested)} issuers filed nothing in the window, "
-                f"{len(failed)} failed",
+                f"{QUIET_INSTALL}:{counts}{', ' if unread else ' in the window, '}{apart}0 failed",
                 evidence_as_of=source_request.evidence_as_of,
-                entities=requested,
-                failed=len(failed),
+                entities=entities,
+                standing=standing,
+                failed=0,
+            )
+        floor = (
+            0.60 if arguments.minimum_entity_coverage is None else arguments.minimum_entity_coverage
+        )
+        # A package holds one document at least, whatever floor it is given.
+        least = max(floor, 1 / len(entities))
+        short = sources_short(entities, covered, floor=least, quiet=lambda _uncovered: quiet)
+        if short is not None:
+            raise SourceCoverageRefused(
+                "evidence_review.materialization_issuer_coverage_incomplete:"
+                f"{short.held} of {short.issuers} counted issuers hold a document, "
+                f"{short.needed} needed, {len(filed_nothing)} filed nothing, "
+                f"{apart}{len(short.uncovered)} failed",
+                evidence_as_of=source_request.evidence_as_of,
+                entities=entities,
+                standing=standing,
+                failed=len(short.uncovered),
             )
         captured = tuple(
             RecordedEvidenceDocument(
@@ -973,29 +1025,7 @@ class _Setup:
             for value in admitted
         )
         bundle = RecordedEvidenceDocumentBundle.create(captured)
-        entities = requested
-        floor = (
-            0.60 if arguments.minimum_entity_coverage is None else arguments.minimum_entity_coverage
-        )
-        short = sources_short(
-            entities, covered, floor=floor, quiet=lambda _uncovered: filed_nothing
-        )
-        if short is not None:
-            raise SourceCoverageRefused(
-                "evidence_review.materialization_issuer_coverage_incomplete:"
-                f"{short.held} of {short.issuers} counted issuers hold a document, "
-                f"{short.needed} needed, {short.quiet} filed nothing, "
-                f"{len(short.uncovered)} failed",
-                evidence_as_of=source_request.evidence_as_of,
-                entities=entities,
-                failed=len(short.uncovered),
-            )
         listing = _listing_authority(universe, registry, entities)
-        standing = {
-            "hold_a_document": sorted(covered),
-            "filed_nothing": sorted(filed_nothing),
-            "failed": list(failed),
-        }
         if getattr(arguments, "preflight", False):
             # The recorded import's own check: its records, scope, documents and floor read
             # and judged as the install reads them, with no package sealed and no binding moved.
@@ -1310,12 +1340,11 @@ def _semantic_root(arguments: argparse.Namespace, *, workspace: Path, recipe: st
     """
     if recipe == RECIPE_MINILM_CPU and arguments.semantic_model is not None:
         return Path(arguments.semantic_model).resolve()
-    name = model_store.RETRIEVAL_STORE
     return Path(
         model_store.bind_recipe(
             _model_store(arguments),
-            name,
-            workspace / "evidence-cro-authority" / f"semantic-model-{name}",
+            model_store.RETRIEVAL_STORE,
+            workspace / model_store.WORKSPACE_RETRIEVAL_DIRECTORY,
         )
     )
 
@@ -1326,7 +1355,7 @@ def _rebind_installed(
     recipe: str,
     workspace: Path,
     gate: WorkspaceMutationGate,
-    universe: dict[str, str],
+    universe: Mapping[str, str],
     semantic_relative: str,
     capability_hash: str,
     profile: EvidenceReviewModelProfile | None,
@@ -1611,25 +1640,6 @@ def _acquire_sec_sources(
         ):
             raise ValueError("evidence_review.budget_exceeds_consent")
         now = clock()
-        request = seal_contract(
-            AlternativeEvidenceRequest,
-            "request_hash",
-            ordered_entity_ids=entities,
-            evidence_as_of=now if cutoff is None else cutoff,
-            acquisition_deadline=now + timedelta(minutes=15),
-            evidence_classes=(AlternativeEvidenceClass.SEC_FILING,),
-            source_policy=AlternativeEvidenceSourcePolicy(
-                maximum_documents_per_issuer=arguments.maximum_documents_per_issuer,
-                maximum_document_bytes=arguments.maximum_document_bytes,
-            ),
-            ttl_seconds=86400,
-            mode=AlternativeEvidenceMode.LIVE_OFFICIAL,
-        )
-        admission = seal_live_setup_admission(request.request_hash, now)
-        runtime = AlternativeEvidenceDocumentIntelligenceRuntime(
-            artifact_root=workspace / "runtime" / "artifacts",
-            workspace_root=workspace / "runtime" / "evidence-knowledge",
-        )
         transport = getattr(source, "_transport", None)
         counters = {
             "http_attempts": "request_count",
@@ -1639,7 +1649,33 @@ def _acquire_sec_sources(
         }
         before = {key: getattr(transport, field, None) for key, field in counters.items()}
         network_before = source.network_call_count
+        as_of = now if cutoff is None else cutoff
+        registry = source.acquire_registry(captured_at=now)
+        policy = AlternativeEvidenceSourcePolicy(
+            maximum_documents_per_issuer=arguments.maximum_documents_per_issuer,
+            maximum_document_bytes=arguments.maximum_document_bytes,
+        )
+        request = seal_contract(
+            AlternativeEvidenceRequest,
+            "request_hash",
+            ordered_entity_ids=entities,
+            evidence_as_of=as_of,
+            acquisition_deadline=now + timedelta(minutes=15),
+            evidence_classes=(AlternativeEvidenceClass.SEC_FILING,),
+            source_policy=policy,
+            issuer_numbers=issuer_numbers(
+                entities, {one.entity_id: one.cik for one in registry.entries}, as_of, policy
+            ),
+            ttl_seconds=86400,
+            mode=AlternativeEvidenceMode.LIVE_OFFICIAL,
+        )
+        admission = seal_live_setup_admission(request.request_hash, now)
+        runtime = AlternativeEvidenceDocumentIntelligenceRuntime(
+            artifact_root=workspace / "runtime" / "artifacts",
+            workspace_root=workspace / "runtime" / "evidence-knowledge",
+        )
         _registry, snapshot, source_set = runtime.acquire_live(
+            registry=registry,
             request=request,
             admission=admission,
             source=source,
@@ -1673,7 +1709,7 @@ def _acquire_sec_sources(
             source.close()
 
 
-def _research_universe_listing_ids(workspace: Path, binding_hash: str) -> dict[str, str]:
+def _research_universe_symbols(workspace: Path, binding_hash: str) -> dict[str, str]:
 
     # A setup using a research input reads its Factor publication.
     from ..research_authoring.factor_inputs import (  # lazy: on use
@@ -1690,7 +1726,7 @@ def _research_universe_listing_ids(workspace: Path, binding_hash: str) -> dict[s
     )
     revision = str(panel["safe_summary"]["lineage"]["manifest_revision"])
     universe = MarketDataRepository(source).load_universe_manifest_revision(revision)
-    return {entry.symbol: entry.listing_id for entry in universe.listings}
+    return {entry.listing_id: entry.symbol for entry in universe.listings}
 
 
 DEFAULT_AUTHORITY_ID = "local-web-evidence-authority"
@@ -1980,6 +2016,8 @@ def setup_refusal(
             **({"file": error.file} if isinstance(error, SourceFileUnavailable) else {}),
             "expected": SETUP_OPTIONS[error.option],
         }
+    if isinstance(error, SourceCoverageRefused):
+        payload["issuer_coverage"] = error.standing
     if (
         isinstance(error, SourceCoverageRefused)
         and arguments.acquire_sec

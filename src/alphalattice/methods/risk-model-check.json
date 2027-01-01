@@ -26,10 +26,26 @@
   "zh": "组合预期风险与实际风险的对照结果。"
  },
  "how": {
-  "en": "Compare expected and realized annualized volatility for the study portfolio over two periods. For each period, also compare the actual and expected counts of days when losses exceeded one-day value at risk.",
-  "zh": "分别在两个区间内比较研究组合的预期年化波动率和实际年化波动率。再统计各区间内亏损超出单日风险价值的天数，与预期天数比较。"
+  "en": "What the model said before each day is set against what came, for the portfolio of the study behind the holdings.",
+  "zh": "把模型在每个交易日之前的估计与之后的实际结果比较，对象为当前持仓所依据的研究组合。"
  },
- "numbers": {},
+ "formulas": [
+  {
+   "gives": {
+    "en": "Expected against realized",
+    "zh": "预期与实际"
+   },
+   "tex": "\\sigma_{\\mathrm{exp}} = \\sqrt{\\frac{A}{n} \\sum_{t=1}^{n} \\sigma_{p,t}^2}, \\qquad \\hat\\sigma = \\sqrt{A}\\, s, \\qquad N = \\sum_{t=1}^{n} \\mathbf{1}\\{ r_{p,t} < -z\\, \\sigma_{p,t} \\}",
+   "where": {
+    "en": "$\\sigma_{{p,t}}$ is the volatility the model gave for day $t$ before that day, and $r_{{p,t}}$ the return that came. Over the last $n$ days, for a short and a long span, and with $A$ = {year:.0f} trading days in a year, $\\sigma_{{\\mathrm{{exp}}}}$ is the volatility expected and $\\hat\\sigma$ the one realized, from the sample standard deviation $s$. $N$ counts the days that lost more than the value at risk, where $z$ is the normal quantile for one day in {one_in}. One in {one_in} of the $n$ days is expected.",
+    "zh": "$\\sigma_{{p,t}}$ 为模型事前给出的第 $t$ 日波动率，$r_{{p,t}}$ 为当日实际收益率。取最近 $n$ 个交易日，长短两段分别计算，全年按 $A$ = {year:.0f} 个交易日折算。$\\sigma_{{\\mathrm{{exp}}}}$ 为预期波动率，$\\hat\\sigma$ 为由样本标准差 $s$ 得到的实际波动率。$N$ 为亏损超过风险价值的天数，$z$ 为 {one_in} 分之一概率对应的正态分位数。预期天数为 $n$ 的 {one_in} 分之一。"
+   }
+  }
+ ],
+ "numbers": {
+  "one_in": "alphalattice.tools.book_risk.work:TAIL_SESSIONS_DIVISOR",
+  "year": "alphalattice.capabilities.portfolio_backtesting.active_metrics:TRADING_SESSIONS_PER_YEAR"
+ },
  "ours": {
   "en": "The comparison reports counts without a statistical verdict.",
   "zh": "只比较实际天数和预期天数，不作显著性判定。"
