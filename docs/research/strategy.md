@@ -21,7 +21,7 @@ This rule beat the benchmark in seven years of eight and led by 15.7 points a ye
 | When to sell | Once a stock drops out of the first 40 |
 | Largest share | No stock above 5% |
 | Cash | Keep half in cash while the market is rough |
-| The list | [An index, an industry or companies you name](lists.md) |
+| The list | [An index, an industry, one fund or companies you name](lists.md) |
 
 Your agent fills in whatever you leave out. Open the file to see it, or ask your agent to explain it line by line.
 
@@ -31,7 +31,7 @@ Your agent fills in whatever you leave out. Open the file to see it, or ask your
 2. **The idea is written down.** So is the chance you give it. Neither can be changed once the result is known.
 3. **Day by day.** Each day uses only what was known at the close. Trades happen at the next open and cost 0.05% of the amount traded.
 4. **Against the list.** The benchmark holds the same list in equal parts and pays the same costs.
-5. **The verdict.** It counts every test so far. See [Read the verdict](../guide/strategy-lead.md).
+5. **The verdict.** It counts every version whose test has started here so far, and those your agent says it compared in scripts. See [Read the verdict](../guide/strategy-lead.md).
 
 ## What you can ask
 
@@ -41,12 +41,14 @@ Your agent fills in whatever you leave out. Open the file to see it, or ask your
 | What higher costs would do | Does it still lead if trading costs three times as much? |
 | Whether the verdict can be repeated | Work this verdict out again and tell me whether it is the same. |
 | Whether the rule can learn | Let the strategy retrain every quarter on what was known then. |
+| Whether a backtest you wrote yourself was luck | My own backtest's daily returns are in returns.csv. Are they more than chance? |
+| What is left of a rule somebody else published | [Hand it over with the return it claims](outside.md) |
 
 ## Limits
 
-- It holds long positions only, without shorting or leverage.
-- A backtest needs three years of prices, and a verdict needs four.
-- The most recent year is left out, so that repeated changes cannot be fitted to it. It is used once, when you put the strategy to work.
+- It holds long positions only, without shorting or leverage, and trades once a day. Run any other rule in your own code, and [its daily returns are tested](outside.md#bring).
+- A backtest needs just over three years of prices, and a verdict just over four.
+- The most recent year is left out, so that repeated changes cannot be fitted to it. It is first used when you put the strategy to work.
 - On today's list, a t value above the threshold still reads **Undetermined**. A Nasdaq-100 workspace knows the members of each day and avoids this.
 - A strategy that passed can still lose money.
 

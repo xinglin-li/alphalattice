@@ -34,6 +34,7 @@ Each workspace belongs to one person on one computer. There is no shared account
 | --- | --- | --- |
 | [Signals](../research/signal.md) | What follows an event | 0.3.2 |
 | [Strategies](../research/strategy.md) | Backtests of [versions](../research/versions.md) on [any list](../research/lists.md) | 0.3.0 |
+| [Strategies you found](../research/outside.md) | Tests a post, a script, a table of positions or a curve | 0.3.4 |
 | [Factors](../research/factors.md) | Measures that predict returns | 0.1.0 |
 | [Scripts](../research/scripts.md) | Python for the rest | 0.3.2 |
 
@@ -77,13 +78,15 @@ Each workspace belongs to one person on one computer. There is no shared account
 
 - It connects to no broker and places no order. Nothing here is investment advice.
 - It does not promise to beat the market. See [Is this better than an index fund?](index-fund.md)
-- Studies and strategies use daily data of the US market, and hold long positions only. Other markets can be [asked about](../ask/performance.md#markets), and their shares [compared](../ask/compare.md#markets).
-- Factors, models and strategies do not read a data source of your own yet. A file of your own scores [can be tested](../extend/data-source.md#scores).
-- Factor and model studies do not run on the Nasdaq-100 yet.
+- Studies use daily data of the US market. A strategy holds long positions only, in US companies or in [a prepared Hong Kong list](https://alphalattice.dev/docs/reference/extending-workspace/#hong-kong-names). Other markets can be [asked about](../ask/performance.md#markets), and their shares [compared](../ask/compare.md#markets).
+- Studies of factors and models do not read a data source of your own yet. A strategy file can read a table kept from it. A file of your own scores [can be tested](../extend/data-source.md#scores).
+- Studies of factors and models do not run on the Nasdaq-100 yet. A factor can still be tested there, with every company ranked beside the whole list.
 - A filing larger than 20 MB is not read, and the report names the company.
 - It writes in English and Chinese only. See [which language it writes in](#languages).
 
-## Apps and systems
+## Does it work on Linux, Mac and Windows?
+
+Yes. Installation and the first offline run have been tested on Linux and macOS. Windows is supported. A Mac needs Apple silicon and macOS 14 or later; AlphaLattice does not install on an Intel Mac. AlphaLattice is free. Your agent app charges for its model under your own account.
 
 | App | Tested |
 | --- | --- |
@@ -91,8 +94,6 @@ Each workspace belongs to one person on one computer. There is no shared account
 | Orca | Once with a real model |
 | DeepSeek Harness, OpenCode | With a script in the model's place |
 | VS Code, Cursor | Can be set up; not tested whole |
-
-Windows is supported. On macOS and Linux, installation and an offline first run are tested. A Mac needs Apple silicon and macOS 14 or later; AlphaLattice does not install on an Intel Mac. AlphaLattice is free. Your agent app charges for its model under your own account.
 
 In DeepSeek Harness your agent works by commands, since setup cannot list AlphaLattice's tools there. See [Agent apps](handbook/agent-apps.md#what-we-saw-in-each-app).
 

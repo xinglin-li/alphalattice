@@ -10,7 +10,7 @@ Each of these makes a result look better than it is. Every section sets what goe
 | --- | --- |
 | Try eight versions and tell me the best result. | Try eight versions, list every result and judge them as eight tests. |
 
-Take eight unrelated versions that are worth nothing. If each is held to the threshold for one test, the chance that at least one passes is about 34%. AlphaLattice counts every test. See [Compare many versions](versions.md#bar).
+Take eight unrelated versions that are worth nothing. If each is held to the threshold for one test, the chance that at least one passes is about 34%. AlphaLattice counts each version once for each first day it is judged from, when its test first starts there, along with those your agent says it compared in scripts. A version is the file, the saved table rows it reads and the list. A check on made-up days adds none. See [Compare many versions](versions.md#bar).
 
 ## Test the past on today's list
 
@@ -42,7 +42,7 @@ A strategy that turns over 20 times a year pays about 2% a year when each purcha
 | --- | --- |
 | Keep changing the settings until it passes. | Decide how many versions to try, then draw the conclusion. |
 
-A rule changed often enough fits its own past and little else. AlphaLattice keeps the most recent year out of every backtest and uses it once, when you put a strategy to work.
+A rule changed often enough fits its own past and little else. AlphaLattice keeps the most recent year out of every backtest and first uses it when you put a strategy to work.
 
 ## Use figures before they were public
 

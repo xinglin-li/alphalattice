@@ -1,6 +1,6 @@
 # analyze look
 
-查看个股收益和近期价格波动。
+查看个股的近期收益和价格。若有相应的跟踪基金，输入指数名称会返回该基金的收益，并指明是哪只基金。分红和费用会使基金收益与指数不同。若询问指数本身的点位，可在名称前加 index:。
 
 ## 在 AlphaLattice 中使用
 
@@ -15,6 +15,7 @@ alphalattice analyze look <names>
 | `amount` | number | 选填 |
 | `names` | array | 必填 |
 | `since` | string | 选填 |
+| `until` | string | 选填 |
 
 ## 说明与限制
 

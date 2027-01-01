@@ -5,16 +5,16 @@
 ## 在 AlphaLattice 中使用
 
 ```console
-alphalattice data take <experience_statement>
+alphalattice data take
 ```
 
 ## 参数
 
 | 名称 | 类型 | 要求 |
 | --- | --- | --- |
-| `experience_statement` | string | 选填 |
 | `first-day` | string | 选填 |
 | `last-day` | string | 选填 |
+| `sql` | string | 选填 |
 | `fields` | string | 选填 |
 | `as` | string | 选填 |
 | `list` | string | 选填 |
@@ -24,7 +24,7 @@ alphalattice data take <experience_statement>
 
 这些选项仅适用于按公司或名单导出。
 
-**`<statement>`, `--names`, `--list`**
+**`--sql`, `--names`, `--list`**
 
 请从 SELECT 语句、公司名称或名单中任选一种输入。
 

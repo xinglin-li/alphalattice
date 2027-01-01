@@ -2,6 +2,8 @@
 
 写一个每天给股票评分的文件，检验评分能否预测之后的收益。
 
+对智能体说：
+
 ```text
 写一个岭回归模型，用全部因子预测下个月的收益，每季度重新训练。
 ```
@@ -47,6 +49,6 @@
 - 至少需要 504 个交易日。预测的时间越长，需要的年数越多。
 - 得分准确不等于能够获利，因为没有扣除交易成本。
 
-文件的写法见[扩展工作区](../guide/handbook/extending.md)，计算方法见[秩相关系数](../reference/methods/rank-correlation.md)。
+文件的写法见[扩展工作区](https://alphalattice.dev/docs/zh/reference/extending-workspace/#a-model-of-your-own)，计算方法见[秩相关系数](../reference/methods/rank-correlation.md)。
 
 0.3.1 起提供。

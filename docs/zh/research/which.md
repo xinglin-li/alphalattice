@@ -37,6 +37,6 @@
 ## 适用范围
 
 - 各种方式都只检验历史，不保证将来仍然成立。
-- 行情为美国市场的日频数据，不支持日内策略。
+- 行情为日频数据，不支持日内策略。各种研究以美国市场为范围，策略还可以在[香港股票](https://alphalattice.dev/docs/zh/reference/extending-workspace/#hong-kong-names)上检验。
 
 开始之前，建议先看[常见错误](mistakes.md)。

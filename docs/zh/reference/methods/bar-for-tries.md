@@ -54,6 +54,7 @@ $$
 ## 在 AlphaLattice 中使用
 
 - [strategy judge](../commands/strategy-judge.md) — `ranking`（仅用于模型，代替策略的超额收益）
+- [analyze table](../commands/analyze-table.md) — `in_words`, `found`（将每日收益曲线与随机波动比较时）
 
 ### 返回值
 
@@ -82,7 +83,7 @@ for files in (1, 10, 100):
 ```
 
 ```python
-bar(files: int, sessions: int, *, together: int = 21) -> float
+bar(files: int, sessions: int, *, together: int = 21, by_luck: float = 0.05) -> float
 ```
 
 检验 1 次时，临界值为 1.66。检验 10 次时升至 2.61，检验 100 次时升至 3.38。

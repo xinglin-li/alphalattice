@@ -14,6 +14,7 @@ alphalattice analyze relate <names>
 | --- | --- | --- |
 | `names` | array | Required |
 | `since` | string | Optional |
+| `until` | string | Optional |
 
 ## Notes and limits
 

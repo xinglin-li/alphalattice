@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>用未见过的日期检验模型 · AlphaLattice Docs</title>
+<link rel="canonical" href="https://alphalattice.dev/docs/zh/reference/methods/model-test-on-later-days/">
+<link rel="alternate" type="text/markdown" href="https://alphalattice.dev/docs/zh/reference/methods/model-test-on-later-days.md">
+<link rel="alternate" hreflang="en" href="https://alphalattice.dev/docs/reference/methods/model-test-on-later-days/">
+<link rel="stylesheet" href="../../../assets/site.css">
+<link rel="stylesheet" href="../../../assets/katex/katex.min.css"><script src="../../../assets/katex/katex.min.js" defer></script>
+<script>try{var m=localStorage.getItem("al.docs.mode");if(m==="light")document.documentElement.classList.add("light")}catch(e){}</script>
+</head>
+<body data-base="../../.." data-zh="1">
+<header><div class="top">
+<button class="ic" id="hamb" aria-expanded="false" aria-label="章节目录"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M3 6h18M3 12h18M3 18h18"></path></svg></button>
+<a class="brand" href="https://alphalattice.dev/zh.html"><svg stroke="#f5f4ed" stroke-width="1.3" stroke-linecap="round" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" data-mark-spec="octagram-20-v1" aria-hidden="true"><line data-edge="1-2" x1="16" y1="2" x2="25.89949" y2="6.10051" opacity="1"></line><line data-edge="1-4" x1="16" y1="2" x2="25.89949" y2="25.89949" opacity="0.6"></line><line data-edge="1-5" x1="16" y1="2" x2="16" y2="30" opacity="0.6"></line><line data-edge="1-6" x1="16" y1="2" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="1-8" x1="16" y1="2" x2="6.10051" y2="6.10051" opacity="1"></line><line data-edge="2-3" x1="25.89949" y1="6.10051" x2="30" y2="16" opacity="1"></line><line data-edge="2-5" x1="25.89949" y1="6.10051" x2="16" y2="30" opacity="0.6"></line><line data-edge="2-6" x1="25.89949" y1="6.10051" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="2-7" x1="25.89949" y1="6.10051" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-4" x1="30" y1="16" x2="25.89949" y2="25.89949" opacity="1"></line><line data-edge="3-6" x1="30" y1="16" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="3-7" x1="30" y1="16" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-8" x1="30" y1="16" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="4-5" x1="25.89949" y1="25.89949" x2="16" y2="30" opacity="1"></line><line data-edge="4-7" x1="25.89949" y1="25.89949" x2="2" y2="16" opacity="0.6"></line><line data-edge="4-8" x1="25.89949" y1="25.89949" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="5-6" x1="16" y1="30" x2="6.10051" y2="25.89949" opacity="1"></line><line data-edge="5-8" x1="16" y1="30" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="6-7" x1="6.10051" y1="25.89949" x2="2" y2="16" opacity="1"></line><line data-edge="7-8" x1="2" y1="16" x2="6.10051" y2="6.10051" opacity="1"></line></svg>AlphaLattice</a>
+
+<nav class="leftlinks" aria-label="文档分类">
+<a href="../../..">使用指南</a>
+
+<a href="../" class="on" aria-current="true">研究方法</a>
+
+<a href="../../commands/">参考</a>
+</nav>
+<div class="utility">
+<button id="theme" class="ic" aria-label="切换明暗"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"></path></svg></button>
+<a id="language" class="ic" href="/docs/reference/methods/model-test-on-later-days/">EN</a>
+<a id="gh" class="ic" aria-label="GitHub" href="https://github.com/xinglin-li/alphalattice"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" fill="currentColor"><path d="M12 .7a11.55 11.55 0 0 0-3.65 22.51c.58.1.79-.25.79-.56v-2.16c-3.22.7-3.9-1.37-3.9-1.37-.52-1.34-1.28-1.7-1.28-1.7-1.05-.72.08-.7.08-.7 1.16.09 1.78 1.2 1.78 1.2 1.03 1.77 2.7 1.26 3.36.97.1-.74.4-1.25.74-1.54-2.57-.29-5.27-1.28-5.27-5.72 0-1.27.45-2.3 1.19-3.11-.12-.29-.52-1.47.11-3.07 0 0 .97-.31 3.18 1.19a11 11 0 0 1 5.8 0c2.21-1.5 3.18-1.19 3.18-1.19.63 1.6.23 2.78.11 3.07a4.48 4.48 0 0 1 1.19 3.11c0 4.45-2.71 5.42-5.29 5.71.42.36.79 1.07.79 2.16v3.15c0 .31.21.67.8.56A11.55 11.55 0 0 0 12 .7Z"></path></svg></a>
+<a class="go" href="https://alphalattice.dev/zh.html#start">安装</a>
+</div></div></header>
+<div id="navmask"></div>
+<div class="shell">
+<nav class="rail"><button id="searchBtn" aria-label="搜索文档"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Z"></path></svg><span>搜索文档</span><kbd>Ctrl K</kbd></button><div class="rail-tabs">
+<a href="../../..">使用指南</a>
+
+<a href="../" class="on" aria-current="true">研究方法</a>
+
+<a href="../../commands/">参考</a>
+</div><details open><summary>方法说明<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../">方法索引</a><a href="../../../guide/handbook/methods/">研究与检验方法</a><a href="../../../methods/notation/">符号约定</a><a href="../../../methods/glossary/">词汇表</a></details><details open><summary>统计检验与验证<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../strategy-lead/">相对持有原股票池的超额收益</a><a href="../block-error/">区块标准误</a><a href="../bar-for-tries/">多重检验的临界值（Šidák 校正）</a><a href="../added-to-earlier-files/">策略增量（张成检验）</a><a href="../lead-between-two/">收益率差异检验</a><a href="../mean-over-overlapping-days/">重叠收益的均值检验（Newey–West）</a><a href="../false-discovery-rate/">错误发现率控制（Benjamini–Yekutieli）</a><a href="../walk-forward/">滚动样本外检验（含隔离期和预留样本）</a></details><details open><summary>因子分析<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../rank-correlation/">秩相关系数（Rank IC）</a><a href="../sorted-groups/">按得分分组检验收益差</a><a href="../decile-spread/">最高与最低十分位组的收益差</a><a href="../beyond-known-factors/">剔除已知因子后的增量</a><a href="../fama-macbeth-regression/">逐日截面回归（Fama–MacBeth）</a><a href="../cross-section-residual/">截面中性化</a><a href="../regime-difference/">市场状态差异检验</a></details><details open><summary>股票排序模型<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="./" class="now" aria-current="page">用未见过的日期检验模型</a><a href="../ridge-and-elastic-net/">岭回归与弹性网络</a><a href="../huber-regression/">Huber 回归</a><a href="../histogram-gradient-boosting/">直方图梯度提升</a><a href="../lightgbm-boosting/">强惩罚的 LightGBM</a><a href="../signed-rank-composite/">最强因子的等权组合</a></details><details open><summary>收益、波动与流动性<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../total-return/">总收益率</a><a href="../sharpe-ratio/">夏普比率</a><a href="../annualized-volatility/">年化波动率</a><a href="../usual-volatility/">近月波动率的历史分位</a><a href="../place-among-its-days/">单日收益的历史分位</a><a href="../average-traded-value/">日均成交额</a></details><details open><summary>回撤与组合风险<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../maximum-drawdown/">最大回撤</a><a href="../value-at-risk/">单日风险价值（95% VaR）</a><a href="../expected-shortfall/">单日预期尾部损失（95% ES）</a><a href="../worst-days-and-months/">单日大跌与最差月份</a><a href="../sector-factor-risk/">行业因子风险模型</a><a href="../past-falls/">历史下跌情景</a><a href="../risk-model-check/">风险模型事后检验</a><a href="../diversification-ratio/">等效独立持仓数</a></details><details open><summary>相关性与风险来源<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../daily-correlation/">日收益率相关系数</a><a href="../market-beta/">组合贝塔系数</a><a href="../slopes-over-time/">采用 Newey–West 稳健标准误的收益率回归</a><a href="../factor-tilts/">组合因子偏离</a><a href="../principal-directions/">有效风险方向数（主成分分析）</a><a href="../correlation-groups/">持仓相关性分组（平均连接法）</a><a href="../when-the-market-falls/">大盘表现最差时的日均收益率</a><a href="../lead-and-lag/">领先与滞后检验</a><a href="../engle-granger/">Engle–Granger 价差检验</a></details><details open><summary>预测与历史区间<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../own-past-range/">基于历史收益的单日区间</a><a href="../range-over-a-longer-span/">多日收益率区间</a><a href="../ewma-volatility/">指数加权波动率（EWMA）</a><a href="../coverage-of-past-ranges/">预测区间的历史覆盖率</a><a href="../traded-value-range/">日均成交额预测区间</a><a href="../chance-score/">概率预测的 Brier 评分</a><a href="../condition-against-its-like/">条件收益差检验</a></details></nav>
+<main>
+<div class="ln"><div class="crumb"><a href="../../..">文档</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>股票排序模型</span></div>
+<div class="pagecopy"><button id="copyMd" data-md="../model-test-on-later-days.md"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M3 16V5a2 2 0 0 1 2-2h10"></path></svg><span class="copyword">复制本页</span></button><button class="more" aria-expanded="false" aria-label="更多"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></button>
+<div class="menu" hidden><button data-copy-page>复制本页<small>Markdown 格式，可粘贴给智能体</small></button><a href="../model-test-on-later-days.md">查看 Markdown<small>在浏览器中打开本页的纯文本</small></a></div></div></div>
+<h1 id="用未见过的日期检验模型">用未见过的日期检验模型<a class="headerlink" href="#用未见过的日期检验模型" title="Permanent link">#</a></h1>
+<p class="lede">怎样判断一个模型的排序是否有效？</p>
+<h2 id="calculation">计算方法<a class="headerlink" href="#calculation" title="Permanent link">#</a></h2>
+<p>模型只用当时已经知道结果的日期来训练，再为之后的日期评分，并随时间推移重新训练。每天比较得分与之后收益的排名，再对各日取平均；另将得分最高的 35 只与其余股票比较。最近一年的行情在模型投入使用前不公开。</p>
+<p><strong>可用于训练的日期</strong></p>
+<p><span class="tex">&#92;tau</span> 为模型开始评分的日期，<span class="tex">h</span> 为预测的天数。第 <span class="tex">t</span> 日的得分对应从次日开盘起 <span class="tex">h</span> 个交易日的收益率。只有该收益率在 <span class="tex">&#92;tau</span> 之前已经结束，第 <span class="tex">t</span> 日才能用于训练，其间的日期全部剔除。</p>
+<div class="math"><div><div class="tex">t + h + 1 &lt; \tau</div></div><span class="number">(1)</span></div>
+
+<p><strong>得分最高的股票的超额</strong></p>
+<p><span class="tex">y&#95;{i,t}</span> 为股票 <span class="tex">i</span> 在第 <span class="tex">t</span> 日之后、预测期内的收益率。<span class="tex">Q&#95;t</span> 为 <span class="tex">N&#95;t</span> 只股票中得分最高的 <span class="tex">K</span> = 35 只。<span class="tex">D&#95;t</span> 为它们比其余股票多赚的部分，未扣成本，再对各日取平均。</p>
+<div class="math"><div><div class="tex">D_t = \frac{1}{K} \sum_{i \in Q_t} y_{i,t} - \frac{1}{N_t - K} \sum_{i \notin Q_t} y_{i,t}</div></div><span class="number">(2)</span></div>
+
+<p><strong>排序是否超出运气</strong></p>
+<p><span class="tex">&#92;mathrm{IC}</span> 为各日秩相关系数的均值，<span class="tex">T</span> 为检验统计量。相邻日期的收益率相互重叠，因此标准误 <span class="tex">&#92;widehat{&#92;mathrm{se}}&#95;b</span> 以 <span class="tex">b</span> 个交易日为一个区块：取 <span class="tex">b&#95;0</span> = 21 日与预测天数 <span class="tex">h</span> 的 <span class="tex">a</span> = 4 倍中较长者。<span class="tex">T</span> 须超过临界值，每多试一个文件，临界值就更高。</p>
+<div class="math"><div><div class="tex">T = \frac{\mathrm{IC}}{\widehat{\mathrm{se}}_b(\mathrm{IC})}</div><div class="tex">b = \max\{ b_0,\ a h \}</div></div><span class="number">(3)</span></div>
+
+<h3 id="examples">示例<a class="headerlink" href="#examples" title="Permanent link">#</a></h3>
+<p>某模型的平均秩相关系数为 0.030，标准误为 0.012，样本共 24 个区块。</p>
+<p>秩相关系数相当于标准误的 2.5 倍。如果这是试过的第 1 个文件，临界值为 1.71，可以通过；试过 20 个文件后临界值为 3.09，不能通过。</p>
+<h3 id="see-also">用到的方法<a class="headerlink" href="#see-also" title="Permanent link">#</a></h3>
+<ul>
+<li><a href="../rank-correlation/">秩相关系数（Rank IC）</a>：得分越高，后续收益率通常越高吗？</li>
+<li><a href="../block-error/">区块标准误</a>：日均值的抽样误差有多大？</li>
+<li><a href="../bar-for-tries/">多重检验的临界值（Šidák 校正）</a>：检验多个版本后，最好的结果仍然显著吗？</li>
+</ul>
+<h2 id="notes">说明与限制<a class="headerlink" href="#notes" title="Permanent link">#</a></h2>
+<p>试过的版本全部计入，包括放弃的；股票池为当日的成分股，而不只是今天的。</p>
+<p>至少需要 504 个可用交易日，预测期越长，所需越多。排序有效不等于盈利，因为尚未扣除交易成本。</p>
+<p>在同一段日期上反复调整参数，或股票池只含今天仍在的公司。最近六个月的排序明显弱于之前，或结论为“无法判断”。让模型只用过去的日期选择参数，并与岭回归和等权组合对比。</p>
+<p>先训练、后评分的次序是通行做法，区块长度和临界值由 AlphaLattice 设定。在 100 组完全没有规律的人工数据中，六种模型各有 3 到 6 组被误判为超出运气。</p>
+<h2 id="in-alphalattice">在 AlphaLattice 中使用<a class="headerlink" href="#in-alphalattice" title="Permanent link">#</a></h2>
+<ul>
+<li><a href="../../commands/strategy-judge/">strategy judge</a> — <code>ranking</code>, <code>first_names</code>, <code>lately</code>（仅用于模型，代替策略的超额收益）</li>
+</ul>
+<h3 id="returns">返回值<a class="headerlink" href="#returns" title="Permanent link">#</a></h3>
+<p>得分排序与之后收益排序的吻合程度、得分最高的股票比其余多赚多少，以及这种排序能否仅用偶然解释。</p>
+<h2 id="python">用 Python 计算<a class="headerlink" href="#python" title="Permanent link">#</a></h2>
+<pre class="highlight"><code class="language-python">from scipy.stats import t
+
+ranking, error, blocks = 0.030, 0.012, 24
+luck = 0.05
+print(f"{ranking / error:.1f}")
+for files in (1, 20):
+    print(f"{t.ppf((1 - luck) ** (1 / files), blocks - 1):.2f}")</code></pre>
+<pre class="highlight"><code class="language-text">2.5
+1.71
+3.09</code></pre>
+<pre class="highlight"><code class="language-python">hold(self, scores: FloatArray, returns: FloatArray) -&gt; None
+kept_together(ahead: int) -&gt; int
+error_of(days: FloatArray, *, together: int = 21) -&gt; float | None</code></pre>
+<div class="nextcards"><a href="../regime-difference/"><small>上一页</small>市场状态差异检验</a><a class="after" href="../ridge-and-elastic-net/"><small>下一页</small>岭回归与弹性网络</a></div>
+</main>
+<aside class="side"><strong>本页内容</strong><a href="#calculation">计算方法</a><a href="#notes">说明与限制</a><a href="#in-alphalattice">在 AlphaLattice 中使用</a><a href="#python">用 Python 计算</a></aside>
+</div>
+<dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="搜索主题、结果字段或命令"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ 选择　 Enter 打开　 Esc 关闭</div></dialog>
+<script src="../../../assets/site.js" defer></script>
+</body></html>

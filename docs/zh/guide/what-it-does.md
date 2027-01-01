@@ -34,6 +34,7 @@ AlphaLattice 能做什么，做到什么程度。
 | --- | --- | --- |
 | [信号](../research/signal.md) | 某种信号之后，收益是否不同 | 0.3.2 |
 | [策略](../research/strategy.md) | [多个版本](../research/versions.md)和[股票池](../research/lists.md)的回测 | 0.3.0 |
+| [看到的策略](../research/outside.md) | 检验文章、代码、持仓表或收益曲线 | 0.3.4 |
 | [因子模型](../research/factors.md) | 哪些指标能预测收益 | 0.1.0 |
 | [脚本](../research/scripts.md) | 用 Python 处理其他问题 | 0.3.2 |
 
@@ -77,13 +78,15 @@ AlphaLattice 能做什么，做到什么程度。
 
 - 不接券商，不下单，结果不构成投资建议。
 - 不承诺跑赢市场。见[会比买指数基金更好吗](index-fund.md)。
-- 研究和策略只用美国市场的日频数据，只能做多。其他市场[可以查询报价](../ask/performance.md#markets)，其中的股票[可以比较](../ask/compare.md#markets)。
-- 接入的数据源还不能用于因子、模型和策略。自己的评分文件可以[用来检验](../extend/data-source.md#scores)。
-- 因子与模型研究还不能在纳斯达克 100 上运行。
+- 研究使用美国市场的日频数据。策略只能做多，可持有美国公司，也可使用[已准备好的港股名单](../reference/extending-workspace.md#hong-kong-names)。其他市场[可以查询报价](../ask/performance.md#markets)，其中的股票[可以比较](../ask/compare.md#markets)。
+- 接入的数据源还不能用于因子与模型研究，但可以保存成表，供策略文件读取。自己的评分文件可以[用来检验](../extend/data-source.md#scores)。
+- 因子与模型研究还不能在纳斯达克 100 上运行，但可以在全部股票之间排序检验因子。
 - 超过 20 MB 的公告不会读取，报告会写明是哪家公司。
 - 只支持中文和英文。见[使用哪种语言](#languages)。
 
-## 支持的应用和系统
+## Linux、Mac 和 Windows 都能用吗？
+
+AlphaLattice 支持 Linux、Mac 和 Windows。已测试 Linux 和 macOS 的安装及离线首次运行。Mac 需要 Apple 芯片和 macOS 14 或更新版本，Intel 芯片的 Mac 无法安装。AlphaLattice 免费，模型费用由智能体应用按你的账号收取。
 
 | 应用 | 验证程度 |
 | --- | --- |
@@ -91,8 +94,6 @@ AlphaLattice 能做什么，做到什么程度。
 | Orca | 用真实模型测试过一次 |
 | DeepSeek Harness、OpenCode | 用脚本代替模型测试 |
 | VS Code、Cursor | 可以配置，尚未完整测试 |
-
-支持 Windows。macOS 和 Linux 已测试安装和离线的首次运行。Mac 需要 Apple 芯片和 macOS 14 或更新版本，Intel 芯片的 Mac 无法安装。AlphaLattice 免费，模型费用由智能体应用按你的账号收取。
 
 在 DeepSeek Harness 中，设置程序无法接入 AlphaLattice 的工具，智能体通过命令完成工作。见[智能体应用](handbook/agent-apps.md#what-we-saw-in-each-app)。
 

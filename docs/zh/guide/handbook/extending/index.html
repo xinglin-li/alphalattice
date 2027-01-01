@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>扩展研究能力 · AlphaLattice Docs</title>
+<title>扩展工作区 · AlphaLattice Docs</title>
 <link rel="canonical" href="https://alphalattice.dev/docs/zh/guide/handbook/extending/">
 <link rel="alternate" type="text/markdown" href="https://alphalattice.dev/docs/zh/guide/handbook/extending.md">
 <link rel="alternate" hreflang="en" href="https://alphalattice.dev/docs/guide/handbook/extending/">
@@ -37,583 +37,68 @@
 <a href="../../../reference/methods/">研究方法</a>
 
 <a href="../../../reference/commands/" class="on" aria-current="true">参考</a>
-</div><details open><summary>命令说明<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/">命令索引</a><a href="../../../reference/answers/">回答格式、退出码与拒绝</a><a href="../commands/">命令清单</a></details><details open><summary>智能体与工程<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../agents/">和研究智能体协作</a><a href="../cli/">使用命令行</a><a href="../agent-apps/">接入自己的智能体应用</a><a href="../research-flows/">安排并跟进研究</a><a href="./" class="now" aria-current="page">扩展研究能力</a><a href="../where-a-change-goes/">改动应该放在哪里</a><a href="../architecture/">架构与职责</a><a href="../design-principles/">设计原则</a><a href="../temporal-statements/">核对结果所用的日期</a><a href="../telemetry/">遥测字段与事件</a></details><details open><summary>版本与历史案例<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../release-notes/">发布记录</a><a href="../third-party-and-data/">外部软件与数据来源</a><a href="../../../examples/0.2.13/">0.2.13 的两次首次使用</a><a href="../../../examples/0.2.13/positions-2026-12-08/">2026-12-08 持仓与审核摘要</a><a href="../">文档索引</a></details><details open><summary>查询与导出数据<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/workspace-show/">workspace show</a><a href="../../../reference/commands/data-show/">data show</a><a href="../../../reference/commands/data-ask/">data ask</a><a href="../../../reference/commands/data-take/">data take</a><a href="../../../reference/commands/analyze-table/">analyze table</a></details><details open><summary>个股分析与比较<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/analyze-look/">analyze look</a><a href="../../../reference/commands/analyze-compare/">analyze compare</a><a href="../../../reference/commands/analyze-relate/">analyze relate</a><a href="../../../reference/commands/analyze-foretell/">analyze foretell</a></details><details open><summary>策略检验<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/strategy-new/">strategy new</a><a href="../../../reference/commands/strategy-check/">strategy check</a><a href="../../../reference/commands/strategy-judge/">strategy judge</a><a href="../../../reference/commands/strategy-watch/">strategy watch</a></details><details open><summary>组合风险<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/portfolio-risk/">portfolio risk</a></details><details open><summary>研究记录<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/record-list/">record list</a><a href="../../../reference/commands/record-show/">record show</a></details></nav>
+</div><details open><summary>命令说明<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/">命令索引</a><a href="../../../reference/answers/">回答格式、退出码与拒绝</a><a href="../commands/">命令清单</a></details><details open><summary>智能体与工程<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/data-source-details/">数据来源与安装参考</a><a href="../../../reference/telemetry-configuration/">遥测设置与联网授权</a><a href="../agents/">与研究智能体协作</a><a href="../cli/">使用命令行</a><a href="../agent-apps/">在智能体应用中使用 AlphaLattice</a><a href="../research-flows/">安排并跟进研究</a><a href="./" class="now" aria-current="page">扩展工作区</a><a href="../../../reference/extending-workspace/">工作区扩展参考</a><a href="../where-a-change-goes/">改动应该放在哪里</a><a href="../design-principles/">设计原则</a><a href="../temporal-statements/">核对结果所用的日期</a><a href="../telemetry/">活动、用量与诊断</a><a href="../../../reference/telemetry/">遥测字段与事件</a></details><details open><summary>版本与历史案例<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../release-notes/">发布记录</a><a href="../third-party-and-data/">数据来源与使用条款</a><a href="../../../examples/0.2.13/">0.2.13 的两次首次使用</a><a href="../../../examples/0.2.13/positions-2026-12-08/">2026-12-08 持仓与审核摘要</a></details><details open><summary>查询与导出数据<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/workspace-show/">workspace show</a><a href="../../../reference/commands/data-show/">data show</a><a href="../../../reference/commands/data-ask/">data ask</a><a href="../../../reference/commands/data-take/">data take</a><a href="../../../reference/commands/analyze-table/">analyze table</a></details><details open><summary>个股分析与比较<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/analyze-look/">analyze look</a><a href="../../../reference/commands/analyze-compare/">analyze compare</a><a href="../../../reference/commands/analyze-relate/">analyze relate</a><a href="../../../reference/commands/analyze-foretell/">analyze foretell</a></details><details open><summary>策略检验<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/strategy-new/">strategy new</a><a href="../../../reference/commands/strategy-check/">strategy check</a><a href="../../../reference/commands/strategy-judge/">strategy judge</a><a href="../../../reference/commands/strategy-watch/">strategy watch</a></details><details open><summary>组合风险<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/portfolio-risk/">portfolio risk</a></details><details open><summary>研究记录<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/record-list/">record list</a><a href="../../../reference/commands/record-show/">record show</a></details></nav>
 <main>
 <div class="ln"><div class="crumb"><a href="../../..">文档</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>智能体与工程</span></div>
 <div class="pagecopy"><button id="copyMd" data-md="../extending.md"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M3 16V5a2 2 0 0 1 2-2h10"></path></svg><span class="copyword">复制本页</span></button><button class="more" aria-expanded="false" aria-label="更多"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></button>
 <div class="menu" hidden><button data-copy-page>复制本页<small>Markdown 格式，可粘贴给智能体</small></button><a href="../extending.md">查看 Markdown<small>在浏览器中打开本页的纯文本</small></a></div></div></div>
-<h1 id="扩展研究能力">扩展研究能力<a class="headerlink" href="#扩展研究能力" title="Permanent link">#</a></h1>
-<p class="lede">让智能体修复运行中的缺陷，或提出一个策略、Alpha 模型或特征。可编辑的源码检出目录就是你的工作区，改动在这里进行。先说明预期的行为，再检查改动后的约定、研究证据和启用资格，最后决定是否启用。代码恢复由<a href="https://github.com/xinglin-li/alphalattice/blob/main/docs/agents/change-the-checkout.md">研究智能体指南</a>负责，<a href="https://github.com/xinglin-li/alphalattice/blob/main/AGENTS.md#what-only-a-person-decides">只能由你本人决定的事项</a>列在其中。</p>
-<p>要做一个工作区因子，请读<a href="../plugins/">插件指南</a>：用已安装的命令行工具搭建并验证它，再启用通过验证的指纹。记录下来的结果，须经你同意后才能使用。</p>
-<p><a href="../where-a-change-goes/">改动应该放在哪里</a>列出每类改动的位置、可照抄的范例，以及拦截错误的机制。本指南讲较大的改动如何完成。</p>
-<h2 id="source-owners-and-expected-changes">选择扩展方式<a class="headerlink" href="#source-owners-and-expected-changes" title="Permanent link">#</a></h2>
-<table>
-<thead>
-<tr>
-<th>想做什么</th>
-<th>写什么</th>
-<th>从哪里开始</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>规定每天持有哪些股票</td>
-<td><code>strategies/</code> 中的一个文件</td>
-<td><a href="#a-strategy-of-your-own">编写策略</a></td>
-</tr>
-<tr>
-<td>预测哪些股票表现更好</td>
-<td><code>models/</code> 中的一个文件</td>
-<td><a href="#a-model-of-your-own">编写模型</a></td>
-</tr>
-<tr>
-<td>增加一个可用公式表达的因子</td>
-<td>一条公式</td>
-<td><a href="../formula-factors/">公式因子</a></td>
-</tr>
-<tr>
-<td>用代码计算因子，或接入自己的数据</td>
-<td>一个插件</td>
-<td><a href="../plugins/">插件</a></td>
-</tr>
-<tr>
-<td>让智能体直接回答一类常见问题</td>
-<td>一个工具</td>
-<td><a href="#add-a-tool">增加工具</a></td>
-</tr>
-</tbody>
-</table>
-<p>策略和模型写在工作区的文件夹里，见下文。其余改动需要修改源码。</p>
-<p>扩展时沿用现有的声明和执行路径。只新增一个文件，并不会注册任何能力。</p>
-<ul>
-<li><strong>策略：</strong> 在 <a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/investment/portfolio_strategy_lab/policies/installed_strategies.py">installed_strategies.py</a> 中，<code>install_frozen_strategies</code> 声明策略包和评分来源。<a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/investment/portfolio_strategy_lab/application/strategy_package.py">strategy_package.py</a> 规定策略包、评分来源和已安装绑定的约定。</li>
-<li>每项能力都绑定其准入证据的身份。</li>
-<li>历史的四成分回放需要一份 BLAKE3 封印的清单，它绑定已安装的策略、支持轴，以及每个成分的评分数组。</li>
-<li>安装会生成一个策略包。它经审核的全部支持范围持仓和前向持仓，遵循<a href="../research-flows/#read-an-installed-strategys-book-and-positions">策略研究路径</a>。</li>
-<li><strong>随产品提供的 Alpha 模型：</strong> <a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/capabilities/alpha_modeling/model_scaffold.py">model_scaffold.py</a> 在 <code>capabilities/alpha_modeling/extensions/</code> 下生成适配器和 <code>.model.yaml</code>，并在 <code>tests/alpha_research/</code> 下生成契约测试。作者实现 <code>fit</code> 和 <code>predict</code>。模型的契约和沙箱决定它是否合格。</li>
-<li><strong>特征：</strong> <a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/foundation/feature_engine/producers/factors/registry.py">factors/registry.py</a> 负责 <code>RegisteredFeatureKernel</code>。<a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/foundation/feature_engine/producers/factors/catalog.py">factors/catalog.py</a> 注册内核和配方。<a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/foundation/feature_engine/producers/arithmetic_identity.py">arithmetic_identity.py</a> 识别每个因子的计算代码及其规则，<a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/foundation/feature_engine/producers/factors/specifications.py">factors/specifications.py</a> 声明公式、边界、时钟和准入。注册不会给已封印的面板（Panel）增加任何列。</li>
-<li><strong>工具：</strong> 每个工具回答一条命令提出的问题。<a href="#add-a-tool">增加工具</a>说明做法。目前有以下工具：</li>
-</ul>
-<!-- tools: written from their declarations -->
-<table>
-<thead>
-<tr>
-<th>命令</th>
-<th>回答什么</th>
-<th>声明</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>portfolio risk</code></td>
-<td>一份某日的持仓可能如何亏损、亏多少：什么在承担风险，过去的下跌会造成多大损失，以及模型是否判断正确。</td>
-<td><a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/tools/book_risk/tool.json">book_risk</a></td>
-</tr>
-<tr>
-<td><code>direction list</code></td>
-<td>列出你对研究方向的表态，用你自己的话：仍然有效的方向（最新的在前），以及你已收回的方向。</td>
-<td><a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/tools/directions/tool.json">directions</a></td>
-</tr>
-<tr>
-<td><code>analyze table</code></td>
-<td>在一只股票、几只股票或整个名单上，分步回答问题：描述一列数据、生成新的列，并说明一个信号之后发生了什么，以及偶然因素是否就能带来同样的结果。</td>
-<td><a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/tools/table/tool.json">table</a></td>
-</tr>
-<tr>
-<td><code>analyze compare</code></td>
-<td>哪一个表现更好？差异是否真实？</td>
-<td><a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/tools/compare/tool.json">compare</a></td>
-</tr>
-<tr>
-<td><code>analyze foretell</code></td>
-<td>下一步可能波动多大？把握有多大？</td>
-<td><a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/tools/foretell/tool.json">foretell</a></td>
-</tr>
-<tr>
-<td><code>analyze gap</code></td>
-<td>两个价格之间的差距会否再次收敛？</td>
-<td><a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/tools/gap/tool.json">gap</a></td>
-</tr>
-<tr>
-<td><code>analyze look</code></td>
-<td>它的表现如何，走势怎样？</td>
-<td><a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/tools/look/tool.json">look</a></td>
-</tr>
-<tr>
-<td><code>analyze relate</code></td>
-<td>它与什么同向变动，这种关系是否已经改变？</td>
-<td><a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/tools/relate/tool.json">relate</a></td>
-</tr>
-</tbody>
-</table>
-<!-- /tools -->
-
-<p>智能体在源码检出目录的锁定环境中，检查改动的负责模块及其调用方。</p>
-<ul>
-<li>保留原始的目标、任务和错误信息，以便恢复。合法的拒绝仍是必须遵守的限制。</li>
-<li>改动计算方法后，会得到新的方法标识、程序标识和结果证据。</li>
-<li>此前封印的结果，只要其完整性绑定仍然有效，就保留其方法、输入和产物。若记录的方法已不再准入，当前的复用或回放可能被拒绝。</li>
-<li>标识变了而含义不变，需要一条明确的后继记录。</li>
-</ul>
-<p>遇到标识或证据绑定被拒绝，要从它的来源或输入处找原因并解决。不要编辑已存储的结果、回执、哈希值或绑定去强行通过；数据库也会拒绝修改已封存的配方和定义版本。改动后的方法或输入，要靠新的计算提供证据。</p>
-<h2 id="a-strategy-of-your-own">编写策略<a class="headerlink" href="#a-strategy-of-your-own" title="Permanent link">#</a></h2>
-<p>策略是工作区 <code>strategies/</code> 文件夹中的一个 Python 文件。两条命令即可把想法变成 AlphaLattice 能接受的文件：</p>
-<pre class="highlight"><code class="language-powershell">alphalattice --workspace "&lt;dir&gt;" strategy new my-idea
-alphalattice --workspace "&lt;dir&gt;" strategy check my-idea</code></pre>
-<p><code>strategy new</code> 写出的文件已经能运行：它持有名单中的每个名称，且每个名称的份额相同。</p>
-<ul>
-<li>加上 <code>--like momentum</code>，可以从过去一年（不含最近一个月）涨幅最大的 35 个名称开始；最近一个月的市场波动比整年更剧烈时，把一半资金留作现金。</li>
-<li>加上 <code>--like slow-ridge</code>，生成一个<a href="#let-it-learn-from-past-days">从过去的日子中学习</a>的策略。</li>
-<li>要修改自己的文件，给出它的名称即可：<code>strategy new my-idea-2 --like my-idea</code> 会复制一份，并在副本中注明它来自哪个版本。</li>
-</ul>
-<p>然后修改 <code>positions(day)</code>。它每天返回一组数字，即从下一个开盘起，每个名称应持有的份额：</p>
-<pre class="highlight"><code class="language-python">name = "Calm names"
-universe = "us-current-index-research"
-parts = 21
-largest_name = 0.06
-
-
-def positions(day):
-    calm = day.factors["vol_63"].dropna().nsmallest(30)
-    weight = 1 / calm
-    return weight / weight.sum()</code></pre>
-<ul>
-<li><strong><code>day</code></strong> 给出当天的 <code>date</code>、<code>names</code>、<code>factors</code>、<code>ranks</code>、<code>sector</code>、<code>returns</code>、<code>scores</code> 和 <code>held</code>。其中 <code>factors</code>、<code>ranks</code>、<code>returns</code> 和 <code>scores</code> 是 pandas 数据框（DataFrame），<code>sector</code> 和 <code>held</code> 是按名称索引的 pandas 序列（Series）。起步的文件会说明每一项是什么，<code>strategy new</code> 会打印每个因子的公式。过去的日子没有 <code>scores</code>，所以 <code>strategy judge</code> 会在文件被录入和计数之前，拒绝要求使用它的文件。</li>
-<li><strong><code>universe</code></strong> 是文件可以持有的名称所在的名单。<code>us-current-index-research</code> 是你工作区自己的名单。若该名单是纳斯达克 100，文件就按每天指数所含的公司接受检验。文件也可以<a href="#judge-it-on-another-list">在另一份名单上检验</a>。</li>
-<li><strong><code>parts</code></strong> 把资金平均分成若干份，每个交易日到期一份。<code>positions</code> 给出到期那一份的答案。</li>
-<li><strong><code>largest_name</code></strong> 是一个名称在整个持仓中能占的最大比例。超出的部分分给该份的其他名称；无处可放的部分留作现金。</li>
-<li><strong>份额</strong> 是 0 到 1 之间的数字，一天的份额合计不超过 1。其余为现金。</li>
-<li><strong>离开名单的名称</strong> 只能保留，或减持、退出，不能增持或新增。<code>return day.held</code> 让整份保持原样，包括该名称在内。</li>
-<li><strong>当天没有价格的名称</strong> 无法交易。该份保留它已持有的份额；原本分给它的部分，转给该份名单上的其他名称，但不超过各自的上限。无人能接收的部分留作现金。</li>
-</ul>
-<p><code>strategy check</code> 在独立进程中，用虚构的日子运行文件。天数为 12，或比 <code>parts</code> 多 1。它还会用另一种顺序，再问一遍相同的日子。它在第一处错误停止，并给出行号、日期和需要修改的内容。</p>
-<ul>
-<li>策略只能使用 <code>day</code>：它不能打开文件、访问网络，也不能在日子之间保存任何东西。</li>
-<li>它的进程有 2 GB 内存、一个线程，每天 10 秒。</li>
-<li>在 macOS 上，内存会被监控，检查结果会说明这一点。</li>
-<li>在 Linux 上，检查需要 systemd 用户会话来限制进程的内存。没有该会话时，检查会说明原因，且不运行任何内容。</li>
-</ul>
-<p>这一检查只防范你或你的智能体写错，不防范有意作恶的文件。因此，运行陌生人的文件之前，请先通读一遍。</p>
-<p>通过检查的文件，其原始字节按哈希保存。改动一个字节，就是另一个策略。检查通过只说明文件能运行，不说明收益。收益要看 <code>strategy judge</code>。</p>
-<h3 id="start-from-a-tables-column">用表格的一列生成策略<a class="headerlink" href="#start-from-a-tables-column" title="Permanent link">#</a></h3>
-<p>若你用 <code>--save-as</code> 保存了一张表，表中每个名称每天都有一个分数，一条命令就能写出持有分数最高者的策略：</p>
-<pre class="highlight"><code class="language-powershell">alphalattice --workspace "&lt;dir&gt;" strategy new best-ranks --from-table Ranks --score rise --names 20 --keep 30 --days weekly --largest 0.05</code></pre>
-<p>它持有 <code>rise</code> 最高的 20 个名称，每个占相同的份额。持有的名称只要仍排在前 30 名之内，就继续持有。</p>
-<ul>
-<li><code>--days</code> 取 <code>daily</code>、<code>weekly</code> 或 <code>monthly</code>，按日、按周或按月的第一个收盘调整。</li>
-<li><code>--largest</code> 是规则交易时单个名称最多能占的比例；<code>--cash</code> 是另外留作现金的份额。两者都不分配的部分留作现金。</li>
-<li>只要文件的代码仍是规则本身，记分卡和策略页面就用一句话说明该规则。</li>
-</ul>
-<p>你自己的文件也可以用同样的方式读取表格。文件列出表格和列，每天给出各行：</p>
-<pre class="highlight"><code class="language-python">tables = {"Ranks": ["rise"]}
-rows_within = 0
-
-
-def positions(day):
-    best = day.tables["Ranks"]["rise"].nlargest(20)
-    return dict.fromkeys(best.index, 0.05)</code></pre>
-<ul>
-<li><strong>每天取每个名称在收盘前已知的最新一行</strong>，不取更晚的。没有行的名称没有取值；最新一行为空的，同样没有取值，不做任何填补。<code>rows_within</code> 是一行最多过去几个交易日，0 表示只取当天的行。不设置时，一行一直有效，直到下一行出现。</li>
-<li><strong>一行属于其代码所指的公司。</strong> 由价格生成的表格，在所有日子里都按生成时的代码识别公司。由你自己的文件生成的表格，每行都带有当天的代码。因此，代码转给另一家公司后，它不会带来前一家公司的行；两家公司之间某天的行，或该代码被放弃之后的行，不属于任何公司。</li>
-<li><strong>检查会绑定这些行。</strong> 检验使用的是同一批行。若表格以不同的内容被重新生成，检验会以 <code>strategy.table_moved</code> 停止，请重新检查文件。某列若向前看，或无人说明其可知的日期，检查时即被拒绝。</li>
-<li><strong>外部评分来自某个模型时，要声明该模型。</strong> 在 <code>analyze table</code> 的第一步变换中，为该评分列给出 <code>made_by</code>，同时写明 <code>model</code> 和 <code>knowledge_ends</code>，日期格式为 YYYY-MM-DD。派生评分继承其输入中已声明的最晚 <code>knowledge_ends</code> 日期。排序和检验会单独显示较早的样本，只在之后的交易日上检验。使用该评分的策略，还需要该日期之后整整一年的合格研究日。若不足，检验会给出可以再次提出检验的日期。</li>
-<li><strong>它在表格有数据的日子和名称上接受检验。</strong> 检验的日子从表格的第一行开始，策略和名单都如此；记分卡会列出每张表开始计入的日期。</li>
-<li>不足一年时，检验以 <code>strategy.table_starts_late</code> 停止，并给出最近的、足以检验的日期。</li>
-<li>名单成员在其所属日子中，缺行超过十分之一的名称，检验以 <code>strategy.table_misses_members</code> 停止，并列出这些名称。原因是：只含今天公司的表格，只会从留存下来的公司中挑选。</li>
-<li>若已有纳斯达克 100 等名单的早期价格，<code>price</code> 也包含之后离开该名单的公司。</li>
-<li>缺行在十分之一及以下时，记分卡会列出它们。</li>
-<li><strong>在运行中，表格会按其自身的步骤，逐日用当时已知的价格重新生成。</strong> 若无法生成，当天没有行，或在检验的日子里给出不同的值，该策略会等待并说明原因。该名称下的表格保持原样，其他策略照常运行。由文件或脚本导入的表格无法重新生成，因此读取它的策略可以检验，但不能投入使用。</li>
-<li><strong>行在判定之后保留 30 天；</strong> 策略通过或投入使用后，则永久保留。</li>
-</ul>
-<p>一个文件最多命名 5 张表格，共计 20 列数字。</p>
-<h3 id="let-it-learn-from-past-days">让策略从过去的日子中学习<a class="headerlink" href="#let-it-learn-from-past-days" title="Permanent link">#</a></h3>
-<p>文件可以拟合自己的模型。<code>strategy new my-idea --like slow-ridge</code> 会写出一个能运行的文件：对所有因子做岭回归，每季度重新学习一次。</p>
-<pre class="highlight"><code class="language-python">fit_every = "quarter"
-
-
-def fit(day):
-    x, y = day.learn(sessions=1260, ahead=21)
-    ...
-    return pd.Series(slope, index=columns)
-
-
-def positions(day):
-    score = day.ranks.fillna(0.5) @ day.model
-    ...</code></pre>
-<ul>
-<li><strong><code>fit(day)</code></strong> 在第一天被调用，此后按 <code>fit_every</code> 指定的节奏调用：<code>"quarter"</code>（每季度），或 21 到 252 之间的交易日数。它返回的内容，在下一次拟合之前即为 <code>day.model</code>。</li>
-<li><strong><code>day.learn(sessions=, ahead=)</code></strong> 在一次拟合中给出过去的日子。两个参数都需写明。<code>x</code> 是这些日子的排名，每天每个名称一行。<code>y</code> 是每行之后的收益，从下一个开盘起算，跨越 <code>ahead</code> 个交易日。若某收益在拟合自身的开盘前尚未结束，或某名称缺价导致收益未知，该样本即被剔除，并计入剔除数。</li>
-<li><strong>拟合有其日子的时钟。</strong> 在你与 AlphaLattice 一起经历的日子里，它按当时所知的全部数据学习：之后被更正的价格，进入下一次拟合，但不改变更早的拟合。在其他日子里，它按之后获取的历史学习，包括更正在内。无论哪种，都不学习在拟合自身开盘之后才结束的收益。</li>
-<li><strong>返回值不超过 16 MB：</strong> 可以是数字、表格，或 scikit-learn、statsmodels 的拟合模型。拟合最长 5 分钟，过去的日子须能放进其 2 GB 进程。相同的过去日子必须得到相同的字节，所以任何随机抽样都要给定固定种子。<code>strategy check</code> 会把一次拟合做两遍，以验证这一点。</li>
-<li><strong>拟合失败时，沿用上一次的拟合。</strong> 当天的记录会写明本应拟合的日子和失败原因。第一次拟合就失败，说明文件没有运行成功。</li>
-<li><strong>无论学习多少次，它都只算一次尝试。</strong> 其检验时段在首次拟合所需的日子之后才开始：<code>slow-ridge</code> 还需要再多五年的价格。</li>
-</ul>
-<h3 id="research-its-days-with-your-own-tools">用自己的工具研究它的日子<a class="headerlink" href="#research-its-days-with-your-own-tools" title="Permanent link">#</a></h3>
-<p><code>strategy days</code> 把 <code>day</code> 持有的内容，按一段过去的交易日写入一个文件夹，存为 Parquet 文件。pandas、Polars 和 DuckDB 都能读取它们：</p>
-<pre class="highlight"><code class="language-powershell">alphalattice --workspace "&lt;dir&gt;" strategy days --first-day 2024-01-02 --last-day 2024-12-31</code></pre>
-<ul>
-<li><strong><code>factors</code>、<code>ranks</code> 和 <code>returns</code></strong> 是三张表，每张表是一个文件夹。<code>pandas.read_parquet("&lt;folder&gt;/factors")</code> 可以整体读取一张表。<code>about.json</code> 说明每张表的内容，以及其各日数据读自哪个版本的输入。收益是含分红的简单收益。由收益计算的因子（如 <code>mom_252_21</code> 或 <code>vol_63</code>）则由对数收益计算。</li>
-<li><strong>过去的一天按其收盘时所知的样子给出。</strong></li>
-<li>与你一起经历过的日子，按其账簿生成时的样子读取。若账簿未能及时生成，但因子值在下一次开盘前已存在，则按该开盘时的样子读取。</li>
-<li>其他日子（更早的，或 AlphaLattice 当时未运行的日子），按之后获取的历史生成，<code>about.json</code> 会说明这一点。</li>
-<li>存储无法再原样给出的值，会以名称被拒绝，绝不以今天的值替代。</li>
-<li><strong>最后一年保持关闭。</strong> 导出的数据止于工作区所持最后一个交易日之前的一年。这一年只用来检验一次策略；若在看过它之后才选定的想法，还用它来检验，就等于用它已知的内容来检验。</li>
-</ul>
-<h3 id="judge-it-on-another-list">在另一份名单上检验<a class="headerlink" href="#judge-it-on-another-list" title="Permanent link">#</a></h3>
-<p><code>universe</code> 这一行可以指定工作区自身名单之外的名单。系统不会为它获取或准备任何数据。每行只有一种写法，须用存储中的拼写：</p>
-<table>
-<thead>
-<tr>
-<th>写法</th>
-<th>名单</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>"index: SP500"</code></td>
-<td>每天指数的成分股，即你的存储当时所知的成分。大名单含 <code>SP500</code>、<code>NASDAQ100</code> 和 <code>DJIA</code>。</td>
-</tr>
-<tr>
-<td><code>"industry: Technology"</code></td>
-<td>某一行业的公司，按每天所知的情况。</td>
-</tr>
-<tr>
-<td><code>names:</code></td>
-<td>你写下的公司，每天都相同：30 到 400 家。</td>
-</tr>
-<tr>
-<td><code>"largest: 200"</code></td>
-<td>每天，取其前 21 个交易日成交额最大的 200 家公司。</td>
-</tr>
-</tbody>
-</table>
-<ul>
-<li><strong>领先是相对于同一批名称而言的。</strong> 文件按等份持有该名单，与之比较。</li>
-<li><strong>今天选出的名称，会美化过去。</strong> 今天的行业同样如此。这会同时美化文件和它的名单。记分卡在任何数字之前都会说明这一点。</li>
-<li><strong>指数自某天起才为人所知。</strong> 存储在首次读取某指数名单时才得知其成分。在此之前的日子，用这份最早的成分替代，因此那时已经离开的公司会缺失。记分卡会在任何数字之前说明：有多少天由它替代，以及成分从哪一天起为人所知。指数名单列出、但存储中没有价格的公司，从该名单那天起被计为缺失。</li>
-<li><strong>名单每天至少 30 个名称。</strong> 若超过十分之一的名称在某天没有价格或没有因子，则不录入任何结果，回答会列出这些公司。低于此比例的缺失，记分卡会列出。</li>
-<li><strong><code>day.ranks</code> 跟随名单。</strong> 名单有 100 个或以上名称时，每个名称在其行业内排名，与工作区自身的名单一样。少于 100 个，或只属于单一行业时，则在整份名单内排名。记分卡会说明用的是哪一种。名单有 100 个或以上名称、且某天有公司的行业未知，则名单被拒绝，回答会给出第一个这样的日子。</li>
-<li><strong>因子保持其准备时的样子。</strong> 每个已安装的因子都由公司自己的价格计算（部分与 SPY 相比），因此在任何名单上都相同。你新增的、比较公司的因子，比较的是工作区自身名单上的公司。- <strong>每份名单都是一次新的尝试。</strong> 名单属于文件的一部分，因此同一规则用于三份名单，就算三个文件，每一个都会抬高检验标准。</li>
-<li><strong>名单变化后，重新检验。</strong> 若某次更正使名单的名称有所不同，<code>strategy judge</code> 会拒绝检验该文件，不检验任何一天；重新检验则以名单的新名称录入。</li>
-<li><strong>在纳斯达克 100 工作区中</strong>，一行可以取该指数自身公司的行业、名称或最大的公司，不能取其他指数的。对于工作区尚未见过该指数的日子，每家公司最早已知的行业替代其行业。</li>
-</ul>
-<p>这样的名单上的文件，与其他文件一样可以<a href="#put-it-to-work">投入使用</a>。<code>strategy days</code> 只导出工作区自身名单的日子。</p>
-<h4 id="hong-kong-names">香港股票<a class="headerlink" href="#hong-kong-names" title="Permanent link">#</a></h4>
-<p>工作区准备好港股名单后，可在 <code>names:</code> 后填入股票代码，如 <code>0700.HK</code> 和 <code>0005.HK</code>。
-同一份名单只能包含同一个市场的股票。工作区要有名单的行情和因子、交易所公布的每手股数和
-印花税适用情况，以及 <code>2800.HK</code> 的行情。检验时，基准按等份持有同一份名单，另列
-<code>2800.HK</code> 供参照。</p>
-<p>模拟组合从 100 万港元开始，买入时凑整手，并报告因此留下多少现金。成交价用交易所记录的
-开盘价，按成交当日的规则计算费用和印花税。卖出后，要到第二个香港交收日才能动用这笔钱。
-截至 2027 年 1 月 28 日，半日市可以成交，当天不办理交收。我们查到最早的交易所通告
-是 2007 年发布的，更早的回放也按这条规则计算。自 2027 年 1 月 29 日起，半日市也计为
-交收日。
-<a href="https://www.hkex.com.hk/-/media/HKEX-Market/Services/Circulars-and-Notices/Participant-and-Members-Circulars/HKSCC/2007/cc305_2007.pdf">2007 年香港结算通告</a>
-<a href="https://www.hkex.com.hk/-/media/HKEX-Market/Services/Circulars-and-Notices/Participant-and-Members-Circulars/HKSCC/2026/ce_HKSCC_SET_044_2026.pdf">2027 年交收安排</a></p>
-<p>2024 年 9 月 23 日之前，交易所因台风、强降水等情况休市时，当天不成交，也不办理交收。
-自这天起，台风和强降水期间照常交易和交收。
-<a href="https://www.hkex.com.hk/News/Market-Communications/2024/240618news?sc_lang=zh-HK">港交所应对台风和强降水的安排</a></p>
-<p>历史回放采用今天公布的每手股数。这些股票在此不提供监管申报文件，也不进入投委会审阅。</p>
-<h3 id="judge-it-beside-its-own-list">对照自己的名单检验<a class="headerlink" href="#judge-it-beside-its-own-list" title="Permanent link">#</a></h3>
-<p><code>strategy judge</code> 在过去的日子上，逐日运行一个已检查的文件，并给出一份记分卡：该文件的收益，与简单地按等份持有名单中每个名称相比，表现如何。</p>
-<pre class="highlight"><code class="language-powershell">alphalattice --workspace "&lt;dir&gt;" strategy judge my-idea --idea "Calm names fall less, and that adds up." --label "low volatility" --chance 0.3</code></pre>
-<p>在第一天开始前，你要用一句话写下想法，给出一个简短的标签，以及你认为它能跑赢名单的把握。这些内容随文件一同记录，结果出来后任何人都无法更改。</p>
-<p>运行结束时，记分卡会说明：</p>
-<ul>
-<li>把握是否实现，即文件何时超过名单，无论用什么词来表述；</li>
-<li>你错了多少：0 最好，1 最差。</li>
-</ul>
-<p>时段太短无法判断，或文件未能运行，则记分卡不给出分数。</p>
-<p>有两件事只能在工作中说明，之后无法补充：</p>
-<ul>
-<li><code>--change</code> 用一句话说明，你相对于 <code>--changed-from</code> 所指的那次尝试做了什么改动。从已检验文件复制来的副本，已经带有其上一次尝试。</li>
-<li><code>--considered</code> 列出你权衡过但未运行的想法，最多五个，每个附上理由，格式如 <code>'[{"idea": "Weight by size.", "why": "It is the list again."}]'</code>；没有则填 <code>[]</code>。不提供这两项，文件照样检验，回答会在 <code>not_given</code> 中列出被略去的内容。</li>
-</ul>
-<p><code>--sentence</code> 交入你的问题，原文照录。它只在没有用它开启研究目标时使用。工作记录只在本机显示，且排在想法之上。第一次给出的问题为准。记分卡会说明该问题已有几个版本，以及下一步做什么。问题回答后，用问题的语言交入结论及其启示。未提供问题时，第一次回答会在 <code>question_missing</code> 下说明一次，之后的版本可以再补充。<code>study plan</code>、<code>study run</code> 和 <code>study continue</code> 同样接受这一参数。</p>
-<p>记分卡开头用一个词说明两者的差异。计入每边 5 个基点的成本后，结论词如下：</p>
-<table>
-<thead>
-<tr>
-<th>结论词</th>
-<th>含义</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>优于名单</td>
-<td>领先幅度在统计上显著，检验时已计入你试过的所有文件，并且每一天的名单成员都已知。</td>
-</tr>
-<tr>
-<td>现有名单无法支持判断</td>
-<td>领先幅度相当，但名单是今天的公司。记分卡会给出误差，并说明为什么它无法证明什么。</td>
-</tr>
-<tr>
-<td>无法与此前文件区分</td>
-<td>领先幅度相当，而你此前检验过的文件已显示过同样的领先。记分卡会说明其中有多少属于该文件自身，哪些文件显示了其余部分，以及什么能分辨两者。</td>
-</tr>
-<tr>
-<td>落后</td>
-<td>文件落后于名单，落后幅度在统计上显著。</td>
-</tr>
-<tr>
-<td>无法与随机波动区分</td>
-<td>随机波动能解释其领先的文件止步于此，包括好的想法。</td>
-</tr>
-<tr>
-<td>时段太短，无法判断</td>
-<td>被检验的时间不足两年。你可以看到各项指标，以及还需要多少个交易日才能给出结论。</td>
-</tr>
-<tr>
-<td>未能运行</td>
-<td>文件在某一天停止。记分卡会说明是哪一天，以及需要改什么。</td>
-</tr>
-</tbody>
-</table>
-<ul>
-<li><strong>"优于名单"需要每天的成分。</strong> 大名单是今天的标普 500、纳斯达克 100 和道琼斯指数，回溯到过去使用。它在其加入之前的年份也包含这些公司，常常是那些因涨势而被纳入的公司；而已经离开的公司则缺失。能找到这类公司的文件会大幅领先，但它其实什么都没有找到。纳斯达克 100 的成分每天都可知，因此在那里可以判定文件"优于名单"，除非它要学习：更早的日子的行业不可知。- <strong>由已有文件组合而成的文件，不算新发现。</strong> 把你尝试过的最佳文件组合起来，得到的文件往往只是因为挑选了表现好的而领先，单看试过几个文件看不出这一点。因此，每个文件的每日领先，还要与同一名单上此前检验过的文件相比。记分卡上的 <code>before_it</code> 即是剩下的部分：该文件自身一年的领先，附带误差，并须通过同样的标准。能分辨这类文件的，是最后一年（投入使用时才打开），以及之后的日子。</li>
-<li><strong>每多试一个文件，临界值就提高一次。</strong> 试一百个想法，总有几个碰巧看起来不错。临界值的目标，是把误判任何一个「优于名单」的概率控制在 5% 以内。记分卡会显示本机已尝试的文件数，以及该文件检验时的结论词。</li>
-<li><strong>运行至少需要工作区中有三年的价格：</strong> 一年用于显示文件的第一天，一年用于检验，最后一年保持关闭。结论词需要两年的检验时段，即共四年的价格；不足两年时，记分卡会说明时段太短，无法判断。</li>
-<li><strong>扣除成本后会剩下什么。</strong> <code>at_costs</code> 是假设每笔交易的成本为记分卡所计成本的两倍和三倍时的领先：默认的 5 个基点时，即每边 10 和 15 个基点，各附误差。它不改变结论词。没有交易记录的记分卡没有这一项；时段太短无法判断的，也没有。</li>
-<li><strong>无人能据之拟合的日子。</strong> <code>since_written</code> 计算从这些确切字节首次录入检验以来的交易日数。文件自身标注的日期不予采用，因为副本可以带有任何日期。当文件被检验满 504 个交易日（约两年）后，它给出这些日子上的领先及误差，始终按整段计，从不按年计。每次编辑都会生成另一个文件，因此其计数重新开始。最后一年保持关闭，所以随着年份推移，请重新检验文件。</li>
-<li><strong>结论词假定优势在整个时段内都成立。</strong> 只在几个月内时有时无的优势，被误判为"优于名单"的概率，会高于标准所瞄准的水平。</li>
-<li><strong>同样的字节在一个月内只检验一次。</strong> 只运行 <code>strategy judge my-idea</code> 时，总是显示它们最新的记分卡。若给出想法、标签和把握，也显示该记分卡，除非当前时段结束的日期比之前检验时晚一个月或更多。这种情况下，它会以你现在给出的想法和把握，作为新的一次尝试重新检验。该文件在已尝试的文件中仍只计一次。每次编辑都会生成另一个策略，有其自己的条目。文件所引用的保留表格的其他行也是如此：若对这些行做了检查和检验，同样的字节就是另一次尝试，投入使用那一次，也从不会接着更早那次所用的账簿继续。</li>
-<li><strong>结论可以重新算一遍。</strong> <code>alphalattice strategy reproduce &lt;trial&gt;</code> 会再运行一次被检验的字节，其运行方式与记分卡所说的读取方式相同：使用相同的日子，以及检验时已知的价格。回答有三种：</li>
-<li><code>SAME</code>：结果相同；</li>
-<li><code>DIFFERENT</code>：结果不同，列出每一个不同的事实，给出两个值，以及第一个不同的日子；</li>
-<li><code>CANNOT</code>：结果无法重算，并列出缺少什么。</li>
-</ul>
-<p>它没有比较的内容，会注明：对于由备份带到本机的结论，它列出结论词本身，因为检验时尝试过多少文件在本机不可知。若结论是用另一版本的因子检验的（该版本不在本机），回答为 <code>CANNOT</code>。重算不是新的尝试，不改变结果，也不改变检验标准。之后被更正的价格不产生影响；从还原的备份、在另一台计算机上、没有网络时，结果同样如此。在因子已构建的工作区中，重算所需时间与检验大致相同；若还原的工作区尚未准备，则先从价格算出每个因子，对 500 家公司约需几分钟。</p>
-<ul>
-<li><strong>中断的运行从它到达的那一天继续。</strong> 使用同一条命令即可，它读取的每个价格和名单，都是运行开始时的样子。若某次因子更新改变了因子，运行会以同一次尝试重新开始。若某个较旧的值已无法再给出，运行会说明并停止，该次尝试保持开启。要按现在已知的内容检验这个想法，请编辑文件，并作为新的一次尝试录入。</li>
-<li><strong>文件属于其检验所针对的目标。</strong> 检验时若你的会话中有一个开放的目标，或用 <code>--goal</code> 指定了一个目标，那么 <code>experience research --goal &lt;goal-id&gt;</code> 会完整显示这项研究：它的问题、按顺序排列的每个文件及其领先和所需领先，以及每个文件是由什么改动而来。两个目标都需要的文件只检验一次，并且是两者的一次尝试。目标自身不会降低标准：它仍计入本机已尝试的每个文件。</li>
-<li><strong>记分卡会说明证据属于哪一类：</strong> 其中有多少天（学习型文件则是有多少次拟合）是按当时的样子读取的，有多少天来自之后获取的历史。在新工作区中，全部为后者。</li>
-<li><strong>最后一年在这里同样保持关闭。</strong> 工作区所持最后一年的价格都不使用，记分卡会说明其价格所截止的最后一个交易日。</li>
-</ul>
-<p>记分卡描述的是某一份名单上的过去。它不是承诺，也没有任何东西阻止你运行一个无论结论词是什么的文件。</p>
-<h3 id="judge-several-versions-at-once">同时检验多个版本<a class="headerlink" href="#judge-several-versions-at-once" title="Permanent link">#</a></h3>
-<p>想法在 10 个名称下成立，和在 40 个名称下一样吗？每周调仓与每月调仓呢？在第一个版本运行之前，把每一个版本都列出来（最多三十个），一张表即可给出答案。</p>
-<pre class="highlight"><code class="language-powershell">alphalattice --workspace "&lt;dir&gt;" strategy judge my-idea --vary HOLD=10,20,40 --vary parts=1,3 --idea "Fewer names lead by more." --label "how many names" --chance 0.3</code></pre>
-<p><code>--vary</code> 接受文件顶部的一行，以及要在其中尝试的值。每种组合都写成 <code>strategies/</code> 中的一个独立文件，你可以像其他文件一样阅读、编辑和检验它。自己手写的版本可以一起命名：<code>strategy judge calm calmer calmest</code>。</p>
-<ul>
-<li><strong>表格</strong> 每个版本一行，按你给出的顺序排列：它改变了什么，一年期的领先及误差，最大回撤，交易成本，以及留作现金的比例。表格上方的一句话说明有几个版本通过。在任何编程应用中、任何时候都可以查看它。在最后一个版本结束之前，表格会显示进度，以及预计结束的时间。</li>
-<li><strong>标准从第一次运行起计入所有版本。</strong> 八个版本使标准提高八级，对每一个版本都适用，无论哪个先运行。因此，尝试多个取值所付出的代价是应有的代价，且之后不会挑选其中一个。</li>
-<li><strong>它在你关闭编程应用时运行，</strong> 按顺序一个版本接一个版本地运行。若计算机停止，它会在已到达的版本内继续。</li>
-<li><strong>你之前检验过的版本</strong> 不会重新运行：其行显示它已有的记分卡，以及当时所对照的标准。</li>
-<li><strong>检查拒绝的版本</strong> 会在表格中列出，并给出原因。它没有看到任何价格，因此不会抬高标准。若某个版本在之后的某天停止，只有它自己结束，然后运行下一个版本。</li>
-<li><strong>你可以提前结束。</strong> 已运行的版本保留其结果和标准；从未开始的版本，不计入之后你检验的内容。再次提出同样的版本，它会接着运行尚未完成的部分。</li>
-<li><strong>每个版本在其自身文件所命名的名单上运行，</strong> 并与该名单比较。<code>--vary "universe=index: SP500,industry: Technology"</code> 可以在多个名单上尝试同一规则。此时表格会增加一列显示名单，且不评出领先者，因为不同名单上的领先不属于同一场比较。某个名单的价格不在本机，是该版本自身的拒绝；其他版本照常运行。手写的名称须放在独立的文件中。</li>
-<li><strong>预先说明会尝试多少版本的研究，会对这一组版本设限。</strong> 若某组版本数超过此数，整组都会被拒绝，并给出还剩多少个可以尝试。你可以少列几个，或用 <code>--search-overrun-reason</code> 说明理由。</li>
-<li><strong>同样的版本是同一组，</strong> 无论你以什么顺序列出。多一个版本，则形成另一组。</li>
-</ul>
-<p>在工作台中，研究记录把这一组显示为一个条目，点开即是它的表格。</p>
-<h3 id="put-it-to-work">把已检验的文件投入使用<a class="headerlink" href="#put-it-to-work" title="Permanent link">#</a></h3>
-<p><code>strategy deploy</code> 就一个已检验的文件向你提出一个问题：它何时开始，它替代什么，以及记分卡的一句话结论。在你同意之前，什么都不会开始。</p>
-<pre class="highlight"><code class="language-powershell">alphalattice --workspace "&lt;dir&gt;" strategy deploy my-idea</code></pre>
-<ul>
-<li><strong>你的同意也会打开那一年（保持关闭的那一年），</strong> 且只打开一次。文件在第一天之前，先在这一年上运行，并向你展示它和其名单在这一年赚了多少。结果不会收回你的同意：由你自己权衡。若要只停止这一个文件，请选择回答中提供的停用选项，或运行 <code>alphalattice strategy deactivate &lt;package&gt;</code>，并给出它所指明的策略包名称。不带名称的命令会停止所有正在运行的策略。</li>
-<li><strong>同意仅针对那些确切的字节。</strong> 编辑过的文件是另一个策略：需要重新检查、检验，并再次提出。已运行的那个，其决定由它自己的名称承担。</li>
-<li><strong>旧策略以同样的方式恢复：</strong> 用其名称运行 <code>strategy deploy</code>。</li>
-<li><strong>它可以与当前运行的策略并行。</strong> 在回答问题时选择"与之并行"，或在智能体转达你的同意时使用 <code>--beside</code>。此时，每个策略在工作区既定的限制下保留自己的账簿和记录，并且每个策略都从纸面上的现金开始。</li>
-<li><strong>它在检验时所用的名单上运行。</strong> 每天的名单都按检验时的方式读取，并与按等份持有该名单进行比较。问题中会说明名单今天有多少家公司，其中有多少在本机有价格；其余的不进入账簿。名单变化无需新的结论。</li>
-<li><strong>名单在某天不足时，账簿保持原样。</strong> 这发生在名单少于 30 个名称时，或超过十分之一的名称没有价格或没有因子时。当天会说明这一点，并列出这些名称。不会用其他名单的数据来填补。</li>
-<li><strong>它的风险以工作区自身的名单计量，</strong> 页面上也会说明这一点。</li>
-<li><strong>文件需要最新交易日之前的价格。</strong> 若价格止于更早的日子，回答会说明，并指明需要运行的数据更新。</li>
-</ul>
-<h3 id="workspace-limits-on-paper-trades">设定纸面交易的上限<a class="headerlink" href="#workspace-limits-on-paper-trades" title="Permanent link">#</a></h3>
-<p><a href="../commands/#strategy-limits"><code>strategy limits</code></a> 读取工作区对单只股票、行业、每日的新增与增持、减持与退出，以及回撤所设的上限。每日记录会显示哪些限制改变了拟议的交易。已有的持仓可以超过上限，因为限制本身不会强制减持。回撤暂停会阻止新增与增持，而其他允许的减持与退出仍可继续。智能体可以收紧已有的上限。</p>
-<p>使用 <a href="../commands/#strategy-set-limit"><code>strategy set-limit</code></a> 来申请上限，或在暂停后恢复新增与增持。在设立新上限、放宽或取消上限，或在暂停后恢复新增与增持之前，服务（Host）都会请你做决定。</p>
-<h2 id="a-model-of-your-own">编写模型<a class="headerlink" href="#a-model-of-your-own" title="Permanent link">#</a></h2>
-<p>模型是工作区 <code>models/</code> 文件夹中的一个 Python 文件。它说明每一天哪些名称预期会比其他名称赚得更多，自身不持有任何东西。用三条命令，就能把想法变成对它价值的检验：</p>
-<pre class="highlight"><code class="language-powershell">alphalattice --workspace "&lt;dir&gt;" model new my-model
-alphalattice --workspace "&lt;dir&gt;" model check my-model
-alphalattice --workspace "&lt;dir&gt;" model judge my-model --idea "Factors that paid lately go on paying." --label "ridge" --chance 0.3</code></pre>
-<p><code>model new</code> 写出的文件已经能运行：对每个季度重新学习的全部因子做岭回归。你可以按需修改：</p>
-<pre class="highlight"><code class="language-python">name = "Slow ridge"
-universe = "us-current-index-research"
-ahead = 21
-fit_every = "quarter"
-
-
-def fit(day):
-    x, y = day.learn(sessions=1260)
-    ...
-    return pd.Series(slope, index=columns)
-
-
-def scores(day):
-    return day.ranks.fillna(0.5) @ day.model</code></pre>
-<table>
-<thead>
-<tr>
-<th>文件中的项</th>
-<th>含义</th>
-<th>是否必填</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>name</code></td>
-<td>给人阅读的名称。</td>
-<td>必填</td>
-</tr>
-<tr>
-<td><code>universe</code></td>
-<td>其名称获得评分的名单。</td>
-<td>必填</td>
-</tr>
-<tr>
-<td><code>ahead</code></td>
-<td>从下一个开盘起，向前看多少个交易日。</td>
-<td>必填</td>
-</tr>
-<tr>
-<td><code>scores(day)</code></td>
-<td>为每个名称给出一个数字。数字越大，表示它预期比其他名称赚得越多。</td>
-<td>必填</td>
-</tr>
-<tr>
-<td><code>fit(day)</code></td>
-<td>从过去的日子中学到的内容，以 <code>day.model</code> 返回。</td>
-<td>可选</td>
-</tr>
-<tr>
-<td><code>fit_every</code></td>
-<td><code>fit</code> 被调用的频率。</td>
-<td>与 <code>fit</code> 一起使用</td>
-</tr>
-</tbody>
-</table>
-<p><code>day</code> 与<a href="#a-strategy-of-your-own">策略</a>所获得的相同，但不包括策略所持有的内容。<code>fit</code> 的学习方式与<a href="#let-it-learn-from-past-days">策略的学习方式</a>相同。<code>ahead</code> 只在文件顶部写一次，对两者都适用。文件没有任何办法向前看：每次只给它一天，之后的日子一概不给。</p>
-<p>你略去的名称，或数字缺失的名称，当天没有评分。<code>model check</code> 还会针对每个因子询问一天，即没有任何名称具有该因子的那一天（例如数据源延迟时）。文件可以给部分名称评分，也可以全部不评分，但不能出错中断。<code>model judge</code> 读取 <code>models/</code> 文件夹，<code>strategy judge</code> 读取 <code>strategies/</code> 文件夹，因此策略和模型可以使用相同的名称。</p>
-<p><code>model judge</code> 对每个过去的日子询问文件，并把评分与每个名称之后 <code>ahead</code> 个交易日内的实际收益相对照。记分卡开头使用与策略相同的结论词，其背后是一个数字：排序。</p>
-<ul>
-<li><strong>排序</strong> 的取值在 -1 到 1 之间。为 0 时，评分对名称之后赚钱的先后顺序毫无说明；为 1 时则是完美的顺序。好的模型通常只有零点零几。</li>
-<li><strong><code>first_names</code></strong> 是它排在最前的 35 个名称，在扣除成本之前，比其余名称多赚的部分，即一份持仓可能承载的水平。</li>
-<li><strong><code>months</code>、<code>years</code> 和 <code>lately</code></strong> 说明它是否仍然有效。<code>lately</code> 是最近六个月的交易日。</li>
-<li><strong>当名单中有足够多的名称既有评分又有收益时，这一天才被读取：</strong> 一百个名称，或较短名单的五分之四。<code>names_read</code> 和 <code>days_left_out</code> 分别说明有多少名称具备这些条件，以及有多少天被剔除。</li>
-<li><strong><code>since_written</code></strong> 与策略的做法相同，计算其字节首次录入以来的交易日数。日子足够多时，它在这些已检验的日子上给出排序。</li>
-<li><strong>它也计入已尝试的文件。</strong> 模型和策略一起计数。基于五十个模型中最好者构建的策略，是对同样几年的第五十一次审视。</li>
-<li><strong>看得更远需要更多年份。</strong> 相邻两天的收益大多共享交易日，因此日子按每 21 个交易日一段归并（若 <code>ahead</code> 的四倍更长，则按四倍 <code>ahead</code>）。一个结论词至少需要 504 个交易日和四段这样的日子。</li>
-<li>我们模拟了 100 个评分毫无意义的模型，时间跨度九年，前向 21 个交易日。该规则在 100 次模拟中有 4 次把其中一个判为优于名单。</li>
-<li>Alpha 研究所打印的 t 值，会在 36 次中做出同样的判定。</li>
-</ul>
-<p>一份记分卡说明某模型在某份名单上，如何为过去的名称排序。组合（book）需要支付成本，而这里不计成本。工作台的模型页面把它与研究训练过的模型并列显示，并列出它每个月的情况。</p>
-<h2 id="add-a-tool">增加一个回答常见问题的工具<a class="headerlink" href="#add-a-tool" title="Permanent link">#</a></h2>
-<p>工具回答一个关于市场或你的持仓的小问题，例如"NVIDIA 今年涨了多少？"。智能体用 <code>alphalattice analyze look NVDA</code> 提出这类问题。它不需要目标，不需要确认，也不改变任何东西。</p>
-<p>当智能体总是手工算出同一个答案时，就增加一个工具。先看已有的工具（见<a href="#source-owners-and-expected-changes">负责模块</a>中列出的）：对其中一个增加新选项，往往就够了。</p>
-<p>一个工具是 <a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/tools/__init__.py">tools</a> 下的一个文件夹。对于这类问题，文件夹的名字就是它的命令。<a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/tools/look/tool.json">look</a> 是可以照抄的范例。</p>
-<table>
-<thead>
-<tr>
-<th>步骤</th>
-<th>文件</th>
-<th>怎样知道它正确</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>1. 写下这个问题：用英文和中文各写出人们会怎样问它的三种说法，它可以针对什么提问，它的选项，以及它给出的每个数字及其单位：<code>fraction</code>、<code>usd</code>、<code>count</code>、<code>ratio</code> 或 <code>years</code>。另一个工具已有的选项（如 <code>names</code> 或 <code>since</code>）写成 <code>{}</code>，并保留其含义。它的 <code>shelf</code> 即插件页面上对它的说明：用一句话说明它做什么、不用于什么、它的图标，以及它可以读取、写入和访问的内容。</td>
-<td><code>tool.json</code></td>
-<td>第 6 步会指出缺少的部分、重名或它不认识的字段。</td>
-</tr>
-<tr>
-<td>2. 计算答案。<code>answer</code> 按名称接收选项和服务的读取器，并返回一个 <code>Told</code>。</td>
-<td><code>work.py</code>，以及 <code>__init__.py</code> 中的一行</td>
-<td>它的测试，第 7 步。</td>
-</tr>
-<tr>
-<td>3. 用两种语言写出它的回答语句。</td>
-<td><code>words.json</code></td>
-<td>第 6 步比较两种语言。</td>
-</tr>
-<tr>
-<td>4. 说明答案的含义，以及何时它会产生误导。</td>
-<td><code>knowledge.md</code></td>
-<td>第 6 步拒绝空白条目，并根据声明写出"如何使用"。</td>
-</tr>
-<tr>
-<td>5. 说明每个数字依据的方法。<code>shelf</code> 中的 <code>methods</code> 把答案的字段与<a href="#a-record-of-a-method">方法记录</a>连接起来；方法只在某些情况下使用时，写 <code>when</code>。由多个命令组成的工具，用 <code>given_by</code> 说明哪些命令给出某个字段（当不止第一个命令时）。不计算任何结果的工具写 <code>"NOTHING_WORKED_OUT"</code>。答案中不依托任何方法的结果，放在 <code>as_held</code> 中。</td>
-<td><code>tool.json</code>，以及 <code>src/alphalattice/methods/</code> 中为没有方法的数字所写的文件</td>
-<td><code>pytest tests/structural/test_method_records.py</code> 会列出每个缺少方法的数字。</td>
-</tr>
-<tr>
-<td>6. 把它接入产品。每次修改声明或文字后都要重新运行：<code>python -m devtools.architecture.operation_registry --write</code>，然后运行 <code>python scripts/build_local_web_ui.py</code>。</td>
-<td>无需手工改动</td>
-<td>第一条命令不输出任何内容。该工具会在 <code>alphalattice analyze --help</code> 中与 <code>look</code> 并列出现。</td>
-</tr>
-<tr>
-<td>7. 用你能心算出结果的价格来测试它。每个测试都要说明它证明什么，并<a href="https://github.com/xinglin-li/alphalattice/blob/main/tests/README.md">先行登记</a>。</td>
-<td><code>tests/unit/tools/&lt;question&gt;/test_work.py</code></td>
-<td>你改动计算时，测试会失败。</td>
-</tr>
-<tr>
-<td>8. 用真实数据提问，并仅依据存储的价格，用另一种方式重新算出每个数字。</td>
-<td>无</td>
-<td>两者一致。</td>
-</tr>
-<tr>
-<td>9. 告诉智能体何时使用它：在研究技能的 <code>references/intents.md</code> 中加一行，写明人们的说法、命令，以及对答案应怎样表述。</td>
-<td><code>.agents</code> 和 <code>.claude</code> 中的研究技能各一份</td>
-<td>智能体收到你三句话中的任何一句时，会调用你的工具。</td>
-</tr>
-</tbody>
-</table>
-<p><strong>只是把已有命令放进插件页面的工作</strong>，不需要代码。它的文件夹只需一个 <code>tool.json</code>，写明名称、<code>commands</code> 和 <code>shelf</code>，如 <a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/tools/strategy_test/tool.json">strategy_test</a> 所示。一个命令只属于一个工具，因此每次使用只计一次。</p>
-<p><strong>服务交给工具什么。</strong> 在 <code>tool.json</code> 中写明所需的读取器：</p>
-<ul>
-<li><code>courses(names)</code> 给出每个名称在各交易日的走势（以一美元计），每个交易日一行。名称是一个代码，如 <code>SPY</code>、<code>book</code>、<code>strategy:&lt;name&gt;</code> 或 <code>sector:&lt;name&gt;</code>。代码和行业与 <code>data ask</code> 所读取的相同。公司以代码查询；工作区拥有 SEC 公司文件后，才能识别公司名称。服务会拒绝未知名称，并给出最接近的名称。</li>
-<li>写成 <code>courses(names, beside=True)</code>，在同一次读取中加入 SPY 和第一家公司所属的行业。</li>
-<li>没有名单收录的公司，会先被引入本机：其走势中的 <code>listed</code> 为 <code>false</code>。没有价格的名称，或本机没有的策略或行业，会被剔除，并在 <code>lacks</code> 中说明。</li>
-<li>写成 <code>courses(names, every=True)</code>，则改为拒绝，适用于需要每一个名称的工具。</li>
-<li><code>book_now()</code> 给出正在运行的策略所持有的内容。</li>
-<li><code>last_filings(symbol)</code> 给出一家公司最近的公告。</li>
-<li><code>session_after</code> 给定一天和一个数目，返回其之后那么多个交易日。<code>said_ranges(of)</code> 给出某上市股票或某行业此前已预测过的区间。</li>
-</ul>
-<p><strong>每个工具都遵守以下规则：</strong></p>
-<ul>
-<li><strong>它从收盘算到收盘。</strong> 若名称中含有组合或策略，则从开盘算到开盘，因为策略在开盘时交易。答案中的 <code>basis</code> 说明采用哪一种。</li>
-<li><strong>最后一天是存储中有收盘价的最后一个交易日，</strong> 而不是时钟上的日子。</li>
-<li><strong>每个数字都说明它依据什么：</strong> 它的天数、数量，以及有误差时的误差。声明中给出其单位。</li>
-<li><strong>并列的对象在相同的日子上比较。</strong> <a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/protocols/plugin_contract/readers.py">readers.py</a> 中的 <code>together</code> 给出它们在所有对象都有交易的日子上的收益，跨越空缺的部分不计入。</li>
-<li><strong>完全无法回答的问题，以名称拒绝。</strong> 抛出附带代码的 <code>NotHeld</code>，并在 <a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/interface/local_application/refusal_words.json">refusal_words.json</a> 中写下它的说明和下一步做什么。</li>
-<li><strong>数据无法说明的内容被剔除，并在 <code>lacks</code> 下注明。</strong> 写明它需要什么，以及现有什么。不以任何东西替代。</li>
-<li><strong>统计量取自其负责模块。</strong> 例如波动率和最大回撤取自 <a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/capabilities/portfolio_backtesting/metrics.py">metrics.py</a>，使页面与工具的数字不会不一致。</li>
-<li><strong>没有价格的交易日不是平静的一天。</strong> <code>daily()</code> 和 <code>path()</code> 将其留空，需要它的数字则被剔除。</li>
-<li><strong>它不给建议，也不获取任何数据。</strong></li>
-<li><strong>它不改变任何东西。</strong> 做预测的工具须声明 <code>"effect_mode": "KEEPS_A_PREDICTION"</code>，并使用 <code>keep</code> 这一读取器（其他工具拿不到它）。<code>keep(forecast)</code> 把预测记录一次，以便市场对其标注，并返回仍然有效的那一个：该类事物、该日、该期限中的第一个，若市场此后已开盘则返回无。答案会说明是哪一种。预测须说明它打算多久成立一次，以及这类预测过去成立过多少次。<a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/tools/foretell/tool.json">foretell</a> 是范例。</li>
-</ul>
-<p><strong>同一问题的第二种方法</strong>，是 <code>work.py</code> 旁边 <code>methods/</code> 文件夹中的另一个文件。只有一种方法时，它直接写在 <code>work.py</code> 中。</p>
-<h3 id="a-record-of-a-method">写一份方法记录，说明数字如何算出<a class="headerlink" href="#a-record-of-a-method" title="Permanent link">#</a></h3>
-<p>记录说明一个数字如何算出。每个结果对应 <a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/methods/__init__.py">methods</a> 中的一个 JSON 文件，无论有多少工具给出它，同一配方只写一份。<strong>插件页面</strong>会在使用它的每个工具下打开它。<code>alphalattice search docs "VaR"</code> 也用它来回答，无论提问的是数字的名称，还是人的口语。<a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/methods/value-at-risk.json">value-at-risk</a> 是可以照抄的范例，<a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/capabilities/knowledge/methods.py"><code>methods.py</code></a> 说明每个字段的含义。</p>
-<ul>
-<li><strong>给它一个 <code>id</code>，</strong> 即其文件名。工具的声明、另一份记录和问题都按它引用，因此文字改变时它保持不变。</li>
-<li><strong>用两种语言写，</strong> 写法与专业报告一致。</li>
-<li><strong>不要写入代码中已有的数字。</strong> <code>numbers</code> 指明常量，例如 <code>alphalattice.tools.book_risk.work:ONE_IN_TWENTY</code>，句子中则保留其位置：<code>{quantile:.4f}</code>。代码改变时，句子随之改变。</li>
-<li><strong>公式比句子说得更多时，在 <code>formulas</code> 中写出。</strong> 写明它给出什么、其 TeX 写法，并在 <code>where</code> 中说明每个字母的含义（其中包括代码中的数字）。</li>
-<li><strong>说明它的来源：</strong></li>
-<li>论文的键写在 <code>sources.json</code> 中；</li>
-<li>若是我们自己选择的，在 <code>ours</code> 中说明原因；</li>
-<li>库自身的对象写在 <code>library</code> 中；</li>
-<li>在 <code>guide</code> 中写明该库用户指南中解释它的章节，并对应其源码的某一个提交。</li>
-<li><strong>说明它在哪里失效：</strong> 何时失效，如何察觉，以及届时应做什么。</li>
-<li><strong>说明它经过了什么检验。</strong> 写出做检验的测试；若尚无任何测试，则写 <code>null</code>。</li>
-<li><strong>用 <code>example</code> 演算一个小案例，</strong> 只使用库。测试会读取其代码行，逐一核对其中写出的每个数字：须是 <code>given</code> 所给出的，或记录的 <code>numbers</code> 所命名的。代码行并不运行。配方中的数字在代码行中以 <code>numbers</code> 里同名的变量出现；示例也在自己的 <code>numbers</code> 中列出它（如 <code>quantile = ndtri(0.95)</code>），因此代码中的数字一改，示例即失败。其余数字属于该案例，由 <code>given</code> 说明。</li>
-</ul>
-<h2 id="formula-extension">增加公式因子<a class="headerlink" href="#formula-extension" title="Permanent link">#</a></h2>
-<p><a href="../formula-factors/">公式因子</a>描述了有界的数值语言和预处理配方。你可以对所选输入请求一份方案，并针对兼容的因子交接（Factor-handoff）Alpha 证据做试验，或针对基于它构建的组合（Portfolio）做试验。检查审核的契约、覆盖范围、比较结果和搜索次数。完成审核并不启用该因子。<code>NOT_COMPARED</code> 不声称指标有任何变化。</p>
-<p>有资格的因子在<strong>特征</strong>中启用后，会增加一条日频目录条目。下一次数据更新会重建面板；较早的面板保留其记录的目录。按时点（point-in-time）计算的公式，在采纳的配方下可以合格。行业收益类公式仍仅供研究，直到日频构建带上其行业输入为止。</p>
-<h2 id="alpha-model-extension">增加随产品提供的 Alpha 模型<a class="headerlink" href="#alpha-model-extension" title="Permanent link">#</a></h2>
-<p>这是为随产品源码一同提供、并由 Alpha 研究拟合的模型所走的路径。若要在你的工作区中做研究，请写<a href="#a-model-of-your-own">你自己的模型</a>。先用脚手架命令创建一个可编辑的模型声明：</p>
-<pre class="highlight"><code class="language-powershell">alphalattice model scaffold --save-declaration "&lt;workspace&gt;/output/&lt;session&gt;/model.yaml"</code></pre>
-<p>修改你的模型的声明，然后创建其适配器和契约测试：</p>
-<pre class="highlight"><code class="language-powershell">alphalattice model scaffold --file "&lt;workspace&gt;/output/&lt;session&gt;/model.yaml"</code></pre>
-<p>通过 <code>model list</code> 读取模型的契约和沙箱。<code>model check &lt;model-id&gt;</code> 检查协议、轴、路由和确定性行为，包括单独预测一行的情况。若依赖项不在锁定之内，须按指南中所述的项目依赖决定办理。</p>
-<p><code>model sandbox &lt;model-id&gt;</code> 在运行检验之前复制工作区，因此源工作区必须静止，且其服务（Host）已停止。它使用该模型和配方，运行由 <code>--file</code> 提供的 Alpha 研究，检查此前已存储的结论，并记录这次试验。若未提供研究，它使用最近一次已完成、且指定了某模型的 Alpha 开发研究。加上 <code>--keep</code> 可保留副本以供检查。</p>
-<p>模型是否启用由你决定。你可以在<strong>插件页面</strong>上决定，也可以回答智能体的一行问题；智能体通过 <code>model activate</code> 并附上 <code>person_confirmation</code>，转达你的话。启用要求同一声明和数值绑定已通过契约与沙箱检验。更改后的模型不继承旧的通过结果。停用会取消目录准入；已保存的研究保留其确切的回读结果。模型启用与家族合格是两回事：检查、沙箱或有利的研究结果，都不能证明未来的表现。</p>
-<p>家族合格与当前重拟合的规则，见<a href="../research-flows/#choose-the-research-question">选择研究问题</a>。</p>
-<div class="nextcards"><a href="../research-flows/"><small>上一页</small>安排并跟进研究</a><a class="after" href="../where-a-change-goes/"><small>下一页</small>改动应该放在哪里</a></div>
+<h1 id="扩展工作区">扩展工作区<a class="headerlink" href="#扩展工作区" title="Permanent link">#</a></h1>
+<p class="lede">可在自己的工作区接入数据源、添加因子、编写策略或添加模型。请在已完成设置的工作区文件夹内运行示例。如果示例名称已使用，请另取名称。</p>
+<h2 id="how-do-i-add-a-data-source">如何接入数据源？<a class="headerlink" href="#how-do-i-add-a-data-source" title="Permanent link">#</a></h2>
+<p>「把我电脑上的 prices.csv 接进来」</p>
+<p>接入后可查询或导出价格。以下命令可创建并检查示例数据源。</p>
+<pre class="highlight"><code class="language-powershell">alphalattice --workspace . plugin new ex-p --kind data
+alphalattice --workspace . plugin verify ex-p</code></pre>
+<p>重放已保存的样例响应后，检查结果显示 <code>PASSED</code>。</p>
+<p>接入自己的提供方时，可按<a href="../../../extend/data-source/">接入数据源</a>中的步骤配置、核对并启用该来源。</p>
+<h2 id="how-do-i-add-a-factor">如何添加因子？<a class="headerlink" href="#how-do-i-add-a-factor" title="Permanent link">#</a></h2>
+<p>「做一个因子：最近一个月的成交额除以过去一年的成交额，看它能不能预测下个月的收益」</p>
+<p>将步骤保存为 <code>steps.json</code>：</p>
+<pre class="highlight"><code class="language-json">[{"do":"sort","by":"ts_sum(close*volume, 21) / ts_sum(close*volume, 252)","outcome":"after_21"}]</code></pre>
+<p>以下命令算出这个指标，并用之后的收益检验，适用于任意名单：</p>
+<pre class="highlight"><code class="language-sh">alphalattice --workspace . analyze table "SELECT symbol, day, sector, close, volume FROM price" --steps "@steps.json"</code></pre>
+<p>结果会说明该指标的排名与下个月收益的排名是否一致，能否用随机波动解释，以及结论有哪些局限。</p>
+<p>如果希望每日更新时都计算这个因子，可将它加入工作区。以下命令可创建并检查示例因子。</p>
+<pre class="highlight"><code class="language-powershell">alphalattice --workspace . plugin new ex-f --kind factor
+alphalattice --workspace . plugin verify ex-f</code></pre>
+<p>示例因子通过检查后，结果显示 <code>PASSED</code>。</p>
+<p>可按<a href="../../../extend/factor/">添加因子</a>中的步骤，检验该指标能否预测后续收益。</p>
+<h2 id="a-strategy-of-your-own">如何编写自己的策略？<a class="headerlink" href="#a-strategy-of-your-own" title="Permanent link">#</a></h2>
+<p>「按我说的规则写一条策略：名单里的股票都按同样的权重持有」</p>
+<p>可得到适用于该名单的策略文件。以下命令可创建并检查该文件。</p>
+<pre class="highlight"><code class="language-powershell">alphalattice --workspace . strategy new ex-strategy
+alphalattice --workspace . strategy check ex-strategy</code></pre>
+<p>检查结果显示 <code>PASSED</code>，并汇总 12 个样例交易日的持仓情况。</p>
+<p>可先按<a href="../../../extend/strategy/">添加策略</a>修改交易规则，再<a href="../../../research/strategy/">检验该策略</a>。如需同时检验多个候选版本，参见<a href="../../../research/versions/">比较策略版本</a>。</p>
+<h2 id="a-model-of-your-own">如何添加模型？<a class="headerlink" href="#a-model-of-your-own" title="Permanent link">#</a></h2>
+<p>「用这些因子训练一个模型，预测下个月的收益」</p>
+<p>可得到按因子为股票评分的模型。以下命令可创建并检查示例模型。</p>
+<pre class="highlight"><code class="language-powershell">alphalattice --workspace . model new ex-model
+alphalattice --workspace . model check ex-model</code></pre>
+<p>检查结果显示 <code>PASSED</code>，并列出样例交易日获得评分的股票数量。</p>
+<p>可按<a href="../../../extend/model/">添加模型</a>中的步骤修改评分规则，再以随后实现的收益核对评分。</p>
+<h2 id="what-terms-apply-to-my-data-source">自行接入的数据适用哪些条款？<a class="headerlink" href="#what-terms-apply-to-my-data-source" title="Permanent link">#</a></h2>
+<p>请先确认提供方允许预期的访问、使用及导出方式。启用数据源前，请核对该来源会访问的网站。如果需要密钥，请在自己的电脑上输入。产品内置来源的条款见<a href="../third-party-and-data/">数据来源与使用条款</a>。</p>
+<p>如需检验已有的股票评分，可提供<a href="../../../extend/data-source/#scores">评分文件</a>。</p>
+<p><a id="source-owners-and-expected-changes"></a>
+<a id="start-from-a-tables-column"></a>
+<a id="let-it-learn-from-past-days"></a>
+<a id="research-its-days-with-your-own-tools"></a>
+<a id="judge-it-on-another-list"></a>
+<a id="hong-kong-names"></a>
+<a id="judge-it-beside-its-own-list"></a>
+<a id="judge-several-versions-at-once"></a>
+<a id="put-it-to-work"></a>
+<a id="workspace-limits-on-paper-trades"></a>
+<a id="add-a-tool"></a>
+<a id="a-record-of-a-method"></a>
+<a id="formula-extension"></a>
+<a id="alpha-model-extension"></a></p>
+<h2 id="where-is-the-full-reference">完整参考资料在哪里？<a class="headerlink" href="#where-is-the-full-reference" title="Permanent link">#</a></h2>
+<p>文件格式、策略与模型接口、名单选择、上限及内置扩展见<a href="../../../reference/extending-workspace/">工作区扩展参考</a>。上述检查使用样例验证文件可以运行。需评估表现时，可用历史数据进行策略或模型检验。</p>
+<div class="nextcards"><a href="../research-flows/"><small>上一页</small>安排并跟进研究</a><a class="after" href="../../../reference/extending-workspace/"><small>下一页</small>工作区扩展参考</a></div>
 </main>
-<aside class="side"><strong>本页内容</strong><a href="#source-owners-and-expected-changes">选择扩展方式</a><a href="#a-strategy-of-your-own">编写策略</a><a href="#a-model-of-your-own">编写模型</a><a href="#add-a-tool">增加一个回答常见问题的工具</a><a href="#formula-extension">增加公式因子</a><a href="#alpha-model-extension">增加随产品提供的 Alpha 模型</a></aside>
+<aside class="side"><strong>本页内容</strong><a href="#how-do-i-add-a-data-source">如何接入数据源？</a><a href="#how-do-i-add-a-factor">如何添加因子？</a><a href="#a-strategy-of-your-own">如何编写自己的策略？</a><a href="#a-model-of-your-own">如何添加模型？</a><a href="#what-terms-apply-to-my-data-source">自行接入的数据适用哪些条款？</a><a href="#where-is-the-full-reference">完整参考资料在哪里？</a></aside>
 </div>
 <dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="搜索主题、结果字段或命令"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ 选择　 Enter 打开　 Esc 关闭</div></dialog>
 <script src="../../../assets/site.js" defer></script>

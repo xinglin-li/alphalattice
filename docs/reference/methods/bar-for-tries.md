@@ -54,6 +54,7 @@ The count may omit tries from other studies or systems. The reported figures alo
 ## In AlphaLattice
 
 - [strategy judge](../commands/strategy-judge.md) — `ranking` (For a model, in place of a strategy's lead.)
+- [analyze table](../commands/analyze-table.md) — `in_words`, `found` (Where a curve of daily returns is held against luck.)
 
 ### Returns
 
@@ -82,7 +83,7 @@ for files in (1, 10, 100):
 ```
 
 ```python
-bar(files: int, sessions: int, *, together: int = 21) -> float
+bar(files: int, sessions: int, *, together: int = 21, by_luck: float = 0.05) -> float
 ```
 
 The critical t value rises from 1.66 for one try to 2.61 for ten tries and 3.38 for a hundred.

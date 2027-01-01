@@ -6,7 +6,7 @@
 | --- | --- | --- | --- |
 | Did the strategy beat an equally weighted list after costs? | [Lead over holding the same list](strategy-lead.md) |  | [strategy judge](../commands/strategy-judge.md) |
 | How much sampling uncertainty is there in the daily mean? | [Block standard error of the mean](block-error.md) |  | [strategy judge](../commands/strategy-judge.md) |
-| After several tries, is the best result still statistically significant? | [Threshold for multiple tests (Šidák)](bar-for-tries.md) | [scipy.special.stdtrit](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.stdtrit.html) | [strategy judge](../commands/strategy-judge.md) |
+| After several tries, is the best result still statistically significant? | [Threshold for multiple tests (Šidák)](bar-for-tries.md) | [scipy.special.stdtrit](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.stdtrit.html) | [strategy judge](../commands/strategy-judge.md) · [analyze table](../commands/analyze-table.md) |
 | Can a fixed mix of earlier strategies explain the new strategy’s lead? | [Incremental lead (spanning test)](added-to-earlier-files.md) | [numpy.linalg.lstsq](https://numpy.org/doc/stable/reference/generated/numpy.linalg.lstsq.html) | [strategy judge](../commands/strategy-judge.md) |
 | Which performed better, and was the difference significant? | [Test for a difference in returns](lead-between-two.md) |  | [analyze compare](../commands/analyze-compare.md) |
 | Is the mean significant when return windows overlap? | [Newey–West test of a mean with overlapping returns](mean-over-overlapping-days.md) | [statsmodels.stats.sandwich_covariance.cov_hac](https://www.statsmodels.org/stable/generated/statsmodels.stats.sandwich_covariance.cov_hac.html) | `study summary` · `study verify` · `trial run` · `trial show` |
@@ -24,6 +24,17 @@
 | Does the signal still explain forward returns with size, beta or industry held fixed? | [Daily cross-sectional regression (Fama–MacBeth)](fama-macbeth-regression.md) | [numpy.linalg.lstsq](https://numpy.org/doc/stable/reference/generated/numpy.linalg.lstsq.html) | [analyze table](../commands/analyze-table.md) |
 | How much of the score remains after accounting for industry? | [Cross-sectional residuals](cross-section-residual.md) | [numpy.linalg.lstsq](https://numpy.org/doc/stable/reference/generated/numpy.linalg.lstsq.html) | [analyze table](../commands/analyze-table.md) |
 | Does the signal’s performance depend on the market regime? | [Test for differences across market regimes](regime-difference.md) | [statsmodels.stats.sandwich_covariance.cov_hac](https://www.statsmodels.org/stable/generated/statsmodels.stats.sandwich_covariance.cov_hac.html) | [analyze table](../commands/analyze-table.md) |
+
+## Models that rank stocks
+
+| Question | Name | Library | Command |
+| --- | --- | --- | --- |
+| How do I judge whether a model ranks stocks well? | [Test of a model on days it never saw](model-test-on-later-days.md) |  | [strategy judge](../commands/strategy-judge.md) |
+| Can a weighted sum of factors rank the stocks? | [Ridge and elastic net regression](ridge-and-elastic-net.md) | [sklearn.linear_model.Ridge](https://scikit-learn.org/stable/modules/generated/sklearn.linear_model.Ridge.html) · [sklearn.linear_model.ElasticNet](https://scikit-learn.org/stable/modules/generated/sklearn.linear_model.ElasticNet.html) | [strategy judge](../commands/strategy-judge.md) |
+| Can I weigh factors without a few wild returns deciding the weights? | [Huber regression](huber-regression.md) | [sklearn.linear_model.HuberRegressor](https://scikit-learn.org/stable/modules/generated/sklearn.linear_model.HuberRegressor.html) | [strategy judge](../commands/strategy-judge.md) |
+| Does a factor work in a curve, or only beside another factor? | [Histogram gradient boosting](histogram-gradient-boosting.md) | [sklearn.ensemble.HistGradientBoostingRegressor](https://scikit-learn.org/stable/modules/generated/sklearn.ensemble.HistGradientBoostingRegressor.html) | [strategy judge](../commands/strategy-judge.md) |
+| Which boosted trees does a study fit for a large list? | [LightGBM with strong penalties](lightgbm-boosting.md) |  | `study summary` · `study verify` |
+| Is a fitted model better than simply averaging the best factors? | [Equal-weight composite of the strongest factors](signed-rank-composite.md) |  | [strategy judge](../commands/strategy-judge.md) |
 
 ## Returns, volatility and liquidity
 

@@ -80,7 +80,7 @@ print(f"{answer['slope'].value:.3f} {answer['unadjusted']['value']:.3f} {answer[
 
 ```python
 regress(found: Table, signal: str, controls: Sequence[str], outcome: str) -> Told
-judged(figure: NDArray[np.float64], spans: int, *, days: int | None = None) -> Mean
+judged(figure: NDArray[np.float64], spans: int, *, days: int | None = None, names: NDArray[np.int64] | None = None) -> Mean
 ```
 
 The adjusted slope is 0.632 compared with 0.949 without size. Two thirds of the unadjusted slope remains. Three days are too few for an inference.

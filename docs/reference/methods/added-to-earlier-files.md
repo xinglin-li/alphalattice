@@ -25,11 +25,11 @@ Once all eight versions of the [first study](../../examples/momentum-trials.md) 
 
 ## The calculation
 
-The new strategy's daily lead is regressed on the leads of earlier strategies on the same list. The most correlated ones come first, at most one for every 10 trading days. The intercept is the lead they do not explain.
+The new strategy's daily lead is regressed on the leads of earlier strategies on the same list, over the days they were all tested on. The most correlated ones come first, at most one for every 10 trading days. The intercept is the lead they do not explain.
 
 **What earlier strategies do not explain**
 
-$d_t$ is the new strategy's lead over its list on day $t$, and $d_{j,t}$ the lead of earlier strategy $j$, zero on a day it does not have. Least squares over $n$ days and $k$ earlier strategies gives the weights $\hat\beta_j$ and the intercept $\hat a$, the mean daily lead that the weights leave over. Without earlier strategies, $\hat a$ is the mean of $d_t$. Source: [Huberman, Kandel (1987)](https://doi.org/10.1111/j.1540-6261.1987.tb03917.x).
+$d_t$ is the new strategy's lead over its list on day $t$, and $d_{j,t}$ the lead of earlier strategy $j$. Least squares over the $n$ days they share and $k$ earlier strategies gives the weights $\hat\beta_j$ and the intercept $\hat a$, the mean daily lead that the weights leave over. Without earlier strategies, $\hat a$ is the mean of $d_t$. Source: [Huberman, Kandel (1987)](https://doi.org/10.1111/j.1540-6261.1987.tb03917.x).
 
 $$
 (\hat a, \hat\beta) = \arg\min_{a,\, \beta} \sum_{t=1}^{n} \Big(d_t - a - \sum_{j=1}^{k} \beta_j\, d_{j,t}\Big)^2 \tag{1}
@@ -55,7 +55,7 @@ The comparison requires at least one earlier strategy tested on the same list an
 
 The comparison excludes strategies tested elsewhere that have no record here. The figures alone cannot reveal which strategies are missing. Test the strategy on data collected after you chose it.
 
-AlphaLattice estimates the standard error in blocks of trading days. If an earlier strategy has no data for a day, its lead for that day counts as zero.
+AlphaLattice estimates the standard error in blocks of trading days. An earlier strategy that would leave fewer than half of the new one's days is left out.
 
 ## In AlphaLattice
 

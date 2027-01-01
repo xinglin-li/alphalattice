@@ -5,16 +5,16 @@ Write a market-data query result to CSV or Parquet.
 ## In AlphaLattice
 
 ```console
-alphalattice data take <experience_statement>
+alphalattice data take
 ```
 
 ## Parameters
 
 | Name | Type | Admission |
 | --- | --- | --- |
-| `experience_statement` | string | Optional |
 | `first-day` | string | Optional |
 | `last-day` | string | Optional |
+| `sql` | string | Optional |
 | `fields` | string | Optional |
 | `as` | string | Optional |
 | `list` | string | Optional |
@@ -24,7 +24,7 @@ alphalattice data take <experience_statement>
 
 Use these only with company names or a list.
 
-**`<statement>`, `--names`, `--list`**
+**`--sql`, `--names`, `--list`**
 
 Supply exactly one input: a SELECT, company names, or a list.
 

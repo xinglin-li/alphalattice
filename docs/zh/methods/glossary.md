@@ -65,7 +65,7 @@
 | [贝塔](../reference/methods/market-beta.md) | 指数变动 1% 时，组合平均变动多少。 | 风险提示 |
 | [风险价值（VaR）](../reference/methods/value-at-risk.md) | 大约每二十天有一天会超过的单日亏损。 | 风险提示 |
 | [预期尾部损失（ES）](../reference/methods/expected-shortfall.md) | 最差的二十分之一交易日的平均亏损。 | 风险提示 |
-| [有效持仓数](../reference/methods/diversification-ratio.md) | 相当于持有多少只互不相关的股票。五十家同涨同跌的公司，可能只相当于几只。 | 风险提示 |
+| [等效独立持仓数](../reference/methods/diversification-ratio.md) | 相当于持有多少只互不相关的股票。五十家同涨同跌的公司，可能只相当于几只。 | 风险提示 |
 | [有效方向数](../reference/methods/principal-directions.md) | 风险分散在几个独立的来源上。接近 1 时，几乎全部来自大盘。 | 风险提示 |
 
 

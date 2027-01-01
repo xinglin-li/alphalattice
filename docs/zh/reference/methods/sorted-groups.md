@@ -73,5 +73,5 @@ $$
 
 ```python
 sort(found: Table, by: Sequence[str], outcome: str, *, groups: int) -> Sorted
-judged(figure: NDArray[np.float64], spans: int, *, days: int | None = None) -> Mean
+judged(figure: NDArray[np.float64], spans: int, *, days: int | None = None, names: NDArray[np.int64] | None = None) -> Mean
 ```

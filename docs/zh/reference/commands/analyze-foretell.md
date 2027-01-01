@@ -23,7 +23,7 @@ alphalattice analyze foretell <names>
 
 ## 结果的计算方法
 
-[基于历史收益的单日区间](../methods/own-past-range.md) · [多日收益率区间](../methods/range-over-a-longer-span.md) · [指数加权波动率（EWMA）](../methods/ewma-volatility.md) · [预测区间的历史命中率](../methods/coverage-of-past-ranges.md) · [日均成交额预测区间](../methods/traded-value-range.md)
+[基于历史收益的单日区间](../methods/own-past-range.md) · [多日收益率区间](../methods/range-over-a-longer-span.md) · [指数加权波动率（EWMA）](../methods/ewma-volatility.md) · [预测区间的历史覆盖率](../methods/coverage-of-past-ranges.md) · [日均成交额预测区间](../methods/traded-value-range.md)
 
 ## 示例
 

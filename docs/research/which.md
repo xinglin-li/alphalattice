@@ -37,6 +37,6 @@ A signal that holds is not yet a strategy that pays. Costs and limits on holding
 ## Limits
 
 - Every kind of study tests the past. None promises that a result will last.
-- Prices are daily and cover the US market. Intraday ideas cannot be tested.
+- Prices are daily, so intraday ideas cannot be tested. Studies cover the US market, and a strategy can also be tested on [Hong Kong shares](https://alphalattice.dev/docs/reference/extending-workspace/#hong-kong-names).
 
 Read the [common mistakes](mistakes.md) before you start.

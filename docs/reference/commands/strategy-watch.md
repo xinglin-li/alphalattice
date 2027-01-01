@@ -5,14 +5,14 @@ Read the state of strategies the workspace tracks.
 ## In AlphaLattice
 
 ```console
-alphalattice strategy watch
+alphalattice strategy watch <strategy_package_id>
 ```
 
 ## Parameters
 
 | Name | Type | Admission |
 | --- | --- | --- |
-| `package` | string | Optional |
+| `strategy_package_id` | string | Optional |
 
 ## Notes and limits
 

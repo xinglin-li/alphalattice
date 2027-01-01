@@ -34,9 +34,11 @@ How has Rocket Lab done this year?
 If the second message answers with a terminal command, run that command in a terminal of your
 own, in this folder, before you ask.
 
-## Codex
+<a id="codex"></a>
 
-Run these two commands in a terminal, or give them to Codex and ask it to run them:
+## How do I install it in Codex?
+
+To install the AlphaLattice plugin in Codex, run these commands in a terminal or ask Codex to run them. Claude Code has separate installation steps.
 
 ```text
 codex plugin marketplace add xinglin-li/alphalattice
@@ -50,9 +52,10 @@ terminal and in the ChatGPT desktop app, not in the IDE extension.
 
 1. The plugin downloads AlphaLattice and Python through uv. Until that is done, an answer says how
    many MB have arrived; send the message again a little later.
-2. Your agent makes the workspace and reads the public data of the companies you named.
-3. It answers your question and gives you the link to the Workbench, the page in your browser that
-   shows research, positions and tasks.
+2. Your agent reads the public data of the companies you named and answers. A question leaves
+   nothing in your folder.
+3. The first strategy, model or portfolio you ask for makes a workspace there, in `workspaces`. The
+   Workbench, a page in your browser, shows its research, positions and tasks.
 
 Later sessions start from the copy on your computer. [Getting started](getting-started.md) goes on
 from here.
@@ -71,18 +74,28 @@ Mac and Linux:
 curl -LsSf https://alphalattice.dev/install.sh | sh
 ```
 
-The line installs [uv](https://docs.astral.sh/uv/) first if you have none, then AlphaLattice 0.3.3.1
+The line installs [uv](https://docs.astral.sh/uv/) first if you have none, then AlphaLattice 0.3.4
 with Python 3.14. It asks nothing and needs no administrator. The first install downloads about
-230 MB of packages. It prints each step, and ends with the next command:
+270 MB on Windows, 260 MB on a Mac and 360 MB on Linux. Then:
 
-```text
-alphalattice serve
-```
+1. Open a new terminal, make a new, empty folder and go into it.
+2. Ask your first question. `RKLB` is Rocket Lab's symbol; put any other in its place:
 
-Open a new terminal, make a new empty folder, go into it and run that command there. It makes two
-folders beside each other: `alphalattice-workspace`, where your research goes, and
-`alphalattice-data`, its data. It opens the Workbench in your browser. Ask your agent, or type your
-questions, in the same folder.
+    ```text
+    alphalattice analyze look RKLB
+    ```
+
+    It reads the public prices of that name and leaves nothing in the folder. The answer is written
+    for programs: look for `sentence`, which says in words how the price has done.
+
+3. To see your research in the browser, start the Workbench:
+
+    ```text
+    alphalattice serve
+    ```
+
+    It makes two folders: `alphalattice-workspace` for your research and `alphalattice-data` for its
+    data. Leave this terminal open while you use the page.
 
 **What your computer needs**
 
@@ -98,7 +111,7 @@ questions, in the same folder.
 | You see | Do this |
 | --- | --- |
 | `uv` is not found | Run the line again. It installs uv first. If it still is not found, install uv and open a new terminal |
-| The session has no AlphaLattice tool | Install uv if `uv --version` is not found, then open the app again and start a new session in the same folder |
+| The session has no AlphaLattice tool, or Codex shows `alphalattice: failed (0 tools)` | Run `uv --version` in a terminal. If it is not found, install uv. Then open the app again and start a new session in the same folder |
 | Something is missing, or it stopped | Tell your agent: "check my AlphaLattice installation". It finds what is missing and tells you the next step |
 | Another AlphaLattice is already running in this folder | Stop it with Ctrl+C in its terminal, then run `alphalattice serve` again |
 
@@ -115,8 +128,8 @@ Your research stays on your computer until you delete it.
 5. To clear everything, delete the folders below as well. **The first one holds every workspace's
    backups,** so delete it last.
 
-**Backups, the model that reads filings, and the data of a workspace started without its own data
-folder**
+**Backups, the model that reads filings, what you asked before a folder had a workspace, and the data
+of a workspace started without its own data folder**
 
 ```text
 Windows          %LOCALAPPDATA%\AlphaLattice
@@ -130,11 +143,5 @@ Windows          %LOCALAPPDATA%\AlphaLatticeCache
 macOS, Linux     ~/.cache/alphalattice
 ```
 
-**Where an earlier version noted the place of its model; it may be absent**
-
-```text
-Windows          %USERPROFILE%\.alphalattice
-macOS, Linux     ~/.alphalattice
-```
-
-If you set a data folder or a backup folder of your own in the environment, delete that one too.
+If you once used an earlier version, delete the folder `.alphalattice` in your home folder too. If you set a data
+folder or a backup folder of your own in the environment, delete that one as well.

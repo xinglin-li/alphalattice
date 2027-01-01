@@ -14,6 +14,7 @@ alphalattice portfolio risk <task_id>
 | --- | --- | --- |
 | `beside` | string | 选填 |
 | `task_id` | string | 必填 |
+| `update-publication` | string | 选填 |
 
 ## 说明与限制
 

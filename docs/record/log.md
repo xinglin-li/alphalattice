@@ -2,6 +2,8 @@
 
 The conclusion, evidence and steps of every study, backtest and daily update.
 
+Ask your agent:
+
 ```text
 Find last year's studies of momentum and tell me what they concluded.
 ```

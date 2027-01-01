@@ -25,13 +25,15 @@ A conclusion with the evidence it rests on, how many ideas were tried, and what 
 
 ## Look up one figure
 
-“How much did Nvidia earn last quarter?” “What was Costco's revenue last year?” “When did Apple last pay a dividend, and how much?”
+“What did Costco take in membership fees in its last fiscal year?” “When did Apple last pay a dividend, and how much?” “How many employees does Apple have?”
 
-The figure, the period it covers and where it comes from.
+The figure, the period it covers and where it comes from; or the sentence of the company's own filing that states it.
 
 - Confirm the company and its symbol (`analyze look`) → Look up last quarter's net income
 - Look up last quarter's net income (`data ask`) → Is the figure there?
-- Is the figure there? (`data ask`) → Yes: Give the figure, its period and source; No: Say what is missing
+- Is the figure there? (`data ask`) → Yes: Give the figure, its period and source; No: Quote the company's own filings
+- Quote the company's own filings (`evidence search`) → Do they say it?
+- Do they say it? (`evidence search`) → Yes: Give the figure, its period and source; No: Say what is missing
 - Give the figure, its period and source → End
 - Say what is missing → End
 
@@ -51,7 +53,7 @@ The result, the days it covers and how it was worked out.
 
 ## Compare two stocks
 
-“Has JPMorgan really done better than Bank of America?” “Coca-Cola or Pepsi: which has done better over ten years?” “Did Nvidia beat the S&P 500 this year, or was it luck?”
+“Which held up better since last spring, Costco or Walmart?” “Visa or Mastercard: which gave more to someone who held it for eight years?” “Did Nvidia beat the S&P 500 this year, or was it luck?”
 
 Which did better, by how much, and whether the difference could be chance.
 
@@ -66,7 +68,7 @@ Which did better, by how much, and whether the difference could be chance.
 
 ## Read company filings
 
-“Which companies on my list say they depend on one large customer? Show me their words.” “Who mentioned a labor shortage in their annual reports?” “What does Nvidia's latest filing say about export limits?”
+“Which of these firms warn that a port strike could hold up their deliveries? Quote them.” “Who mentioned a labor shortage in their annual reports?” “What does Nvidia's latest filing say about export limits?”
 
 The companies, the sentence each one filed, and the filing it stands in.
 
@@ -93,23 +95,38 @@ What came after, group by group, over which days, and whether chance would expla
 
 ## Test a factor
 
-“Does a jump in trading volume over the past month predict next month's return?” “Do cheap stocks beat expensive ones? Test it as a factor.” “Is the momentum factor still working?”
+“Do firms that keep buying back their shares go on to do better?” “Do cheap stocks beat expensive ones? Test it as a factor.” “Is the momentum factor still working?”
 
-How well the factor predicted returns on held-out days, and whether that is significant after every factor tested.
+How well the factor ranked the returns that followed, and whether that is significant after every look taken. The large list adds a test inside sectors on held-out days.
 
 - Define the factor and how far ahead (`feature list`) → Get the list's price history
 - Get the list's price history (`data show`) → Split fitting days from held-out days
-- Split fitting days from held-out days (`study run`) → Test it on the held-out days
-- Test it on the held-out days (`study run`) → Correct for the factors tested
+- Split fitting days from held-out days (`study run`) → Test whether it foretells the return
+- Test whether it foretells the return (`analyze table`, `study run`) → Correct for the factors tested
 - Correct for the factors tested (`study run`) → Still significant?
-- Still significant? (`study show`) → Significant: Give its performance and significance; Not significant: Record the result and the tries
+- Still significant? (`analyze table`, `study show`) → Significant: Give its performance and significance; Not significant: Record the result and the tries
 - Record the result and the tries (`experience record`) → Change the factor?
 - Change the factor? → Change and retry: Define the factor and how far ahead; End the test: Give its performance and significance
 - Give its performance and significance → End
 
+## Rank stocks with a model
+
+“Can a model rank these better than one factor alone?” “Train a ridge regression on the factors and tell me whether its ranking holds up.” “Would gradient boosting pick stocks better than a simple average of the factors?”
+
+How well the model ranked the returns that followed on days it had not learned from, what its highest scores earned above the rest before costs, and whether that is more than luck.
+
+- Choose how it learns (`feature list`) → Write the model file
+- Write the model file (`model new`) → Check that it runs
+- Check that it runs (`model check`) → Score days it never learned from
+- Score days it never learned from (`strategy judge`) → More than luck, by every try?
+- More than luck, by every try? (`strategy judge`) → More than luck: Say how well it ranks; Not told from luck: Record the result and the tries
+- Record the result and the tries (`experience record`) → Try another way of learning?
+- Try another way of learning? → Change and retry: Choose how it learns; End the test: Say how well it ranks
+- Say how well it ranks → End
+
 ## Test a strategy
 
-“Does buying last year's 20 biggest winners, and selling them once they leave the top 20, beat holding the whole list equally?” “I read about a strategy that buys on a golden cross. Does it work?” “Would holding the 30 calmest stocks have beaten the index?”
+“Would the forty steadiest dividend payers, picked again twice a year, have beaten the whole list?” “I read about a strategy that buys on a golden cross. Does it work?” “Would holding the 30 calmest stocks have beaten the index?”
 
 A verdict against holding the whole list after costs, with the number of tries it took.
 
@@ -132,10 +149,10 @@ A verdict against holding the whole list after costs, with the number of tries i
 Every version's result side by side, judged by all the tries made.
 
 - List the versions to test (`strategy new`) → Backtest version one; Backtest version two; Up to thirty
-- Backtest version one (`strategy judge`) → Correct for all tries so far
-- Backtest version two (`strategy judge`) → Correct for all tries so far
-- Up to thirty (`strategy judge`) → Correct for all tries so far
-- Correct for all tries so far (`strategy judge`) → Did any version pass?
+- Backtest version one (`strategy judge`) → Correct for the tries counted so far
+- Backtest version two (`strategy judge`) → Correct for the tries counted so far
+- Up to thirty (`strategy judge`) → Correct for the tries counted so far
+- Correct for the tries counted so far (`strategy judge`) → Did any version pass?
 - Did any version pass? (`strategy judge`) → Found: Compare those that passed; None: Say that none passed
 - Compare those that passed (`strategy judge`) → Record every version's result
 - Say that none passed → Record every version's result
@@ -158,7 +175,7 @@ The version worth keeping, what was changed, and whether the change is real.
 
 ## Get your first positions
 
-“Give me positions for December 24, 2026, with a review.” “What should I hold next Monday?” “Build me a portfolio of US stocks and have it reviewed.”
+“Draw up what to hold on the first trading day of March, and have it challenged.” “What should I hold next Monday?” “Build me a portfolio of US stocks and have it reviewed.”
 
 Positions with their weights for the date, what each review found, and what is yours to decide.
 
@@ -175,7 +192,7 @@ Positions with their weights for the date, what each review found, and what is y
 
 ## Set a limit on positions
 
-“No more than 5% in one stock and 30% in one sector.” “Stop buying if the strategy falls more than 15%.” “Lower my single-stock limit to 3%.”
+“Never let one company take more than a twelfth of my money.” “Stop buying if the strategy falls more than 15%.” “Lower my single-stock limit to 3%.”
 
 The limits in force and the strategies they cover.
 
@@ -188,12 +205,12 @@ The limits in force and the strategies they cover.
 
 ## Run a strategy and follow its positions
 
-“Update my positions every trading day from now on.” “Put this strategy to work and tell me what changes each day.” “Is the strategy I run still doing what its test showed?”
+“Keep working out what I should hold after each market close.” “Put this strategy to work and tell me what changes each day.” “Is the strategy I run still doing what its test showed?”
 
 The day's positions, what changed and why, and whether anything waits for you.
 
-- Approve starting the strategy? (`strategy deploy`, `decision answer`) → Approved: Start the strategy; Not now: End
-- Start the strategy (`strategy deploy`) → Bring in the day's prices
+- Approve starting the strategy? (`strategy deploy`, `decision answer`) → Approved: Start the strategy, in place of another or beside it; Not now: End
+- Start the strategy, in place of another or beside it (`strategy deploy`) → Bring in the day's prices
 - Bring in the day's prices (`research-update run`, `automation set`) → Work out the target positions
 - Work out the target positions (`research-update run`) → Apply the company and sector limits
 - Apply the company and sector limits (`strategy limits`) → Still paused?
@@ -224,7 +241,7 @@ What carries the risk, how much could be lost, and what the companies filed abou
 
 ## Go on with earlier research
 
-“Pick up yesterday's research where it stopped.” “What did we find out about momentum last week?” “Test last month's strategy again with the new days.”
+“Carry on with the study that was cut off on Monday.” “What did we find out about momentum last week?” “Test last month's strategy again with the new days.”
 
 What stands, what was tried and learned, and what is still open.
 
@@ -240,7 +257,7 @@ What stands, what was tried and learned, and what is still open.
 
 ## Keep a standing requirement
 
-“Never show me very volatile stocks again.” “From now on, always test against the S&P 500.” “Forget what I said about avoiding banks.”
+“Leave casinos out of everything you do for me.” “From now on, always test against the S&P 500.” “Forget what I said about avoiding banks.”
 
 Your requirements as you said them, which every later research is handed.
 
@@ -281,11 +298,11 @@ A plain answer that it is not supported yet, and what can be done in its place.
 
 - No strategy goes to work without your approval of its exact terms.
 - Held-out days that have been looked at are never called unseen again.
-- Every version tried is counted, and the threshold rises with the count.
+- Every version tested here is counted, with those the agent says it compared in scripts, and the threshold rises with the count.
 - No figure is used before the day it became public.
 
-## What version 0.3.4 changes
+## What version 0.3.5 changes
 
-- **Tasks** This page begins with version 0.3.4.
-- **Commands** Added: `model show`, `search docs`; Changed: `goal note`, `model new`, `preparation plan`, `strategy show`; Removed: `lookup`
-- **Methods** No change
+- **Tasks** This page begins with version 0.3.5.
+- **Commands** Added: `model show`, `search docs`; Changed: `analyze compare`, `analyze look`, `analyze relate`, `data ask`, `data take`, `evidence search`, `goal note`, `model new`, `portfolio risk`, `portfolio-update show`, `preparation plan`, `research-update show`, `schema show`, `strategy check`, `strategy deactivate`, `strategy deploy`, `strategy judge`, `strategy new`, `strategy show`; Removed: `evidence refresh`, `goal schema`, `lookup`, `operation list`, `request`, `review request`, `storage pin`, `storage rebuild`
+- **Methods** Added: Histogram gradient boosting, Huber regression, LightGBM with strong penalties, Test of a model on days it never saw, Ridge and elastic net regression, Equal-weight composite of the strongest factors

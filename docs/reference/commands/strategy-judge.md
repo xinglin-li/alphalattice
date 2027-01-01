@@ -12,12 +12,14 @@ alphalattice strategy judge <strategy_file>
 
 | Name | Type | Admission |
 | --- | --- | --- |
+| `another-comparison` | boolean | Optional |
 | `changed-from` | string | Optional |
 | `file-kind` | string | Optional |
 | `sentence` | string | Optional |
 | `search-overrun-reason` | string | Optional |
 | `chance` | number | Optional |
 | `change` | string | Optional |
+| `claim` | object | Optional |
 | `considered` | array | Optional |
 | `strategy_file` | array / string | Required |
 | `idea` | string | Optional |
@@ -47,12 +49,12 @@ Follow the Task if the answer starts one.
 
 ## Methods behind the figures
 
-[Annualized volatility](../methods/annualized-volatility.md) · [Total return](../methods/total-return.md) · [Maximum drawdown](../methods/maximum-drawdown.md) · [Rank information coefficient (rank IC)](../methods/rank-correlation.md) · [Lead over holding the same list](../methods/strategy-lead.md) · [Incremental lead (spanning test)](../methods/added-to-earlier-files.md) · [Sharpe ratio](../methods/sharpe-ratio.md) · [Block standard error of the mean](../methods/block-error.md) · [Threshold for multiple tests (Šidák)](../methods/bar-for-tries.md) · [Brier score for a probability forecast](../methods/chance-score.md)
+[Annualized volatility](../methods/annualized-volatility.md) · [Total return](../methods/total-return.md) · [Maximum drawdown](../methods/maximum-drawdown.md) · [Rank information coefficient (rank IC)](../methods/rank-correlation.md) · [Lead over holding the same list](../methods/strategy-lead.md) · [Incremental lead (spanning test)](../methods/added-to-earlier-files.md) · [Sharpe ratio](../methods/sharpe-ratio.md) · [Test of a model on days it never saw](../methods/model-test-on-later-days.md) · [Block standard error of the mean](../methods/block-error.md) · [Threshold for multiple tests (Šidák)](../methods/bar-for-tries.md) · [Ridge and elastic net regression](../methods/ridge-and-elastic-net.md) · [Huber regression](../methods/huber-regression.md) · [Histogram gradient boosting](../methods/histogram-gradient-boosting.md) · [Equal-weight composite of the strongest factors](../methods/signed-rank-composite.md) · [Brier score for a probability forecast](../methods/chance-score.md)
 
 ## Examples
 
 ```console
-alphalattice strategy judge example --idea 'Hold the sample list' --label 'Example strategy' --chance 0.5
+alphalattice strategy judge example --idea "Hold the sample list" --label "Example strategy" --chance 0.5
 ```
 
 ```json

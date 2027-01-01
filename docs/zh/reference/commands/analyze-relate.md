@@ -14,6 +14,7 @@ alphalattice analyze relate <names>
 | --- | --- | --- |
 | `names` | array | 必填 |
 | `since` | string | 选填 |
+| `until` | string | 选填 |
 
 ## 说明与限制
 

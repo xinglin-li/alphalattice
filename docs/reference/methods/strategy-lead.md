@@ -132,9 +132,9 @@ for files, cutoff in enumerate(cutoffs, start=1):
 ```
 
 ```python
-lead(strategy: FloatArray, held_list: FloatArray, *, annual_sessions: float = 252.0) -> Lead
-added_needs(found: Lead, adds: Lead, files: int, sessions: int) -> float
-word(found: Lead | None, files: int, sessions: int, *, adds: Lead | None, todays_members: bool, together: int = 21) -> Word
+lead(strategy: FloatArray, held_list: FloatArray, *, annual_sessions: float = 252.0, together: int = 21) -> Lead
+added_needs(found: Lead, adds: Adds, files: int, sessions: int) -> float
+word(found: Lead | None, files: int, sessions: int, *, adds: Adds | None, todays_members: bool, together: int = 21) -> Word
 ```
 
 After one test, the t value of 1.71519 is just above the threshold of 1.71387. After two tests the threshold rises to 2.06240, and the same t value falls below it.

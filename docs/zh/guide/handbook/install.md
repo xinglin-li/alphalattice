@@ -30,9 +30,11 @@ Rocket Lab 今年的表现怎么样？
 
 如第二条消息返回一条终端命令，请先在此文件夹中打开终端运行该命令，再提问。
 
-## Codex
+<a id="codex"></a>
 
-在终端中运行以下两条命令，也可由 Codex 代为运行：
+## 在 Codex 中安装
+
+Codex 有自己的插件，安装步骤与 Claude Code 不同。请在终端运行以下两条命令，也可以让 Codex 代为运行：
 
 ```text
 codex plugin marketplace add xinglin-li/alphalattice
@@ -44,8 +46,8 @@ codex plugin add alphalattice@alphalattice-tools
 ## 首次启动
 
 1. 插件下载 AlphaLattice 与 Python。下载期间提问，回答会显示已下载的数据量，稍后重新发送即可。
-2. 智能体创建工作区，并读取问题中所点名公司的公开数据。
-3. 智能体回答问题，并提供工作台链接。工作台是浏览器中的页面，用于查看研究、持仓和任务。
+2. 智能体读取问题中所点名公司的公开数据并回答。提问不会在文件夹中留下任何内容。
+3. 首次创建策略、模型或组合时，才会在该文件夹的 `workspaces` 中建立工作区。其中的研究、持仓和任务可在工作台中查看，工作台是浏览器中的页面。
 
 此后的会话直接使用本机已安装的版本。后续步骤见[开始使用](getting-started.md)。
 
@@ -63,13 +65,24 @@ macOS 与 Linux：
 curl -LsSf https://alphalattice.dev/install.sh | sh
 ```
 
-安装程序会自动安装 [uv](https://docs.astral.sh/uv/)（如尚未安装）、Python 3.14 和 AlphaLattice 0.3.3.1，全程无需确认，也无需管理员权限。首次安装约需下载 230 MB。安装完成后，在新终端中进入一个新的空文件夹，运行：
+安装程序会自动安装 [uv](https://docs.astral.sh/uv/)（如尚未安装）、Python 3.14 和 AlphaLattice 0.3.4，全程无需确认，也无需管理员权限。首次安装的下载量：Windows 约 270 MB，macOS 约 260 MB，Linux 约 360 MB。安装完成后：
 
-```text
-alphalattice serve
-```
+1. 打开新的终端，新建一个空文件夹并进入。
+2. 提出第一个问题。`RKLB` 是 Rocket Lab 的代码，可以换成任意代码：
 
-该命令在此文件夹中创建两个子文件夹：`alphalattice-workspace` 保存研究，`alphalattice-data` 保存数据，并在浏览器中打开工作台。
+    ```text
+    alphalattice analyze look RKLB
+    ```
+
+    该命令读取对应的公开行情，不会在文件夹中留下任何内容。回答采用供程序读取的格式，其中 `sentence` 一项用一句话说明走势。
+
+3. 需要在浏览器中查看研究时，启动工作台：
+
+    ```text
+    alphalattice serve
+    ```
+
+    该命令创建两个文件夹：`alphalattice-workspace` 保存研究，`alphalattice-data` 保存数据。使用工作台期间，请保持此终端打开。
 
 **系统要求**
 
@@ -84,7 +97,7 @@ alphalattice serve
 | 现象 | 处理方法 |
 | --- | --- |
 | 找不到 `uv` | 重新运行安装命令。如仍找不到，请手动安装 uv，并打开新的终端 |
-| 会话中没有 AlphaLattice 工具 | 如运行 `uv --version` 提示找不到命令，请先安装 uv；然后重新打开应用，在同一文件夹中新建会话 |
+| 会话中没有 AlphaLattice 工具，或 Codex 显示 `alphalattice: failed (0 tools)` | 在终端运行 `uv --version`；如提示找不到命令，请先安装 uv。然后重新打开应用，在同一文件夹中新建会话 |
 | 组件缺失或安装中断 | 向智能体发送“检查 AlphaLattice 的安装情况”，由其查明缺失项并给出处理步骤 |
 | 该文件夹中已有 AlphaLattice 在运行 | 在对应终端中按 Ctrl+C 停止，再运行 `alphalattice serve` |
 
@@ -98,7 +111,7 @@ alphalattice serve
 4. 删除启动时所在的文件夹。
 5. 如需彻底清除，再删除以下文件夹。**其中第一项包含所有工作区的备份，请最后删除。**
 
-**备份、用于检索公告的模型，以及未单独指定数据文件夹的工作区数据**
+**备份、用于检索公告的模型、建立工作区之前的提问记录，以及未单独指定数据文件夹的工作区数据**
 
 ```text
 Windows          %LOCALAPPDATA%\AlphaLattice
@@ -112,11 +125,4 @@ Windows          %LOCALAPPDATA%\AlphaLatticeCache
 macOS 与 Linux   ~/.cache/alphalattice
 ```
 
-**早期版本记录模型位置的文件夹，可能不存在**
-
-```text
-Windows          %USERPROFILE%\.alphalattice
-macOS 与 Linux   ~/.alphalattice
-```
-
-通过环境变量另行指定的数据或备份文件夹，需自行删除。
+用过早期版本的，还可删除用户主目录中的 `.alphalattice` 文件夹。通过环境变量另行指定的数据或备份文件夹，需自行删除。

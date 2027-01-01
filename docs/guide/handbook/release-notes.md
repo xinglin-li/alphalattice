@@ -1,6 +1,119 @@
 # AlphaLattice release notes
 
-Latest released version: [0.3.3.1](#0331). Earlier measurements describe their own versions.
+Latest released version: [0.3.4](#034). Earlier measurements describe their own versions.
+
+## 0.3.4
+
+**Hand AlphaLattice a strategy you saw somewhere, and learn what is left of it once it is tested.**
+
+Give your agent a rule from a post, a table of positions by day, or a curve of returns. It writes the rule out as a file and tests it after trading costs. A curve alone can still be set against an index fund and cash, and the answer says what a curve cannot show.
+
+**Ask in a new folder, and read the answer first**
+- A question typed in a new folder is answered at once and leaves nothing in the folder. A workspace is made when there is something to keep.
+- A tested strategy, a model and a study open with one sentence: ahead of holding the list by more than luck gives, ahead by no more than luck gives, or not ahead. What weighs on it stands beside it.
+- An account statement can stand where a symbol does: `analyze compare statement.csv SPY`. Money paid in and out is kept apart from what the investments made. A file that shows deposits it cannot tell apart gets its figures and no verdict.
+- A look at a stock sets its last day's move against its usual daily move. A range for the coming week says how often such ranges have held for that stock, where earlier versions said 80% for every one.
+- When rows of a table or companies are left out, the answer names them, and says so first when they could turn the result round.
+- Portfolio risk names the holdings behind each figure, and says when they are too few to speak for the whole portfolio.
+- Asking what was tried before brings the record closest to your question, and says so when nothing like it was tried.
+
+**Test a strategy you found**
+- Someone else's script is read and never run. Your agent writes its rule anew, and that file is tested. A rule for one fund, or one that chooses between two, can be tested too.
+- A table of positions needs a date, a symbol and a weight. A curve of daily returns is compared with SPY and with cash over the days both cover, and the answer says whether its lead is more than chance would give. What was held, and what it cost, no curve can tell.
+- Where a published return can be compared, the report breaks the difference down over the days both cover.
+- A strategy that falls short is told what held it back and which changes the evidence supports trying.
+- Every version tested here counts in the result, and so do the tries you say were made elsewhere.
+- Returns you worked out yourself take one line: `strategy check "<file>.csv"`. With a column for each version, the number of columns is taken into account.
+
+**Run a second strategy, and hold a Hong Kong list**
+- A second strategy can run beside the first once you agree. Each has its own research account, its own daily results and its own stop.
+- A strategy file can name a supported Hong Kong list. The account is kept in Hong Kong dollars, and trades are simulated with each company's board lot and the charges and settlement days of the date.
+- When you stop a strategy, you can keep your reason with it.
+
+**Ask in your own words**
+- `alphalattice serve` names the workspace it opened and prints a question to paste into a second terminal. On Windows the line reads in PowerShell, cmd and Git Bash; where only one of them can read it, it says which.
+- `search_docs` finds the command or the guide for a task you describe, and says which kinds of data the built-in sources do not hold, such as economic figures, prices within a day and news.
+- With your permission to read SEC filings, your agent can look for figures a company counts in its own way, such as bookings, members or stores, and link to the passage that gives them.
+- A factor can be tested on a list of stocks in one call. Where a later stock split could change the signal, you get the figures and no verdict.
+- Prices can also be asked for in Shanghai, Shenzhen, Hong Kong, Tokyo and London, and for currencies, futures and coins, each in its own currency and on its own trading days. A day the source reports wrongly is left out, and the answer names it.
+- Prices can be asked for companies that have since left a list, and for days before your first use.
+- You can ask which companies made up the Nasdaq-100 at the end of any quarter from June 2019 to September 2026, or of many at once, and get them in one file. The list is read from the holdings filed by a fund that follows the index, with each company's shares, value and price and the day the filing became public. On a day between two reports you get the companies that stand in both.
+- A Python script your agent writes can call AlphaLattice and get whole tables back.
+- Setup now connects AlphaLattice's tools in Cursor and VS Code too, and the app asks you once to allow them. DeepSeek Harness has them when you start it with the command that setup prints; without it your agent works there through commands.
+- Eight short graphs show how a kind of question can be taken apart. Whether to open one is the agent's own choice.
+
+**The agent decides**
+- A finished answer prescribes no next step. It may offer what can follow, and it names a step only where work already begun waits for one.
+- The guide in your project is 5.1 KB, down from 30 KB. It begins with the situations an agent may be in, and says for each what there is and what comes back: what was tried or decided before, a figure that is missing, a backtest to judge.
+- A result says whether a recorded question or export could have reached the days kept aside for its test, and says so too where the record cannot tell.
+
+**Your computer and your record**
+- In Claude Code, while AlphaLattice serves a workspace, a command that would end programs by name or pattern is put to you first. The command itself is not kept.
+- The [privacy page](privacy.md) opens with one table: what leaves your computer, to whom, when, and how to stop it.
+- When a company's prices cannot be fetched for the moment, the answer says so, and a later question can try again. Before, the company could be set aside until the next day.
+- A company whose filings could not be read is named as not reviewed.
+- A strategy whose process ends without an answer is started again once. If it ends again, its test stays open and goes on from the answers it has.
+- **Experience** shows what your research taught and the directions you gave. Two more pages count the work done and how each tool was used.
+
+**Corrected**
+- A model strategy could stop at its next update when several days were worked out at once and its list had changed in between (0.2.11 to 0.3.3.1). It goes on with the first update in 0.3.4.
+- After some weeks without an update, you could be asked about the prices of many companies at once when only their dividends stood between the old prices and the new. Those questions no longer come.
+- A daily update that was cut off by a closed program goes on after the restart, and the answer shows how.
+- When AlphaLattice was closed within about half a minute of every update, no backup was ever finished (0.3.3.1). The next update now takes first a backup that one update went past.
+
+- A company's reported figures could stand twice after a second reading, and a stock split could be taken twice in its earnings per share.
+- Figures per share from before a stock split are given in today's shares.
+- A company that moved its filings and figures to a second number at the SEC is read under both.
+- While a failed backup is made again at the start of an update, a question about that update is answered in the meantime.
+- A dividend paid within 17 days of another could be missing from a fund's return; monthly bond funds were affected most.
+- A strategy's warning gave its estimated start as if it were the day it was raised. Both days are shown now.
+- `analyze compare` refused a single name.
+- AlphaLattice could not start inside an app's sandbox that forbids it to lower its own priority.
+- It did not start either where a sandbox closes the system's temporary folder. A start that fails now says what was refused and how to allow it.
+- A public source that is slow to connect is tried again before the answer says it cannot be reached.
+- The five-minute trial stopped before its ranking once a company on its list had left the market, in 0.3.3.1 too. A company without complete prices is now left out, and the answer names it.
+
+**Upgrading from 0.3.3.1**
+
+When a workspace has to move, AlphaLattice shows what it would move and asks. Once you agree it takes a backup, checks it, and only then moves; a move that is cut short goes on where it stopped. In our walks from 0.3.3.1's published package one upgrade took from 43 seconds to 6 minutes, by the size of the workspace. Once it has moved, 0.3.3.1 no longer opens that data. The backup from before the upgrade stays on your computer. See [Upgrading](upgrading.md).
+
+**Known limits**
+- Strategy files are tested on daily data. For rules within a day, short positions or borrowed money, give the daily returns that your own code worked out.
+- The correction for many factor or signal tests assumes that they were chosen before any was tested. If each new factor is made from the best one so far, luck can pass far more often than the stated 5%; test the final factor on dates that played no part in designing or choosing it.
+- A company whose price history holds a day with inconsistent prices is left out of a new Hong Kong list. The answer names it and says why.
+- In Codex, AlphaLattice cannot put a command that ends programs to you first. Codex's own approvals still apply.
+- The symbol of a company that was taken over may belong to another company today, and its prices are then that company's. The answer does not say so yet; check the name and the first day it gives.
+- A data source of your own can be asked about, exported and read by a strategy. Studies of factors and models do not read it yet.
+- When a company filed two reports for one period whose figures disagree, its reported figures can be missing. Of the companies in the S&P 500 this holds for Super Micro Computer and Lennar.
+- A company can move a figure to another label from one report to the next. Of 942 US companies checked, 76 have a period whose revenue then changes in our data although nothing was restated, 45 of them by more than a tenth. A question about such a figure gets both numbers and the reports they come from. A test over past years still reads the number as it was first stored.
+- For a few companies a revenue of zero, or one far too small, is read from a part of the report; Flowserve's newest quarter is one. An answer that holds a zero says that it is not confirmed. Compare such a number with the report before you rely on it.
+- The price at which International Paper really traded before December 7, 2026 (`close_as_traded`) is not given: the source reports a split there that its prices do not carry. We have not yet checked every company for the same.
+- An account statement is worked out as if each payment came before the day's move and as if it came after it. What the account did in between is not in the file.
+- The factor `residual_mom_252_21` does not measure what its name says. Its sum cancels in its own arithmetic, and what is left is a single month about thirteen months earlier, with its sign turned. Its description now says so, and a right one follows under a new name. Version 7 of the example study ranked by it and keeps the old name in its record. Every earlier release has the same fault. `mom_252_21` and `mom_126_21` hold logarithms: 0.262 is a rise of 30%, and each factor now says what its number is.
+- A backup that is being written while you forget a data source, both within the same half minute, may lack files and cannot be restored then. The next backup is whole. Earlier releases have the same fault.
+
+**Corrected and retired names**
+
+### Corrected
+
+- `answer:DATA_CHANGE_CONFIRM.next_action`, `answer:DATA_ISSUE_CONFIRM.next_action`, `answer:DATA_UPDATE_PLAN.next_action`, `answer:EXPERIMENT_PLAN.next_action`, `answer:EXPERIMENT_PREVIEW_READBACK.next_action`, `answer:HOST_STOP.next_action`, `answer:NETWORK_ACCESS.next_action`, `answer:NETWORK_ACCESS_SET.next_action`, `answer:PORTFOLIO_UPDATE_PLAN.next_action`, `answer:FINALIZATION.next_lawful_action`. An answer that succeeded names a step only where something begun waits for one, so this field is null in the others.
+
+**Commands removed in 0.3.4**
+
+### Removed
+
+- Removed `command:committee verdict`. Submit committee verdicts with committee submit.
+- Removed `command:model judge`. Pass a model file to `strategy judge`.
+- Removed `command:evidence refresh`. Prepare fresh Analyst material with bundle prepare.
+- Removed `command:review request`. Prepare a CRO's review material with bundle prepare.
+- Removed `command:storage pin`. Use storage show to see what is retained. The binding keeps the research input.
+- Removed `command:storage rebuild`. Use storage show to read storage state. The retrieval store keeps no evidence index.
+- Removed `command:goal schema`. Read goal schemas and save a starter declaration with schema show goal.
+- Removed `command:operation list` and its help entry `command:operation`. Run schema show without a name for the complete operation map.
+- Removed `command:request`. Use the command named by the document or the registered MCP run tool.
+Historical compatibility entry for 0.1.6. `refusal:native_bridge.child_not_a_specialist` was removed in 0.1.6. Usage is read independently of specialist-role verification; the separate verification fact remains.
+
+
 
 ## 0.3.3.1
 
@@ -917,7 +1030,7 @@ launch, or set `ALPHALATTICE_HOST_RESIDENT=1` for future launches.
 ### Deprecated
 
 - `answer:STORAGE_READBACK.inputs` and `answer:STORAGE_PLAN.bindings` are always empty, and `refusal:storage.input_binding_missing` is no longer raised; a version this machine does not hold is refused as `data_layer.input_missing`. Research inputs are kept once on this machine while a study names them; storage cleanup no longer holds or releases them. Earliest removal is 0.3.0.
-- `operation:STORAGE_EVIDENCE_REBUILD` (`storage rebuild`) and `refusal:storage.evidence_generation_record_misfiled`: The Host's retrieval store keeps no per-generation evidence index, so none is rebuilt, pinned or released; the operation has always refused since. Read the evidence bytes with `operation:STORAGE_READBACK`. Earliest removal is 0.3.0.
+- `operation:STORAGE_EVIDENCE_REBUILD` and `refusal:storage.evidence_generation_record_misfiled`: The Host's retrieval store keeps no per-generation evidence index, so none is rebuilt, pinned or released; the operation has always refused since. Read the evidence bytes with `operation:STORAGE_READBACK`. Earliest removal is 0.3.0.
 - `view:full` full stdout is deprecated (`read.legacy_full_deprecated`); use `--view summary --output PATH` for bounded display and the complete saved answer. Full stdout remains available; earliest removal is 0.3.0.
 - The data layer's rollback settings are retired: each family has one reader, the first 0.2.8 start upgrades a workspace's data, and its verified backup is the way back. The opt-in derived Feature and Panel reads went with them, so Feature values and Panel chunks are read from the workspace. Earliest removal of the refusals below is 0.3.0.
 - `refusal:causal_outcomes.outcome_store_invalid` is no longer raised; use `refusal:data_layer.outcome_missing`. The execution outcome rollback setting is retired; outcomes are read from the catalog.

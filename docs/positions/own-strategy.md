@@ -2,13 +2,15 @@
 
 Have a tested strategy decide each day, and watch it against its own past.
 
+Ask your agent:
+
 ```text
 Put the strategy I just tested to work beside the others.
 ```
 
 ![The Strategies page: return and drawdown beside the S&P 500.](../assets/strategies-dark.webp)
 
-To replace the one that runs, say "Run it in place of the one I have." You are asked once before it starts: from which day, in place of which strategy, and with what verdict. After your yes, it decides its own positions each trading day. Several strategies can run side by side.
+To replace the one that runs, say "Run it in place of the one I have." You are asked once before it starts: from which day, in place of which strategy, and with what verdict. After your yes, it decides its own positions each trading day. Several strategies can run side by side, each with its own account, review and limits. The Overview lists the day of each. A new one joins the daily schedule where that is on; to leave it out, say so with your yes.
 
 ## What happens at the start
 
@@ -21,11 +23,11 @@ The most recent year was left out of the test. When you start the strategy, it r
 | Status | What it means |
 | --- | --- |
 | In line with its history | Nothing says that it has changed |
-| Below its history since a day | It has fallen short by more than its usual ups and downs explain |
+| Warning threshold first crossed | The date comes from the settled results. The warning may have appeared later. The page gives the estimated start separately. |
 | Under 20 days | Too few days count to compare |
 | Results in use unavailable | Something it needs is missing, and the page names it |
 
-A day outside the usual range is no alarm by itself. The status changes nothing and stops no strategy.
+A day outside the usual range does not trigger a warning on its own. A warning can stay active when excess return over the most recent 21 counted trading sessions is within its usual range again. The status is informational and does not stop the strategy.
 
 ## Limits
 

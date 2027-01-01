@@ -2,6 +2,8 @@
 
 A price range for the next day, week or month, and how often such ranges held before.
 
+Ask your agent:
+
 ```text
 How far may Apple move next week?
 ```

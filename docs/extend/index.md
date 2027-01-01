@@ -6,10 +6,10 @@ Say what you have in mind, and your agent writes it and tries it. AlphaLattice i
 
 | To add | Say | Then |
 | --- | --- | --- |
-| [A strategy](strategy.md) | Buy the 30 calmest stocks each week. | Test it, and run it every day |
+| [A strategy](strategy.md) | Rank by the number of rising sessions each quarter. | Test it, and run it every day |
 | [A factor](factor.md) | Make a factor of the last month's traded value over the last year's. | Test whether it predicts returns |
 | [A model](model.md) | Write a ridge regression that learns again each quarter. | Test its scores |
-| [A data source](data-source.md) | Read my own file of prices. | Ask about it and export it |
+| [A data source](data-source.md) | Read my own file of prices. | Ask about it, export it, keep a table of it |
 
 ## Which one to choose
 
@@ -24,7 +24,7 @@ Each file is first tried on made-up data. A fault is named with its line and wha
 
 ## Limits
 
-- A data source can be asked about and exported. Factors, models and strategies do not read it yet. A file of your own scores [can be tested](data-source.md#scores).
+- A data source can be asked about and exported, and a strategy file can read a table kept from it. Studies of factors and models do not read it yet. A file of your own scores [can be tested](data-source.md#scores).
 - Have your agent read a stranger's file before you run it. The check guards against mistakes, not against code written to do harm.
 
 To write or publish one yourself, see [Write a plugin](../guide/handbook/plugins.md).

@@ -65,7 +65,7 @@ What does "undetermined" mean?
 | [Beta](../reference/methods/market-beta.md) | How much a portfolio moves on average when the index moves by 1%. | Risks |
 | [Value at risk (VaR)](../reference/methods/value-at-risk.md) | A daily loss that is exceeded on about one day in twenty. | Risks |
 | [Expected shortfall (ES)](../reference/methods/expected-shortfall.md) | The average loss on the worst day in twenty. | Risks |
-| [Effective holdings](../reference/methods/diversification-ratio.md) | How many unrelated stocks would spread the risk as well. Fifty companies that move together may count as few. | Risks |
+| [Equivalent independent holdings](../reference/methods/diversification-ratio.md) | How many unrelated stocks would spread the risk as well. Fifty companies that move together may count as few. | Risks |
 | [Effective directions](../reference/methods/principal-directions.md) | Over how many separate causes the risk is spread. Near 1, nearly all of it is the market. | Risks |
 
 

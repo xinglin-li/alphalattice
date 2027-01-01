@@ -50,7 +50,7 @@ AlphaLattice uses the inverse sum of squared shares. Later studies use entropy i
 
 ### Returns
 
-The effective number of independent risk directions in the portfolio.
+The effective number of independent risk directions in the portfolio. For stocks it is usually close to 1, and it is not the number of unrelated holdings.
 
 ## See also
 

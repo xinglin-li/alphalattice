@@ -2,6 +2,8 @@
 
 From an empty folder to a reviewed report on what to hold.
 
+Ask your agent:
+
 ```text
 Positions for December 22, 2026, reviewed.
 ```

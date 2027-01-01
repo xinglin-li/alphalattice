@@ -42,7 +42,7 @@ $$
 
 ## 在 AlphaLattice 中使用
 
-- [portfolio risk](../commands/portfolio-risk.md) — `closest`, `groups`（已有持仓价格时）
+- [portfolio risk](../commands/portfolio-risk.md) — `closest`, `groups`, `together_lately`（已有持仓价格时）
 - [analyze relate](../commands/analyze-relate.md) — `correlation`
 
 ### 返回值

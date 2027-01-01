@@ -2,6 +2,8 @@
 
 A file that scores every stock each day, and the test of whether its scores come true.
 
+Ask your agent:
+
 ```text
 Write a ridge regression that predicts next month's returns from every factor and learns again each quarter.
 ```
@@ -47,6 +49,6 @@ The verdict uses the same words as [a strategy's](../guide/strategy-lead.md), an
 - It takes at least 504 trading days. The further ahead it looks, the more years it needs.
 - Good scores are not yet a profit, since no trading cost is taken off.
 
-How to write the file is under [Change and extend the workspace](../guide/handbook/extending.md). The figure itself is under [Rank correlation](../reference/methods/rank-correlation.md).
+How to write the file is under [Change and extend the workspace](https://alphalattice.dev/docs/reference/extending-workspace/#a-model-of-your-own). The figure itself is under [Rank correlation](../reference/methods/rank-correlation.md).
 
 Available since 0.3.1.

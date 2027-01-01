@@ -46,7 +46,7 @@ The calculation uses basic arithmetic. No specific paper is cited.
 
 ## In AlphaLattice
 
-- [analyze compare](../commands/analyze-compare.md) — `return`
+- [analyze compare](../commands/analyze-compare.md) — `return`, `return_a_year`
 - [analyze look](../commands/analyze-look.md) — `return`, `return_by_price`, `return_this_year`, `index_return`, `worth`, `worth_by_price`, `last_day`
 - [strategy judge](../commands/strategy-judge.md) — `strategy`, `held_list`, `years`
 

@@ -2,6 +2,8 @@
 
 One yes, and prices and positions are updated each trading day.
 
+Ask your agent:
+
 ```text
 Update my positions every trading day from now on.
 ```

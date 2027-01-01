@@ -1,6 +1,6 @@
 # analyze look
 
-Inspect a share’s returns and recent price movement.
+Inspect recent returns and prices for a share. An index name gives the named fund that tracks it where available. The fund’s return can differ because of dividends and fees. Prefix the name with index: to ask for the index’s own level.
 
 ## In AlphaLattice
 
@@ -15,6 +15,7 @@ alphalattice analyze look <names>
 | `amount` | number | Optional |
 | `names` | array | Required |
 | `since` | string | Optional |
+| `until` | string | Optional |
 
 ## Notes and limits
 

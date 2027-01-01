@@ -80,7 +80,7 @@ print(f"{answer['slope'].value:.3f} {answer['unadjusted']['value']:.3f} {answer[
 
 ```python
 regress(found: Table, signal: str, controls: Sequence[str], outcome: str) -> Told
-judged(figure: NDArray[np.float64], spans: int, *, days: int | None = None) -> Mean
+judged(figure: NDArray[np.float64], spans: int, *, days: int | None = None, names: NDArray[np.int64] | None = None) -> Mean
 ```
 
 控制规模后的斜率为 0.632，未控制时为 0.949，约保留原斜率的三分之二。三个交易日不足以作统计推断。

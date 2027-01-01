@@ -50,7 +50,7 @@ Each block is compared with the stock’s own history.
 
 ## In AlphaLattice
 
-- [analyze look](../commands/analyze-look.md) — `volatility_21_sessions`, `usual_volatility_21_sessions`, `volatility_21_sessions_q25`, `volatility_21_sessions_q75`, `volatility_21_sessions_ratio`, `volatility_21_sessions_percentile`
+- [analyze look](../commands/analyze-look.md) — `last_day_in_swings`, `volatility_21_sessions`, `usual_volatility_21_sessions`, `volatility_21_sessions_q25`, `volatility_21_sessions_q75`, `volatility_21_sessions_ratio`, `volatility_21_sessions_percentile`
 
 ### Returns
 

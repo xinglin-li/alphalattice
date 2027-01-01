@@ -5,14 +5,14 @@ Ask prices, factor values, companies, lists and filings in one read-only SQL que
 ## In AlphaLattice
 
 ```console
-alphalattice data ask <experience_statement>
+alphalattice data ask
 ```
 
 ## Parameters
 
 | Name | Type | Admission |
 | --- | --- | --- |
-| `experience_statement` | string | Required |
+| `sql` | string | Required |
 
 ## Notes and limits
 
@@ -23,7 +23,7 @@ Use data take to export the same query.
 ## Examples
 
 ```console
-alphalattice data ask 'SELECT symbol, count(*) AS sessions FROM price GROUP BY symbol ORDER BY symbol'
+alphalattice data ask "SELECT symbol, count(*) AS sessions FROM price GROUP BY symbol ORDER BY symbol"
 ```
 
 ```json

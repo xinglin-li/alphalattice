@@ -42,7 +42,7 @@ This is a standard statistic. No specific paper is cited.
 
 ## In AlphaLattice
 
-- [portfolio risk](../commands/portfolio-risk.md) — `closest`, `groups` (Where the holdings' prices are held.)
+- [portfolio risk](../commands/portfolio-risk.md) — `closest`, `groups`, `together_lately` (Where the holdings' prices are held.)
 - [analyze relate](../commands/analyze-relate.md) — `correlation`
 
 ### Returns

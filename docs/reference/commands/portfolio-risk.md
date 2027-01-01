@@ -14,6 +14,7 @@ alphalattice portfolio risk <task_id>
 | --- | --- | --- |
 | `beside` | string | Optional |
 | `task_id` | string | Required |
+| `update-publication` | string | Optional |
 
 ## Notes and limits
 

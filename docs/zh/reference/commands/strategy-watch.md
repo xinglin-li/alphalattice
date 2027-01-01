@@ -5,14 +5,14 @@
 ## 在 AlphaLattice 中使用
 
 ```console
-alphalattice strategy watch
+alphalattice strategy watch <strategy_package_id>
 ```
 
 ## 参数
 
 | 名称 | 类型 | 要求 |
 | --- | --- | --- |
-| `package` | string | 选填 |
+| `strategy_package_id` | string | 选填 |
 
 ## 说明与限制
 

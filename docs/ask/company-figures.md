@@ -2,6 +2,8 @@
 
 Twenty figures from a company's SEC reports, each as it was public on the day you ask about.
 
+Ask your agent:
+
 ```text
 How much did Nvidia earn last quarter, and in the first nine months?
 ```
@@ -32,10 +34,13 @@ Each figure carries the period it covers, its unit, the form it came from and th
 | Whether a figure was corrected | Has Boeing restated its 2024 net income? |
 | One figure across a list | Which companies on my list spent the most on buybacks last year? |
 
+For a query you write yourself, the `figure` table holds each reported figure and its period. See [how to query these figures in SQL](sql.md#tables).
+
 ## Limits
 
 - A company you name is read from the SEC at once, for that question. To read every company on your lists it needs your agreement. They are then read one after another, and an answer says how many are done.
 - A figure stands only where the company reported it. A bank, for example, has no inventory.
+- A number a company counts in its own way, such as bookings, members or employees, is none of the twenty. It is quoted from [the company's own filings](filings.md#one-company).
 - Companies seldom report a fourth quarter by itself. It is worked out as the year less the first nine months, and marked so.
 - Figures reported under an earlier SEC number are included. The list of such changes covers the 1,500 largest companies.
 - To use figures in a strategy or a test, ask for them by day. Each day then sees only what was public.

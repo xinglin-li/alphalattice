@@ -2,6 +2,8 @@
 
 One read-only query over the prices, factor values, companies, index members, filings and figures on your computer.
 
+Ask your agent:
+
 ```text
 How many companies on my list are in each sector?
 ```
@@ -45,7 +47,9 @@ Your own past studies can be queried too. Data you add from another source stand
 Save ten years of daily closing prices for Apple and Microsoft to a file.
 ```
 
-An exported file holds up to five million rows. An answer shown in the conversation holds up to 1,000.
+The answer shows at most 1,000 rows. If there are more, it gives the total and saves the complete market-data table as a file in the workspace when it fits the five-million-row limit. The answer names the file and its columns. If the count or file cannot be completed, the preview is still shown. A new export uses an available filename. Research history is available in the preview; it stays out of the file.
+
+In the terminal, `data ask --sql` takes one SELECT. `data take --sql` saves the result of the same query to a file.
 
 ## Limits
 

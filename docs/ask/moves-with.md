@@ -2,6 +2,8 @@
 
 How closely a stock follows the market and its sector, whether that changed, and how it behaves in a sell-off.
 
+Ask your agent:
+
 ```text
 Does Exxon follow the market or the energy sector?
 ```
@@ -18,6 +20,8 @@ Exxon followed energy, hardly the market. It even held steady on the days the S&
 - **The worst days** are the worst twentieth of the market's days in the period.
 
 ## What you can ask
+
+Name the start and end dates to see how daily returns moved together during a past period. With only an ending date, it uses up to 252 trading days through that date.
 
 | To know | Say |
 | --- | --- |

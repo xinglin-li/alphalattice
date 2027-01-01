@@ -5,14 +5,14 @@
 ## 在 AlphaLattice 中使用
 
 ```console
-alphalattice data ask <experience_statement>
+alphalattice data ask
 ```
 
 ## 参数
 
 | 名称 | 类型 | 要求 |
 | --- | --- | --- |
-| `experience_statement` | string | 必填 |
+| `sql` | string | 必填 |
 
 ## 说明与限制
 
@@ -23,7 +23,7 @@ alphalattice data ask <experience_statement>
 ## 示例
 
 ```console
-alphalattice data ask 'SELECT symbol, count(*) AS sessions FROM price GROUP BY symbol ORDER BY symbol'
+alphalattice data ask "SELECT symbol, count(*) AS sessions FROM price GROUP BY symbol ORDER BY symbol"
 ```
 
 ```json

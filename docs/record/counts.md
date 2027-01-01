@@ -2,6 +2,8 @@
 
 See what your agents finished, what stopped and why, and how often their calls were refused.
 
+Ask your agent:
+
 ```text
 Which studies stopped, and why?
 ```

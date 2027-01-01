@@ -52,6 +52,7 @@ You can hold up to six things fixed at once, such as size, beta or industry. Siz
 - A signal may use only what was known at that day's close. One that looks ahead is refused.
 - Under 30 months of prices, you get no verdict.
 - Trading costs are not counted. To see whether it pays, [test a strategy](strategy.md).
+- The correction for testing many signals assumes that all of them were chosen before any was tested. If each new signal is built from the best one so far, chance results can pass far more often than the stated rate. Settle on the final signal first, then test it on dates that played no part in designing or choosing it.
 - For a CSV or Parquet file of your own, say when each column became public.
 
 ## How it is worked out

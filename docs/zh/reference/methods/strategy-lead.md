@@ -132,9 +132,9 @@ for files, cutoff in enumerate(cutoffs, start=1):
 ```
 
 ```python
-lead(strategy: FloatArray, held_list: FloatArray, *, annual_sessions: float = 252.0) -> Lead
-added_needs(found: Lead, adds: Lead, files: int, sessions: int) -> float
-word(found: Lead | None, files: int, sessions: int, *, adds: Lead | None, todays_members: bool, together: int = 21) -> Word
+lead(strategy: FloatArray, held_list: FloatArray, *, annual_sessions: float = 252.0, together: int = 21) -> Lead
+added_needs(found: Lead, adds: Adds, files: int, sessions: int) -> float
+word(found: Lead | None, files: int, sessions: int, *, adds: Adds | None, todays_members: bool, together: int = 21) -> Word
 ```
 
 只检验一次时，t 值 1.71519 略高于临界值 1.71387。累计检验两次后，临界值升至 2.06240，同一个 t 值就低于临界值了。

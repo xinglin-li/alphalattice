@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>遥测字段与事件 · AlphaLattice Docs</title>
+<link rel="canonical" href="https://alphalattice.dev/docs/zh/reference/telemetry/">
+<link rel="alternate" type="text/markdown" href="https://alphalattice.dev/docs/zh/reference/telemetry.md">
+<link rel="alternate" hreflang="en" href="https://alphalattice.dev/docs/reference/telemetry/">
+<link rel="stylesheet" href="../../assets/site.css">
+
+<script>try{var m=localStorage.getItem("al.docs.mode");if(m==="light")document.documentElement.classList.add("light")}catch(e){}</script>
+</head>
+<body data-base="../.." data-zh="1">
+<header><div class="top">
+<button class="ic" id="hamb" aria-expanded="false" aria-label="章节目录"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M3 6h18M3 12h18M3 18h18"></path></svg></button>
+<a class="brand" href="https://alphalattice.dev/zh.html"><svg stroke="#f5f4ed" stroke-width="1.3" stroke-linecap="round" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" data-mark-spec="octagram-20-v1" aria-hidden="true"><line data-edge="1-2" x1="16" y1="2" x2="25.89949" y2="6.10051" opacity="1"></line><line data-edge="1-4" x1="16" y1="2" x2="25.89949" y2="25.89949" opacity="0.6"></line><line data-edge="1-5" x1="16" y1="2" x2="16" y2="30" opacity="0.6"></line><line data-edge="1-6" x1="16" y1="2" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="1-8" x1="16" y1="2" x2="6.10051" y2="6.10051" opacity="1"></line><line data-edge="2-3" x1="25.89949" y1="6.10051" x2="30" y2="16" opacity="1"></line><line data-edge="2-5" x1="25.89949" y1="6.10051" x2="16" y2="30" opacity="0.6"></line><line data-edge="2-6" x1="25.89949" y1="6.10051" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="2-7" x1="25.89949" y1="6.10051" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-4" x1="30" y1="16" x2="25.89949" y2="25.89949" opacity="1"></line><line data-edge="3-6" x1="30" y1="16" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="3-7" x1="30" y1="16" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-8" x1="30" y1="16" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="4-5" x1="25.89949" y1="25.89949" x2="16" y2="30" opacity="1"></line><line data-edge="4-7" x1="25.89949" y1="25.89949" x2="2" y2="16" opacity="0.6"></line><line data-edge="4-8" x1="25.89949" y1="25.89949" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="5-6" x1="16" y1="30" x2="6.10051" y2="25.89949" opacity="1"></line><line data-edge="5-8" x1="16" y1="30" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="6-7" x1="6.10051" y1="25.89949" x2="2" y2="16" opacity="1"></line><line data-edge="7-8" x1="2" y1="16" x2="6.10051" y2="6.10051" opacity="1"></line></svg>AlphaLattice</a>
+
+<nav class="leftlinks" aria-label="文档分类">
+<a href="../..">使用指南</a>
+
+<a href="../methods/">研究方法</a>
+
+<a href="../commands/" class="on" aria-current="true">参考</a>
+</nav>
+<div class="utility">
+<button id="theme" class="ic" aria-label="切换明暗"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"></path></svg></button>
+<a id="language" class="ic" href="/docs/reference/telemetry/">EN</a>
+<a id="gh" class="ic" aria-label="GitHub" href="https://github.com/xinglin-li/alphalattice"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" fill="currentColor"><path d="M12 .7a11.55 11.55 0 0 0-3.65 22.51c.58.1.79-.25.79-.56v-2.16c-3.22.7-3.9-1.37-3.9-1.37-.52-1.34-1.28-1.7-1.28-1.7-1.05-.72.08-.7.08-.7 1.16.09 1.78 1.2 1.78 1.2 1.03 1.77 2.7 1.26 3.36.97.1-.74.4-1.25.74-1.54-2.57-.29-5.27-1.28-5.27-5.72 0-1.27.45-2.3 1.19-3.11-.12-.29-.52-1.47.11-3.07 0 0 .97-.31 3.18 1.19a11 11 0 0 1 5.8 0c2.21-1.5 3.18-1.19 3.18-1.19.63 1.6.23 2.78.11 3.07a4.48 4.48 0 0 1 1.19 3.11c0 4.45-2.71 5.42-5.29 5.71.42.36.79 1.07.79 2.16v3.15c0 .31.21.67.8.56A11.55 11.55 0 0 0 12 .7Z"></path></svg></a>
+<a class="go" href="https://alphalattice.dev/zh.html#start">安装</a>
+</div></div></header>
+<div id="navmask"></div>
+<div class="shell">
+<nav class="rail"><button id="searchBtn" aria-label="搜索文档"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Z"></path></svg><span>搜索文档</span><kbd>Ctrl K</kbd></button><div class="rail-tabs">
+<a href="../..">使用指南</a>
+
+<a href="../methods/">研究方法</a>
+
+<a href="../commands/" class="on" aria-current="true">参考</a>
+</div><details open><summary>命令说明<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../commands/">命令索引</a><a href="../answers/">回答格式、退出码与拒绝</a><a href="../../guide/handbook/commands/">命令清单</a></details><details open><summary>智能体与工程<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../data-source-details/">数据来源与安装参考</a><a href="../telemetry-configuration/">遥测设置与联网授权</a><a href="../../guide/handbook/agents/">与研究智能体协作</a><a href="../../guide/handbook/cli/">使用命令行</a><a href="../../guide/handbook/agent-apps/">在智能体应用中使用 AlphaLattice</a><a href="../../guide/handbook/research-flows/">安排并跟进研究</a><a href="../../guide/handbook/extending/">扩展工作区</a><a href="../extending-workspace/">工作区扩展参考</a><a href="../../guide/handbook/where-a-change-goes/">改动应该放在哪里</a><a href="../../guide/handbook/design-principles/">设计原则</a><a href="../../guide/handbook/temporal-statements/">核对结果所用的日期</a><a href="../../guide/handbook/telemetry/">活动、用量与诊断</a><a href="./" class="now" aria-current="page">遥测字段与事件</a></details><details open><summary>版本与历史案例<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../guide/handbook/release-notes/">发布记录</a><a href="../../guide/handbook/third-party-and-data/">数据来源与使用条款</a><a href="../../examples/0.2.13/">0.2.13 的两次首次使用</a><a href="../../examples/0.2.13/positions-2026-12-08/">2026-12-08 持仓与审核摘要</a></details><details open><summary>查询与导出数据<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../commands/workspace-show/">workspace show</a><a href="../commands/data-show/">data show</a><a href="../commands/data-ask/">data ask</a><a href="../commands/data-take/">data take</a><a href="../commands/analyze-table/">analyze table</a></details><details open><summary>个股分析与比较<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../commands/analyze-look/">analyze look</a><a href="../commands/analyze-compare/">analyze compare</a><a href="../commands/analyze-relate/">analyze relate</a><a href="../commands/analyze-foretell/">analyze foretell</a></details><details open><summary>策略检验<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../commands/strategy-new/">strategy new</a><a href="../commands/strategy-check/">strategy check</a><a href="../commands/strategy-judge/">strategy judge</a><a href="../commands/strategy-watch/">strategy watch</a></details><details open><summary>组合风险<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../commands/portfolio-risk/">portfolio risk</a></details><details open><summary>研究记录<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../commands/record-list/">record list</a><a href="../commands/record-show/">record show</a></details></nav>
+<main>
+<div class="ln"><div class="crumb"><a href="../..">文档</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>智能体与工程</span></div>
+<div class="pagecopy"><button id="copyMd" data-md="../telemetry.md"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M3 16V5a2 2 0 0 1 2-2h10"></path></svg><span class="copyword">复制本页</span></button><button class="more" aria-expanded="false" aria-label="更多"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></button>
+<div class="menu" hidden><button data-copy-page>复制本页<small>Markdown 格式，可粘贴给智能体</small></button><a href="../telemetry.md">查看 Markdown<small>在浏览器中打开本页的纯文本</small></a></div></div></div>
+<h1 id="遥测字段与事件">遥测字段与事件<a class="headerlink" href="#遥测字段与事件" title="Permanent link">#</a></h1>
+<p class="lede">本页列出 AlphaLattice 遥测的属性、片段和事件。</p>
+<h2 id="attributes">属性<a class="headerlink" href="#attributes" title="Permanent link">#</a></h2>
+<p>下表列出每个属性的名称、类型和含义。</p>
+<table>
+<thead>
+<tr>
+<th>属性</th>
+<th>类型</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>agent_app</code></td>
+<td>string</td>
+<td>本地记录所声明的应用标识、MCP 客户端名称或终端；无法识别时为未知。</td>
+</tr>
+<tr>
+<td><code>alphalattice.actor_id</code></td>
+<td>string</td>
+<td>对此操作负责的行为主体的标识。</td>
+</tr>
+<tr>
+<td><code>alphalattice.actor_kind</code></td>
+<td>string</td>
+<td>对此操作负责的行为主体的种类。</td>
+</tr>
+<tr>
+<td><code>alphalattice.call_parent</code></td>
+<td>string</td>
+<td>CLI 调用的父片段 ID，作为 baggage 发送。</td>
+</tr>
+<tr>
+<td><code>alphalattice.call_started_us</code></td>
+<td>string</td>
+<td>CLI 调用开始的时间，Unix 微秒，作为 baggage 发送。</td>
+</tr>
+<tr>
+<td><code>alphalattice.command</code></td>
+<td>string</td>
+<td>CLI 命令名，作为 baggage 发送。</td>
+</tr>
+<tr>
+<td><code>alphalattice.goal_id</code></td>
+<td>string</td>
+<td>此操作所服务的目标。</td>
+</tr>
+<tr>
+<td><code>alphalattice.node</code></td>
+<td>string</td>
+<td>发出该观察的进程角色。</td>
+</tr>
+<tr>
+<td><code>alphalattice.selection_id</code></td>
+<td>string</td>
+<td>此操作所服务的选择。</td>
+</tr>
+<tr>
+<td><code>alphalattice.subject_id</code></td>
+<td>string</td>
+<td>被观察对象的身份。</td>
+</tr>
+<tr>
+<td><code>alphalattice.subject_kind</code></td>
+<td>string</td>
+<td>被观察对象的类别。</td>
+</tr>
+<tr>
+<td><code>alphalattice.trial_id</code></td>
+<td>string</td>
+<td>此操作所服务的研究试验。</td>
+</tr>
+<tr>
+<td><code>alphalattice.workspace_id</code></td>
+<td>string</td>
+<td>此操作所服务的工作区。</td>
+</tr>
+<tr>
+<td><code>call</code></td>
+<td>string</td>
+<td>worker 的限定可调用名称。</td>
+</tr>
+<tr>
+<td><code>call_inputs</code></td>
+<td>string</td>
+<td>本地历史保留有类型的输入（包括经产品模块确认的产品标识和名称），以及智能体不超过 2,000 字符的 SELECT 语句；前提是整条输入记录不超过 4,096 字节，更长的记录不保留任何值。未保留的输入只列出字段名。</td>
+</tr>
+<tr>
+<td><code>caller</code></td>
+<td>string</td>
+<td>发起该产品操作的命令或界面。</td>
+</tr>
+<tr>
+<td><code>channel</code></td>
+<td>string</td>
+<td>任务的阶段或进度通道。</td>
+</tr>
+<tr>
+<td><code>code</code></td>
+<td>string</td>
+<td>向用户显示的问题的代码。</td>
+</tr>
+<tr>
+<td><code>command</code></td>
+<td>string</td>
+<td>CLI 命令名。</td>
+</tr>
+<tr>
+<td><code>event_kind</code></td>
+<td>string</td>
+<td>智能体客户端报告的活动类型。</td>
+</tr>
+<tr>
+<td><code>exit_code</code></td>
+<td>int</td>
+<td>CLI 进程的退出码。</td>
+</tr>
+<tr>
+<td><code>failure_code</code></td>
+<td>string</td>
+<td>产品的拒绝代码，即 CLI 调用的回答所给出的代码：冒号之前的部分；若整个回答符合代码格式，则保留整个回答，包括冒号之后最多 160 字符的细节。被架构拒绝的请求，会带上其被拒绝字段的名称。</td>
+</tr>
+<tr>
+<td><code>goal_id</code></td>
+<td>string</td>
+<td>被记录的 CLI 或 worker 片段所继承的目标。</td>
+</tr>
+<tr>
+<td><code>links</code></td>
+<td>string[]</td>
+<td>同一智能体对话中，上一次 CLI 调用的追踪 ID 和片段 ID，以连字符相连；至多一项，没有则不出现。</td>
+</tr>
+<tr>
+<td><code>operation</code></td>
+<td>string</td>
+<td>产品操作或请求路由。</td>
+</tr>
+<tr>
+<td><code>route</code></td>
+<td>string</td>
+<td>请求的方法和匹配的路由。</td>
+</tr>
+<tr>
+<td><code>selection_id</code></td>
+<td>string</td>
+<td>返回给服务（Host）的 worker 片段所继承的选择。</td>
+</tr>
+<tr>
+<td><code>source</code></td>
+<td>string</td>
+<td>任务的遥测来源路径。</td>
+</tr>
+<tr>
+<td><code>state</code></td>
+<td>string</td>
+<td>问题是已提出还是已回答。</td>
+</tr>
+<tr>
+<td><code>trial_id</code></td>
+<td>string</td>
+<td>返回给服务的 worker 片段所继承的试验。</td>
+</tr>
+<tr>
+<td><code>unattributed</code></td>
+<td>boolean</td>
+<td>没有智能体调用者的 CLI 调用记为 true；其他情况不出现。</td>
+</tr>
+</tbody>
+</table>
+<h2 id="spans">片段<a class="headerlink" href="#spans" title="Permanent link">#</a></h2>
+<p>下表列出各类片段及其必需属性。</p>
+<table>
+<thead>
+<tr>
+<th>片段类型</th>
+<th>必需属性</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>cli.call</code></td>
+<td><code>command</code></td>
+<td>服务记录的一次 CLI 调用。由脚本发起的调用，以该脚本的运行为父片段；脚本正文及其输出只留在本机，不出现在任何片段中。</td>
+</tr>
+<tr>
+<td><code>gen_ai.execute_tool</code></td>
+<td><code>gen_ai.operation.name</code>, <code>gen_ai.tool.name</code></td>
+<td>描述工具执行的片段。</td>
+</tr>
+<tr>
+<td><code>gen_ai.invoke_agent.internal</code></td>
+<td><code>gen_ai.operation.name</code></td>
+<td>描述进程内 GenAI 智能体、工作流或框架入口的调用。</td>
+</tr>
+<tr>
+<td><code>gen_ai.memory.client</code></td>
+<td><code>gen_ai.memory.store.id</code>, <code>gen_ai.operation.name</code></td>
+<td>描述记忆操作，包括记忆库的生命周期操作和记忆记录操作。</td>
+</tr>
+<tr>
+<td><code>gen_ai.retrieval</code></td>
+<td><code>gen_ai.operation.name</code></td>
+<td>描述检索操作，即执行框架的检索管道，返回与查询相关的文档。</td>
+</tr>
+<tr>
+<td><code>host.request</code></td>
+<td><code>operation</code></td>
+<td>服务所处理的请求。</td>
+</tr>
+<tr>
+<td><code>product.operation</code></td>
+<td><code>caller</code>, <code>operation</code></td>
+<td>服务所处理的产品操作。</td>
+</tr>
+<tr>
+<td><code>task.telemetry</code></td>
+<td><code>channel</code>, <code>source</code></td>
+<td>任务的进度更新或已完成的阶段。</td>
+</tr>
+<tr>
+<td><code>worker.call</code></td>
+<td><code>call</code></td>
+<td>服务某个步骤所发起的 worker 调用。</td>
+</tr>
+</tbody>
+</table>
+<h2 id="events">事件<a class="headerlink" href="#events" title="Permanent link">#</a></h2>
+<p>下表列出各类事件及其必需属性。</p>
+<table>
+<thead>
+<tr>
+<th>事件</th>
+<th>必需属性</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>agent.activity</code></td>
+<td><code>event_kind</code></td>
+</tr>
+<tr>
+<td><code>artifact.verified</code></td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>clock.correlated</code></td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>person.question</code></td>
+<td><code>code</code>, <code>state</code></td>
+</tr>
+<tr>
+<td><code>request.refused</code></td>
+<td><code>caller</code>, <code>failure_code</code>, <code>operation</code></td>
+</tr>
+<tr>
+<td><code>task.transition</code></td>
+<td>—</td>
+</tr>
+</tbody>
+</table>
+<h2 id="upstream-schemas">上游 schema<a class="headerlink" href="#upstream-schemas" title="Permanent link">#</a></h2>
+<p>遥测所依据的上游 schema 如下。</p>
+<ul>
+<li>https://opentelemetry.io/schemas/1.45.0</li>
+<li>https://opentelemetry.io/schemas/semconv-genai-dev/0.1.0-unreleased</li>
+</ul>
+<div class="nextcards"><a href="../../guide/handbook/telemetry/"><small>上一页</small>活动、用量与诊断</a><a class="after" href="../../guide/handbook/release-notes/"><small>下一页</small>发布记录</a></div>
+</main>
+<aside class="side"><strong>本页内容</strong><a href="#attributes">属性</a><a href="#spans">片段</a><a href="#events">事件</a><a href="#upstream-schemas">上游 schema</a></aside>
+</div>
+<dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="搜索主题、结果字段或命令"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ 选择　 Enter 打开　 Esc 关闭</div></dialog>
+<script src="../../assets/site.js" defer></script>
+</body></html>

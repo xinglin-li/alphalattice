@@ -26,7 +26,7 @@ In the example workspace, the portfolio holds 114 companies. They spread the ris
 
 The volatilities of the holdings, weighted and added up, are set against the volatility of the portfolio as a whole.
 
-**Effective number of holdings**
+**Equivalent independent holdings**
 
 $w_i$ is the weight of holding $i$ and $\sigma_i$ its volatility. $\Sigma$ is the covariance matrix of the holdings' returns and $\sigma_p$ the volatility of the portfolio. $N_{\mathrm{eff}}$ is the number of equally risky, uncorrelated holdings that would diversify as much. Choueifaty and Coignard (2008) define the ratio inside the brackets. Source: [Choueifaty, Coignard (2008)](https://doi.org/10.3905/jpm.2008.35.1.40).
 

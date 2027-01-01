@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Telemetry conventions · AlphaLattice Docs</title>
+<link rel="canonical" href="https://alphalattice.dev/docs/reference/telemetry/">
+<link rel="alternate" type="text/markdown" href="https://alphalattice.dev/docs/reference/telemetry.md">
+<link rel="alternate" hreflang="zh-CN" href="https://alphalattice.dev/docs/zh/reference/telemetry/">
+<link rel="stylesheet" href="../../assets/site.css">
+
+<script>try{var m=localStorage.getItem("al.docs.mode");if(m==="light")document.documentElement.classList.add("light")}catch(e){}</script>
+</head>
+<body data-base="../.." data-zh="0">
+<header><div class="top">
+<button class="ic" id="hamb" aria-expanded="false" aria-label="Contents"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M3 6h18M3 12h18M3 18h18"></path></svg></button>
+<a class="brand" href="https://alphalattice.dev/"><svg stroke="#f5f4ed" stroke-width="1.3" stroke-linecap="round" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" data-mark-spec="octagram-20-v1" aria-hidden="true"><line data-edge="1-2" x1="16" y1="2" x2="25.89949" y2="6.10051" opacity="1"></line><line data-edge="1-4" x1="16" y1="2" x2="25.89949" y2="25.89949" opacity="0.6"></line><line data-edge="1-5" x1="16" y1="2" x2="16" y2="30" opacity="0.6"></line><line data-edge="1-6" x1="16" y1="2" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="1-8" x1="16" y1="2" x2="6.10051" y2="6.10051" opacity="1"></line><line data-edge="2-3" x1="25.89949" y1="6.10051" x2="30" y2="16" opacity="1"></line><line data-edge="2-5" x1="25.89949" y1="6.10051" x2="16" y2="30" opacity="0.6"></line><line data-edge="2-6" x1="25.89949" y1="6.10051" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="2-7" x1="25.89949" y1="6.10051" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-4" x1="30" y1="16" x2="25.89949" y2="25.89949" opacity="1"></line><line data-edge="3-6" x1="30" y1="16" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="3-7" x1="30" y1="16" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-8" x1="30" y1="16" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="4-5" x1="25.89949" y1="25.89949" x2="16" y2="30" opacity="1"></line><line data-edge="4-7" x1="25.89949" y1="25.89949" x2="2" y2="16" opacity="0.6"></line><line data-edge="4-8" x1="25.89949" y1="25.89949" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="5-6" x1="16" y1="30" x2="6.10051" y2="25.89949" opacity="1"></line><line data-edge="5-8" x1="16" y1="30" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="6-7" x1="6.10051" y1="25.89949" x2="2" y2="16" opacity="1"></line><line data-edge="7-8" x1="2" y1="16" x2="6.10051" y2="6.10051" opacity="1"></line></svg>AlphaLattice</a>
+
+<nav class="leftlinks" aria-label="Documentation sections">
+<a href="../..">Guides</a>
+
+<a href="../methods/">Methods</a>
+
+<a href="../commands/" class="on" aria-current="true">Reference</a>
+</nav>
+<div class="utility">
+<button id="theme" class="ic" aria-label="Switch theme"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"></path></svg></button>
+<a id="language" class="ic" href="/docs/zh/reference/telemetry/">中文</a>
+<a id="gh" class="ic" aria-label="GitHub" href="https://github.com/xinglin-li/alphalattice"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" fill="currentColor"><path d="M12 .7a11.55 11.55 0 0 0-3.65 22.51c.58.1.79-.25.79-.56v-2.16c-3.22.7-3.9-1.37-3.9-1.37-.52-1.34-1.28-1.7-1.28-1.7-1.05-.72.08-.7.08-.7 1.16.09 1.78 1.2 1.78 1.2 1.03 1.77 2.7 1.26 3.36.97.1-.74.4-1.25.74-1.54-2.57-.29-5.27-1.28-5.27-5.72 0-1.27.45-2.3 1.19-3.11-.12-.29-.52-1.47.11-3.07 0 0 .97-.31 3.18 1.19a11 11 0 0 1 5.8 0c2.21-1.5 3.18-1.19 3.18-1.19.63 1.6.23 2.78.11 3.07a4.48 4.48 0 0 1 1.19 3.11c0 4.45-2.71 5.42-5.29 5.71.42.36.79 1.07.79 2.16v3.15c0 .31.21.67.8.56A11.55 11.55 0 0 0 12 .7Z"></path></svg></a>
+<a class="go" href="https://alphalattice.dev/#start">Install</a>
+</div></div></header>
+<div id="navmask"></div>
+<div class="shell">
+<nav class="rail"><button id="searchBtn" aria-label="Search the documents"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Z"></path></svg><span>Search docs</span><kbd>Ctrl K</kbd></button><div class="rail-tabs">
+<a href="../..">Guides</a>
+
+<a href="../methods/">Methods</a>
+
+<a href="../commands/" class="on" aria-current="true">Reference</a>
+</div><details open><summary>Using the commands<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../commands/">Command index</a><a href="../answers/">Answers, exit codes and refusals</a><a href="../../guide/handbook/commands/">Command reference</a></details><details open><summary>For agents and engineers<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../data-source-details/">Data source and installation reference</a><a href="../telemetry-configuration/">Telemetry configuration and network permissions</a><a href="../../guide/handbook/agents/">Work with research agents</a><a href="../../guide/handbook/cli/">Use the command line</a><a href="../../guide/handbook/agent-apps/">Use AlphaLattice in your agent app</a><a href="../../guide/handbook/research-flows/">Plan and follow a research study</a><a href="../../guide/handbook/extending/">Add to your workspace</a><a href="../extending-workspace/">Workspace extension reference</a><a href="../../guide/handbook/where-a-change-goes/">Where a change goes</a><a href="../../guide/handbook/design-principles/">Design principles</a><a href="../../guide/handbook/temporal-statements/">Check which dates a result uses</a><a href="../../guide/handbook/telemetry/">Activity, usage and diagnostics</a><a href="./" class="now" aria-current="page">Telemetry conventions</a></details><details open><summary>Releases and earlier cases<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../guide/handbook/release-notes/">AlphaLattice release notes</a><a href="../../guide/handbook/third-party-and-data/">Data sources and terms</a><a href="../../examples/0.2.13/">Example reports from 0.2.13</a><a href="../../examples/0.2.13/positions-2026-12-08/">Positions and review for December 8, 2026</a></details><details open><summary>Query and export data<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../commands/workspace-show/">workspace show</a><a href="../commands/data-show/">data show</a><a href="../commands/data-ask/">data ask</a><a href="../commands/data-take/">data take</a><a href="../commands/analyze-table/">analyze table</a></details><details open><summary>Analyze and compare stocks<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../commands/analyze-look/">analyze look</a><a href="../commands/analyze-compare/">analyze compare</a><a href="../commands/analyze-relate/">analyze relate</a><a href="../commands/analyze-foretell/">analyze foretell</a></details><details open><summary>Test a strategy<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../commands/strategy-new/">strategy new</a><a href="../commands/strategy-check/">strategy check</a><a href="../commands/strategy-judge/">strategy judge</a><a href="../commands/strategy-watch/">strategy watch</a></details><details open><summary>Portfolio risk<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../commands/portfolio-risk/">portfolio risk</a></details><details open><summary>Research records<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../commands/record-list/">record list</a><a href="../commands/record-show/">record show</a></details></nav>
+<main>
+<div class="ln"><div class="crumb"><a href="../..">Docs</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>For agents and engineers</span></div>
+<div class="pagecopy"><button id="copyMd" data-md="../telemetry.md"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M3 16V5a2 2 0 0 1 2-2h10"></path></svg><span class="copyword">Copy page</span></button><button class="more" aria-expanded="false" aria-label="More"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></button>
+<div class="menu" hidden><button data-copy-page>Copy page<small>As Markdown, to paste to an agent</small></button><a href="../telemetry.md">View as Markdown<small>Open the plain text of this page</small></a></div></div></div>
+<!-- Generated by Weaver from config/telemetry. -->
+<h1 id="telemetry-conventions">Telemetry conventions<a class="headerlink" href="#telemetry-conventions" title="Permanent link">#</a></h1>
+<h2 id="attributes">Attributes<a class="headerlink" href="#attributes" title="Permanent link">#</a></h2>
+<table>
+<thead>
+<tr>
+<th>Attribute</th>
+<th>Type</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>agent_app</code></td>
+<td>string</td>
+<td>The declared app ID, MCP client name, terminal, or unknown.</td>
+</tr>
+<tr>
+<td><code>alphalattice.actor_id</code></td>
+<td>string</td>
+<td>The actor responsible for this operation.</td>
+</tr>
+<tr>
+<td><code>alphalattice.actor_kind</code></td>
+<td>string</td>
+<td>The kind of actor responsible for this operation.</td>
+</tr>
+<tr>
+<td><code>alphalattice.call_parent</code></td>
+<td>string</td>
+<td>The CLI call's parent span ID, sent as baggage.</td>
+</tr>
+<tr>
+<td><code>alphalattice.call_started_us</code></td>
+<td>string</td>
+<td>The CLI call start time in Unix microseconds, sent as baggage.</td>
+</tr>
+<tr>
+<td><code>alphalattice.command</code></td>
+<td>string</td>
+<td>The CLI command name, sent as baggage.</td>
+</tr>
+<tr>
+<td><code>alphalattice.goal_id</code></td>
+<td>string</td>
+<td>The goal this operation serves.</td>
+</tr>
+<tr>
+<td><code>alphalattice.node</code></td>
+<td>string</td>
+<td>The process role which emitted the observation.</td>
+</tr>
+<tr>
+<td><code>alphalattice.selection_id</code></td>
+<td>string</td>
+<td>The selection this operation serves.</td>
+</tr>
+<tr>
+<td><code>alphalattice.subject_id</code></td>
+<td>string</td>
+<td>The identity of the observed subject.</td>
+</tr>
+<tr>
+<td><code>alphalattice.subject_kind</code></td>
+<td>string</td>
+<td>The category of the observed subject.</td>
+</tr>
+<tr>
+<td><code>alphalattice.trial_id</code></td>
+<td>string</td>
+<td>The research trial this operation serves.</td>
+</tr>
+<tr>
+<td><code>alphalattice.workspace_id</code></td>
+<td>string</td>
+<td>The workspace this operation serves.</td>
+</tr>
+<tr>
+<td><code>call</code></td>
+<td>string</td>
+<td>The worker's qualified callable name.</td>
+</tr>
+<tr>
+<td><code>call_inputs</code></td>
+<td>string</td>
+<td>Local history keeps schema-typed inputs, including product identifiers and names resolved by their owners, and an agent's SELECT statement of up to 2,000 characters, provided the whole input record is at most 4,096 bytes; a longer record keeps no values. Inputs it does not keep are listed by field name only.</td>
+</tr>
+<tr>
+<td><code>caller</code></td>
+<td>string</td>
+<td>The command or surface that initiated the product operation.</td>
+</tr>
+<tr>
+<td><code>channel</code></td>
+<td>string</td>
+<td>The phase or progress channel of the Task.</td>
+</tr>
+<tr>
+<td><code>code</code></td>
+<td>string</td>
+<td>The code of the question shown to the person.</td>
+</tr>
+<tr>
+<td><code>command</code></td>
+<td>string</td>
+<td>The CLI command name.</td>
+</tr>
+<tr>
+<td><code>event_kind</code></td>
+<td>string</td>
+<td>The type of activity reported by an agent client.</td>
+</tr>
+<tr>
+<td><code>exit_code</code></td>
+<td>int</td>
+<td>The CLI process exit code.</td>
+</tr>
+<tr>
+<td><code>failure_code</code></td>
+<td>string</td>
+<td>The product refusal code, as the CLI call's answer gave it, the part before a colon or the whole answer when it matches the code pattern, which keeps a detail after a colon of up to 160 characters. A request refused by its schema carries the names of the fields it refused.</td>
+</tr>
+<tr>
+<td><code>goal_id</code></td>
+<td>string</td>
+<td>The goal inherited by a recorded CLI or worker span.</td>
+</tr>
+<tr>
+<td><code>links</code></td>
+<td>string[]</td>
+<td>The previous CLI call's trace and span identifiers, joined by a hyphen, for a call made in the same agent conversation; at most one entry, absent when there is none.</td>
+</tr>
+<tr>
+<td><code>operation</code></td>
+<td>string</td>
+<td>The product operation or request route.</td>
+</tr>
+<tr>
+<td><code>price_read_first</code></td>
+<td>string</td>
+<td>The first session whose prices this request read; it stays in the local log and is never exported.</td>
+</tr>
+<tr>
+<td><code>price_read_last</code></td>
+<td>string</td>
+<td>The last session whose prices this request read; it stays in the local log and is never exported.</td>
+</tr>
+<tr>
+<td><code>price_read_tracked</code></td>
+<td>string</td>
+<td>Set where the sessions a request read are recorded, so one that names none read none; it stays in the local log and is never exported.</td>
+</tr>
+<tr>
+<td><code>route</code></td>
+<td>string</td>
+<td>The request method and matched route.</td>
+</tr>
+<tr>
+<td><code>selection_id</code></td>
+<td>string</td>
+<td>The selection inherited by a worker span returned to its Host.</td>
+</tr>
+<tr>
+<td><code>source</code></td>
+<td>string</td>
+<td>The telemetry source path for the Task.</td>
+</tr>
+<tr>
+<td><code>state</code></td>
+<td>string</td>
+<td>Whether the question was asked or answered.</td>
+</tr>
+<tr>
+<td><code>trial_id</code></td>
+<td>string</td>
+<td>The trial inherited by a worker span returned to its Host.</td>
+</tr>
+<tr>
+<td><code>unattributed</code></td>
+<td>boolean</td>
+<td>Set to true on a CLI call with no agent caller; absent otherwise.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="spans">Spans<a class="headerlink" href="#spans" title="Permanent link">#</a></h2>
+<table>
+<thead>
+<tr>
+<th>Span type</th>
+<th>Required attributes</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>cli.call</code></td>
+<td><code>command</code></td>
+<td>A CLI invocation recorded by the Host. One a script made has the script's run as its parent; the script's text and what it printed stay on this machine and are on no span.</td>
+</tr>
+<tr>
+<td><code>gen_ai.execute_tool</code></td>
+<td><code>gen_ai.operation.name</code>, <code>gen_ai.tool.name</code></td>
+<td>Describes tool execution span.</td>
+</tr>
+<tr>
+<td><code>gen_ai.invoke_agent.internal</code></td>
+<td><code>gen_ai.operation.name</code></td>
+<td>Describes an in-process GenAI agent, workflow, or framework entrypoint invocation.</td>
+</tr>
+<tr>
+<td><code>gen_ai.memory.client</code></td>
+<td><code>gen_ai.memory.store.id</code>, <code>gen_ai.operation.name</code></td>
+<td>Describes a memory operation, including memory store lifecycle operations and memory record operations.</td>
+</tr>
+<tr>
+<td><code>gen_ai.retrieval</code></td>
+<td><code>gen_ai.operation.name</code></td>
+<td>Describes a retrieval operation - an execution of a framework retrieval pipeline that returns documents relevant to a query.</td>
+</tr>
+<tr>
+<td><code>host.request</code></td>
+<td><code>operation</code></td>
+<td>A request served by the Host.</td>
+</tr>
+<tr>
+<td><code>product.operation</code></td>
+<td><code>caller</code>, <code>operation</code></td>
+<td>A product operation served by the Host.</td>
+</tr>
+<tr>
+<td><code>task.telemetry</code></td>
+<td><code>channel</code>, <code>source</code></td>
+<td>A Task progress update or completed phase.</td>
+</tr>
+<tr>
+<td><code>worker.call</code></td>
+<td><code>call</code></td>
+<td>A worker call serving a Host step.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="events">Events<a class="headerlink" href="#events" title="Permanent link">#</a></h2>
+<table>
+<thead>
+<tr>
+<th>Event</th>
+<th>Required attributes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>agent.activity</code></td>
+<td><code>event_kind</code></td>
+</tr>
+<tr>
+<td><code>artifact.verified</code></td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>clock.correlated</code></td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>person.question</code></td>
+<td><code>code</code>, <code>state</code></td>
+</tr>
+<tr>
+<td><code>request.refused</code></td>
+<td><code>caller</code>, <code>failure_code</code>, <code>operation</code></td>
+</tr>
+<tr>
+<td><code>task.transition</code></td>
+<td>—</td>
+</tr>
+</tbody>
+</table>
+<h2 id="upstream-schemas">Upstream schemas<a class="headerlink" href="#upstream-schemas" title="Permanent link">#</a></h2>
+<ul>
+<li>https://opentelemetry.io/schemas/1.45.0</li>
+<li>https://opentelemetry.io/schemas/semconv-genai-dev/0.1.0-unreleased</li>
+</ul>
+<div class="nextcards"><a href="../../guide/handbook/telemetry/"><small>Previous</small>Activity, usage and diagnostics</a><a class="after" href="../../guide/handbook/release-notes/"><small>Next</small>AlphaLattice release notes</a></div>
+</main>
+<aside class="side"><strong>On this page</strong><a href="#attributes">Attributes</a><a href="#spans">Spans</a><a href="#events">Events</a><a href="#upstream-schemas">Upstream schemas</a></aside>
+</div>
+<dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="Search topics, fields and commands"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ Navigate　 Enter Open　 Esc Close</div></dialog>
+<script src="../../assets/site.js" defer></script>
+</body></html>

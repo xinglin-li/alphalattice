@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Test of a model on days it never saw · AlphaLattice Docs</title>
+<link rel="canonical" href="https://alphalattice.dev/docs/reference/methods/model-test-on-later-days/">
+<link rel="alternate" type="text/markdown" href="https://alphalattice.dev/docs/reference/methods/model-test-on-later-days.md">
+<link rel="alternate" hreflang="zh-CN" href="https://alphalattice.dev/docs/zh/reference/methods/model-test-on-later-days/">
+<link rel="stylesheet" href="../../../assets/site.css">
+<link rel="stylesheet" href="../../../assets/katex/katex.min.css"><script src="../../../assets/katex/katex.min.js" defer></script>
+<script>try{var m=localStorage.getItem("al.docs.mode");if(m==="light")document.documentElement.classList.add("light")}catch(e){}</script>
+</head>
+<body data-base="../../.." data-zh="0">
+<header><div class="top">
+<button class="ic" id="hamb" aria-expanded="false" aria-label="Contents"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M3 6h18M3 12h18M3 18h18"></path></svg></button>
+<a class="brand" href="https://alphalattice.dev/"><svg stroke="#f5f4ed" stroke-width="1.3" stroke-linecap="round" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" data-mark-spec="octagram-20-v1" aria-hidden="true"><line data-edge="1-2" x1="16" y1="2" x2="25.89949" y2="6.10051" opacity="1"></line><line data-edge="1-4" x1="16" y1="2" x2="25.89949" y2="25.89949" opacity="0.6"></line><line data-edge="1-5" x1="16" y1="2" x2="16" y2="30" opacity="0.6"></line><line data-edge="1-6" x1="16" y1="2" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="1-8" x1="16" y1="2" x2="6.10051" y2="6.10051" opacity="1"></line><line data-edge="2-3" x1="25.89949" y1="6.10051" x2="30" y2="16" opacity="1"></line><line data-edge="2-5" x1="25.89949" y1="6.10051" x2="16" y2="30" opacity="0.6"></line><line data-edge="2-6" x1="25.89949" y1="6.10051" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="2-7" x1="25.89949" y1="6.10051" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-4" x1="30" y1="16" x2="25.89949" y2="25.89949" opacity="1"></line><line data-edge="3-6" x1="30" y1="16" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="3-7" x1="30" y1="16" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-8" x1="30" y1="16" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="4-5" x1="25.89949" y1="25.89949" x2="16" y2="30" opacity="1"></line><line data-edge="4-7" x1="25.89949" y1="25.89949" x2="2" y2="16" opacity="0.6"></line><line data-edge="4-8" x1="25.89949" y1="25.89949" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="5-6" x1="16" y1="30" x2="6.10051" y2="25.89949" opacity="1"></line><line data-edge="5-8" x1="16" y1="30" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="6-7" x1="6.10051" y1="25.89949" x2="2" y2="16" opacity="1"></line><line data-edge="7-8" x1="2" y1="16" x2="6.10051" y2="6.10051" opacity="1"></line></svg>AlphaLattice</a>
+
+<nav class="leftlinks" aria-label="Documentation sections">
+<a href="../../..">Guides</a>
+
+<a href="../" class="on" aria-current="true">Methods</a>
+
+<a href="../../commands/">Reference</a>
+</nav>
+<div class="utility">
+<button id="theme" class="ic" aria-label="Switch theme"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"></path></svg></button>
+<a id="language" class="ic" href="/docs/zh/reference/methods/model-test-on-later-days/">中文</a>
+<a id="gh" class="ic" aria-label="GitHub" href="https://github.com/xinglin-li/alphalattice"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" fill="currentColor"><path d="M12 .7a11.55 11.55 0 0 0-3.65 22.51c.58.1.79-.25.79-.56v-2.16c-3.22.7-3.9-1.37-3.9-1.37-.52-1.34-1.28-1.7-1.28-1.7-1.05-.72.08-.7.08-.7 1.16.09 1.78 1.2 1.78 1.2 1.03 1.77 2.7 1.26 3.36.97.1-.74.4-1.25.74-1.54-2.57-.29-5.27-1.28-5.27-5.72 0-1.27.45-2.3 1.19-3.11-.12-.29-.52-1.47.11-3.07 0 0 .97-.31 3.18 1.19a11 11 0 0 1 5.8 0c2.21-1.5 3.18-1.19 3.18-1.19.63 1.6.23 2.78.11 3.07a4.48 4.48 0 0 1 1.19 3.11c0 4.45-2.71 5.42-5.29 5.71.42.36.79 1.07.79 2.16v3.15c0 .31.21.67.8.56A11.55 11.55 0 0 0 12 .7Z"></path></svg></a>
+<a class="go" href="https://alphalattice.dev/#start">Install</a>
+</div></div></header>
+<div id="navmask"></div>
+<div class="shell">
+<nav class="rail"><button id="searchBtn" aria-label="Search the documents"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Z"></path></svg><span>Search docs</span><kbd>Ctrl K</kbd></button><div class="rail-tabs">
+<a href="../../..">Guides</a>
+
+<a href="../" class="on" aria-current="true">Methods</a>
+
+<a href="../../commands/">Reference</a>
+</div><details open><summary>About the methods<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../">Method index</a><a href="../../../guide/handbook/methods/">How we research, and how we test</a><a href="../../../methods/notation/">Notation</a><a href="../../../methods/glossary/">Glossary</a></details><details open><summary>Statistical tests and validation<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../strategy-lead/">Lead over holding the same list</a><a href="../block-error/">Block standard error of the mean</a><a href="../bar-for-tries/">Threshold for multiple tests (Šidák)</a><a href="../added-to-earlier-files/">Incremental lead (spanning test)</a><a href="../lead-between-two/">Test for a difference in returns</a><a href="../mean-over-overlapping-days/">Newey–West test of a mean with overlapping returns</a><a href="../false-discovery-rate/">False discovery rate control (Benjamini–Yekutieli)</a><a href="../walk-forward/">Walk-forward validation with a gap and a holdout</a></details><details open><summary>Factor analysis<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../rank-correlation/">Rank information coefficient (rank IC)</a><a href="../sorted-groups/">Return spreads by score group</a><a href="../decile-spread/">Top-minus-bottom decile spread</a><a href="../beyond-known-factors/">What a signal adds beyond known factors</a><a href="../fama-macbeth-regression/">Daily cross-sectional regression (Fama–MacBeth)</a><a href="../cross-section-residual/">Cross-sectional residuals</a><a href="../regime-difference/">Test for differences across market regimes</a></details><details open><summary>Models that rank stocks<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="./" class="now" aria-current="page">Test of a model on days it never saw</a><a href="../ridge-and-elastic-net/">Ridge and elastic net regression</a><a href="../huber-regression/">Huber regression</a><a href="../histogram-gradient-boosting/">Histogram gradient boosting</a><a href="../lightgbm-boosting/">LightGBM with strong penalties</a><a href="../signed-rank-composite/">Equal-weight composite of the strongest factors</a></details><details open><summary>Returns, volatility and liquidity<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../total-return/">Total return</a><a href="../sharpe-ratio/">Sharpe ratio</a><a href="../annualized-volatility/">Annualized volatility</a><a href="../usual-volatility/">Recent volatility relative to its history</a><a href="../place-among-its-days/">Historical percentile of a daily return</a><a href="../average-traded-value/">Average daily traded value</a></details><details open><summary>Drawdowns and portfolio risk<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../maximum-drawdown/">Maximum drawdown</a><a href="../value-at-risk/">One-day value at risk (95%)</a><a href="../expected-shortfall/">One-day expected shortfall (95%)</a><a href="../worst-days-and-months/">Worst days and months</a><a href="../sector-factor-risk/">Sector factor risk model</a><a href="../past-falls/">Historical market decline scenarios</a><a href="../risk-model-check/">Risk model backtest</a><a href="../diversification-ratio/">Effective number of independent holdings</a></details><details open><summary>Correlations and risk drivers<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../daily-correlation/">Correlation of daily returns</a><a href="../market-beta/">Portfolio beta relative to the index</a><a href="../slopes-over-time/">Return regression with Newey–West standard errors</a><a href="../factor-tilts/">Portfolio factor tilts</a><a href="../principal-directions/">Effective risk directions (principal component analysis)</a><a href="../correlation-groups/">Clustering holdings by correlation (average linkage)</a><a href="../when-the-market-falls/">Average return on the market’s worst days</a><a href="../lead-and-lag/">Lead–lag test</a><a href="../engle-granger/">Engle–Granger price gap</a></details><details open><summary>Forecasts and historical ranges<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../own-past-range/">One-day return range from historical returns</a><a href="../range-over-a-longer-span/">Return ranges over longer horizons</a><a href="../ewma-volatility/">Exponentially weighted volatility (EWMA)</a><a href="../coverage-of-past-ranges/">Historical coverage of forecast ranges</a><a href="../traded-value-range/">Forecast range for daily traded value</a><a href="../chance-score/">Brier score for a probability forecast</a><a href="../condition-against-its-like/">Test for a difference in conditional returns</a></details></nav>
+<main>
+<div class="ln"><div class="crumb"><a href="../../..">Docs</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>Models that rank stocks</span></div>
+<div class="pagecopy"><button id="copyMd" data-md="../model-test-on-later-days.md"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M3 16V5a2 2 0 0 1 2-2h10"></path></svg><span class="copyword">Copy page</span></button><button class="more" aria-expanded="false" aria-label="More"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></button>
+<div class="menu" hidden><button data-copy-page>Copy page<small>As Markdown, to paste to an agent</small></button><a href="../model-test-on-later-days.md">View as Markdown<small>Open the plain text of this page</small></a></div></div></div>
+<h1 id="test-of-a-model-on-days-it-never-saw">Test of a model on days it never saw<a class="headerlink" href="#test-of-a-model-on-days-it-never-saw" title="Permanent link">#</a></h1>
+<p class="lede">How do I judge whether a model ranks stocks well?</p>
+<h2 id="calculation">The calculation<a class="headerlink" href="#calculation" title="Permanent link">#</a></h2>
+<p>The model learns only from days whose later returns were already known, and scores the next days without seeing them. It learns again as the days go on. Each day's scores are ranked against the returns that followed, and the days are averaged. The 35 highest scores are also held against the rest. The latest year stays closed until the model is put to work.</p>
+<p><strong>Which days it may learn from</strong></p>
+<p><span class="tex">&#92;tau</span> is the day from which the model scores, and <span class="tex">h</span> how many days ahead it looks. A score of day <span class="tex">t</span> is held against the return from the next open over <span class="tex">h</span> days. Day <span class="tex">t</span> is learned from only when that return ended before <span class="keep"><span class="tex">&#92;tau</span>;</span> the days between are left out.</p>
+<div class="math"><div><div class="tex">t + h + 1 &lt; \tau</div></div><span class="number">(1)</span></div>
+
+<p><strong>What the highest scores earned</strong></p>
+<p><span class="tex">y&#95;{i,t}</span> is the return of stock <span class="tex">i</span> after day <span class="keep"><span class="tex">t</span>,</span> over the days the model looks ahead. <span class="tex">Q&#95;t</span> holds the <span class="tex">K</span> = 35 stocks with the highest scores among <span class="keep"><span class="tex">N&#95;t</span>.</span> <span class="tex">D&#95;t</span> is what they earned above the rest, before costs, averaged over the days.</p>
+<div class="math"><div><div class="tex">D_t = \frac{1}{K} \sum_{i \in Q_t} y_{i,t} - \frac{1}{N_t - K} \sum_{i \notin Q_t} y_{i,t}</div></div><span class="number">(2)</span></div>
+
+<p><strong>Whether the ranking is more than luck</strong></p>
+<p><span class="tex">&#92;mathrm{IC}</span> is the rank correlation averaged over the days, and <span class="tex">T</span> the test statistic. Its standard error <span class="tex">&#92;widehat{&#92;mathrm{se}}&#95;b</span> keeps blocks of <span class="tex">b</span> days together, since the returns of neighboring days overlap: <span class="tex">b&#95;0</span> = 21 days, or <span class="tex">a</span> = 4 times the days <span class="tex">h</span> the model looks ahead, whichever is longer. <span class="tex">T</span> has to pass a threshold that rises with every file tried.</p>
+<div class="math"><div><div class="tex">T = \frac{\mathrm{IC}}{\widehat{\mathrm{se}}_b(\mathrm{IC})}</div><div class="tex">b = \max\{ b_0,\ a h \}</div></div><span class="number">(3)</span></div>
+
+<h3 id="examples">Examples<a class="headerlink" href="#examples" title="Permanent link">#</a></h3>
+<p>A model's scores ranked later returns by 0.030 on average, with a standard error of 0.012, over 24 blocks of days.</p>
+<p>The ranking is 2.5 standard errors above zero. That passes the threshold of 1.71 for the first file tried, and not the 3.09 it takes after 20 files.</p>
+<h3 id="see-also">Methods it uses<a class="headerlink" href="#see-also" title="Permanent link">#</a></h3>
+<ul>
+<li><a href="../rank-correlation/">Rank information coefficient (rank IC)</a>: Do higher scores tend to precede higher returns?</li>
+<li><a href="../block-error/">Block standard error of the mean</a>: How much sampling uncertainty is there in the daily mean?</li>
+<li><a href="../bar-for-tries/">Threshold for multiple tests (Šidák)</a>: After several tries, is the best result still statistically significant?</li>
+</ul>
+<h2 id="notes">Notes and limits<a class="headerlink" href="#notes" title="Permanent link">#</a></h2>
+<p>Each version tried is counted, also those left behind, and the list holds the companies of each day and not only today's.</p>
+<p>At least 504 days that could be read, and more for a model that looks far ahead. A good ranking is not yet a profit, since no trading cost is taken off.</p>
+<p>Many settings were tried by eye on the same days, or the list holds only companies that are still there. The last six months rank well below the years before, or the word is that it cannot be told. Let the model choose its settings on past days alone, and hold it against ridge regression and an equal-weight composite.</p>
+<p>The order of learning and scoring is standard practice; the block length and the threshold are AlphaLattice's own. Of 100 made-up panels with no effect at all, each of six kinds of model was called better than luck in 3 to 6.</p>
+<h2 id="in-alphalattice">In AlphaLattice<a class="headerlink" href="#in-alphalattice" title="Permanent link">#</a></h2>
+<ul>
+<li><a href="../../commands/strategy-judge/">strategy judge</a> — <code>ranking</code>, <code>first_names</code>, <code>lately</code> (For a model, in place of a strategy's lead.)</li>
+</ul>
+<h3 id="returns">Returns<a class="headerlink" href="#returns" title="Permanent link">#</a></h3>
+<p>How well the order of the scores agreed with the order of later returns, what the highest scores earned above the rest, and whether chance alone explains the order.</p>
+<h2 id="python">In Python<a class="headerlink" href="#python" title="Permanent link">#</a></h2>
+<pre class="highlight"><code class="language-python">from scipy.stats import t
+
+ranking, error, blocks = 0.030, 0.012, 24
+luck = 0.05
+print(f"{ranking / error:.1f}")
+for files in (1, 20):
+    print(f"{t.ppf((1 - luck) ** (1 / files), blocks - 1):.2f}")</code></pre>
+<pre class="highlight"><code class="language-text">2.5
+1.71
+3.09</code></pre>
+<pre class="highlight"><code class="language-python">hold(self, scores: FloatArray, returns: FloatArray) -&gt; None
+kept_together(ahead: int) -&gt; int
+error_of(days: FloatArray, *, together: int = 21) -&gt; float | None</code></pre>
+<div class="nextcards"><a href="../regime-difference/"><small>Previous</small>Test for differences across market regimes</a><a class="after" href="../ridge-and-elastic-net/"><small>Next</small>Ridge and elastic net regression</a></div>
+</main>
+<aside class="side"><strong>On this page</strong><a href="#calculation">The calculation</a><a href="#notes">Notes and limits</a><a href="#in-alphalattice">In AlphaLattice</a><a href="#python">In Python</a></aside>
+</div>
+<dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="Search topics, fields and commands"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ Navigate　 Enter Open　 Esc Close</div></dialog>
+<script src="../../../assets/site.js" defer></script>
+</body></html>

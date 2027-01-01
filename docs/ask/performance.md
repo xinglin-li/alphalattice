@@ -2,6 +2,8 @@
 
 Return, volatility and drawdown of a stock, a sector, the S&P 500 or your own strategy.
 
+Ask your agent:
+
 ```text
 How has Nvidia done over the past year?
 ```
@@ -28,10 +30,12 @@ Both answers come from the example workspace.
 ## Read the answer
 
 - **Return** includes dividends. The return by price alone stands beside it.
-- **Volatility and drawdown** cover the last 252 trading days, about one year. Name a day and the drawdown since then is given too.
+- **Volatility and drawdown** normally cover the last 252 trading days, about one year. When you give both dates, they cover the period you asked about.
 - **A strategy** is told after trading costs. The answer says which of its days are a backtest and which were run for real.
 
 ## What you can ask
+
+Name both dates to see performance over a past period. The first date starts at its close, and the last date is included. If there was no close on the ending date, the answer uses the preceding close and names it.
 
 | To know | Say |
 | --- | --- |
@@ -58,13 +62,16 @@ Ask by the symbol, and you get the price of the last complete day, in the market
 | Currencies | EURUSD=X, an indicative rate |
 | Futures | ES=F, a chain of several contracts |
 
-These can be asked about since 0.3.4. Two shares from different markets [can be compared](compare.md#markets). Cryptocurrencies, currencies and futures give a quote alone. None of them can be tested or held by a strategy yet.
+These can be asked about since 0.3.4. Two shares from different markets [can be compared](compare.md#markets). Cryptocurrencies, currencies and futures give a quote alone. Of these markets, a strategy can be tested on and hold only [Hong Kong shares](https://alphalattice.dev/docs/reference/extending-workspace/#hong-kong-names) so far.
 
 ## Limits
 
 - It describes the past and forecasts nothing. For the next days, ask [how far it may move](range.md).
 - Under 63 trading days, a return says little, and the answer tells you so.
-- A company outside your lists is fetched from Yahoo Finance when you ask, unless you turned the network off. When Yahoo has a temporary failure, Market History can answer a price-only question about US shares if it covers the full period. It provides up to 100 sessions, with the last regular-session trade as the close and the price available the following morning. Returns exclude dividends.
+- Every payout that Yahoo lists counts towards the return. If it lists two of nearly the same amount within 17 days for a company that pays quarterly or less often, the second is taken for a repeat and left out. A real special dividend can look the same, so the answer names it with its day and amount. If it was really paid, the total return is too low.
+- When you ask about a company outside your lists, AlphaLattice fetches its prices from Yahoo Finance if the workspace network is on.
+- If Yahoo Finance cannot be reached, the answer names the missing prices within the question's time limit of about 20 seconds.
+- If Yahoo prices are unavailable or incomplete, Market History can answer a question about US share prices when it covers the whole period. These answers exclude dividends.
 
 ## Ask next
 

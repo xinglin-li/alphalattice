@@ -22,7 +22,7 @@ The benchmark holds every company on the same list equally. Read the verdict fir
 | Verdict | What it tells you | What to do next |
 | --- | --- | --- |
 | **Passed** | The lead is large enough to rule out chance | Consider [putting it to work](../positions/own-strategy.md), and keep watching it |
-| **Failed** | The lead is too small, or it trailed | Keep the lesson and try another idea |
+| **Failed** | The lead is too small, or it trailed | Read **Next step** on its page: what held it back, and a change to try |
 | **Undetermined** | The lead is large enough, but the backtest used today's companies | Test again on the [Nasdaq-100 as it was each day](../research/lists.md) |
 | **Explained by earlier ones** | The lead is large enough, but earlier strategies already have it | Watch how it does once it runs, or try another idea |
 | **Too short to tell** | The backtest has fewer than 504 trading days | Use a longer history |
