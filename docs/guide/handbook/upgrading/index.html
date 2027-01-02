@@ -43,8 +43,8 @@
 <div class="pagecopy"><button id="copyMd" data-md="../upgrading.md"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M3 16V5a2 2 0 0 1 2-2h10"></path></svg><span class="copyword">Copy page</span></button><button class="more" aria-expanded="false" aria-label="More"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></button>
 <div class="menu" hidden><button data-copy-page>Copy page<small>As Markdown, to paste to an agent</small></button><a href="../upgrading.md">View as Markdown<small>Open the plain text of this page</small></a></div></div></div>
 <h1 id="upgrading-alphalattice">Upgrading AlphaLattice<a class="headerlink" href="#upgrading-alphalattice" title="Permanent link">#</a></h1>
-<h2 id="upgrade-to-034">Upgrade to 0.3.4<a class="headerlink" href="#upgrade-to-034" title="Permanent link">#</a></h2>
-<p class="lede">0.3.4 opens the data and the workspace of 0.2.13 or any later release. We upgraded real
+<h2 id="upgrade-to-0341">Upgrade to 0.3.4.1<a class="headerlink" href="#upgrade-to-0341" title="Permanent link">#</a></h2>
+<p class="lede">0.3.4.1 opens the data and the workspace of 0.2.13 or any later release. We upgraded real
 workspaces of 0.2.15, 0.3.1 and 0.3.3.1, and every past figure we compared stayed the same. Earlier
 releases are in <a href="https://github.com/xinglin-li/alphalattice/blob/v0.3.3/docs/public-source/upgrading.md">Upgrading from earlier releases</a>. An existing workspace
 keeps the method it was made with, and its next daily update runs as before. The first daily update
@@ -54,7 +54,7 @@ after an upgrade may need a one-time rebuild of derived work.</p>
    the full path of your workspace and of your data folder.</li>
 <li>Stop the running AlphaLattice: press Ctrl+C in the terminal where <code>alphalattice serve</code> runs, or
    run <code>alphalattice --workspace "&lt;workspace&gt;" host stop</code>. Wait until it has stopped.</li>
-<li>Install 0.3.4 with the line for your system from the <a href="../install/#in-a-terminal">install page</a>.
+<li>Install 0.3.4.1 with the line for your system from the <a href="../install/#in-a-terminal">install page</a>.
    It replaces the older tool. Your folders are not touched.</li>
 <li>
 <p>Start your workspace again, from the folder that holds it. Keep the data folder you used before:</p>
@@ -63,10 +63,11 @@ after an upgrade may need a one-time rebuild of derived work.</p>
 data folder as before with <code>--data-root &lt;data-folder&gt;</code>.</p>
 </li>
 <li>
-<p>Say yes to the data upgrade. 0.3.4 moves your lists, prices and records into the data folder, once,
-   and the Workbench asks you first. Its data upgrade page shows what moves, the backup it makes
-   before that, and the time and the disk space it takes. Nothing changes until you press
-   <strong>Start data upgrade</strong>. After the upgrade, an earlier release does not open this data. The backup
+<p>Say yes to the data upgrade. A workspace from before 0.3.4 moves its lists, prices and records into
+   the data folder, once, and you are asked first. In an app, your agent tells you in the conversation
+   and waits for your answer; the Workbench shows the same on its data upgrade page: what moves, the
+   backup it makes before that, and the time and the disk space it takes. Nothing changes until you
+   agree, or press <strong>Start data upgrade</strong>, and you may leave it for later. After the upgrade, an earlier release does not open this data. The backup
    made before it is marked to stay on this computer; where the mark fails, the upgrade's answer and
    its page say so. The workspace does nothing else until the upgrade has
    finished.</p>
@@ -118,7 +119,7 @@ permission before it sends anything; the command only writes the file. The
 describes the report and its link.</p>
 <div class="nextcards"><a href="../privacy/"><small>Previous</small>Privacy</a><a class="after" href="../../../help/when-it-stops/"><small>Next</small>When it stops or refuses</a></div>
 </main>
-<aside class="side"><strong>On this page</strong><a href="#upgrade-to-034">Upgrade to 0.3.4</a><a href="#before-you-upgrade">Before you upgrade</a><a href="#continue-your-daily-update">Continue your daily update</a><a href="#if-a-command-refuses">If a command refuses</a></aside>
+<aside class="side"><strong>On this page</strong><a href="#upgrade-to-0341">Upgrade to 0.3.4.1</a><a href="#before-you-upgrade">Before you upgrade</a><a href="#continue-your-daily-update">Continue your daily update</a><a href="#if-a-command-refuses">If a command refuses</a></aside>
 </div>
 <dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="Search topics, fields and commands"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ Navigate　 Enter Open　 Esc Close</div></dialog>
 <script src="../../../assets/site.js" defer></script>

@@ -1,6 +1,23 @@
 # AlphaLattice release notes
 
-Latest released version: [0.3.4](#034). Earlier measurements describe their own versions.
+Latest released version: [0.3.4.1](#0341). Earlier measurements describe their own versions.
+
+## 0.3.4.1
+
+**A workspace you made before 0.3.4 opens in your app again, and its upgrade runs to the end.**
+
+After the update to 0.3.4, an app that started AlphaLattice for such a workspace was told "did not become ready within 300 seconds", and a second try ended the same way. The workspace was waiting for your yes to its data upgrade, and the start took that wait for a failure. No data was lost or changed. A workspace made by 0.3.4, and a new installation, were never affected.
+
+- The workspace opens now. The answer says what the upgrade moves, which backup is made first and how long it takes, and that it starts only after you agree. You can also say later: the next session finds it waiting.
+- After your yes, the same session goes on with your question.
+- The upgrade no longer stops right after your yes where the backups stand in their usual folder, inside AlphaLattice's own data folder. 0.3.4 refused that folder.
+- Your yes is taken with the short number the question shows.
+- The room the upgrade asks for no longer counts the backups you already have.
+- Nothing else changed since 0.3.4.
+
+If 0.3.4 already failed on your workspace, update and open it again. There is nothing to repair first.
+
+How it was missed: our upgrade tests started AlphaLattice from a terminal and in folders of their own. The apps start it another way, and almost everybody keeps the usual folders. This release was tried the apps' way and in the usual folders, on real workspaces of 0.3.1 and 0.3.3.1, on macOS and on Windows. No position changed, and neither did any of the 6,582 stored values compared on macOS and the 1,476 compared on Windows.
 
 ## 0.3.4
 

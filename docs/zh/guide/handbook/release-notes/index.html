@@ -44,6 +44,19 @@
 <div class="menu" hidden><button data-copy-page>复制本页<small>Markdown 格式，可粘贴给智能体</small></button><a href="../release-notes.md">查看 Markdown<small>在浏览器中打开本页的纯文本</small></a></div></div></div>
 <h1 id="发布记录">发布记录<a class="headerlink" href="#发布记录" title="Permanent link">#</a></h1>
 <p class="lede">这里列出最近几个版本的主要变化。全部版本的记录见<a href="https://github.com/xinglin-li/alphalattice/blob/main/docs/public-source/release-notes.md">英文发布记录</a>。</p>
+<h2 id="0341">0.3.4.1<a class="headerlink" href="#0341" title="Permanent link">#</a></h2>
+<p><strong>用 0.3.4 以前的版本建立的工作区，又能在应用里打开，并能完成升级了。</strong></p>
+<p>更新到 0.3.4 以后，应用启动这样的工作区时，会提示“未能在 300 秒内就绪”，再试一次也是如此。其实工作区在等你同意数据升级，启动过程把这段等待当成了失败。数据没有丢失，也没有改动。用 0.3.4 新建的工作区和新安装的用户不受影响。</p>
+<ul>
+<li>现在可以正常打开。回答会写明升级会移动什么、先做哪一份备份、需要多久，并写明须经你同意才开始。也可以以后再说，下一次会话仍会停在这里等你。</li>
+<li>你同意以后，同一次会话会接着回答你的问题。</li>
+<li>备份放在默认位置，也就是 AlphaLattice 自己的数据文件夹里面时，升级不再在你同意以后立即停下。0.3.4 会拒绝这个位置。</li>
+<li>同意时，可以直接使用问题里显示的短编号。</li>
+<li>计算升级所需空间时，不再计入你已有的备份。</li>
+<li>除此以外，与 0.3.4 相同。</li>
+</ul>
+<p>如果 0.3.4 在你的工作区上已经失败过，更新以后重新打开即可，不需要先修复什么。</p>
+<p>为什么没有及时发现：我们的升级测试从终端启动，并且使用单独指定的文件夹；而应用用的是另一种启动方式，绝大多数人使用的也是默认文件夹。这一版按应用的方式、在默认文件夹里，在 macOS 和 Windows 上用 0.3.1 和 0.3.3.1 的真实工作区试过。持仓均未改变，在 macOS 上核对的 6,582 个已存的值和在 Windows 上核对的 1,476 个已存的值也均未改变。</p>
 <h2 id="034">0.3.4<a class="headerlink" href="#034" title="Permanent link">#</a></h2>
 <p><strong>把在别处看到的策略交给 AlphaLattice，看看检验之后还剩多少。</strong></p>
 <p>帖子里的规则、逐日持仓表、收益曲线，都可以交给智能体。规则会写成策略文件，计入交易成本后检验；只有曲线时，也可与指数基金和现金比较，并说明哪些内容曲线无法反映。</p>
@@ -397,7 +410,7 @@
 <p>标为未发布的条目适用于开发版本。较早版本的测量仅反映当时的版本和样本。若改动涉及数据结构或恢复方式，先读<a href="../upgrading/">升级工作区</a>，再用备份副本验证所需功能。</p>
 <div class="nextcards"><a href="../../../reference/telemetry/"><small>上一页</small>遥测字段与事件</a><a class="after" href="../third-party-and-data/"><small>下一页</small>数据来源与使用条款</a></div>
 </main>
-<aside class="side"><strong>本页内容</strong><a href="#034">0.3.4</a><a href="#0331">0.3.3.1</a><a href="#033">0.3.3</a><a href="#032">0.3.2</a><a href="#versions">确认适用版本</a></aside>
+<aside class="side"><strong>本页内容</strong><a href="#0341">0.3.4.1</a><a href="#034">0.3.4</a><a href="#0331">0.3.3.1</a><a href="#033">0.3.3</a><a href="#032">0.3.2</a><a href="#versions">确认适用版本</a></aside>
 </div>
 <dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="搜索主题、结果字段或命令"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ 选择　 Enter 打开　 Esc 关闭</div></dialog>
 <script src="../../../assets/site.js" defer></script>

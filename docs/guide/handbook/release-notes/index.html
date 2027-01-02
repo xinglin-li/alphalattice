@@ -43,7 +43,20 @@
 <div class="pagecopy"><button id="copyMd" data-md="../release-notes.md"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M3 16V5a2 2 0 0 1 2-2h10"></path></svg><span class="copyword">Copy page</span></button><button class="more" aria-expanded="false" aria-label="More"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></button>
 <div class="menu" hidden><button data-copy-page>Copy page<small>As Markdown, to paste to an agent</small></button><a href="../release-notes.md">View as Markdown<small>Open the plain text of this page</small></a></div></div></div>
 <h1 id="alphalattice-release-notes">AlphaLattice release notes<a class="headerlink" href="#alphalattice-release-notes" title="Permanent link">#</a></h1>
-<p class="lede">Latest released version: <a href="#034">0.3.4</a>. Earlier measurements describe their own versions.</p>
+<p class="lede">Latest released version: <a href="#0341">0.3.4.1</a>. Earlier measurements describe their own versions.</p>
+<h2 id="0341">0.3.4.1<a class="headerlink" href="#0341" title="Permanent link">#</a></h2>
+<p><strong>A workspace you made before 0.3.4 opens in your app again, and its upgrade runs to the end.</strong></p>
+<p>After the update to 0.3.4, an app that started AlphaLattice for such a workspace was told "did not become ready within 300 seconds", and a second try ended the same way. The workspace was waiting for your yes to its data upgrade, and the start took that wait for a failure. No data was lost or changed. A workspace made by 0.3.4, and a new installation, were never affected.</p>
+<ul>
+<li>The workspace opens now. The answer says what the upgrade moves, which backup is made first and how long it takes, and that it starts only after you agree. You can also say later: the next session finds it waiting.</li>
+<li>After your yes, the same session goes on with your question.</li>
+<li>The upgrade no longer stops right after your yes where the backups stand in their usual folder, inside AlphaLattice's own data folder. 0.3.4 refused that folder.</li>
+<li>Your yes is taken with the short number the question shows.</li>
+<li>The room the upgrade asks for no longer counts the backups you already have.</li>
+<li>Nothing else changed since 0.3.4.</li>
+</ul>
+<p>If 0.3.4 already failed on your workspace, update and open it again. There is nothing to repair first.</p>
+<p>How it was missed: our upgrade tests started AlphaLattice from a terminal and in folders of their own. The apps start it another way, and almost everybody keeps the usual folders. This release was tried the apps' way and in the usual folders, on real workspaces of 0.3.1 and 0.3.3.1, on macOS and on Windows. No position changed, and neither did any of the 6,582 stored values compared on macOS and the 1,476 compared on Windows.</p>
 <h2 id="034">0.3.4<a class="headerlink" href="#034" title="Permanent link">#</a></h2>
 <p><strong>Hand AlphaLattice a strategy you saw somewhere, and learn what is left of it once it is tested.</strong></p>
 <p>Give your agent a rule from a post, a table of positions by day, or a curve of returns. It writes the rule out as a file and tests it after trading costs. A curve alone can still be set against an index fund and cash, and the answer says what a curve cannot show.</p>
@@ -2257,7 +2270,7 @@ keeps its copied cards; set <code>model_reasoning_effort</code> in its <code>.co
 </ul>
 <div class="nextcards"><a href="../../../reference/telemetry/"><small>Previous</small>Telemetry conventions</a><a class="after" href="../third-party-and-data/"><small>Next</small>Data sources and terms</a></div>
 </main>
-<aside class="side"><strong>On this page</strong><a href="#034">0.3.4</a><a href="#0331">0.3.3.1</a><a href="#033">0.3.3</a><a href="#032">0.3.2</a><a href="#031">0.3.1</a><a href="#030">0.3.0</a><a href="#0216">0.2.16</a><a href="#02152">0.2.15.2</a><a href="#02151">0.2.15.1</a><a href="#0215">0.2.15</a><a href="#0214">0.2.14</a><a href="#0213">0.2.13</a><a href="#0212">0.2.12</a><a href="#0211">0.2.11</a><a href="#0210">0.2.10</a><a href="#029">0.2.9</a><a href="#028">0.2.8</a><a href="#027">0.2.7</a><a href="#026">0.2.6</a><a href="#025">0.2.5</a><a href="#024">0.2.4</a><a href="#010">0.1.0</a><a href="#011">0.1.1</a><a href="#012">0.1.2</a><a href="#013">0.1.3</a><a href="#014">0.1.4</a><a href="#015">0.1.5</a><a href="#016">0.1.6</a><a href="#017">0.1.7</a><a href="#018">0.1.8</a><a href="#019">0.1.9</a><a href="#020">0.2.0</a><a href="#021">0.2.1</a><a href="#022">0.2.2</a><a href="#023">0.2.3</a></aside>
+<aside class="side"><strong>On this page</strong><a href="#0341">0.3.4.1</a><a href="#034">0.3.4</a><a href="#0331">0.3.3.1</a><a href="#033">0.3.3</a><a href="#032">0.3.2</a><a href="#031">0.3.1</a><a href="#030">0.3.0</a><a href="#0216">0.2.16</a><a href="#02152">0.2.15.2</a><a href="#02151">0.2.15.1</a><a href="#0215">0.2.15</a><a href="#0214">0.2.14</a><a href="#0213">0.2.13</a><a href="#0212">0.2.12</a><a href="#0211">0.2.11</a><a href="#0210">0.2.10</a><a href="#029">0.2.9</a><a href="#028">0.2.8</a><a href="#027">0.2.7</a><a href="#026">0.2.6</a><a href="#025">0.2.5</a><a href="#024">0.2.4</a><a href="#010">0.1.0</a><a href="#011">0.1.1</a><a href="#012">0.1.2</a><a href="#013">0.1.3</a><a href="#014">0.1.4</a><a href="#015">0.1.5</a><a href="#016">0.1.6</a><a href="#017">0.1.7</a><a href="#018">0.1.8</a><a href="#019">0.1.9</a><a href="#020">0.2.0</a><a href="#021">0.2.1</a><a href="#022">0.2.2</a><a href="#023">0.2.3</a></aside>
 </div>
 <dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="Search topics, fields and commands"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ Navigate　 Enter Open　 Esc Close</div></dialog>
 <script src="../../../assets/site.js" defer></script>

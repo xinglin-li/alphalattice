@@ -43,9 +43,9 @@
 <div class="pagecopy"><button id="copyMd" data-md="../upgrading.md"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M3 16V5a2 2 0 0 1 2-2h10"></path></svg><span class="copyword">复制本页</span></button><button class="more" aria-expanded="false" aria-label="更多"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></button>
 <div class="menu" hidden><button data-copy-page>复制本页<small>Markdown 格式，可粘贴给智能体</small></button><a href="../upgrading.md">查看 Markdown<small>在浏览器中打开本页的纯文本</small></a></div></div></div>
 <h1 id="升级">升级<a class="headerlink" href="#升级" title="Permanent link">#</a></h1>
-<p class="lede">本页说明如何将已有工作区升级到 0.3.4。首次安装见<a href="../install/">安装与启动</a>。</p>
-<h2 id="upgrade-to-034">升级到 0.3.4<a class="headerlink" href="#upgrade-to-034" title="Permanent link">#</a></h2>
-<p>0.3.4 可打开 0.2.13 及更高版本的数据与工作区。我们升级过 0.2.15、0.3.1 和 0.3.3.1 的真实工作区，核对过的历史数值均未改变；更早版本见<a href="https://github.com/xinglin-li/alphalattice/blob/v0.3.3/docs/public-source/upgrading.md">更早版本的升级（英文）</a>。已有工作区沿用原有方法，每日更新照常进行。</p>
+<p class="lede">本页说明如何将已有工作区升级到 0.3.4.1。首次安装见<a href="../install/">安装与启动</a>。</p>
+<h2 id="upgrade-to-0341">升级到 0.3.4.1<a class="headerlink" href="#upgrade-to-0341" title="Permanent link">#</a></h2>
+<p>0.3.4.1 可打开 0.2.13 及更高版本的数据与工作区。我们升级过 0.2.15、0.3.1 和 0.3.3.1 的真实工作区，核对过的历史数值均未改变；更早版本见<a href="https://github.com/xinglin-li/alphalattice/blob/v0.3.3/docs/public-source/upgrading.md">更早版本的升级（英文）</a>。已有工作区沿用原有方法，每日更新照常进行。</p>
 <ol>
 <li>
 <p><strong>备份并记录路径。</strong> 备份项目中的 <code>.alphalattice/user/</code> 文件夹，并记录工作区与数据文件夹的完整路径，详见<a href="#before-you-upgrade">升级前的准备</a>。也可由智能体代为完成：</p>
@@ -54,14 +54,14 @@
 <li>
 <p><strong>停止旧版本。</strong> 在运行 <code>alphalattice serve</code> 的终端中按 Ctrl+C，或运行 <code>alphalattice --workspace "&lt;workspace&gt;" host stop</code>，并等待其完全停止。</p>
 </li>
-<li><strong>安装 0.3.4。</strong> 使用<a href="../install/#in-a-terminal">安装页</a>中对应系统的命令。旧版程序会被替换，工作区与数据不受影响。</li>
+<li><strong>安装 0.3.4.1。</strong> 使用<a href="../install/#in-a-terminal">安装页</a>中对应系统的命令。旧版程序会被替换，工作区与数据不受影响。</li>
 <li>
 <p><strong>重新启动。</strong> 在工作区所在的文件夹中运行：</p>
 <pre class="highlight"><code class="language-text">alphalattice --workspace "&lt;workspace&gt;" serve</code></pre>
 <p>0.2.10 及更高版本创建的工作区会记录其数据文件夹；更早的工作区需通过 <code>--data-root &lt;data-folder&gt;</code> 指定原数据文件夹。</p>
 </li>
 <li>
-<p><strong>同意数据升级。</strong> 0.3.4 会把名单、行情与记录移入数据文件夹，仅此一次，并事先征得你的同意。工作台的数据升级页会列出升级内容、事先所做的备份，以及所需时间与磁盘空间。点击<strong>开始数据升级</strong>之前，不会改动任何数据。升级后，旧版本不能打开这些数据；升级前的备份会标记为长期保留在本机；如果标记失败，升级的回答和数据升级页会说明。升级完成之前，工作区不处理其他工作。</p>
+<p><strong>同意数据升级。</strong> 从 0.3.4 以前的版本升级时，名单、行情与记录会移入数据文件夹，仅此一次，并事先征得你的同意。在应用中，智能体会在对话里告知你，并等待你的答复；工作台的数据升级页显示同样的内容，即升级内容、事先所做的备份，以及所需时间与磁盘空间。在你同意或点击<strong>开始数据升级</strong>之前，不会改动任何数据，也可以以后再升级。升级后，旧版本不能打开这些数据；升级前的备份会标记为长期保留在本机；如果标记失败，升级的回答和数据升级页会说明。升级完成之前，工作区不处理其他工作。</p>
 </li>
 <li>
 <p><strong>更新项目里的说明。</strong> 如果智能体项目是用 <code>configure</code> 接入的，其中的指南、专家说明，以及 Codex 用来启动 AlphaLattice 的那一行，在更新之前都停留在写入它们的版本。请对智能体说：</p>
@@ -89,7 +89,7 @@
 <p>该命令仅写入本机文件。分享前请完整检查报告内容，然后<a href="https://github.com/xinglin-li/alphalattice/issues">在 GitHub 提交 issue</a>，写明所用命令、预期结果与拒绝信息，并附上报告。智能体在发送任何内容之前均会征得同意。报告包含的内容见<a href="https://github.com/xinglin-li/alphalattice/blob/main/.agents/skills/alphalattice-research/references/operating.md#report-a-problem">问题报告说明（英文）</a>。</p>
 <div class="nextcards"><a href="../privacy/"><small>上一页</small>隐私</a><a class="after" href="../../../help/when-it-stops/"><small>下一页</small>研究中断或被拒绝时</a></div>
 </main>
-<aside class="side"><strong>本页内容</strong><a href="#upgrade-to-034">升级到 0.3.4</a><a href="#before-you-upgrade">升级前的准备</a><a href="#continue-your-daily-update">恢复每日更新</a><a href="#if-a-command-refuses">命令被拒绝时</a></aside>
+<aside class="side"><strong>本页内容</strong><a href="#upgrade-to-0341">升级到 0.3.4.1</a><a href="#before-you-upgrade">升级前的准备</a><a href="#continue-your-daily-update">恢复每日更新</a><a href="#if-a-command-refuses">命令被拒绝时</a></aside>
 </div>
 <dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="搜索主题、结果字段或命令"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ 选择　 Enter 打开　 Esc 关闭</div></dialog>
 <script src="../../../assets/site.js" defer></script>

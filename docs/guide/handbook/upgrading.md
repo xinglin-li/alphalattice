@@ -1,7 +1,7 @@
 # Upgrading AlphaLattice
-## Upgrade to 0.3.4
+## Upgrade to 0.3.4.1
 
-0.3.4 opens the data and the workspace of 0.2.13 or any later release. We upgraded real
+0.3.4.1 opens the data and the workspace of 0.2.13 or any later release. We upgraded real
 workspaces of 0.2.15, 0.3.1 and 0.3.3.1, and every past figure we compared stayed the same. Earlier
 releases are in [Upgrading from earlier releases](https://github.com/xinglin-li/alphalattice/blob/v0.3.3/docs/public-source/upgrading.md). An existing workspace
 keeps the method it was made with, and its next daily update runs as before. The first daily update
@@ -11,7 +11,7 @@ after an upgrade may need a one-time rebuild of derived work.
    the full path of your workspace and of your data folder.
 2. Stop the running AlphaLattice: press Ctrl+C in the terminal where `alphalattice serve` runs, or
    run `alphalattice --workspace "<workspace>" host stop`. Wait until it has stopped.
-3. Install 0.3.4 with the line for your system from the [install page](install.md#in-a-terminal).
+3. Install 0.3.4.1 with the line for your system from the [install page](install.md#in-a-terminal).
    It replaces the older tool. Your folders are not touched.
 4. Start your workspace again, from the folder that holds it. Keep the data folder you used before:
 
@@ -22,10 +22,11 @@ after an upgrade may need a one-time rebuild of derived work.
     A workspace made by 0.2.10 or later remembers its data folder. For an older one, give the same
     data folder as before with `--data-root <data-folder>`.
 
-5. Say yes to the data upgrade. 0.3.4 moves your lists, prices and records into the data folder, once,
-   and the Workbench asks you first. Its data upgrade page shows what moves, the backup it makes
-   before that, and the time and the disk space it takes. Nothing changes until you press
-   **Start data upgrade**. After the upgrade, an earlier release does not open this data. The backup
+5. Say yes to the data upgrade. A workspace from before 0.3.4 moves its lists, prices and records into
+   the data folder, once, and you are asked first. In an app, your agent tells you in the conversation
+   and waits for your answer; the Workbench shows the same on its data upgrade page: what moves, the
+   backup it makes before that, and the time and the disk space it takes. Nothing changes until you
+   agree, or press **Start data upgrade**, and you may leave it for later. After the upgrade, an earlier release does not open this data. The backup
    made before it is marked to stay on this computer; where the mark fails, the upgrade's answer and
    its page say so. The workspace does nothing else until the upgrade has
    finished.
