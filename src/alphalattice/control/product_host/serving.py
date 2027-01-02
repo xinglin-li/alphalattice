@@ -617,8 +617,9 @@ def _heard_from(
     held: bool = False,
 ) -> HostStartOutcome:
     """The detached start's answer from its Host: served once its ready byte came and it serves
-    `HOST_STOP`; its own refusal, read from the log it left, once it ended; else stopped as not
-    ready. One deadline holds the byte, the Host's exit and the serving check together."""
+    `HOST_STOP`, or the upgrade it owes first; its own refusal, read from the log it left, once it
+    ended; else stopped as not ready. One deadline holds the byte, the Host's exit and the serving
+    check together."""
     deadline = time.monotonic() + READY_SECONDS
     said = _ready(reader, READY_SECONDS)
     if said == b"":  # the Host ended without serving: its pipe closed with it
@@ -640,7 +641,10 @@ def _heard_from(
             answered = client.LocalResearchClient(arguments.workspace, timeout=left).request(
                 {"operation": "OPERATION_LIST", "schema_operation": "HOST_STOP"}
             )
-            if "HOST_STOP" in answered.get("operation_fields", {}):
+            if (
+                "HOST_STOP" in answered.get("operation_fields", {})
+                or answered.get("failure_code") == "upgrade.in_progress"
+            ):
                 observed = [line for line in text.splitlines() if line.startswith(_OBSERVED)]
                 launch = launch.replace(HANDED_KEY, f"key={key}")
                 return _served(

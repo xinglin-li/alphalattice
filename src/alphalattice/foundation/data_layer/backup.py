@@ -78,6 +78,10 @@ from alphalattice.kernel.identity import FileDigestTrust, is_blake3
 from alphalattice.kernel.storage import host_lease_path
 
 DATABASES: Final = ("log.sqlite", "catalog.sqlite")
+TAKEN: Final = ("machine", "data", "blobs")
+"""The folders of a data root that a backup takes from."""
+OWN_BACKUPS: Final = "backups"
+"""The folder of a data root its backups may stand in (`kernel.config.backup_root`)."""
 MANIFEST_VERSION: Final = 4
 READ_VERSIONS: Final = (3, MANIFEST_VERSION)
 """A generation of version 3 names no array body that was let go before it was taken."""
@@ -432,6 +436,19 @@ def _files(root: Path, machine: Path, owner: Any) -> tuple[list[dict[str, Any]],
     return files, housed
 
 
+def _apart(root: Path, repository: Path) -> tuple[Path, Path]:
+    """A root and the repository of its backups, which is no folder of the root but its own
+    `backups`, the product's default place. A generation takes the databases and what the catalog
+    and the blob store name (`_files`), so one made there never takes in an earlier one."""
+    root, repository = root.resolve(), repository.resolve()
+    if repository.is_relative_to(root) and not repository.is_relative_to(root / OWN_BACKUPS):
+        raise _refuse(
+            "backup_overlaps_root",
+            f"{repository} is inside {root}; choose an external backup repository",
+        )
+    return root, repository
+
+
 def backup_data_root(
     root: Path,
     repository: Path,
@@ -443,12 +460,7 @@ def backup_data_root(
     made for an `upgrade` stays until the person removes it. No collection removes a body the
     snapshot names while it copies (governance.COPYING)."""
     with COPYING, ExitStack() as writer:
-        root, repository = root.resolve(), repository.resolve()
-        if repository.is_relative_to(root):
-            raise _refuse(
-                "backup_overlaps_root",
-                f"{repository} is inside {root}; choose an external backup repository",
-            )
+        root, repository = _apart(root, repository)
         owner = host_duckdb(root)
         catalog(root, owner=owner)  # a backup is a use of the catalog
         generations, pool = repository / "generations", repository / "files"

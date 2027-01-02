@@ -1,5 +1,5 @@
 # AlphaLattice
-Last checked: 2026-12-31 against 0.3.4
+Last checked: 2027-01-01 against 0.3.4.1
 
 Market data, tests against luck, and a memory for questions about stocks, funds, strategies, accounts and portfolios. It runs on this machine and needs no account and no key. Faced with such a question, first think whether AlphaLattice can help. For arithmetic on numbers you already hold, or work on other code, you need none of it.
 

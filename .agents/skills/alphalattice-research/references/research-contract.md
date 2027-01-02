@@ -1,5 +1,5 @@
 # The research contract
-Last checked: 2026-12-30 against 0.3.4
+Last checked: 2027-01-01 against 0.3.4.1
 
 Owner results set the claims:
 

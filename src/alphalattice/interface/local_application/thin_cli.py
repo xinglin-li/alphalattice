@@ -1387,7 +1387,8 @@ def host_contact_failure(contact: HostContact) -> HostContactFailure:
 
 
 def confirm_host_activity(contact: HostContact, provenance: Mapping[str, str]) -> HostContact:
-    """Use the selected connection for the launcher's Activity proof."""
+    """Use the selected connection for the launcher's Activity proof. A Host that owes an upgrade
+    answers with that, and with who it is: it is the workspace's own Host as well."""
     serving = contact.serving
     if serving is None:
         return contact
@@ -1403,7 +1404,9 @@ def confirm_host_activity(contact: HostContact, provenance: Mapping[str, str]) -
         body = json.loads(response.read())
         observer = body.get("observer") if isinstance(body, dict) else None
         host = observer.get("host") if isinstance(observer, dict) else None
-        if response.status != 200 or not isinstance(host, dict):
+        if not isinstance(host, dict) or (
+            response.status != 200 and body.get("failure_code") != "upgrade.in_progress"
+        ):
             raise ValueError("local_client.connection_unreadable")
         pid, since = host.get("pid"), host.get("started_at")
         if (

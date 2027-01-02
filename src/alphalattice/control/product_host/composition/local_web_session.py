@@ -514,6 +514,7 @@ class LocalPortfolioWebSession:
     stop_host: Callable[[], dict[str, object]] | None = field(default=None, kw_only=True)
     """How `host stop` stops this Host, given to its operations when they compose."""
     _upgrading: Thread | None = field(default=None, init=False, repr=False)
+    _upgrade_host: dict[str, object] = field(default_factory=dict, init=False, repr=False)
     _timers: Timers | None = field(default=None, init=False, repr=False)
     """This Host's one timer, made with its operations and closed by its teardown."""
     _admitting: Lock = field(default_factory=Lock, init=False, repr=False)
@@ -763,7 +764,7 @@ class LocalPortfolioWebSession:
         restricted = self._upgrade_web()
         self.web = LocalWebService(application=restricted, port=self.port)
         url = self.web.start()
-        self._publish_connection(restricted, url)
+        self._publish_connection(restricted, url, self._upgrade_host)
         if first.state == "RUNNING":  # acknowledged when it started: it resumes
             self._upgrade_in_background()
         return url
@@ -786,6 +787,14 @@ class LocalPortfolioWebSession:
         # data root's backup and the run's check that the backup holds the log's head. A CLI's
         # call end is refused with the progress, which the CLI does not read.
         del web.routes[("POST", CALL_PATH)]
+        references = ReferenceLedger(self.workspace)
+
+        def shown() -> dict[str, Any]:
+            """The plan a client is answered with: it is shown its hash short, and sends it so."""
+            plan: dict[str, Any] = self._owed().view()
+            references.record(plan)
+            return plan
+
         routes = {"UPGRADE_OVERVIEW": ("GET", "/api/upgrade")}
         routes["UPGRADE_ACKNOWLEDGE"] = ("POST", "/api/upgrade/acknowledge")
         web.withheld = lambda: {
@@ -834,7 +843,7 @@ class LocalPortfolioWebSession:
             operation = request.to_operation_request()
             try:
                 if operation.operation == "UPGRADE_OVERVIEW":
-                    return self._owed().view()
+                    return shown()
                 if operation.operation == "UPGRADE_ACKNOWLEDGE":
                     return _acknowledge(query, {"upgrade_set_hash": operation.upgrade_set_hash})
                 if operation.operation == "HOST_STOP":
@@ -846,11 +855,11 @@ class LocalPortfolioWebSession:
             except DataError as error:
                 return refused(error.failure.code)
             code = "upgrade.in_progress"
-            return (
-                refused(code)
-                | refusal_words(code)
-                | {"upgrade": self._owed().view()["first_start"]}
-            )
+            told = {"upgrade": shown()["first_start"]}
+            if operation.operation == "ACTIVITY_LIST":  # by which a start knows the Host it meets
+                told |= {"workspace_id": self.workspace_id}
+                told |= {"observer": {"host": self._upgrade_host}}
+            return refused(code) | refusal_words(code) | told
 
         return web
 

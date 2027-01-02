@@ -177,6 +177,17 @@ def test_the_file_pool_reuses_a_sealed_name_and_copies_only_its_new_file(tmp_pat
         assert not [path for path in (pool / "blobs").iterdir() if path.name.startswith(".")]
 
 
+@pytest.mark.proves("data_layer.backup_copies_only_new_files")
+@pytest.mark.parametrize("place", ["", "data/backups", "backups-of-mine", "backups/../blobs"])
+def test_a_root_takes_backups_in_its_own_folder_for_them_and_nowhere_else(tmp_path, place):
+    """Any other place in the root could be written into what a backup takes."""
+    own = tmp_path / "backups" / "machine"
+    assert backup._apart(tmp_path, own) == (tmp_path.resolve(), own.resolve())
+    with pytest.raises(DataError) as refused:
+        backup._apart(tmp_path, tmp_path / place)
+    assert refused.value.failure.code == "data_layer.backup_overlaps_root"
+
+
 @pytest.mark.proves("data_layer.backup_opens_read_only_sqlite_paths")
 @pytest.mark.parametrize("prefix", ["", "//?/"], ids=["ordinary-windows", "extended-windows"])
 def test_a_snapshot_addresses_its_source_with_a_read_only_file_uri(prefix):

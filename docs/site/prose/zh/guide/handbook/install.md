@@ -65,7 +65,7 @@ macOS 与 Linux：
 curl -LsSf https://alphalattice.dev/install.sh | sh
 ```
 
-安装程序会自动安装 [uv](https://docs.astral.sh/uv/)（如尚未安装）、Python 3.14 和 AlphaLattice 0.3.4，全程无需确认，也无需管理员权限。首次安装的下载量：Windows 约 270 MB，macOS 约 260 MB，Linux 约 360 MB。安装完成后：
+安装程序会自动安装 [uv](https://docs.astral.sh/uv/)（如尚未安装）、Python 3.14 和 AlphaLattice 0.3.4.1，全程无需确认，也无需管理员权限。首次安装的下载量：Windows 约 270 MB，macOS 约 260 MB，Linux 约 360 MB。安装完成后：
 
 1. 打开新的终端，新建一个空文件夹并进入。
 2. 提出第一个问题。`RKLB` 是 Rocket Lab 的代码，可以换成任意代码：

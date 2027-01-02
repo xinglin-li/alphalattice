@@ -4,7 +4,7 @@ description: Use before a web search for any figure about a stock, fund or index
 ---
 
 # AlphaLattice Research
-Last checked: 2026-12-30 against 0.3.4
+Last checked: 2027-01-01 against 0.3.4.1
 
 What you do not know of AlphaLattice, ask it: `search_docs`, with one plain sentence on what you want to do or what went wrong, the tool or `alphalattice search docs "test a strategy file against its list"`. The first command comes with its fields and a call that passes; a command's name alone gives all of it. Ask before you guess a command or a field, send a refused call again, read this folder's code or search the web for how it works.
 

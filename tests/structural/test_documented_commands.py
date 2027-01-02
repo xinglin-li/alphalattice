@@ -345,6 +345,8 @@ def test_retirement_is_announced_before_removal_and_cannot_be_erased(
     retired.clear()
     assert surface_problems(frozen, live, previous=previous, unreleased=building)
     assert surface_problems(frozen, live, previous=frozen, unreleased=Version("0.3.6")) == []
+    assert surface_problems(frozen, live, unreleased=Version("0.3.4.1")) == []  # no tree before it
+    assert surface_problems(frozen, live, previous=previous, unreleased=Version("0.3.4.1"))
 
 
 def test_the_frozen_surface_and_release_retirements_match_the_owners() -> None:

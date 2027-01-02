@@ -2035,8 +2035,8 @@
       "kind": "MESSAGE",
       "arguments": ["version"],
       "words": {
-        "en": "The Host is upgrading this machine's data to {version} and serves only the upgrade until it finishes. Open the Upgrade page in the Workbench to read its plan and progress, and acknowledge the plan there when it waits for you.",
-        "zh-CN": "主机正在将本机数据升级到 {version}，完成前只提供升级。请在工作台打开“升级”页面查看计划和进度；计划等待确认时，请在该页面确认。"
+        "en": "The Host serves only the data upgrade to {version} until it is done. Its plan says what moves, which backup is made first and how long it takes. Where it waits, it starts only after the user agrees, since an earlier release cannot open the data afterwards.",
+        "zh-CN": "主机正在将本机数据升级到 {version}，完成前只提供升级。计划写明会移动什么、先做哪一份备份、需要多久。计划等待确认时，须经用户同意才开始，因为升级后旧版本不能打开这些数据。"
       }
     },
     "upgrade.acknowledged": {
