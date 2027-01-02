@@ -248,7 +248,8 @@ def _cleaned(root):
 
 
 def _check_machine_backup_streams_array_proof(tmp_path, monkeypatch):
-    root, repository = tmp_path / "machine-root", tmp_path / "backups"
+    root = tmp_path / "machine-root"
+    repository = root / "backups/machine"
     create_data_root(root)
     random = np.random.default_rng(7)
     values = random.integers(0, 2**32, size=(2, 180_000), dtype=np.uint32)
@@ -280,7 +281,7 @@ def _check_machine_backup_streams_array_proof(tmp_path, monkeypatch):
         assert carried.read_bytes() == packed
         one = json.loads((first / "manifest.json").read_bytes())
         two = json.loads((second / "manifest.json").read_bytes())
-        assert one["files"] == two["files"]
+        assert one["files"] == two["files"]  # though it stands in the root, beside the first
         assert handle in one["copied_files"] and handle not in two["copied_files"]
 
 

@@ -353,8 +353,8 @@ def _upgrades_on_one_plan(
         ]
         code, task_list = _cli(capsys, first, "task", "list")
         assert code != 0 and task_list["failure_code"] == "upgrade.in_progress"
-        # The Workbench's refusal says the installed release and the page that holds the plan.
-        assert installed in refused["detail"] and "Upgrade page" in refused["detail"]
+        # The refusal, read by a person and by an agent, names the release and whose yes it is.
+        assert installed in refused["detail"] and "after the user agrees" in refused["detail"]
         assert "/api/" not in refused["detail"] and "alphalattice upgrade" not in refused["detail"]
         assert task_list["upgrade"] == plan
         assert log.read("SELECT count(*) FROM event")[0][0] == events

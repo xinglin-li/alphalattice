@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import sqlite3
+import subprocess
 import sys
 from collections import namedtuple
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager
 from dataclasses import replace
 from datetime import timedelta
+from itertools import count
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +22,9 @@ import pyarrow as pa
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.control.product_host.composition import first_start
+from alphalattice.capabilities.domain_contracts import spawn
+from alphalattice.capabilities.domain_contracts.waits import wait_until
+from alphalattice.control.product_host.composition import first_start, mcp_entry
 from alphalattice.control.product_host.composition.first_start import FirstStart
 from alphalattice.control.product_host.composition.local_web_session import (
     LocalPortfolioWebSession,
@@ -40,6 +45,7 @@ from alphalattice.control.workspace_runtime.database import (
     WorkspaceDatabase,
     open_workspace_database,
 )
+from alphalattice.control.workspace_runtime.storage.capacity import FREE_FLOOR_BYTES
 from alphalattice.control.workspace_runtime.writer_lease import WorkspaceWriterLease
 from alphalattice.foundation.data_layer import (
     backup,
@@ -72,6 +78,9 @@ from alphalattice.foundation.market_data_ops.storage import (
 )
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.foundation.market_data_ops.storage.world_upgrade import BEFORE_THE_LAKE
+from alphalattice.interface.local_application import mcp_stdio
+from alphalattice.interface.local_application.client import LocalResearchClient
+from alphalattice.interface.local_application.thin_cli import serve_held
 from alphalattice.kernel import storage
 from tests._support.old_stores import FACTOR_DAYS, QUALITY, TOLD, old_workspace
 
@@ -94,6 +103,18 @@ def number(root: Path) -> int:
     with closing(attach(root)) as log:
         ((found,),) = log.execute("PRAGMA user_version").fetchall()
     return int(found)
+
+
+@pytest.fixture
+def at_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A person's own home, who named no folder: every one of the product's is its default."""
+    for name in ("DATA", "CACHE", "BACKUP"):
+        monkeypatch.delenv(f"ALPHALATTICE_{name}_ROOT", raising=False)
+    home = tmp_path / "home"
+    home.mkdir()
+    for name in ("HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "LOCALAPPDATA"):
+        monkeypatch.setenv(name, str(home))
+    return home
 
 
 @pytest.fixture
@@ -392,6 +413,23 @@ def test_too_little_room_is_said_with_its_number_before_a_byte_is_written(
     assert not history.held().read(begun)
     move.admit(move.plan.plan_hash)
     assert move.state == "RUNNING"
+
+
+def test_the_backups_in_the_data_root_take_no_room_of_the_next_one(
+    at_home: Path, old: tuple[MarketDataRepository, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Backups made before stand in the data root by default. What they hold is not written again,
+    so a drive with room for the upgrade, and not for them a second time, is offered it."""
+    move = start(old[0])
+    assert move is not None and move.plan is not None
+    needed = sum(one["needed"] for one in move._room(move.plan, frozenset()))
+    (earlier := default_backup_root("earlier")).mkdir(parents=True)
+    (earlier / "body").write_bytes(bytes(8 << 20))
+    usage = namedtuple("usage", "total used free")
+    free = needed + FREE_FLOOR_BYTES + (4 << 20)
+    monkeypatch.setattr(store_move.shutil, "disk_usage", lambda _: usage(1 << 40, 1 << 39, free))
+    again = start(old[0])
+    assert again is not None and again.plan is not None and again.plan.refusal is None
 
 
 def test_the_plan_counts_the_results_a_backup_takes_from_the_data_root(
@@ -1201,3 +1239,79 @@ def test_every_known_table_and_family_is_declared() -> None:
     named = [table for one in store_move.ROAD.families for table in one.open().tables]
     assert len(named) == len(set(named)) and set(named) <= store_move.ROAD.known
     assert {"universe_waiting_list", "raw_bar_rebase"} <= store_move.ROAD.known
+
+
+@contextmanager
+def plug_in(folder: Path, log: Path) -> Iterator[Callable[[str, Any], dict[str, Any]]]:
+    """The server an app starts beside its folder; each call gives a tool's answer."""
+    with log.open("wb") as errors, spawn.InteractiveSession(timeout=240, stop_scope="tree") as own:
+        server = own.start(
+            [sys.executable, "-m", mcp_entry.__name__, "--workspace", str(folder)],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=errors,
+            cwd=folder.parent,
+        )
+        assert server.stdin is not None and server.stdout is not None
+        ways, sent = (server.stdin, server.stdout), count(1)
+
+        def ask(method: str, **params: Any) -> dict[str, Any]:
+            number = next(sent)
+            asked = {"jsonrpc": "2.0", "id": number, "method": method, "params": params}
+            ways[0].write(json.dumps(asked).encode() + b"\n")
+            ways[0].flush()
+            replies = (json.loads(line) for line in iter(ways[1].readline, b""))
+            return dict(next(one for one in replies if one.get("id") == number)["result"])
+
+        hello = {"protocolVersion": "2025-06-18", "capabilities": {}}
+        ask("initialize", **hello, clientInfo={"name": "claude-code", "version": "2"})
+        ways[0].write(b'{"jsonrpc": "2.0", "method": "notifications/initialized"}\n')
+        yield lambda name, given: dict(
+            ask("tools/call", name=name, arguments=given)["structuredContent"]
+        )
+        own.close_input()
+        assert server.wait(30) == 0
+
+
+def test_a_host_started_apart_waits_for_its_upgrades_yes_and_then_serves(
+    at_home: Path, old: tuple[MarketDataRepository, str], tmp_path: Path
+) -> None:
+    """Where no folder is named, so the backups stand in the data root, a Host started apart waits
+    for the yes, a second start of either kind finds it, and once an app sends the yes as offered
+    the same Host serves."""
+    folder, root = old[0].path.parent, history.data_root()
+    assert root.parent == at_home and default_backup_root("machine").is_relative_to(root)
+    status, printed = serve_held(folder)
+    started = re.match(r"STARTED.+\(process (\d+)\)", printed, re.S)
+    assert status == 0 and started is not None, printed
+    try:
+        host = LocalResearchClient(folder)
+        refused = host.request({"operation": "TASKS"})
+        assert refused["failure_code"] == "upgrade.in_progress"
+        plan = host.request(refused["next_requests"]["upgrade"])
+        assert plan["first_start"]["state"] == "PENDING"
+        again, said = serve_held(folder)
+        found = [json.loads(said), mcp_stdio._reuse_serving_host(folder, root) or {}]
+        assert (again, [one["status"] for one in found]) == (0, ["ALREADY_SERVING"] * 2), said
+        assert {one["host"]["instance"] for one in found} == {host.connection.instance}
+        with plug_in(folder, tmp_path / "server.log") as call:
+            told = call("read", {"command": "upgrade show"})
+            offered = told["next_requests"]["acknowledge"]["mcp_tool"]
+            shown = offered["arguments"]["fields"]["upgrade_set_hash"]
+            whole = plan["next_requests"]["acknowledge"]["upgrade_set_hash"]
+            assert len(shown) < len(whole) and whole.startswith(shown)  # as an app is shown it
+            took = call(offered["name"], offered["arguments"])
+            assert took["status"] == "UPGRADE_OVERVIEW", took
+
+        def served(_left: float) -> LocalResearchClient | None:
+            then = LocalResearchClient(folder)
+            answer = then.request({"operation": "TASKS"})
+            waits = answer.get("upgrade", {})
+            assert waits.get("state") not in {"FAILED", "ENDED"}, waits["refusal"]
+            return None if waits else then
+
+        then = wait_until(served, timeout=120, what="the acknowledged upgrade to end")
+        assert then.connection.instance == host.connection.instance
+        assert len(backup.machine_generations(default_backup_root("machine"))) == 1
+    finally:
+        spawn.stop_tree(int(started[1]))

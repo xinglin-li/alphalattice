@@ -21,7 +21,7 @@ from alphalattice.control.product_host.storage.backup import (
     folder_bytes,
 )
 from alphalattice.control.workspace_runtime.storage.capacity import FREE_FLOOR_BYTES
-from alphalattice.foundation.data_layer.backup import UPGRADE, verify_data_root
+from alphalattice.foundation.data_layer.backup import TAKEN, UPGRADE, verify_data_root
 from alphalattice.foundation.data_layer.log import HostLog
 from alphalattice.foundation.data_layer.upgrade import Family
 
@@ -93,7 +93,7 @@ def _machine_backup(root: Path, written: int, *, repository: Path | None = None)
             return {"kind": "machine", "repository": str(repository), "generation": str(latest)}
         except DataError:
             pass
-    estimate = folder_bytes(root)
+    estimate = sum(folder_bytes(root / one) for one in TAKEN if (root / one).is_dir())
     return {
         "kind": "machine",
         "repository": str(repository),
