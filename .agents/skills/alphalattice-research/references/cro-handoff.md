@@ -1,5 +1,5 @@
 # The review handoff
-Last checked: 2026-12-30 against 0.3.4
+Last checked: 2027-01-01 against 0.3.4.1
 
 The CRO assesses one book, one holdings date and one eligible Evidence publication. The review road, once every Analyst's answer is in, writes the CRO's bundle and answers `JUDGEMENT` with it (`checkpoint.cro_bundle`): it reads current Evidence, then its `dossier`, then the dossier's `cro_bundle`. Settle any Evidence continuation first ([Evidence handoff](evidence-analysis-handoff.md)); a CRO run before it reads a publication the continuation replaces. If no bundle is offered, follow the answer's action or report its held reason; never rebuild a bundle from edited artifacts.
 

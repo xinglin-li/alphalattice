@@ -7738,7 +7738,7 @@
   {
    "text": [
     "# Requests and capability routes",
-    "Last checked: 2026-12-30 against 0.3.4",
+    "Last checked: 2027-01-01 against 0.3.4.1",
     "",
     "Where no answer already offers what the person asks, ask `alphalattice search docs \"<sentence>\"`: it names the nearest commands, a refusal's way out or what is known. This index has the routes by what a person asks. Start from the relevant controls or read, then choose among its `next_commands` and `next_templates`, each told in `next_gives`; do not manufacture a field or edit product source to obtain a missing capability. The [operating contract](operating.md) holds command syntax, saved answers and waits; the [research contract](research-contract.md) holds evidence and claims.",
     "",

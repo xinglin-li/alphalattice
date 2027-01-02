@@ -6,7 +6,7 @@ description: From an empty folder to a reviewed report on what to hold.
 # The first portfolio
 
 ```text
-Positions for December 22, 2026, reviewed.
+Use AlphaLattice to build a Nasdaq-100 portfolio and show its positions for the latest trading day, reviewed.
 ```
 
 AlphaLattice then works through five steps:

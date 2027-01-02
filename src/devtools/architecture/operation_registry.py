@@ -387,10 +387,11 @@ def _command_removal(
     key: str,
     row: dict[str, Any],
     live: dict[str, Any],
-    prior: dict[str, Any],
+    prior: dict[str, Any] | None,
     building: Version,
 ) -> bool:
-    """Allow a closed command spelling to retire with the answer that replaces it."""
+    """Allow a closed command spelling to retire with the answer that replaces it. `prior` is what
+    the tree before recorded of it; None where none is at hand, as in a checkout one commit deep."""
     if not key.startswith("command:") or key in live or row.get("status") != "Removed":
         return False
     if not isinstance(reason := row.get("reason"), str) or not reason.strip():
@@ -400,7 +401,9 @@ def _command_removal(
     ):
         return False
     removed = Version(row["removed_in"])
-    if prior.get("status") == "Removed":
+    if prior is None and removed < building:
+        return True  # an earlier release's removal, with nothing here to hold it against
+    if prior is not None and prior.get("status") == "Removed":
         if prior != row:
             return False
         if removed < building:
@@ -432,7 +435,8 @@ def surface_problems(
     for key, row in retirements.items():
         try:
             prior = (previous or {}).get("retirements", {}).get(key, {})
-            if key in frozen and _command_removal(key, row, live, prior, unreleased or release):
+            before = None if previous is None else prior
+            if key in frozen and _command_removal(key, row, live, before, unreleased or release):
                 command_removals.add(key)
                 continue
             valid = all((bool(row["reason"]), row["status"] in {"Deprecated", "Removed"}))

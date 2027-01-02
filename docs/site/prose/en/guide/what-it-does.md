@@ -108,14 +108,14 @@ The Workbench opens in English. Choose the language in **Settings**, and its pag
 
 ## Time and cost {#measured}
 
-| Measured once on 0.3.3 | Time | Cost |
-| --- | ---: | ---: |
-| First use, Claude Code with Haiku | 9.6 min | $0.48 |
-| First use, Codex with GPT-6 Luna | 17.0 min | $0.15 |
-| Next day, Claude Code with Haiku | 2.7 min | $0.26 |
-| Next day, Codex with GPT-6 Luna | 5.9 min | $0.07 |
+| Measured once | Version | Time | Cost |
+| --- | --- | ---: | ---: |
+| First use, Claude Code with Haiku | 0.3.4 | 13.4 min | $0.35 |
+| First use, Codex with GPT-6 Luna | 0.3.4 | 18.4 min | $0.11 |
+| Next day, Claude Code with Haiku | 0.3.3 | 2.7 min | $0.26 |
+| Next day, Codex with GPT-6 Luna | 0.3.3 | 5.9 min | $0.07 |
 
-The list was the Nasdaq-100.
+The list was the Nasdaq-100. During the first two, other work kept the computer's processors about 95% busy.
 
 ## Where your data stays {#data}
 

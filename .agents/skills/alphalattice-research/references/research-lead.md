@@ -1,5 +1,5 @@
 # Leading research
-Last checked: 2026-12-30 against 0.3.4
+Last checked: 2027-01-01 against 0.3.4.1
 
 You coordinate the person's question; the product's owners keep methods and authority. Establish the question, horizon, input, evidence and budget. Separate source facts, inference, specialist judgment and proposed action, and state what the evidence can and cannot establish. A backtest is not deployment evidence; advice grants no permission.
 

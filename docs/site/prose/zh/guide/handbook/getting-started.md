@@ -24,10 +24,10 @@ alphalattice analyze look RKLB
 
 ## 第一份持仓 {#first-preparation}
 
-需要某一天的研究持仓时，说出日期：
+需要研究持仓时，说出股票池和日期：
 
 ```text
-给我 2026 年 12 月 22 日的持仓，要复核过的。
+用 AlphaLattice 从纳斯达克 100 帮我建一个投资组合，给我看最近一个交易日的持仓和复核结果。
 ```
 
 1. 智能体准备纳斯达克 100 的数据，运行一个很短的策略文件。这个文件你可以打开、提问或修改。想用约 500 家公司和两个训练好的模型，就说要标普 500。
@@ -106,7 +106,7 @@ alphalattice analyze look RKLB
 
 ## 实测用时与 CPU 上限 {#measured-preparation-and-cpu-budget}
 
-0.3.3 在纳斯达克 100 上实测，从开始到投委会报告：Claude Code 配合 Haiku 用时 9.6 分钟，Codex 配合 GPT-6 Luna 用时 17.0 分钟。完整表格见[发布记录](release-notes.md#033)。
+0.3.4 在纳斯达克 100 上实测，从开始到投委会报告：Claude Code 配合 Haiku 用时 13.4 分钟，Codex 配合 GPT-6 Luna 用时 18.4 分钟，当时其他工作占用了约 95% 的处理器。0.3.3 分别为 9.6 分钟和 17.0 分钟，完整表格见[发布记录](release-notes.md#033)。
 
 可以限制 AlphaLattice 使用的处理器：
 
